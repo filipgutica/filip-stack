@@ -6,10 +6,10 @@ should follow: the learner, the chosen option, the active stage, the request.
 Keep labels at 12px or more in the figure's own coordinates, and size the SVG
 with a `viewBox` and `width:100%`, so it scales with the column.
 
-Pick the form whose motion matches the claim. Leave a screen plain only when
-no form fits; a quote or a list carries some screens better than a drawing. A
-plain screen takes its content's height, so it never leaves most of a laptop
-screen empty.
+Pick the form whose motion matches the claim. When a body screen would leave
+most of a laptop screen empty, add a figure if one helps explain its idea.
+Otherwise leave it plain; a quote or a list carries some screens better than a
+drawing. A plain body screen takes its content's height.
 
 | The section says | Figure | Motion | Final state |
 | --- | --- | --- | --- |

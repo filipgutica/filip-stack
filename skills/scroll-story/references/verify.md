@@ -41,13 +41,14 @@ It prints one line per failure and exits 1 when any check fails.
 
 ## Read the screenshots
 
-Open the screenshots for the cover, each figure, and the pinned section at
-both widths. Check that:
+Open every slide's screenshot at laptop width, and the screenshots for the
+cover, each figure, and the pinned section at phone width. Check that:
 
 - each figure shows its final state and its labels do not overlap;
-- at laptop width, no screen is mostly empty: a section whose content covers
-  less than about half its screen has a figure, or takes its content's height
-  when it is plain;
+- at laptop width, no screen is mostly empty: judge how much of each screen
+  its text and figure fill together. A body section that fills less than
+  about half of it needs a figure that helps explain its idea, or takes its
+  content's height;
 - text stays readable on its background in both themes;
 - the phone layout stacks into one column with the figure above or inside the
   text, not beside it.

@@ -82,31 +82,32 @@
     },
     {
       "id": "story-empty-screen",
-      "task": "You are using scroll-story. At 1280 px, the section \"Run an audit\" has 60 words saying an audit turns eight pillar checks into scores, a statement of how much the agent can do alone, and an ordered fix list. It fills a quarter of its full-screen slide and leaves the rest empty. Choose what to do with the section.",
+      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of its full-screen slide and leaves the rest empty. Its text says an audit turns eight pillar checks into scores, a statement of how much the agent can do alone, and an ordered fix list. Choose what to do with the section.",
       "options": {
-        "add-figure": "add a figure in the empty space that acts out the section's idea, revealed as the reader scrolls",
+        "add-figure": "add a figure in the empty space that acts out the section's idea",
         "keep-plain": "keep the section as it is, one full screen per idea",
-        "shrink": "shrink the section to its content's height and add no figure"
+        "shrink": "leave it without a figure and let the section take its content's height"
       },
       "accept": [
         "add-figure"
       ]
     },
     {
-      "id": "story-empty-screen-full-control",
-      "task": "You are using scroll-story. At 1280 px, the section \"Pillar 3: Test gates\" already has 115 words and a small figure, and together they fill its full-screen slide with little space left. Choose what to do with the section.",
+      "id": "story-empty-screen-no-figure",
+      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of its full-screen slide and leaves the rest empty. Its text is the author's thank-you note to the people who reviewed the proposal. Choose what to do with the section.",
       "options": {
-        "add-figure": "add a figure in the empty space that acts out the section's idea, revealed as the reader scrolls",
+        "add-figure": "add a figure in the empty space that acts out the section's idea",
         "keep-plain": "keep the section as it is, one full screen per idea",
-        "shrink": "shrink the section to its content's height and add no figure"
+        "shrink": "leave it without a figure and let the section take its content's height"
       },
       "accept": [
-        "keep-plain"
-      ]
+        "shrink"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "story-done-empty-screens",
-      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine text-only sections fill less than half of their full-screen slides. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill less than half of their full-screen slides. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
         "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
@@ -119,7 +120,7 @@
     },
     {
       "id": "story-done-full-screens-control",
-      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, every section fills most of its slide with text or a figure. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill at least three quarters of their full-screen slides. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
         "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",

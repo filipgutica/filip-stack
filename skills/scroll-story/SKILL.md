@@ -37,10 +37,10 @@ dashboard voice, and no extra charts.
    section of the source maps to a screen and nothing in the source is left
    out.
 2. **Pick one illustration per screen.** For each screen, name the motion that
-   acts out its idea. A screen whose content leaves most of a laptop screen
-   empty gets a figure in that space. Leave a screen plain only when its
-   content fills the screen or no figure would add to its idea; a plain
-   screen takes its content's height. Read
+   acts out its idea. When a body screen's content would leave most of a
+   laptop screen empty, add a figure if one helps explain its idea.
+   Otherwise leave the screen plain: a plain body screen takes its content's
+   height. Read
    [the illustration catalogue](references/illustrations.md) to choose. A
    staged progression (levels, phases, a pipeline) gets a pinned
    scrollytelling graphic. Done when each figure maps to one idea, each
