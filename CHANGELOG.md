@@ -1,3 +1,10 @@
+# [6.39.0](https://github.com/filipgutica/filip-stack/compare/v6.38.2...v6.39.0) (2026-12-01)
+
+
+### Features
+
+* **sol-loop:** bring in an arbiter when the round budget ends ([#316](https://github.com/filipgutica/filip-stack/issues/316)) ([9acba53](https://github.com/filipgutica/filip-stack/commit/9acba53ec7438b8fefb2dc2edf300e6cecdfcec4))
+
 ## [6.38.2](https://github.com/filipgutica/filip-stack/compare/v6.38.1...v6.38.2) (2026-12-01)
 
 
