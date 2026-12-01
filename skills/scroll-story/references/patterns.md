@@ -65,15 +65,17 @@ motion the page shows final states.
 - **Pop:** a spark or check scales from 0 after the main motion ends.
 - **Fill a ring:** a circle with `pathLength="1"`, rotated -90°, animating
   `stroke-dashoffset` from 1 to the share it represents.
-- **Loops:** a CSS loop runs under `.js .in`. A JavaScript loop starts on
-  intersection and stops when the figure leaves:
+- **Loops:** `.in` stays set after a figure leaves, so a loop keys on its own
+  `live` class, which clears on exit. Mark the figure `data-loop` and run CSS
+  loops under `.js .live`. Inside the `!reduce` block:
 
 ```js
-const loopObs = new IntersectionObserver(es => es.forEach(e => {
-  if (e.isIntersecting && !timer) timer = setInterval(tick, 320)
-  if (!e.isIntersecting && timer) { clearInterval(timer); timer = null }
+const liveObs = new IntersectionObserver(es => es.forEach(e => {
+  e.target.classList.toggle('live', e.isIntersecting)
+  if (e.target === figure && e.isIntersecting && !timer) timer = setInterval(tick, 320)
+  if (e.target === figure && !e.isIntersecting && timer) { clearInterval(timer); timer = null }
 }))
-loopObs.observe(figure)
+document.querySelectorAll('[data-loop]').forEach(el => liveObs.observe(el))
 ```
 
 Under reduced motion, render the loop's final state once and start no timer.
@@ -91,6 +93,7 @@ it.
 ```css
 .pin{position:sticky;top:calc(50svh - 6rem);align-self:start}
 .pin [data-stage]{position:relative;overflow:hidden}
+.pin [data-stage]>*{position:relative}
 .pin [data-stage]::before{content:"";position:absolute;inset:0;background:var(--color-accent);
   transform:scaleX(0);transform-origin:0 50%;transition:transform .2s ease-out}
 .pin [data-stage][data-active]{color:var(--color-accent-text)}
@@ -107,12 +110,13 @@ it.
 const pin = document.querySelector('.pin')
 const stages = [...pin.querySelectorAll('[data-stage]')]
 const steps = [...document.querySelectorAll('[data-step]')]
-const narrow = matchMedia('(max-width: 800px)')
 let queued = false
 const sync = () => {
   queued = false
-  const vh = innerHeight, p = pin.getBoundingClientRect()
-  const line = narrow.matches ? p.bottom + (vh - p.bottom) * .4 : p.top + p.height / 2
+  const vh = innerHeight, p = pin.getBoundingClientRect(), t = steps[0].getBoundingClientRect()
+  // Beside the text, read at the list's centre; as a strip above it, mid-way down the space below.
+  const strip = p.left < t.right && p.right > t.left
+  const line = strip ? p.bottom + (vh - p.bottom) / 2 : p.top + p.height / 2
   let best = 0, bestD = Infinity
   steps.forEach((s, i) => {
     const a = s.firstElementChild.getBoundingClientRect(), b = s.lastElementChild.getBoundingClientRect()
@@ -121,7 +125,7 @@ const sync = () => {
     if (d < bestD) { bestD = d; best = i }
   })
   const last = steps[steps.length - 1].firstElementChild.getBoundingClientRect()
-  pin.toggleAttribute('data-leaving', narrow.matches && last.top < p.bottom)
+  pin.toggleAttribute('data-leaving', strip && last.top < p.bottom)
   stages.forEach((el, i) => el.toggleAttribute('data-active', i === best))
 }
 const queue = () => { if (!queued) { queued = true; requestAnimationFrame(sync) } }
@@ -130,8 +134,11 @@ addEventListener('resize', queue)
 sync()
 ```
 
-The active stage is the step whose text centre is nearest the pinned list's
-centre, measured every frame. A trigger band at another height lets the list
+Label each stage with elements, such as `<i>1</i> <span>Learning</span>`, so
+the label sits above the fill. The active stage is the step whose text centre
+is nearest the **reading line**, measured every frame: the pinned list's centre
+when the list sits beside the text, or the middle of the space below it when
+it pins as a strip above the text. `story-check.mjs` applies the same rule. A trigger band at another height lets the list
 and the text drift apart, and a slow highlight transition makes the drift
 worse. The sync runs under reduced motion too: it changes state, not
 position.

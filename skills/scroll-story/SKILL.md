@@ -45,7 +45,9 @@ dashboard voice, and no extra charts.
 3. **Build the page.** Read [layout and motion patterns](references/patterns.md)
    and build from them: one reading column at the design system's measure, a
    full-screen section per idea, no cards, panels, or side-by-side columns
-   except inside a figure. Inline the design tokens: for the design-system
+   except inside a figure. Two exceptions: the cover may split title and
+   figure on wide screens, and on phones a section takes its content's height
+   so short screens do not leave gaps. Inline the design tokens: for the design-system
    plugin, `language/tokens.css` sits at `../../language/tokens.css` from its
    skill's base directory. Done when the page has no external assets beyond
    allowed font and script hosts.
@@ -66,5 +68,5 @@ dashboard voice, and no extra charts.
 - The static final state is the default. Add motion only when JavaScript runs
   and the reader has not asked for reduced motion.
 - Loops run only while their figure is on screen.
-- A pinned graphic follows the text nearest its centre on every frame; it
-  never switches on a separate trigger line.
+- A pinned graphic follows the step whose text is nearest its reading line
+  on every frame, as the patterns define it, with no separate trigger line.

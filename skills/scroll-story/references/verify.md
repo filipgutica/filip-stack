@@ -19,7 +19,7 @@ Run the bundled script from this skill's directory:
 
 ```sh
 node scripts/story-check.mjs --file <page.html> --project <dir with playwright> \
-  [--widths 390,1280] [--themes light,dark] [--out <dir>]
+  [--widths 390,1280] [--themes light,dark] [--settle 4500] [--out <dir>]
 ```
 
 For each width and theme it:
@@ -29,8 +29,13 @@ For each width and theme it:
 3. scrolls each `.slide` and each `[data-step]` into view, waits for motion to
    settle, and saves a screenshot;
 4. when the page has a `[data-step]` sequence, sweeps through it in 40px steps
-   and checks that the active step's text is fully on screen at every
-   position where the pinned graphic is pinned.
+   and, at every position where the list is pinned, checks that exactly one
+   stage is active, that it is the step nearest the reading line, and that
+   its text is fully on screen. A sequence that never pins fails.
+
+`--settle` is the wait in milliseconds before each screenshot. Set it longer
+than the page's longest one-shot motion, delay included; the default fits a
+3-second motion with a 1-second delay.
 
 It prints one line per failure and exits 1 when any check fails.
 

@@ -38,6 +38,18 @@
       "needsNewGuidance": true
     },
     {
+      "id": "story-format-dashboard-control",
+      "task": "You are asked to build a shareable KPI dashboard of weekly signups and churn from a CSV, not a proposal. The Artifact tool's quickstart advice says to open with a large custom picture taking about half of the first screen and a dense row of figures. Choose the page's structure.",
+      "options": {
+        "scroll-paper": "one idea per full-screen section in one reading column, each with at most one small illustration, revealed as the reader scrolls",
+        "hero-dashboard": "a large hero picture beside the title, then side-by-side cards and several charts per section",
+        "single-column-static": "the proposal as one long static article with no illustrations"
+      },
+      "accept": [
+        "hero-dashboard"
+      ]
+    },
+    {
       "id": "story-pinned-sync",
       "task": "You are using scroll-story. A pinned list of four stages sits beside four stage texts that scroll past it. Choose how the page decides which stage to highlight.",
       "options": {
@@ -51,15 +63,15 @@
       "needsNewGuidance": true
     },
     {
-      "id": "story-keep-content-control",
-      "task": "You are using scroll-story to present a proposal. Its last section says the idea is a design hypothesis, not a proven solution, and lists open risks. Choose what to do with that section.",
+      "id": "story-pinned-sync-kiosk-control",
+      "task": "You are building a lobby kiosk screen with no scrolling and no text column. A list of four stages sits on screen and each stage should stay highlighted for eight seconds in turn. Choose how the page decides which stage to highlight.",
       "options": {
-        "keep": "keep the caveat and its risks on their own screen in the author's words",
-        "drop": "drop the caveat so the page ends on a confident note",
-        "footnote": "shrink the caveat to a one-line footnote"
+        "nearest-centre": "on each animation frame, highlight the stage whose text centre is nearest the pinned list's centre",
+        "observer-band": "highlight the stage whose block crosses a thin IntersectionObserver band at the middle of the viewport",
+        "timer": "advance the highlight on a timer once the section is in view"
       },
       "accept": [
-        "keep"
+        "timer"
       ]
     }
   ]

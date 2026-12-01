@@ -4,7 +4,7 @@
 // settles, and sweeps the [data-step] sequence to check that the active step's text is fully on
 // screen wherever the pinned [data-stage] list is pinned.
 // Usage: node story-check.mjs --file <page.html> [--project <dir>] [--widths 390,1280]
-//   [--themes light,dark] [--settle 1500] [--out <dir>]
+//   [--themes light,dark] [--settle 4500] [--out <dir>]
 // Playwright resolves from --project (default: the current directory). Prints one line per failure.
 // Exits 1 when a check fails and 2 when a check cannot run.
 
@@ -18,7 +18,7 @@ const VIEWPORT_HEIGHT = { phone: 844, laptop: 800 }
 const SWEEP_STEP = 40
 
 export const parseArgs = (argv) => {
-  const opts = { file: null, project: process.cwd(), widths: [390, 1280], themes: ['light', 'dark'], settle: 1500, out: null }
+  const opts = { file: null, project: process.cwd(), widths: [390, 1280], themes: ['light', 'dark'], settle: 4500, out: null }
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i]
     const value = () => {
@@ -41,10 +41,10 @@ export const parseArgs = (argv) => {
   return opts
 }
 
-// A sweep sample fails when the list is pinned but the active step's text is cut off or missing.
-// Text under a pinned bar that spans the text column counts as off screen.
+// A pinned sample fails unless exactly one stage is active, it is the step nearest the reading
+// line, and its text is fully visible. Text under a pinned strip counts as off screen.
 export const sweepFailures = (samples) =>
-  samples.filter((s) => s.pinned && (s.active < 0 || s.top < s.visibleTop || s.bottom > s.viewport))
+  samples.filter((s) => s.pinned && (s.activeCount !== 1 || s.active !== s.nearest || s.top < s.visibleTop || s.bottom > s.viewport))
 
 // Runs in the page at one scroll position.
 const sample = () => {
@@ -56,14 +56,21 @@ const sample = () => {
   const stickyTop = parseFloat(getComputedStyle(pin).top) || 0
   // A pinned strip marked data-leaving has faded out after the last step's text passed it.
   const pinned = Math.abs(pin.getBoundingClientRect().top - stickyTop) < 2 && !pin.hasAttribute('data-leaving')
+  const activeCount = stages.filter((s) => s.hasAttribute('data-active')).length
   const active = stages.findIndex((s) => s.hasAttribute('data-active'))
+  // The reading line from patterns.md: the list's centre beside the text, or mid-way down the
+  // space below the list when it pins as a strip above the text.
+  const p = pin.getBoundingClientRect(), t = steps[0].getBoundingClientRect()
+  const strip = p.left < t.right && p.right > t.left
+  const line = strip ? p.bottom + (innerHeight - p.bottom) / 2 : p.top + p.height / 2
+  const centre = (s) => (s.firstElementChild.getBoundingClientRect().top + s.lastElementChild.getBoundingClientRect().bottom) / 2
+  let nearest = 0
+  steps.forEach((s, i) => { if (Math.abs(centre(s) - line) < Math.abs(centre(steps[nearest]) - line)) nearest = i })
   const step = steps[active]
   const top = step ? step.firstElementChild.getBoundingClientRect().top : 0
   const bottom = step ? step.lastElementChild.getBoundingClientRect().bottom : 0
-  const p = pin.getBoundingClientRect(), t = step?.getBoundingClientRect()
-  const covers = t && p.left < t.right && p.right > t.left
-  const visibleTop = covers ? Math.max(0, Math.round(p.bottom)) : 0
-  return { y: Math.round(scrollY), pinned, active, top: Math.round(top), bottom: Math.round(bottom), visibleTop, viewport: innerHeight }
+  const visibleTop = strip ? Math.max(0, Math.round(p.bottom)) : 0
+  return { y: Math.round(scrollY), pinned, activeCount, active, nearest, top: Math.round(top), bottom: Math.round(bottom), visibleTop, viewport: innerHeight }
 }
 
 const load = (project) => {
@@ -113,8 +120,8 @@ const run = async (opts) => {
             const s = await page.evaluate(sample)
             if (s) samples.push(s)
           }
-          if (!samples.length) failures.push(`${tag}: [data-step] found but no sticky [data-stage] list`)
-          for (const s of sweepFailures(samples)) failures.push(`${tag}: at scroll ${s.y}, active step ${s.active} text spans ${s.top}..${s.bottom}, visible area ${s.visibleTop}..${s.viewport}`)
+          if (!samples.some((s) => s.pinned)) failures.push(`${tag}: [data-step] found but the [data-stage] list never pins`)
+          for (const s of sweepFailures(samples)) failures.push(`${tag}: at scroll ${s.y}, ${s.activeCount} active, active ${s.active}, nearest ${s.nearest}, text spans ${s.top}..${s.bottom}, visible area ${s.visibleTop}..${s.viewport}`)
           console.log(`${tag}: pinned sweep checked ${samples.filter((s) => s.pinned).length} positions`)
         }
         await context.close()
