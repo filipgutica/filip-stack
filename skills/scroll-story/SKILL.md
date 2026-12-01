@@ -59,8 +59,9 @@ dashboard voice, and no extra charts.
 4. **Verify.** Read [verification](references/verify.md) and run its checks at
    phone and laptop widths in light and dark themes. Done when there is no
    horizontal overflow, no script error, every animated figure reaches its
-   final state, and the pinned-sync sweep reports no bad positions while the
-   graphic is pinned. Fix and rerun until it does.
+   final state, the pinned-sync sweep reports no bad positions while the
+   graphic is pinned, and no screen is mostly empty at laptop width. Fix and
+   rerun until it does.
 5. **Publish and report.** Publish to the destination the user named. Report
    the link, what each screen's figure shows, what you checked and at which
    sizes, and what you could not check, such as smoothness on a real phone.

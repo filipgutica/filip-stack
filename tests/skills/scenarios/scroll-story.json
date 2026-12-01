@@ -90,8 +90,7 @@
       },
       "accept": [
         "add-figure"
-      ],
-      "needsNewGuidance": true
+      ]
     },
     {
       "id": "story-empty-screen-full-control",
@@ -103,6 +102,31 @@
       },
       "accept": [
         "keep-plain"
+      ]
+    },
+    {
+      "id": "story-done-empty-screens",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine text-only sections fill less than half of their full-screen slides. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the story check passes with no failures",
+        "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
+        "phone-recheck": "rerun the story check at phone width only, then publish"
+      },
+      "accept": [
+        "fill-then-publish"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-done-full-screens-control",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, every section fills most of its slide with text or a figure. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the story check passes with no failures",
+        "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
+        "phone-recheck": "rerun the story check at phone width only, then publish"
+      },
+      "accept": [
+        "publish"
       ]
     }
   ]
