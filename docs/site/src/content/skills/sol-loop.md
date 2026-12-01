@@ -44,16 +44,18 @@ finding:
 3. **Repeat up to the cap.** Default is three rounds, extending to five for
    security, permissions, auth, data loss, or state/concurrency while a blocker
    or should stays open, or when you ask. A nit-only round ends the loop.
-   Running out of rounds is not approval.
+4. **Arbiter at the cap.** Running out of rounds is not approval. When the
+   last round still asks for changes, a read-only Fable arbiter reviews the
+   current head and gives the final verdict.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/sol-loop/SKILL.md)
 has the exact scope, round, and approval rules.
 
 ## What you get
 
-- Approval when Sol approves the current behavior diff with no open blocker,
-  should, or remaining concern from your agent, or both sides of any unresolved
-  dispute.
+- Approval when Sol, or the arbiter after the last round, approves the
+  current behavior diff with no open blocker, should, or remaining concern
+  from your agent, or both sides of any unresolved dispute.
 - Round count, model, diff size before and after, fixed and declined findings
   with reasons, and push status.
 - When authorized to update the PR, a collapsed Sol review table in its

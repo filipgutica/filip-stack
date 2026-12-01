@@ -21,7 +21,7 @@ of scope creep and don't be scared to push back.
   the user asks.
 - Stop early if a round returns only nits. Declined nits and comment,
   doc, or format-only fixes need no new round.
-- One reviewer only. Sol must not start subagents or reviewers.
+- One reviewer per round. Sol must not start subagents or reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
 
 ## 1. Scope
@@ -103,9 +103,23 @@ Mark each old id `resolved` or `still open: <reason>`.
 ## 5. Stop and ship
 
 Agreed: APPROVE on the current behavior diff, no blocker or should open,
-no concern of your own. Stuck: an item stays disputed after two replies,
-or budget ends. Show both sides in 2-3 lines each. The user decides.
-Budget end is not approval.
+no concern of your own.
+
+Budget ends without approval: start one arbiter, the latest Fable at high
+effort unless the user named another, read-only, with no further delegation.
+Send it the round 1 brief, the ledger, the base diff, and the current head.
+Ask for APPROVE or CHANGES, with must-fix items only and `file:line`
+evidence, and whether approval follows once they are fixed. Budget end
+alone is not approval.
+
+- APPROVE: the loop is approved.
+- CHANGES: fix the must-fix items. If the arbiter said approval follows
+  once they are fixed, the loop is approved after the fix; otherwise it is
+  stuck.
+- No route runs Fable: the loop is stuck. Do not substitute a model.
+
+Stuck: an item stays disputed after two replies, or the arbiter does not
+approve. Show both sides in 2-3 lines each. The user decides.
 
 Do not push during the loop. Push after agreement only if the user asked
 to push, ship, or update the PR.
@@ -119,7 +133,7 @@ evidence, not part of the description Sol reviews:
 
 ```markdown
 <details>
-<summary>Sol review: <approved|stuck|in progress> in k rounds</summary>
+<summary>Sol review: <approved|approved by arbiter|stuck|in progress> in k rounds</summary>
 
 | Round | Verdict | Findings |
 | --- | --- | --- |
@@ -129,4 +143,5 @@ evidence, not part of the description Sol reviews:
 ```
 
 Add a round's short SHA when it reviewed a commit, and the model and effort
-when they are exposed.
+when they are exposed. When an arbiter ran, add an `Arbiter` row with its
+verdict.
