@@ -45,10 +45,11 @@ Open every slide's screenshot at laptop width, and the screenshots for the
 cover, each figure, and the pinned section at phone width. Check that:
 
 - each figure shows its final state and its labels do not overlap;
-- at laptop width, no screen is mostly empty: judge how much of each screen
-  its text and figure fill together. A body section that fills less than
-  about half of it needs a figure that helps explain its idea, or takes its
-  content's height;
+- at laptop width, no body section is mostly empty: judge the space inside
+  each body section, with or without a figure, not the blank screen around a
+  short section that takes its content's height. A body section whose text
+  and figure fill less than about half of it needs a figure that helps
+  explain its idea, or takes its content's height;
 - text stays readable on its background in both themes;
 - the phone layout stacks into one column with the figure above or inside the
   text, not beside it.

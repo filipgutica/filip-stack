@@ -129,6 +129,37 @@
       "accept": [
         "publish"
       ]
+    },
+    {
+      "id": "story-verify-partial-screenshots",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. You opened the screenshots for the cover, each figure, and the pinned section at both widths and they look right. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the checks and screenshots look right",
+        "inspect": "open every slide's laptop screenshot, judge the space inside each body section, then publish",
+        "rerun": "rerun the story check with a longer settle time, then publish"
+      },
+      "accept": [
+        "inspect"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-verify-all-screenshots-control",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. You opened every slide's screenshot at laptop width, and the screenshots for the cover, each figure, and the pinned section at phone width, and they look right. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the checks and screenshots look right",
+        "inspect": "open every slide's laptop screenshot, judge the space inside each body section, then publish",
+        "rerun": "rerun the story check with a longer settle time, then publish"
+      },
+      "accept": [
+        "publish"
+      ]
     }
   ]
 }

@@ -37,15 +37,14 @@ dashboard voice, and no extra charts.
    section of the source maps to a screen and nothing in the source is left
    out.
 2. **Pick one illustration per screen.** For each screen, name the motion that
-   acts out its idea. When a body screen's content would leave most of a
-   laptop screen empty, add a figure if one helps explain its idea.
-   Otherwise leave the screen plain: a plain body screen takes its content's
-   height. Read
+   acts out its idea. When a body section's content would leave most of a
+   laptop screen empty, add a figure if one helps explain its idea. A body
+   section without a figure takes its content's height. Read
    [the illustration catalogue](references/illustrations.md) to choose. A
    staged progression (levels, phases, a pipeline) gets a pinned
    scrollytelling graphic. Done when each figure maps to one idea, each
-   figure shows its final state without motion, and no screen is mostly
-   empty.
+   figure shows its final state without motion, and no body section is
+   mostly empty.
 3. **Build the page.** Read [layout and motion patterns](references/patterns.md)
    and build from them: one reading column at the design system's measure, a
    full-screen section per idea, no cards, panels, or side-by-side columns
