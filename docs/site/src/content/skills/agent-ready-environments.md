@@ -33,6 +33,12 @@ tracked over at least 20 runs or 30 days) on verified evidence only. The
 lesson's [score ladder](../../agent-ready-environments/#scoring) defines each
 level, and inapplicable pillars are `N/A`.
 
+Six principles explain what the pillars are for: discoverability,
+accessibility (tools and capabilities readily available), verifiability,
+consistency, continuous improvement, and simplicity. They add no score.
+Simplicity is a test for every proposed fix: it must remove more than it adds
+to maintain.
+
 A read-only audit uses CI results and source inspection and lists skipped local
 runs. It separates **advisory** guidance (rules a model may skip) from
 **enforced** checks (hooks, deny rules, and required CI).
@@ -47,6 +53,9 @@ has the criteria, audit modes, and evidence rules.
 - How far an agent can carry a change today and where it first stops. A
   verified gap gets the fix that unlocks the next stage; a sign-off the team
   chose is reported as policy.
+- Whether pull requests carry proof a person can check without reading the
+  diff: the end result, a reproducible run, and the key metrics the change
+  moves.
 - Fixes ordered by blast radius (secrets and irreversible actions), durability,
   then cost.
 - Unverified checks, what they need, and where the skill was hard to apply.

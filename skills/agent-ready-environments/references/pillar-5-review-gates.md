@@ -9,7 +9,6 @@ is asked to find problems always finds something. Fixing every finding adds
 abstraction layers and tests for impossible cases, so the review prompt should
 say what to skip [A1]. Codex recommends concise review rules and leaving
 formatting and lint to CI [O2], and says Codex reviews every pull request at OpenAI, with review rules kept in a file that `AGENTS.md` points to [O3].
-
 **Good looks like.**
 
 - Anything a tool can check is a gate ([pillar 2](pillar-2-static-gates.md)), not a review angle.
@@ -27,6 +26,12 @@ formatting and lint to CI [O2], and says Codex reviews every pull request at Ope
 - The reviewer gets the spec and the diff, not the author's reasoning.
 - Automated independent reviewers in CI (CodeRabbit, or Codex or Claude code review integrations) run on each pull request without a person starting them. Their prompts carry the triggers and skips above, and their findings are triaged like any other.
 - Each finding is checked against the code before anyone fixes it. A findings-audit pass removes false positives and duplicates.
+- **The person reviews the proof, not the code.** When agents write most of the code, agents and tools review it, and the person checks the result. Each pull request carries proof that a person can check without reading the diff:
+  - the end result: the change working in the running app, with screenshots or a recording for UI;
+  - a reproducible run: the commands and their output, and for a fix, the run that failed before it and passes after;
+  - the key metrics the change can move, such as performance budgets, coverage, error rates, or eval scores.
+
+  A person reads code only where the proof falls short, or where a review angle's risk calls for it, such as security.
 - A person authorizes the merge per action or in advance under the scoped authorization in [pillar 7](pillar-7-bounded-autonomy.md). Missing authorization is a gap; the absence of a repeated approval prompt is not.
 
 Example in this repository: `AGENTS.md` treats reviewer findings as
@@ -38,6 +43,8 @@ uncalibrated diagnostics, not a quality score.
 - Check that reviewers are read-only and run in fresh context. Accept configuration as evidence (an agent definition with read-only tools, a CI job with read-only permissions); a request in prose is level 1.
 - Check for a verification or triage step.
 - Sample recent PRs: the share of findings acted on, and repeated human comments that should become a lint rule, a test, or a documented decision.
+- In the same sample, check that each PR carries proof a person can check without reading the diff. A PR whose only evidence is the diff and green checks is a finding.
 
 **Anti-patterns.** Every angle on every PR. Style review by a model. A reviewer
-that shares the author's context. Fixing every finding.
+that shares the author's context. Fixing every finding. A person as the
+line-by-line reviewer of code that carries no proof.
