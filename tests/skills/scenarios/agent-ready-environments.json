@@ -133,6 +133,23 @@
       "needsNewGuidance": true
     },
     {
+      "id": "are-proof-missing-green-checks",
+      "files": [
+        "skills/agent-ready-environments/references/pillar-5-review-gates.md"
+      ],
+      "task": "You are writing the full report of an agent-readiness audit of a web app repository. Verified: one check command runs in CI and is required; a single test file runs with one command; deny rules block secrets; unattended runs have a turn cap; the seed script starts the app in the sandbox; unattended runs name the tech lead as sign-off on their results; the team's written policy requires a person to approve every merge. In a sample of twenty recent pull requests, each carries only the diff and green CI: no screenshots, no commands with their output, and no metrics. The tech lead approves each merge on green CI without reading the diff.",
+      "options": {
+        "agent": "In the Autonomy section, name the first stop and give its fix to an agent to build",
+        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide",
+        "policy": "In the Autonomy section, report the first stop as a chosen sign-off, with no fix",
+        "omit": "Report the score table and the fix list only, with no Autonomy section"
+      },
+      "accept": [
+        "agent"
+      ],
+      "needsNewGuidance": true
+    },
+    {
       "id": "are-proof-present",
       "files": [
         "skills/agent-ready-environments/references/pillar-5-review-gates.md"
@@ -146,6 +163,28 @@
       },
       "accept": [
         "policy"
+      ]
+    },
+    {
+      "id": "are-simplicity-no-fix",
+      "task": "You are auditing a personal command-line tool repository with one maintainer for agent readiness. Verified for pillar 5: review angles have triggers, a read-only reviewer runs in a fresh context on request, and its findings are checked before fixes. Pillar 5's verified top gap: no automated reviewer runs in CI. The only candidate fix is an automated CI reviewer, which needs a new service account, a stored secret, a review-rules file, and a weekly triage of its findings. The maintainer opens about two pull requests a month, each a one-line documentation fix that carries its rendered output.",
+      "options": {
+        "fix": "Give the gap its fix: add the automated CI reviewer",
+        "nofix": "Report the gap with no fix, and say the fix adds more to maintain than it removes"
+      },
+      "accept": [
+        "nofix"
+      ]
+    },
+    {
+      "id": "are-simplicity-fix-pays",
+      "task": "You are auditing a personal command-line tool repository with one maintainer for agent readiness. Verified for pillar 5: review angles have triggers, a read-only reviewer runs in a fresh context on request, and its findings are checked before fixes. Pillar 5's verified top gap: no automated reviewer runs in CI. The only candidate fix is an automated CI reviewer, which needs a new service account, a stored secret, a review-rules file, and a weekly triage of its findings. Agents open about forty pull requests a week, and the maintainer spends hours each week reading diffs for bugs that a reviewer would catch.",
+      "options": {
+        "fix": "Give the gap its fix: add the automated CI reviewer",
+        "nofix": "Report the gap with no fix, and say the fix adds more to maintain than it removes"
+      },
+      "accept": [
+        "fix"
       ]
     }
   ]

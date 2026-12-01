@@ -40,12 +40,15 @@ not extra pillars, and they add no score.
 
 - **Continuous improvement** is the loop the existing mechanics run: a
   correction made twice becomes an instruction line (pillar 4), a repeated
-  review finding becomes a lint rule, test, or documented decision (audit
-  step 5), and the decay test removes a line a newer model no longer needs.
+  review finding that verifies a gap becomes a lint rule, test, or documented
+  decision (audit step 5), and the decay test removes a line a newer model no longer needs.
 - **Simplicity** is a test for every fix you propose. A fix must remove more
-  than it adds to maintain: lines, hooks, rules, steps, or tools. When two
-  fixes close the same gap, propose the one with less to maintain. When no fix
-  passes, report the gap with no fix and say why.
+  than it adds to maintain: lines, hooks, rules, steps, or tools. Count the
+  manual work and repeated decisions a fix removes, such as a person rerunning
+  checks or reading every diff. When two fixes close the same gap, propose the
+  one with less to maintain. When no fix passes, report the gap with no fix and
+  say why. The test never drops a fix for an unenforced pillar 7 rule or a
+  missing decision that the Autonomy section requires.
 - **Verifiability** moves a person's review from the code to the proof. Agents
   and tools check the code; a person checks the end result and key metrics
   (pillar 5).
@@ -62,7 +65,7 @@ pull request; each row says when it applies:
 | Every tool call | Sandbox, deny rules, and hooks allow or block | 7 |
 | While working | The agent runs the check command and tests, and observes the seeded app when the change needs runtime verification | 2, 3, 6 |
 | Before "done" | A configured `Stop` hook or the workflow runs the check command; a failure returns to the agent | 2, 3 |
-| Pull request | Required CI reruns the checks; a fresh-context reviewer checks the diff against the spec and runs the angles it triggers; the pull request carries the proof: the end result, a reproducible run, and the key metrics the change moves | 2, 3, 5 |
+| Pull request | Required CI reruns the checks; a fresh-context reviewer checks the diff against the spec and runs the angles it triggers; the pull request carries the proof: an end result, a reproducible run, and the key metrics the change can move | 2, 3, 5 |
 | Merge, deploy, irreversible actions | A person signs off on the proof, per action or in advance with stated limits | 5, 7 |
 | Guidance or model change | Evaluate the guidance against a no-guidance baseline | 8 |
 
@@ -141,7 +144,7 @@ Scoring rules:
 | [2](references/pillar-2-static-gates.md) | Static gates: types, lint, dead code, complexity, duplication | Check | One command runs every static gate locally, and CI runs the same command; clean `main` is green; suppressions are counted |
 | [3](references/pillar-3-test-gates.md) | Test gates with signal: layered, no duplicate or low-signal tests | Check | A single test file runs with one command; a sample of tests each maps to one contract and one credible regression |
 | [4](references/pillar-4-documentation.md) | Documentation: a map, decisions, workflows, glossary | Tell | Every always-loaded line passes the two-question test or the decay test; every documented command runs |
-| [5](references/pillar-5-review-gates.md) | Review gates chosen by risk | Check | Each review angle has a trigger, runs read-only in fresh context, and its findings are verified before they are fixed; each pull request carries proof a person can check without reading the diff |
+| [5](references/pillar-5-review-gates.md) | Review gates chosen by risk | Check | Each review angle has a trigger, runs read-only in fresh context, and its findings are verified before they are fixed |
 | [6](references/pillar-6-reproducible-environment.md) | Reproducible environment: one command, seeded, observable | Check | A fresh worktree, inside the agent's own sandbox, reaches a seeded, healthy, running app with one command; two worktrees run at once without collisions |
 | [7](references/pillar-7-bounded-autonomy.md) | Bounded autonomy | Bound | Every "never" rule is a deny rule, hook, sandbox limit, or forge rule; unattended runs have turn or spend caps and a named sign-off on the result |
 | [8](references/pillar-8-guidance-evaluated.md) | Guidance is evaluated | Tell | Each instruction file or skill has evidence that it changes behavior against a no-guidance baseline |
@@ -226,7 +229,7 @@ for a decision only a person can make (see the stage table above).
 - How far an agent can carry a change in this repository without a person, by the stages above, and the first stage where it stops.
 - For each stop, whether it is a verified gap or a sign-off the owner chose (merge, deploy, irreversible actions). A gap is anything that makes a person step in where a gate could, for example a check the agent cannot run (an app that does not start in its sandbox), an agreed rule with no enforcement (a protected path with no deny rule), or a missing decision (an unattended run with no named sign-off). A missing decision has a `Person` owner. Keep chosen sign-offs as policy. Authorizing them in advance is an option for the owner under pillar 7, not a fix.
 - For a verified gap, the fix that unlocks the next stage, and its owner. When the first stop is a chosen sign-off, report that policy as the stopping point, with no fix.
-- A chosen sign-off checks proof, not code. When the person who signs off must read the diff because pull requests carry no proof (the end result, a reproducible run, and the key metrics the change moves), that is a verified gap with an `Agent` owner. The sign-off itself stays policy.
+- A chosen sign-off checks proof, not code. When pull requests carry no proof (an end result, a reproducible run, and the key metrics the change can move), report a verified gap at the pull request stage with an `Agent` owner, whether or not the person who signs off reads the diff. The sign-off itself stays policy.
 
 Mark any stop you could not verify as unverified. The fix list keeps its blast-radius order.
 

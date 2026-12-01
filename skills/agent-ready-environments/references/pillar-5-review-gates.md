@@ -27,9 +27,9 @@ formatting and lint to CI [O2], and says Codex reviews every pull request at Ope
 - Automated independent reviewers in CI (CodeRabbit, or Codex or Claude code review integrations) run on each pull request without a person starting them. Their prompts carry the triggers and skips above, and their findings are triaged like any other.
 - Each finding is checked against the code before anyone fixes it. A findings-audit pass removes false positives and duplicates.
 - **The person reviews the proof, not the code.** When agents write most of the code, agents and tools review it, and the person checks the result. Each pull request carries proof that a person can check without reading the diff:
-  - the end result: the change working in the running app, with screenshots or a recording for UI;
+  - an end result that fits the change: the change working in the running app, with screenshots or a recording for UI; command output for a CLI; the rendered page for documentation; eval results for guidance;
   - a reproducible run: the commands and their output, and for a fix, the run that failed before it and passes after;
-  - the key metrics the change can move, such as performance budgets, coverage, error rates, or eval scores.
+  - the key metrics, where the change can move them, such as performance budgets, coverage, error rates, or eval scores.
 
   A person reads code only where the proof falls short, or where a review angle's risk calls for it, such as security.
 - A person authorizes the merge per action or in advance under the scoped authorization in [pillar 7](pillar-7-bounded-autonomy.md). Missing authorization is a gap; the absence of a repeated approval prompt is not.

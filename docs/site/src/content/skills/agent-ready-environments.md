@@ -54,8 +54,8 @@ has the criteria, audit modes, and evidence rules.
   verified gap gets the fix that unlocks the next stage; a sign-off the team
   chose is reported as policy.
 - Whether pull requests carry proof a person can check without reading the
-  diff: the end result, a reproducible run, and the key metrics the change
-  moves.
+  diff: an end result, a reproducible run, and the key metrics the change can
+  move.
 - Fixes ordered by blast radius (secrets and irreversible actions), durability,
   then cost.
 - Unverified checks, what they need, and where the skill was hard to apply.
