@@ -2210,9 +2210,8 @@ const adminImport = async ({ args, env, out, ask }) => {
 const flat = (value) => String(value).replace(/\p{Cc}/gu, ' ')
 
 // The rollback list. Before the import every todo lived in GitHub, so the rid decides each line:
-// a resolved `todo:gh:<n>` is closed, and an open todo with any other rid is created. Every line is
-// safe to run twice and from every machine: a close is, and a create first looks for an issue that
-// already carries its `devchat-rid:` line. It reads every page of the issues API, which also lists
+// a resolved `todo:gh:<n>` is closed, and an open todo with any other rid is created. A close is
+// safe to repeat, and a create first looks for an issue that already carries its `devchat-rid:` line. It reads every page of the issues API, which also lists
 // pull requests, harmlessly. That list can take a few seconds to show a new issue, so the replay
 // loop in admin.md skips a create it already ran, and a rerun waits a minute. The create runs only
 // when every page was read, so a failed page creates nothing.
