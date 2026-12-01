@@ -57,7 +57,13 @@ export const useScrollStory = (
       );
       story.querySelectorAll("[data-loop]").forEach((figure) => liveObserver.observe(figure));
       cleanups.push(() => revealObserver.disconnect(), () => liveObserver.disconnect());
-      const pausePrint = () => story.classList.remove("motion");
+      // A reveal still fading in when printing starts would print part-faded,
+      // so finish whatever motion is running. Endless loops cannot finish.
+      const pausePrint = () => {
+        story.classList.remove("motion");
+        for (const animation of story.getAnimations({ subtree: true }))
+          if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+      };
       const resumePrint = () => story.classList.add("motion");
       addEventListener("beforeprint", pausePrint);
       addEventListener("afterprint", resumePrint);
