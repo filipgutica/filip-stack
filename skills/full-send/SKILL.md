@@ -158,8 +158,8 @@ When you cannot prove a change, you do not have full confidence. Ask the user.
 All of these must be true on the latest commit:
 
 - Your proof covers every change in the diff.
-- `sol-loop` approved the current behavior diff, through Sol or its arbiter,
-  and no blocker or should is open
+- Sol, or the sol-loop's arbiter after its last round, approved the current
+  behavior diff, and no blocker or should is open
   for the code or the description. A fix to a description blocker gets one
   more Sol round; other description fixes need none. With a council gate,
   the gate passed on the latest commit instead.
