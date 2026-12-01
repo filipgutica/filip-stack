@@ -47,8 +47,9 @@ not extra pillars, and they add no score.
   manual work and repeated decisions a fix removes, such as a person rerunning
   checks or reading every diff. When two fixes close the same gap, propose the
   one with less to maintain. When no fix passes, report the gap with no fix and
-  say why. The test never drops a fix for an unenforced pillar 7 rule or a
-  missing decision that the Autonomy section requires.
+  say why. The test never drops a fix for an unenforced pillar 7 rule or for a
+  gap the Autonomy section reports; there it picks the fix with the least to
+  maintain.
 - **Verifiability** moves a person's review from the code to the proof. Agents
   and tools check the code; a person checks the end result and key metrics
   (pillar 5).

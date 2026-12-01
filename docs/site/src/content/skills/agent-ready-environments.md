@@ -37,7 +37,7 @@ Six principles explain what the pillars are for: discoverability,
 accessibility (tools and capabilities readily available), verifiability,
 consistency, continuous improvement, and simplicity. They add no score.
 Simplicity is a test for every proposed fix: it must remove more than it adds
-to maintain.
+to maintain. It never drops the fix for a safety rule or an Autonomy gap.
 
 A read-only audit uses CI results and source inspection and lists skipped local
 runs. It separates **advisory** guidance (rules a model may skip) from

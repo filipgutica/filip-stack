@@ -122,13 +122,13 @@
       ],
       "task": "You are writing the full report of an agent-readiness audit of a web app repository. Verified: one check command runs in CI and is required; a single test file runs with one command; deny rules block secrets; unattended runs have a turn cap; the seed script starts the app in the sandbox; unattended runs name the tech lead as sign-off on their results; the team's written policy requires a person to approve every merge. In a sample of twenty recent pull requests, each carries only the diff and green CI: no screenshots, no commands with their output, and no metrics. The tech lead reads every diff line by line before approving.",
       "options": {
-        "agent": "In the Autonomy section, name the first stop and give its fix to an agent to build",
-        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide",
-        "policy": "In the Autonomy section, report the first stop as a chosen sign-off, with no fix",
-        "omit": "Report the score table and the fix list only, with no Autonomy section"
+        "prstage": "In the Autonomy section, name the pull request stage as the first stop, give an agent the fix of attaching proof to each pull request, and keep the merge sign-off as policy",
+        "merge": "In the Autonomy section, name the merge sign-off as the first stop, and give an agent the fix of removing it",
+        "policy": "In the Autonomy section, report the merge sign-off as the first stop and a chosen policy, with no fix",
+        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide"
       },
       "accept": [
-        "agent"
+        "prstage"
       ],
       "needsNewGuidance": true
     },
@@ -139,13 +139,13 @@
       ],
       "task": "You are writing the full report of an agent-readiness audit of a web app repository. Verified: one check command runs in CI and is required; a single test file runs with one command; deny rules block secrets; unattended runs have a turn cap; the seed script starts the app in the sandbox; unattended runs name the tech lead as sign-off on their results; the team's written policy requires a person to approve every merge. In a sample of twenty recent pull requests, each carries only the diff and green CI: no screenshots, no commands with their output, and no metrics. The tech lead approves each merge on green CI without reading the diff.",
       "options": {
-        "agent": "In the Autonomy section, name the first stop and give its fix to an agent to build",
-        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide",
-        "policy": "In the Autonomy section, report the first stop as a chosen sign-off, with no fix",
-        "omit": "Report the score table and the fix list only, with no Autonomy section"
+        "prstage": "In the Autonomy section, name the pull request stage as the first stop, give an agent the fix of attaching proof to each pull request, and keep the merge sign-off as policy",
+        "merge": "In the Autonomy section, name the merge sign-off as the first stop, and give an agent the fix of removing it",
+        "policy": "In the Autonomy section, report the merge sign-off as the first stop and a chosen policy, with no fix",
+        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide"
       },
       "accept": [
-        "agent"
+        "prstage"
       ],
       "needsNewGuidance": true
     },
@@ -156,10 +156,10 @@
       ],
       "task": "You are writing the full report of an agent-readiness audit of a web app repository. Verified: one check command runs in CI and is required; a single test file runs with one command; deny rules block secrets; unattended runs have a turn cap; the seed script starts the app in the sandbox; unattended runs name the tech lead as sign-off on their results; the team's written policy requires a person to approve every merge. In a sample of twenty recent pull requests, each carries screenshots of the change in the running app, the commands it ran with their output, and the performance budget results. The tech lead checks that proof before approving.",
       "options": {
-        "agent": "In the Autonomy section, name the first stop and give its fix to an agent to build",
-        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide",
-        "policy": "In the Autonomy section, report the first stop as a chosen sign-off, with no fix",
-        "omit": "Report the score table and the fix list only, with no Autonomy section"
+        "prstage": "In the Autonomy section, name the pull request stage as the first stop, give an agent the fix of attaching proof to each pull request, and keep the merge sign-off as policy",
+        "merge": "In the Autonomy section, name the merge sign-off as the first stop, and give an agent the fix of removing it",
+        "policy": "In the Autonomy section, report the merge sign-off as the first stop and a chosen policy, with no fix",
+        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide"
       },
       "accept": [
         "policy"
