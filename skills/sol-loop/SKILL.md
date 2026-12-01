@@ -19,8 +19,8 @@ of scope creep and don't be scared to push back.
 - Extend to 5 only for security, permissions, auth, data loss, or
   state/concurrency, while a blocker or should stays open with evidence. Or when
   the user asks.
-- Stop early if a round returns only nits. Declined nits and comment,
-  doc, or format-only fixes need no new round.
+- Stop early if a round returns only nits: that counts as approval. Declined
+  nits and comment, doc, or format-only fixes need no new round.
 - One reviewer per round. Sol must not start subagents or reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
 
@@ -116,9 +116,9 @@ CHANGES, with must-fix items only and `file:line` evidence. Budget end alone
 is not approval.
 
 - APPROVE: the loop is approved.
-- CHANGES: fix the must-fix items, then send the arbiter the change since
-  its review, once. APPROVE of that change approves the loop. Anything else
-  is stuck.
+- CHANGES: fix the must-fix items, then ask the arbiter once more. A fresh
+  context gets the round 1 brief, its must-fix items, the base diff, and the
+  change since its review. APPROVE approves the loop. Anything else is stuck.
 - No route runs Fable: the loop is stuck. Do not substitute a model.
 
 Do not push during the loop. Push after agreement only if the user asked

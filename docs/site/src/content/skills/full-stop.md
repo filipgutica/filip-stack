@@ -45,7 +45,8 @@ Full stop follows [full-send](../full-send/)'s rules, with three overrides:
    review-only mode, it reports those settings unchanged. Whenever it cannot
    stop the PR from merging without you, it asks before continuing.
 3. **Check readiness at handoff.** Before stopping, it checks full send's gate
-   on the final diff and confirms the live PR is open, not a draft, and not
+   on the final diff, where approval from Sol or the sol-loop's arbiter
+   counts, and confirms the live PR is open, not a draft, and not
    set to merge automatically (including via auto-merge or a merge queue).
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/full-stop/SKILL.md)

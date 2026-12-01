@@ -46,8 +46,9 @@ finding:
    or should stays open, or when you ask. A nit-only round ends the loop.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the
    rounds run out without approval of the current diff, a read-only Fable
-   arbiter reviews the current head and gives the final verdict. Without a
-   Fable route, or without its approval, you decide.
+   arbiter reviews the current head and gives the final verdict. A dispute
+   still open after two replies comes to you instead, and so does the loop
+   when no Fable route exists or the arbiter does not approve.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/sol-loop/SKILL.md)
 has the exact scope, round, and approval rules.
