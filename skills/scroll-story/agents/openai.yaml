@@ -1,0 +1,4 @@
+interface:
+  display_name: "Scroll Story"
+  short_description: "Present a proposal, explainer, or guide as an illustrated scroll-driven page"
+  default_prompt: "Use $scroll-story to present this proposal as an interactive page."

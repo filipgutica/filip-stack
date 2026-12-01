@@ -1,0 +1,61 @@
+# Verification
+
+Screenshots taken at load show hidden, unrevealed sections, so check the page
+the way a reader moves through it: section by section, after motion settles.
+
+## Tools
+
+The checks need Playwright and an installed Chromium. Find a project with
+`playwright` or `playwright-core` installed, or install it in a scratch
+directory with `npm i playwright-core` and `npx playwright install chromium`.
+Pass that directory as `--project`.
+
+Serve the page over `file://` or a local server. Fetches to font hosts may
+fail in a sandbox; that error is about the network, not the page.
+
+## Story check
+
+Run the bundled script from this skill's directory:
+
+```sh
+node scripts/story-check.mjs --file <page.html> --project <dir with playwright> \
+  [--widths 390,1280] [--themes light,dark] [--settle 4500] [--out <dir>]
+```
+
+For each width and theme it:
+
+1. loads the page and records script errors;
+2. checks that the page is no wider than the viewport;
+3. scrolls each `.slide` and each `[data-step]` into view, waits for motion to
+   settle, and saves a screenshot;
+4. when the page has a `[data-step]` sequence, sweeps through it in 40px steps
+   and, at every position where the list is pinned, checks that exactly one
+   stage is active, that it is the step nearest the reading line, and that
+   its text is fully on screen. A sequence that never pins fails.
+
+`--settle` is the wait in milliseconds before each screenshot. Set it longer
+than the page's longest one-shot motion, delay included; the default fits a
+3-second motion with a 1-second delay.
+
+It prints one line per failure and exits 1 when any check fails.
+
+## Read the screenshots
+
+Open the screenshots for the cover, each figure, and the pinned section at
+both widths. Check that:
+
+- each figure shows its final state and its labels do not overlap;
+- text stays readable on its background in both themes;
+- the phone layout stacks into one column with the figure above or inside the
+  text, not beside it.
+
+## Account for interface checks
+
+When the design system requires counts or accessibility checks, run
+`interface-design`'s `ui-check.mjs` as that skill describes, and report its
+results beside the story check.
+
+## Report
+
+State the commands, the widths and themes, and the result of each check.
+Name what remains unchecked, such as smoothness on a real device.
