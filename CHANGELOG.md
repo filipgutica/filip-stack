@@ -1,3 +1,10 @@
+## [6.38.2](https://github.com/filipgutica/filip-stack/compare/v6.38.1...v6.38.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **devchat:** run each rollback create once per replay ([#314](https://github.com/filipgutica/filip-stack/issues/314)) ([f27740b](https://github.com/filipgutica/filip-stack/commit/f27740baf60e8f84980fe823b995c75157b4fe76))
+
 ## [6.38.1](https://github.com/filipgutica/filip-stack/compare/v6.38.0...v6.38.1) (2026-12-01)
 
 
