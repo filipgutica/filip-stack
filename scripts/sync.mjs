@@ -23,9 +23,11 @@ const lock = join(stateRoot, 'sync.lock')
 let policy
 
 const readJson = (path, fallback) => existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : fallback
+// A cold `codex plugin list` takes about 80 seconds, so client commands get three minutes.
+const commandTimeout = 180000
 const run = (command, args, options = {}) => {
   const { includeOutputOnError = false, ...spawnOptions } = options
-  const result = spawnSync(command, args, { cwd: repository, encoding: 'utf8', timeout: 60000, maxBuffer: 16 * 1024 * 1024, ...spawnOptions })
+  const result = spawnSync(command, args, { cwd: repository, encoding: 'utf8', timeout: commandTimeout, maxBuffer: 16 * 1024 * 1024, ...spawnOptions })
   if (result.error || result.status !== 0) {
     const output = includeOutputOnError && result.stdout.trim() ? `\n${result.stdout.trim()}` : ''
     throw new Error(`${command} ${args.join(' ')}: ${result.error?.message || result.stderr.trim() || `exit ${result.status}`}${output}`)
