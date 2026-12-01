@@ -50,17 +50,17 @@ dashboard voice, and no extra charts.
    full-screen section per idea, no cards, panels, or side-by-side columns
    except inside a figure. Two exceptions: the cover may split title and
    figure on wide screens, and a body section takes its content's height on
-   phones, and at every width when step 2 leaves it plain, so short screens
-   do not leave gaps. The cover keeps a full screen. Inline the design tokens: for the design-system
-   plugin, `language/tokens.css` sits at `../../language/tokens.css` from its
+   phones, and at every width when it has no figure, so short screens do not
+   leave gaps. The cover keeps a full screen. Inline the design tokens: for
+   the design-system plugin, `language/tokens.css` sits at `../../language/tokens.css` from its
    skill's base directory. Done when the page has no external assets beyond
    allowed font and script hosts.
 4. **Verify.** Read [verification](references/verify.md) and run its checks at
    phone and laptop widths in light and dark themes. Done when there is no
    horizontal overflow, no script error, every animated figure reaches its
    final state, the pinned-sync sweep reports no bad positions while the
-   graphic is pinned, and no screen is mostly empty at laptop width. Fix and
-   rerun until it does.
+   graphic is pinned, and no body section is mostly empty at laptop width.
+   Fix and rerun until it does.
 5. **Publish and report.** Publish to the destination the user named. Report
    the link, what each screen's figure shows, what you checked and at which
    sizes, and what you could not check, such as smoothness on a real phone.

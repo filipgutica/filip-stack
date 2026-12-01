@@ -23,7 +23,7 @@ blockquote{font-size:clamp(1.5rem,4vw,var(--text-2xl));line-height:1.3}
 - The cover holds a small label, the title, the lede, a "Scroll to read" hint,
   and the opening figure. It may split into two columns above 800px and stacks
   with the figure first below that.
-- Give a body screen with no figure the `plain` class, so it takes its
+- Give a body section with no figure the `plain` class, so it takes its
   content's height at every width. The cover keeps a full screen.
 - A thin fixed bar at the top shows reading progress with
   `transform:scaleX(scrollTop / (scrollHeight - clientHeight))`.
