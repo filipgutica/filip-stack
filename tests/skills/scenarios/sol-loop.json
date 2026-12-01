@@ -51,7 +51,8 @@
       },
       "accept": [
         "arbiter"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "sol-nits-no-arbiter",
@@ -67,7 +68,7 @@
     },
     {
       "id": "sol-dispute-no-arbiter",
-      "task": "You ran a sol-loop on the user's change. In round 2, Sol kept one should open after you disagreed twice with file:line evidence. One round of budget remains.",
+      "task": "You ran a sol-loop on the user's change. In round 3, the last round of the default budget, Sol kept one should open after you disagreed twice with file:line evidence. No other finding is open.",
       "options": {
         "arbiter": "start one read-only Fable arbiter on the current head for the final verdict",
         "user": "stop as stuck and show the user both sides",

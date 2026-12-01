@@ -45,8 +45,9 @@ finding:
    security, permissions, auth, data loss, or state/concurrency while a blocker
    or should stays open, or when you ask. A nit-only round ends the loop.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the
-   last round still asks for changes, a read-only Fable arbiter reviews the
-   current head and gives the final verdict.
+   rounds run out without approval of the current diff, a read-only Fable
+   arbiter reviews the current head and gives the final verdict. Without a
+   Fable route, or without its approval, you decide.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/sol-loop/SKILL.md)
 has the exact scope, round, and approval rules.

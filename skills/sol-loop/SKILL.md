@@ -105,21 +105,21 @@ Mark each old id `resolved` or `still open: <reason>`.
 Agreed: APPROVE on the current behavior diff, no blocker or should open,
 no concern of your own.
 
-Budget ends without approval: start one arbiter, the latest Fable at high
-effort unless the user named another, read-only, with no further delegation.
-Send it the round 1 brief, the ledger, the base diff, and the current head.
-Ask for APPROVE or CHANGES, with must-fix items only and `file:line`
-evidence, and whether approval follows once they are fixed. Budget end
-alone is not approval.
+Stuck: an item stays disputed after two replies, even in the last round.
+Show both sides in 2-3 lines each. The user decides.
+
+Budget ends with no approval of the current behavior diff and no stuck
+dispute: start one arbiter, the latest Fable at high effort unless the user
+named another, read-only, with no further delegation. Send it the round 1
+brief, the ledger, the base diff, and the current head. Ask for APPROVE or
+CHANGES, with must-fix items only and `file:line` evidence. Budget end alone
+is not approval.
 
 - APPROVE: the loop is approved.
-- CHANGES: fix the must-fix items. If the arbiter said approval follows
-  once they are fixed, the loop is approved after the fix; otherwise it is
-  stuck.
+- CHANGES: fix the must-fix items, then send the arbiter the change since
+  its review, once. APPROVE of that change approves the loop. Anything else
+  is stuck.
 - No route runs Fable: the loop is stuck. Do not substitute a model.
-
-Stuck: an item stays disputed after two replies, or the arbiter does not
-approve. Show both sides in 2-3 lines each. The user decides.
 
 Do not push during the loop. Push after agreement only if the user asked
 to push, ship, or update the PR.

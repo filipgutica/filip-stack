@@ -159,9 +159,10 @@ All of these must be true on the latest commit:
 
 - Your proof covers every change in the diff.
 - Sol, or the sol-loop's arbiter after its last round, approved the current
-  behavior diff, and no blocker or should is open
-  for the code or the description. A fix to a description blocker gets one
-  more Sol round; other description fixes need none. With a council gate,
+  behavior diff, and no blocker or should is open for the code or the
+  description. A fix to a description blocker gets one more Sol round while
+  the budget lasts, or the arbiter's review after it; other description
+  fixes need none. With a council gate,
   the gate passed on the latest commit instead.
 - Required checks are green.
 - Review bots have finished, and each finding is fixed or dismissed with a
