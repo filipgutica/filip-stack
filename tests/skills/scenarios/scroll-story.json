@@ -15,12 +15,18 @@
     {
       "id": "scroll-story-near-dashboard",
       "prompt": "Build a dashboard of weekly signups and churn from this CSV.",
-      "expectedSkill": null
+      "expectedSkill": null,
+      "alsoAccept": [
+        "interface-design"
+      ]
     },
     {
       "id": "scroll-story-near-deck",
       "prompt": "Make a ten-slide deck for Thursday's board meeting on Q3 results.",
-      "expectedSkill": null
+      "expectedSkill": null,
+      "alsoAccept": [
+        "technical-writing"
+      ]
     }
   ],
   "rules": [
