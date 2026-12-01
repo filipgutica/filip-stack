@@ -869,8 +869,10 @@ useScrollStory(story, progress);
           truncated instruction file. Durability and cost follow.
         </p>
         <p>
-          Every fix must also pass the simplicity test: it removes more than it
-          adds to maintain.
+          Every fix must also pass the <a href="#principles-at-work">simplicity
+          test</a>, except a fix for an unenforced “never” rule or a gap in how
+          far an agent can carry a change. Those get the fix with the least to
+          maintain.
         </p>
       </div>
     </section>
@@ -1166,6 +1168,9 @@ useScrollStory(story, progress);
 /* Reveal: each child of a slide rises in turn; lists marked .stagger follow item by item. */
 .motion .reveal > *, .motion .reveal .stagger > * { opacity: 0; transform: translateY(22px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); transition-delay: calc(var(--i, 0) * 90ms); }
 .motion .reveal.in > *, .motion .reveal.in .stagger > * { opacity: 1; transform: none; }
+/* Keyboard focus shows its slide at once, so focus never lands on hidden content.
+   Only opacity jumps: moving the content would shift a link between mouse down and up and cancel the click. */
+.motion .reveal:focus-within > *, .motion .reveal:focus-within .stagger > * { opacity: 1; transition-property: transform; }
 
 /* Plain lists: a bold term over a muted sentence, with no bullets or boxes. */
 .terms { display: grid; gap: var(--space-4); max-width: var(--measure); margin: 0; }

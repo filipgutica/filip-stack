@@ -10,6 +10,7 @@ import { onBeforeUnmount, onMounted, type Ref } from "vue";
  * - A sticky `.pin` list marks the `[data-stage]` whose `[data-step]` text is
  *   nearest the reading line on every frame. That changes state, not position,
  *   so it runs under reduced motion too.
+ * - Printing removes `motion`, so a printed page shows every final state.
  */
 export const useScrollStory = (
   root: Ref<HTMLElement | undefined>,
@@ -56,6 +57,14 @@ export const useScrollStory = (
       );
       story.querySelectorAll("[data-loop]").forEach((figure) => liveObserver.observe(figure));
       cleanups.push(() => revealObserver.disconnect(), () => liveObserver.disconnect());
+      const pausePrint = () => story.classList.remove("motion");
+      const resumePrint = () => story.classList.add("motion");
+      addEventListener("beforeprint", pausePrint);
+      addEventListener("afterprint", resumePrint);
+      cleanups.push(
+        () => removeEventListener("beforeprint", pausePrint),
+        () => removeEventListener("afterprint", resumePrint),
+      );
     }
 
     const pin = story.querySelector<HTMLElement>(".pin");
@@ -75,7 +84,6 @@ export const useScrollStory = (
         const top = step.firstElementChild!.getBoundingClientRect().top;
         const bottom = step.lastElementChild!.getBoundingClientRect().bottom;
         const distance = Math.abs((top + bottom) / 2 - line);
-        step.style.opacity = Math.max(0.3, 1 - distance / (viewport * 0.6)).toFixed(3);
         if (distance < bestDistance) {
           bestDistance = distance;
           best = index;

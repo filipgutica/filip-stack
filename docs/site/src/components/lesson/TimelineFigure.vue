@@ -6,7 +6,8 @@ import PillarTags from "./PillarTags.vue";
 // maintenance runs on its own schedule, so both sit outside the numbered list.
 // The path is the page's pinned scrollytelling: the stage list stays in view
 // while each stage's text scrolls past, and useScrollStory marks the stage
-// being read. Without JavaScript every stage stays readable.
+// being read; every step stays at full contrast. Without JavaScript every
+// stage stays readable.
 const setup = {
   label: "Before any change",
   text: "You, or an agent you ask, set up what the path relies on: one command that installs and starts the app with sample data, the check command, tests, deny rules, and the instruction files.",
@@ -72,7 +73,9 @@ const schedule = {
 .pin { position: sticky; top: calc(50svh - 8rem); align-self: start; display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); transition: opacity var(--duration-fast); }
 .pin [data-stage] { position: relative; display: flex; gap: var(--space-2); align-items: baseline; overflow: hidden; padding: var(--space-2) var(--space-3); border-radius: var(--radius-inline); color: var(--color-muted); }
 .pin [data-stage] > * { position: relative; }
-.pin [data-stage]::before { content: ""; position: absolute; inset: 0; background: var(--color-accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.2s ease-out; }
+.pin [data-stage]::before { content: ""; position: absolute; inset: 0; background: var(--color-accent); transform: scaleX(0); transform-origin: 0 50%; }
+/* The fill slides only with motion on; otherwise the marked stage simply changes. */
+.motion .pin [data-stage]::before { transition: transform 0.2s ease-out; }
 .pin [data-stage][data-active] { color: var(--color-accent-text); }
 .pin [data-stage][data-active]::before { transform: scaleX(1); }
 .pin i { font-style: normal; font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
@@ -88,7 +91,8 @@ const schedule = {
 @container (max-width: 38rem) {
   .path__story { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .pin { top: 0; z-index: 5; display: flex; justify-content: space-between; padding-block: var(--space-2); background: var(--color-bg); }
-  .pin [data-stage] { justify-content: center; min-width: var(--control-touch); padding-inline: var(--space-2); }
+  .pin { gap: var(--space-1); }
+  .pin [data-stage] { flex: 1 1 0; justify-content: center; min-width: 0; padding-inline: 0; }
   .pin span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .timeline { padding-bottom: 0; }
   .timeline__stage:last-child { min-height: auto; padding-block: var(--space-12) var(--space-8); }

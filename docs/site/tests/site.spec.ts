@@ -93,6 +93,30 @@ test("the lesson's figures and links work after hydration", async ({
   await expectSkillLinks(page);
 });
 
+// Slides stay hidden until they scroll into view, so printing and keyboard
+// focus must show them without scrolling first.
+test("the lesson's unrevealed slides show for print and keyboard focus", async ({ page }) => {
+  await page.goto("/filip-stack/agent-ready-environments/");
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+  await page.evaluate(() =>
+    addEventListener("beforeprint", () => {
+      const hidden = [...document.querySelectorAll(".reveal > *")]
+        .filter((child) => getComputedStyle(child).opacity !== "1").length;
+      document.body.dataset.hiddenWhenPrinting = String(hidden);
+    }),
+  );
+  await page.pdf();
+  await expect(page.locator("body")).toHaveAttribute("data-hidden-when-printing", "0");
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+
+  const link = page.locator("#principles-and-pillars ~ dl a").first();
+  await link.focus();
+  // Read once, straight away: a scroll reveal would only fade it in later.
+  expect(await link.locator("xpath=ancestor::div[1]").evaluate(
+    (row) => getComputedStyle(row).opacity,
+  )).toBe("1");
+});
+
 test("the page and section navigation follow their reading orders", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/filip-stack/");
