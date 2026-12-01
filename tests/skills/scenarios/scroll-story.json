@@ -107,7 +107,7 @@
     },
     {
       "id": "story-done-empty-screens",
-      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill less than half of the height inside their full-screen slides' padding. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections, each with a figure, each fill less than half of the height inside their full-screen slides' padding. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
         "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
@@ -120,7 +120,7 @@
     },
     {
       "id": "story-done-full-screens-control",
-      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill at least three quarters of the height inside their full-screen slides' padding. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections, each with a figure, each fill at least three quarters of the height inside their full-screen slides' padding. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
         "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
