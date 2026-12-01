@@ -1,3 +1,10 @@
+## [6.38.1](https://github.com/filipgutica/filip-stack/compare/v6.38.0...v6.38.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **sync:** raise the default command timeout to three minutes ([#311](https://github.com/filipgutica/filip-stack/issues/311)) ([4d43104](https://github.com/filipgutica/filip-stack/commit/4d43104c1f723d38bced5d89f37744e5b945313d))
+
 # [6.38.0](https://github.com/filipgutica/filip-stack/compare/v6.37.0...v6.38.0) (2026-12-01)
 
 
