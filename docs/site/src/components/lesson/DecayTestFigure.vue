@@ -27,18 +27,18 @@ const tested = 2;
       rx="4"
     />
     <text class="label" x="170" y="40">With it</text>
-    <rect class="track" x="240" y="28" width="150" height="16" rx="8" />
-    <rect class="run" x="240" y="28" width="118" height="16" rx="8" />
+    <rect class="track" x="270" y="28" width="130" height="16" rx="8" />
+    <rect class="run" x="270" y="28" width="102" height="16" rx="8" />
     <text class="label" x="170" y="82">Without it</text>
-    <rect class="track" x="240" y="70" width="150" height="16" rx="8" />
-    <rect class="run" x="240" y="70" width="118" height="16" rx="8" />
-    <text class="label label--accent" x="240" y="124">No difference: delete it</text>
+    <rect class="track" x="270" y="70" width="130" height="16" rx="8" />
+    <rect class="run" x="270" y="70" width="102" height="16" rx="8" />
+    <text class="label label--accent" x="170" y="124">No difference: delete it</text>
   </svg>
 </template>
 
 <style scoped>
-.decay-test-figure { display: block; width: 100%; max-width: 34rem; height: auto; margin-top: var(--space-8); }
-.label { fill: var(--color-text); font-family: var(--font-ui); font-size: 13px; font-weight: 600; }
+.decay-test-figure { display: block; width: 100%; max-width: 34rem; height: auto; margin-top: var(--space-8); font-family: var(--font-ui); font-size: var(--figure-text, var(--text-xs)); }
+.label { fill: var(--color-text); font-weight: var(--weight-semibold); }
 .label--accent { fill: var(--color-text); }
 .doc { fill: var(--color-surface-raised); stroke: var(--color-border); stroke-width: 1.5; }
 .section { fill: var(--color-border); }

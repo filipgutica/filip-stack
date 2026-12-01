@@ -40,14 +40,14 @@ const x = (column: number) => 24 + (column - 1) * 40;
 </template>
 
 <style scoped>
-.pillar-progress { display: block; width: 100%; max-width: 26rem; height: auto; margin-top: var(--space-6); }
+.pillar-progress { display: block; width: 100%; max-width: 26rem; height: auto; margin-top: var(--space-6); font-family: var(--font-ui); font-size: var(--figure-text, var(--text-xs)); }
 .column { fill: none; stroke: var(--color-border); stroke-width: 1.5; transform-box: fill-box; transform-origin: 50% 100%; }
 .column--built { fill: var(--color-border); }
 .column--current { fill: var(--color-accent); stroke: var(--color-accent); }
 .plinth { stroke: var(--color-text); stroke-width: 2.5; stroke-linecap: round; }
-.number { fill: var(--color-muted); font-family: var(--font-ui); font-size: 12px; font-variant-numeric: tabular-nums; }
-.number--current { fill: var(--color-text); font-weight: 700; }
-.job { fill: var(--color-text); font-family: var(--font-ui); font-size: 13px; font-weight: 600; }
+.number { fill: var(--color-muted); font-variant-numeric: tabular-nums; }
+.number--current { fill: var(--color-text); font-weight: var(--weight-semibold); }
+.job { fill: var(--color-text); font-weight: var(--weight-semibold); }
 
 .motion .in .column--current { animation: pillar-rise 0.7s 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .motion .in .job { animation: pillar-job 0.4s 0.9s ease-out both; }

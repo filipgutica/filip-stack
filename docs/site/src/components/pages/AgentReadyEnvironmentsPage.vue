@@ -854,7 +854,7 @@ useScrollStory(story, progress);
           <li>Find the command that runs all static checks (types and lint).</li>
           <li>Run it on clean <code>main</code>. Note commit, duration, and result.</li>
           <li>Check that CI runs the same command, and count suppressions.</li>
-          <li>Compare with pillar 2's audit check and Figure 5. Level 2 needs the run above.</li>
+          <li>Compare with pillar 2's audit check and Figure 5. Level 2 needs all of steps 1 to 3: one command, a green run on clean <code>main</code>, the same command in CI, and counted suppressions.</li>
           <li>For level 3, confirm the branch rules require the check to merge, and that its results are tracked over at least 20 runs or 30 days.</li>
         </ol>
         <p>
@@ -1158,7 +1158,8 @@ useScrollStory(story, progress);
 <style scoped>
 /* The story: one idea per screen. Every motion rule sits under .motion, which
    useScrollStory adds only when JavaScript runs and reduced motion is off. */
-.story { display: grid; grid-template-columns: minmax(0, 1fr); }
+/* Text size for the lesson's SVG figures. A figure scales to its column, so phones raise it to keep labels readable. */
+.story { --figure-text: var(--text-xs); display: grid; grid-template-columns: minmax(0, 1fr); }
 .story__progress { position: fixed; inset: 0 0 auto; z-index: 20; display: none; height: 3px; pointer-events: none; }
 .story.ready .story__progress { display: block; }
 .story__progress > span { display: block; height: 100%; background: var(--color-accent); transform: scaleX(0); transform-origin: 0 50%; }
@@ -1281,5 +1282,6 @@ useScrollStory(story, progress);
 @media (max-width: 640px) {
   .slide { min-height: auto; padding-block: var(--space-12); }
   .slide.cover { min-height: calc(100svh - 4rem); }
+  .story { --figure-text: calc(var(--text-xs) * 1.4); }
 }
 </style>

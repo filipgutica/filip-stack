@@ -3,34 +3,38 @@
 // new project leads to the gates, added before the code. An agent takes each
 // branch. The base styles are the final state.
 const branches = [
-  { y: 40, from: "Existing repository", to: "Audit it" },
-  { y: 120, from: "New project", to: "Gates before code" },
-].map((branch) => ({ ...branch, d: `M31 80 C 80 80, 80 ${branch.y}, 130 ${branch.y} H279` }));
+  { y: 52, from: ["Existing", "repository"], to: ["Audit it"] },
+  { y: 140, from: ["New project"], to: ["Gates", "before code"] },
+].map((branch) => ({ ...branch, d: `M31 96 C 80 96, 80 ${branch.y}, 130 ${branch.y} H279` }));
 </script>
 
 <template>
   <svg
     class="start-figure"
-    viewBox="0 0 440 160"
+    viewBox="0 0 424 180"
     role="img"
     aria-label="Two ways to start: audit an existing repository, or add the gates before you write code on a new project."
   >
-    <circle class="node" cx="24" cy="80" r="7" />
-    <g v-for="(branch, index) in branches" :key="branch.to" :style="{ '--branch': index }">
+    <circle class="node" cx="24" cy="96" r="7" />
+    <g v-for="(branch, index) in branches" :key="branch.y" :style="{ '--branch': index }">
       <path class="draw" :d="branch.d" pathLength="1" />
-      <text class="label label--muted" x="138" :y="branch.y - 12">{{ branch.from }}</text>
+      <text class="label label--muted">
+        <tspan v-for="(line, row) in branch.from" :key="line" x="138" :y="branch.y - 12 - (branch.from.length - 1 - row) * 20">{{ line }}</tspan>
+      </text>
       <circle class="end" cx="290" :cy="branch.y" r="11" />
       <path class="tick" :d="`M284 ${branch.y} l4 4 l8 -9`" pathLength="1" />
-      <text class="label" x="310" :y="branch.y + 5">{{ branch.to }}</text>
+      <text class="label">
+        <tspan v-for="(line, row) in branch.to" :key="line" x="310" :y="branch.y + 5 - ((branch.to.length - 1) * 20) / 2 + row * 20">{{ line }}</tspan>
+      </text>
       <circle class="agent" r="6" :style="{ offsetPath: `path('${branch.d}')` }" />
     </g>
   </svg>
 </template>
 
 <style scoped>
-.start-figure { display: block; width: 100%; max-width: 34rem; height: auto; margin-top: var(--space-8); }
-.label { fill: var(--color-text); font-family: var(--font-ui); font-size: 13px; font-weight: 600; }
-.label--muted { fill: var(--color-muted); font-weight: 500; }
+.start-figure { display: block; width: 100%; max-width: 34rem; height: auto; margin-top: var(--space-8); font-family: var(--font-ui); font-size: var(--figure-text, var(--text-xs)); }
+.label { fill: var(--color-text); font-weight: var(--weight-semibold); }
+.label--muted { fill: var(--color-muted); font-weight: var(--weight-medium); }
 .node { fill: var(--color-accent); }
 .draw { fill: none; stroke: var(--color-border); stroke-width: 2.5; stroke-linecap: round; }
 .end { fill: var(--color-accent); }
