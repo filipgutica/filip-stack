@@ -43,16 +43,22 @@ devchat admin export --rollback   # pull the board, then print the gh commands t
 - Export compares the repo `gh` resolves to now with the one import claimed on this machine, and stops when they differ. Every command names the repo with `-R`.
 - A record whose rid is not a devchat rid, which only a hand-edited or corrupt file holds, gets no line, and the header counts it as `N records skipped: malformed rid`.
 - To roll back, run every line from every machine's list, in order. Every list must name the same repo.
-- To replay, save each machine's list as `rollback-<machine>.txt` in one folder, then run this from that folder. It skips `#` lines, runs each command (everything after the third space) with `sh`, names each line that failed, and exits non-zero if any did. Rerun it after fixing the cause: every line is safe to run twice.
+- To replay, save each machine's list as `rollback-<machine>.txt` in one folder, then run this from that folder. It skips `#` lines, runs each command (everything after the third space) with `sh`, names each line that failed, and exits non-zero if any did. GitHub's issue list can take a few seconds to show a new issue, so the loop runs each `create` rid once, even when several lists hold it. Rerun it after fixing the cause, a minute or more after the last run: every line is then safe to run twice.
 
   ```sh
   (
-    failed=0
+    failed=0 created=' '
     for list in rollback-*.txt; do
       while IFS= read -r line; do
         case $line in '#'* | '') continue ;; esac
+        op=${line%% *}; rid=${line#* }; rid=${rid%% *}
+        case "$op$created" in "create"*" $rid "*) continue ;; esac
         cmd=${line#* }; cmd=${cmd#* }; cmd=${cmd#* }
-        sh -c "$cmd" </dev/null || { printf 'FAILED %s: %s\n' "$list" "$line" >&2; failed=1; }
+        if sh -c "$cmd" </dev/null; then
+          if [ "$op" = create ]; then created="$created$rid "; fi
+        else
+          printf 'FAILED %s: %s\n' "$list" "$line" >&2; failed=1
+        fi
       done < "$list"
     done
     exit "$failed"
