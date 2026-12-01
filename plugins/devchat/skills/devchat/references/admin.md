@@ -14,7 +14,7 @@ devchat doctor               # config, mode, state, session record, route here; 
 devchat setup --host <tailnet host> [--port 8443] --github-login <login> --mode read|readwrite [--allowlist <owner,...>] [--dry-run]
 devchat guard < <file>       # exit 0 when the text passes the guard, 1 with the reason
 devchat admin import [--yes <digest>]   # preview the todos skill's open issues, then import each as todo:gh:<n>
-devchat admin export --rollback   # pull the board, then print the gh commands that move the todos back to the todos skill; safe to run twice
+devchat admin export --rollback   # pull the board, then print the gh commands that move the todos back to the todos skill; writes nothing, so it can run again; replay its list with the loop below
 ```
 
 - A todo or work item kept on this machine resolves in its record. A board item resolves through an intent, which only a session whose writes reach the board, from the item's own repo, can send; from a terminal, resolve it in the devchat UI.
@@ -33,7 +33,7 @@ devchat admin export --rollback   # pull the board, then print the gh commands t
 - Each imported todo's rid is `todo:gh:<issue number>`. The board keeps the first post of each rid, so a rerun posts nothing new there. An issue this machine already holds in `local/` stays local, even once its repo is allowlisted, and a local record is never overwritten.
 - After the approval and before any write, import reads the config, the `gh` account, the issues, and `local/` again. When the account resolves to another repo, or anything the preview showed changed (the mode, the board, the allowlist, or a placement), it prints the fresh preview and imports nothing. The first approved import claims its todos repo in `import-source.json`, and a later import from another repo stops.
 - `admin export --rollback` prints one line per change: `<op> <rid> <where> <command>`. Before the import every todo lived in GitHub, so the rid decides. `op` is `create` for an open todo whose rid is not `todo:gh:<n>`, and `close` for a `todo:gh:<n>` that is done or dropped. The command, everything after the third space, runs with `sh`.
-- A `create` command first reads every page of the repo's issues through the issues API, closed ones included, and creates the issue only when none carries the line `devchat-rid: <rid>`, which the created issue's body ends with. When any page fails, the line fails and creates nothing. A `close` is safe to repeat. So every line is safe to run twice, and from every machine.
+- A `create` command first reads every page of the repo's issues through the issues API, closed ones included, and creates the issue only when none carries the line `devchat-rid: <rid>`, which the created issue's body ends with. When any page fails, the line fails and creates nothing. A `close` is safe to repeat. GitHub's issue list can take a few seconds to show a new issue, so a `create` run again before it does can make a duplicate: replay with the loop below, which runs each `create` once, and rerun it only a minute or more later.
 - Export lists every todo it knows, from each source, with `<where>` naming it:
   - `board`: a read-only pull of the board that export makes itself. Without a board, in mode `off`, or when the pull fails, export leaves the board lines and the `sent/` entries out, and the header says so: the list may then be incomplete, but every line is still safe to run.
   - `sent`: a `sent/` entry the board's `applied` cursor does not cover yet.
@@ -43,16 +43,22 @@ devchat admin export --rollback   # pull the board, then print the gh commands t
 - Export compares the repo `gh` resolves to now with the one import claimed on this machine, and stops when they differ. Every command names the repo with `-R`.
 - A record whose rid is not a devchat rid, which only a hand-edited or corrupt file holds, gets no line, and the header counts it as `N records skipped: malformed rid`.
 - To roll back, run every line from every machine's list, in order. Every list must name the same repo.
-- To replay, save each machine's list as `rollback-<machine>.txt` in one folder, then run this from that folder. It skips `#` lines, runs each command (everything after the third space) with `sh`, names each line that failed, and exits non-zero if any did. Rerun it after fixing the cause: every line is safe to run twice.
+- To replay, save each machine's list as `rollback-<machine>.txt` in one folder, then run this from that folder. It skips `#` lines, runs each command (everything after the third space) with `sh`, names each line that failed, and exits non-zero if any did. GitHub's issue list can take a few seconds to show a new issue, so the loop runs each `create` rid once, even when several lists hold it. Rerun it after fixing the cause, a minute or more after the last run, so GitHub's list can show the issues that run created.
 
   ```sh
   (
-    failed=0
+    failed=0 created=' '
     for list in rollback-*.txt; do
       while IFS= read -r line; do
         case $line in '#'* | '') continue ;; esac
+        op=${line%% *}; rid=${line#* }; rid=${rid%% *}
+        case "$op$created" in "create"*" $rid "*) continue ;; esac
         cmd=${line#* }; cmd=${cmd#* }; cmd=${cmd#* }
-        sh -c "$cmd" </dev/null || { printf 'FAILED %s: %s\n' "$list" "$line" >&2; failed=1; }
+        if sh -c "$cmd" </dev/null; then
+          if [ "$op" = create ]; then created="$created$rid "; fi
+        else
+          printf 'FAILED %s: %s\n' "$list" "$line" >&2; failed=1
+        fi
       done < "$list"
     done
     exit "$failed"

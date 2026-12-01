@@ -43,7 +43,8 @@ chmodSync(join(fakeBin, 'systemctl'), 0o755)
 // answers the todos skill's reads with a fake login (or the one in \`$HOME/gh-login\`) and the
 // issues in \`$HOME/gh-issues.json\`. It keeps the body of each issue it creates in
 // \`$HOME/gh-created/<number>\`, and the issues API lists those bodies newest first: one page of 100,
-// or every page with \`--paginate\`. That list fails while \`$HOME/gh-list-fails\` exists.
+// or every page with \`--paginate\`. That list fails while \`$HOME/gh-list-fails\` exists, and lags
+// behind, showing no issue, while \`$HOME/gh-list-lags\` exists.
 writeFileSync(join(fakeBin, 'gh'), `#!/bin/sh
 printf '%s' "$*" | tr '\\n' '|' >> "$HOME/gh.log"
 printf '\\n' >> "$HOME/gh.log"
@@ -55,6 +56,7 @@ case "$1 $2" in
   'repo view') echo PRIVATE ;;
   'api --paginate'|'api repos/'*)
     [ -e "$HOME/gh-list-fails" ] && exit 1
+    [ -e "$HOME/gh-list-lags" ] && exit 0
     if [ "$2" = --paginate ]; then bodies 1000000; else bodies 100; fi ;;
   'issue list') cat "$HOME/gh-issues.json" ;;
   'issue create')
@@ -2189,7 +2191,7 @@ const createCall = ({ rid, title, from = 'devchat', host = machine }) => `issue 
 const exportHeader = (pulled = '# Board lines: pulled from the board just now.') => [
   '# devchat rollback list for example-login/todos. Every list you replay must name this same repo.',
   pulled,
-  "# Replay: run every line from every machine's list, in order. A create first checks the repo for its devchat-rid line, and a close is safe to repeat.",
+  "# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. Wait a minute or more before a rerun. A create checks the repo for its devchat-rid line, and a close is safe to repeat.",
   '# Each line is <op> <rid> <where> <command>. Run each command, everything after the third space, with sh.',
 ]
 const workInbox = async (rid) => (await ownerRead('/threads?channel=inbox&limit=500')).threads.filter(({ message }) => message.thread === rid)
@@ -2362,6 +2364,13 @@ test('export --rollback prints the release 1 drill as gh commands', async () => 
   rmSync(join(home, 'gh-list-fails'))
   assert.equal(failing.status, 1)
   assert.deepEqual(failing.stderr.split('\n').filter(Boolean), ours.filter((line) => line.startsWith('create ')).map((line) => `FAILED rollback-first.txt: ${line}`))
+  // GitHub's issue list can lag behind a create by seconds: the loop runs a create's rid once, even
+  // when two machines' lists both hold it.
+  const lagging = ours.filter((line) => line.startsWith('create '))
+  writeFileSync(join(home, 'gh-list-lags'), '')
+  const once = docReplay({ first: [...header, lagging[0]], second: [...header, ...lagging] })
+  rmSync(join(home, 'gh-list-lags'))
+  assert.deepEqual([once.status, once.calls.length], [0, lagging.length])
   // A command that reads its input, as gh can when it prompts, does not swallow the next line.
   assert.ok(existsSync(join(docReplay({ stdin: ['op rid where read swallowed', 'op rid where touch kept'] }).dir, 'kept')))
 })
