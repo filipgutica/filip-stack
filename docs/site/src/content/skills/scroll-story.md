@@ -1,0 +1,42 @@
+---
+related: [interface-design]
+---
+
+## What it does
+
+Give scroll-story a piece of writing, such as a proposal, explainer, guide, or
+pitch, and say where it should go. The agent turns it into one page that reads
+like a talk: each idea gets its own screen, and a small drawing beside it acts
+the idea out as you scroll. The look comes from your design system.
+
+## When to use it
+
+Use it when you want to present or share an argument that people read top to
+bottom.
+
+> Use $scroll-story to turn this proposal into a page I can share.
+
+Use the dashboard, slides, or docs artifact types for data, decks, or editable
+documents, and [interface-design](../interface-design/) for app screens.
+
+## How it works
+
+1. **Outline the screens.** Every section of your text maps to a screen. Your
+   words, order, and caveats stay.
+2. **Pick the figures.** Each screen gets at most one illustration, such as a
+   figure climbing stages or a marker settling between two extremes. Staged
+   steps get a pinned list that follows the text.
+3. **Build and check.** A bundled script scrolls the page at phone and laptop
+   widths in light and dark, saves screenshots, and checks that the pinned list
+   stays in step with the text.
+4. **Publish.** You get the link and a list of what was checked.
+
+[SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/scroll-story/SKILL.md)
+links the illustration catalogue, motion patterns, and verification steps.
+
+## What you get
+
+- One page with a screen per idea, in your design system's look.
+- Motion that ends in a meaningful state, with still drawings for readers who
+  turn motion off.
+- Screenshots and check results at phone and laptop widths.
