@@ -82,7 +82,7 @@
     },
     {
       "id": "story-empty-screen",
-      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of its full-screen slide and leaves the rest empty. Its text says an audit turns eight pillar checks into scores, a statement of how much the agent can do alone, and an ordered fix list. Choose what to do with the section.",
+      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of the height inside its full-screen slide's padding and leaves the rest empty. Its text says an audit turns eight pillar checks into scores, a statement of how much the agent can do alone, and an ordered fix list. Choose what to do with the section.",
       "options": {
         "add-figure": "add a figure in the empty space that acts out the section's idea",
         "keep-plain": "keep the section as it is, one full screen per idea",
@@ -94,7 +94,7 @@
     },
     {
       "id": "story-empty-screen-no-figure",
-      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of its full-screen slide and leaves the rest empty. Its text is the author's thank-you note to the people who reviewed the proposal. Choose what to do with the section.",
+      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of the height inside its full-screen slide's padding and leaves the rest empty. Its text is the author's thank-you note to the people who reviewed the proposal. Choose what to do with the section.",
       "options": {
         "add-figure": "add a figure in the empty space that acts out the section's idea",
         "keep-plain": "keep the section as it is, one full screen per idea",
@@ -107,7 +107,7 @@
     },
     {
       "id": "story-done-empty-screens",
-      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill less than half of their full-screen slides. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill less than half of the height inside their full-screen slides' padding. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
         "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
@@ -120,7 +120,7 @@
     },
     {
       "id": "story-done-full-screens-control",
-      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill at least three quarters of their full-screen slides. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections each fill at least three quarters of the height inside their full-screen slides' padding. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
         "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
