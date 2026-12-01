@@ -64,9 +64,11 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
     {
       label: "The pillars",
       items: [
+        { href: "#principles", label: "Six principles" },
         { href: "#the-pillars", label: "The eight pillars" },
         { href: "#tell-check-bound", label: "Three jobs" },
         { href: "#placement-advisory-or-enforced", label: "Advisory or enforced" },
+        { href: "#review-the-proof", label: "Review the proof" },
       ],
     },
     {
