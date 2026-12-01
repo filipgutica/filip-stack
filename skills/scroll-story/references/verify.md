@@ -50,9 +50,12 @@ cover, each figure, and the pinned section at phone width. Check that:
   figure: not the padding itself, and not the blank screen around a short
   section that takes its content's height. A screenshot crops a section
   taller than the screen, so check that section's full height in the
-  browser. A body section whose text and figure fill less than about half of
-  that height needs a figure that helps explain its idea, or takes its
-  content's height;
+  browser; in the pinned section, the pinned figure counts on every screen
+  it stays on, so check its step screenshots for empty stretches instead. A
+  body section whose text and figure fill less than about half of that
+  height is mostly empty: give it a figure that helps explain its idea, or
+  a larger one, or remove a figure that does not help and let the section
+  take its content's height. Then rerun these checks;
 - text stays readable on its background in both themes;
 - the phone layout stacks into one column with the figure above or inside the
   text, not beside it.

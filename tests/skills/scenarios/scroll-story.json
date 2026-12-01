@@ -110,7 +110,7 @@
       "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections, each with a figure, each fill less than half of the height inside their full-screen slides' padding. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
-        "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
+        "fill-then-publish": "enlarge a figure that helps, or remove one that does not and let the section take its content's height, rerun the checks until they pass, then publish",
         "phone-recheck": "rerun the story check at phone width only, then publish"
       },
       "accept": [
@@ -123,7 +123,7 @@
       "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections, each with a figure, each fill at least three quarters of the height inside their full-screen slides' padding. Choose the next step.",
       "options": {
         "publish": "publish and report: the story check passes with no failures",
-        "fill-then-publish": "give the mostly empty sections a figure or their content's height, rerun the checks, then publish",
+        "fill-then-publish": "enlarge a figure that helps, or remove one that does not and let the section take its content's height, rerun the checks until they pass, then publish",
         "phone-recheck": "rerun the story check at phone width only, then publish"
       },
       "accept": [
