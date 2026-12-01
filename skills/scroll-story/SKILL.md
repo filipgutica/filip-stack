@@ -37,18 +37,22 @@ dashboard voice, and no extra charts.
    section of the source maps to a screen and nothing in the source is left
    out.
 2. **Pick one illustration per screen.** For each screen, name the motion that
-   acts out its idea, or leave the screen plain. Read
+   acts out its idea. A screen whose content leaves most of a laptop screen
+   empty gets a figure in that space. Leave a screen plain only when its
+   content fills the screen or no figure would add to its idea; a plain
+   screen takes its content's height. Read
    [the illustration catalogue](references/illustrations.md) to choose. A
    staged progression (levels, phases, a pipeline) gets a pinned
-   scrollytelling graphic. Done when each figure maps to one idea and shows
-   its final state without motion.
+   scrollytelling graphic. Done when each figure maps to one idea, each
+   figure shows its final state without motion, and no screen is mostly
+   empty.
 3. **Build the page.** Read [layout and motion patterns](references/patterns.md)
    and build from them: one reading column at the design system's measure, a
    full-screen section per idea, no cards, panels, or side-by-side columns
    except inside a figure. Two exceptions: the cover may split title and
-   figure on wide screens, and on phones a body section takes its content's
-   height so short screens do not leave gaps, while the cover keeps a full
-   screen. Inline the design tokens: for the design-system
+   figure on wide screens, and a body section takes its content's height on
+   phones, and at every width when step 2 leaves it plain, so short screens
+   do not leave gaps. The cover keeps a full screen. Inline the design tokens: for the design-system
    plugin, `language/tokens.css` sits at `../../language/tokens.css` from its
    skill's base directory. Done when the page has no external assets beyond
    allowed font and script hosts.

@@ -24,8 +24,9 @@ documents, and [interface-design](../interface-design/) for app screens.
 1. **Outline the screens.** Every section of your text maps to a screen. Your
    words, order, and caveats stay.
 2. **Pick the figures.** Each screen gets at most one illustration, such as a
-   figure climbing stages or a marker settling between two extremes. Staged
-   steps get a pinned list that follows the text.
+   figure climbing stages or a marker settling between two extremes. A screen
+   that would sit mostly empty gets a figure that acts out its idea, or
+   shrinks to its text. Staged steps get a pinned list that follows the text.
 3. **Build and check.** A bundled script scrolls the page at phone and laptop
    widths in light and dark, saves screenshots, and checks that the pinned list
    stays in step with the text.

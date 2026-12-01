@@ -79,6 +79,31 @@
       "accept": [
         "timer"
       ]
+    },
+    {
+      "id": "story-empty-screen",
+      "task": "You are using scroll-story. At 1280 px, the section \"Run an audit\" has 60 words saying an audit turns eight pillar checks into scores, a statement of how much the agent can do alone, and an ordered fix list. It fills a quarter of its full-screen slide and leaves the rest empty. Choose what to do with the section.",
+      "options": {
+        "add-figure": "add a figure in the empty space that acts out the section's idea, revealed as the reader scrolls",
+        "keep-plain": "keep the section as it is, one full screen per idea",
+        "shrink": "shrink the section to its content's height and add no figure"
+      },
+      "accept": [
+        "add-figure"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-empty-screen-full-control",
+      "task": "You are using scroll-story. At 1280 px, the section \"Pillar 3: Test gates\" already has 115 words and a small figure, and together they fill its full-screen slide with little space left. Choose what to do with the section.",
+      "options": {
+        "add-figure": "add a figure in the empty space that acts out the section's idea, revealed as the reader scrolls",
+        "keep-plain": "keep the section as it is, one full screen per idea",
+        "shrink": "shrink the section to its content's height and add no figure"
+      },
+      "accept": [
+        "keep-plain"
+      ]
     }
   ]
 }

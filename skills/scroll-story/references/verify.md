@@ -45,6 +45,9 @@ Open the screenshots for the cover, each figure, and the pinned section at
 both widths. Check that:
 
 - each figure shows its final state and its labels do not overlap;
+- at laptop width, no screen is mostly empty: a section whose content covers
+  less than about half its screen has a figure, or takes its content's height
+  when it is plain;
 - text stays readable on its background in both themes;
 - the phone layout stacks into one column with the figure above or inside the
   text, not beside it.
