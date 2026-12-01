@@ -96,8 +96,16 @@ test("the lesson's figures and links work after hydration", async ({
 // Slides stay hidden until they scroll into view, so printing and keyboard
 // focus must show them without scrolling first.
 test("the lesson's unrevealed slides show for print and keyboard focus", async ({ page }) => {
-  await page.goto("/filip-stack/agent-ready-environments/");
+  const lesson = "/filip-stack/agent-ready-environments/";
+  await page.goto(lesson);
   await expect(page.locator(".story.motion")).toHaveCount(1);
+  const hiddenCount = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".reveal > *")]
+        .filter((child) => getComputedStyle(child).opacity !== "1").length,
+    );
+  // Without this, the test could pass before any slide has faded out.
+  await expect.poll(hiddenCount).toBeGreaterThan(0);
   await page.evaluate(() =>
     addEventListener("beforeprint", () => {
       const hidden = [...document.querySelectorAll(".reveal > *")]
@@ -109,12 +117,20 @@ test("the lesson's unrevealed slides show for print and keyboard focus", async (
   await expect(page.locator("body")).toHaveAttribute("data-hidden-when-printing", "0");
   await expect(page.locator(".story.motion")).toHaveCount(1);
 
+  // A fresh page, so printing cannot have revealed the slide already.
+  await page.goto(lesson);
+  await expect(page.locator(".story.motion")).toHaveCount(1);
   const link = page.locator("#principles-and-pillars ~ dl a").first();
-  await link.focus();
-  // Read once, straight away: a scroll reveal would only fade it in later.
-  expect(await link.locator("xpath=ancestor::div[1]").evaluate(
-    (row) => getComputedStyle(row).opacity,
-  )).toBe("1");
+  const rowAndListOpacity = (focus: boolean) =>
+    link.evaluate((anchor: HTMLElement, focus) => {
+      if (focus) anchor.focus({ preventScroll: true });
+      const row = anchor.closest("dl > div")!;
+      const list = anchor.closest("dl")!;
+      return [getComputedStyle(row).opacity, getComputedStyle(list).opacity].join();
+    }, focus);
+  await expect.poll(() => rowAndListOpacity(false)).toBe("0,0");
+  // Read in the same task as the focus: a scroll reveal would only fade it in later.
+  expect(await rowAndListOpacity(true)).toBe("1,1");
 });
 
 test("the page and section navigation follow their reading orders", async ({ page }) => {
