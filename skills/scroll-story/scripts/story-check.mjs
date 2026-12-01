@@ -46,6 +46,15 @@ export const parseArgs = (argv) => {
 export const sweepFailures = (samples) =>
   samples.filter((s) => s.pinned && (s.activeCount !== 1 || s.active !== s.nearest || s.top < s.visibleTop || s.bottom > s.viewport))
 
+// A sample counts as pinned only when the list has a numeric sticky inset, sits on it, and holds
+// that viewport position at a neighbouring sample taken at a different scroll offset. A list that
+// merely crosses its sticky line on the way past is not pinned.
+export const markPinned = (samples) =>
+  samples.map((s, i) => {
+    const held = [samples[i - 1], samples[i + 1]].some((n) => n && n.y !== s.y && n.onLine && Math.abs(n.pinTop - s.pinTop) < 2)
+    return { ...s, pinned: s.onLine && held }
+  })
+
 // Runs in the page at one scroll position.
 const sample = () => {
   const stages = [...document.querySelectorAll('[data-stage]')]
@@ -53,9 +62,10 @@ const sample = () => {
   let pin = stages[0]?.parentElement
   while (pin && getComputedStyle(pin).position !== 'sticky') pin = pin.parentElement
   if (!pin) return null
-  const stickyTop = parseFloat(getComputedStyle(pin).top) || 0
+  const stickyTop = parseFloat(getComputedStyle(pin).top)
+  const pinTop = pin.getBoundingClientRect().top
   // A pinned strip marked data-leaving has faded out after the last step's text passed it.
-  const pinned = Math.abs(pin.getBoundingClientRect().top - stickyTop) < 2 && !pin.hasAttribute('data-leaving')
+  const onLine = Number.isFinite(stickyTop) && Math.abs(pinTop - stickyTop) < 2 && !pin.hasAttribute('data-leaving')
   const activeCount = stages.filter((s) => s.hasAttribute('data-active')).length
   const active = stages.findIndex((s) => s.hasAttribute('data-active'))
   // The reading line from patterns.md: the list's centre beside the text, or mid-way down the
@@ -70,7 +80,7 @@ const sample = () => {
   const top = step ? step.firstElementChild.getBoundingClientRect().top : 0
   const bottom = step ? step.lastElementChild.getBoundingClientRect().bottom : 0
   const visibleTop = strip ? Math.max(0, Math.round(p.bottom)) : 0
-  return { y: Math.round(scrollY), pinned, activeCount, active, nearest, top: Math.round(top), bottom: Math.round(bottom), visibleTop, viewport: innerHeight }
+  return { y: Math.round(scrollY), onLine, pinTop: Math.round(pinTop), activeCount, active, nearest, top: Math.round(top), bottom: Math.round(bottom), visibleTop, viewport: innerHeight }
 }
 
 const load = (project) => {
@@ -113,13 +123,14 @@ const run = async (opts) => {
           return { start: Math.max(0, first.top + scrollY - innerHeight), end: last.bottom + scrollY }
         })
         if (range) {
-          const samples = []
+          const raw = []
           for (let y = range.start; y <= range.end; y += SWEEP_STEP) {
             await page.evaluate((top) => window.scrollTo(0, top), y)
             await page.waitForTimeout(60)
             const s = await page.evaluate(sample)
-            if (s) samples.push(s)
+            if (s) raw.push(s)
           }
+          const samples = markPinned(raw)
           if (!samples.some((s) => s.pinned)) failures.push(`${tag}: [data-step] found but the [data-stage] list never pins`)
           for (const s of sweepFailures(samples)) failures.push(`${tag}: at scroll ${s.y}, ${s.activeCount} active, active ${s.active}, nearest ${s.nearest}, text spans ${s.top}..${s.bottom}, visible area ${s.visibleTop}..${s.viewport}`)
           console.log(`${tag}: pinned sweep checked ${samples.filter((s) => s.pinned).length} positions`)

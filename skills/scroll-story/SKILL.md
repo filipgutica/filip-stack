@@ -46,8 +46,9 @@ dashboard voice, and no extra charts.
    and build from them: one reading column at the design system's measure, a
    full-screen section per idea, no cards, panels, or side-by-side columns
    except inside a figure. Two exceptions: the cover may split title and
-   figure on wide screens, and on phones a section takes its content's height
-   so short screens do not leave gaps. Inline the design tokens: for the design-system
+   figure on wide screens, and on phones a body section takes its content's
+   height so short screens do not leave gaps, while the cover keeps a full
+   screen. Inline the design tokens: for the design-system
    plugin, `language/tokens.css` sits at `../../language/tokens.css` from its
    skill's base directory. Done when the page has no external assets beyond
    allowed font and script hosts.

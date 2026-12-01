@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseArgs, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
+import { markPinned, parseArgs, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
 
 test('requires a file and checks phone and laptop widths in both themes by default', () => {
   assert.throws(() => parseArgs([]), /--file/)
@@ -22,4 +22,11 @@ test('fails a pinned position that highlights a stage other than the nearest, or
   const at = (extra) => ({ y: 0, pinned: true, activeCount: 1, active: 0, nearest: 0, top: 100, bottom: 300, visibleTop: 0, viewport: 800, ...extra })
   assert.equal(sweepFailures([at({ nearest: 1 })]).length, 1)
   assert.equal(sweepFailures([at({ activeCount: 2 })]).length, 1)
+})
+
+test('counts a list as pinned only when it holds its sticky position across scroll offsets', () => {
+  const at = (y, pinTop, onLine) => ({ y, pinTop, onLine })
+  // Crossing the sticky line once on the way past is not pinning.
+  assert.deepEqual(markPinned([at(0, 40, false), at(40, 0, true), at(80, -40, false)]).map((s) => s.pinned), [false, false, false])
+  assert.deepEqual(markPinned([at(0, 0, true), at(40, 0, true)]).map((s) => s.pinned), [true, true])
 })
