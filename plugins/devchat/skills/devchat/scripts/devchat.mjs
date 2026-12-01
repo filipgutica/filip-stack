@@ -2308,7 +2308,7 @@ const adminExport = async ({ args, env, out }) => {
   const config = readConfig(env)
   const repo = exportRepo(env)
   // The outbox first, then `sent/`: a sync that moves an entry between the two reads leaves it in
-  // both lists, never in neither, and its create line is safe to run twice.
+  // both lists, never in neither, and the replay loop runs its create once.
   const queued = entriesIn(outboxDir(env))
   const sent = entriesIn(sentDir(env))
   const pull = await pullForExport({ config, sent })
@@ -2318,7 +2318,7 @@ const adminExport = async ({ args, env, out }) => {
   out(pull.items
     ? '# Board lines: pulled from the board just now.'
     : `# Board lines and ${sent.length} sent/ entries are left out (${flat(pull.reason)}): this list may be incomplete, but every line is still safe to run.`)
-  out("# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. A create checks the repo for its devchat-rid line, and a close is safe to repeat.")
+  out("# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. Wait a minute or more before a rerun. A create checks the repo for its devchat-rid line, and a close is safe to repeat.")
   out('# Each line is <op> <rid> <where> <command>. Run each command, everything after the third space, with sh.')
   if (skipped > 0) out(`# ${skipped} ${skipped === 1 ? 'record' : 'records'} skipped: malformed rid. Fix or remove each such file in local/ or outbox/, then export again.`)
   for (const { op, line } of all) if (op !== 'skip') out(line)

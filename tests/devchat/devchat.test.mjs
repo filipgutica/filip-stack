@@ -2191,7 +2191,7 @@ const createCall = ({ rid, title, from = 'devchat', host = machine }) => `issue 
 const exportHeader = (pulled = '# Board lines: pulled from the board just now.') => [
   '# devchat rollback list for example-login/todos. Every list you replay must name this same repo.',
   pulled,
-  "# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. A create checks the repo for its devchat-rid line, and a close is safe to repeat.",
+  "# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. Wait a minute or more before a rerun. A create checks the repo for its devchat-rid line, and a close is safe to repeat.",
   '# Each line is <op> <rid> <where> <command>. Run each command, everything after the third space, with sh.',
 ]
 const workInbox = async (rid) => (await ownerRead('/threads?channel=inbox&limit=500')).threads.filter(({ message }) => message.thread === rid)
