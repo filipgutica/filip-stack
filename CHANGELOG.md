@@ -1,3 +1,10 @@
+# [6.38.0](https://github.com/filipgutica/filip-stack/compare/v6.37.0...v6.38.0) (2026-12-01)
+
+
+### Features
+
+* **skills:** add scroll-story skill ([#310](https://github.com/filipgutica/filip-stack/issues/310)) ([7d61fc4](https://github.com/filipgutica/filip-stack/commit/7d61fc42cc835a0d07b0bae02a133253a3d63d5d))
+
 # [6.37.0](https://github.com/filipgutica/filip-stack/compare/v6.36.0...v6.37.0) (2026-11-28)
 
 
