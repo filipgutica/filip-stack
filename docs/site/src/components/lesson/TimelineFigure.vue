@@ -18,7 +18,8 @@ const path = [
   { stage: "It edits and runs commands", who: "Sandbox, deny rules, hooks", what: "Allow or block each command and file access.", pillars: [7] },
   { stage: "It checks its work", who: "The agent", what: "Runs the check command and tests. When the change affects the running app, starts it with sample data and looks.", pillars: [2, 3, 6] },
   { stage: "It says it is done", who: "A Stop hook, if set up", what: "Runs the check command again. A failure sends the agent back to work.", pillars: [2, 3] },
-  { stage: "A pull request opens", who: "Required CI and reviewers", what: "CI reruns the checks. A reviewer checks the diff against its spec, plus any review angle the diff triggers. The pull request carries the proof: an end result, a reproducible run, and the key metrics the change can move.", pillars: [2, 3, 5] },
+  { stage: "A pull request opens", who: "Required CI", what: "CI reruns the checks. The pull request carries the proof: an end result, a reproducible run, and the key metrics the change can move.", pillars: [2, 3, 5] },
+  { stage: "Independent agents review it", who: "Reviewer agents in a fresh context", what: "A reviewer that never saw the author's reasoning checks the diff against its spec, read-only, and runs each review angle the diff triggers. Its findings are verified before anyone fixes them.", pillars: [5] },
   { stage: "Merge", who: "Repository rules and a person", what: "The rules block the merge until checks pass and a person checks the proof and approves the latest changes, or has authorized the merge in advance within enforced limits.", pillars: [5, 7] },
 ];
 const schedule = {

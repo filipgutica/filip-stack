@@ -2,8 +2,15 @@
 import { onMounted, ref } from "vue";
 import { UiAlert, UiBadge, UiBreadcrumbs, UiCodeBlock, UiFigure, UiScore } from "@filipgutica/ui";
 import type { Catalog } from "../../catalog";
+import AuditFigure from "../lesson/AuditFigure.vue";
 import CatchFigure from "../lesson/CatchFigure.vue";
 import CoverFigure from "../lesson/CoverFigure.vue";
+import DecayTestFigure from "../lesson/DecayTestFigure.vue";
+import LevelStairsFigure from "../lesson/LevelStairsFigure.vue";
+import NewProjectFigure from "../lesson/NewProjectFigure.vue";
+import StaleFigure from "../lesson/StaleFigure.vue";
+import StartFigure from "../lesson/StartFigure.vue";
+import WeakestFigure from "../lesson/WeakestFigure.vue";
 import PillarSection from "../lesson/PillarSection.vue";
 import PillarTags from "../lesson/PillarTags.vue";
 import PrinciplesFigure from "../lesson/PrinciplesFigure.vue";
@@ -152,7 +159,7 @@ useScrollStory(story, progress);
       <p class="scroll-hint" data-loop>Scroll to read <span aria-hidden="true">↓</span></p>
     </section>
 
-    <section class="slide reveal" aria-labelledby="at-a-glance">
+    <section class="slide slide--fit reveal" aria-labelledby="at-a-glance">
       <h2 id="at-a-glance">At a glance</h2>
       <dl class="terms">
         <div>
@@ -226,7 +233,7 @@ useScrollStory(story, progress);
       </p>
     </div>
 
-    <section class="slide reveal" aria-labelledby="why-agents-stop-early">
+    <section class="slide slide--fit reveal" aria-labelledby="why-agents-stop-early">
       <h2 id="why-agents-stop-early">See it in action</h2>
       <blockquote class="pull">
         An agent stops when the work <em>looks</em> done. The environment
@@ -398,7 +405,7 @@ useScrollStory(story, progress);
       </UiFigure>
     </section>
 
-    <div class="slide reveal">
+    <div class="slide slide--fit reveal">
       <p class="prose">Four layers carry these channels, from the agent outward:</p>
       <ol class="layers stagger">
         <li><strong>The host and its sandbox</strong> decide what the agent can reach at all.</li>
@@ -408,7 +415,7 @@ useScrollStory(story, progress);
       </ol>
     </div>
 
-    <div class="slide reveal">
+    <div class="slide slide--fit reveal">
       <p class="prose">
         Put the fast checks (tests, lint, type checks, complexity, coverage)
         behind one cheap local command, and name it in the instruction files.
@@ -766,6 +773,7 @@ useScrollStory(story, progress);
         :copyable="enhanced"
         :wrap="true"
       />
+      <StartFigure />
     </section>
 
     <section class="slide reveal" aria-labelledby="new-project">
@@ -787,6 +795,7 @@ useScrollStory(story, progress);
           and orders the fixes.
         </p>
       </div>
+      <NewProjectFigure />
     </section>
 
     <section class="slide reveal" aria-labelledby="audit-procedure">
@@ -802,6 +811,7 @@ useScrollStory(story, progress);
           that ships guidance, like Filip Stack, needs both.
         </p>
       </div>
+      <AuditFigure />
     </section>
 
     <div class="slide reveal">
@@ -834,6 +844,7 @@ useScrollStory(story, progress);
           <a :href="skill.source">SKILL.md</a> has the full rubric.
         </p>
       </div>
+      <WeakestFigure />
     </div>
 
     <section class="slide reveal" aria-labelledby="try-it">
@@ -851,9 +862,10 @@ useScrollStory(story, progress);
           (enforced, because it blocks merge).
         </p>
       </div>
+      <LevelStairsFigure />
     </section>
 
-    <section class="slide reveal" aria-labelledby="report">
+    <section class="slide slide--fit reveal" aria-labelledby="report">
       <h3 id="report">What the report contains</h3>
       <div class="prose">
         <ul>
@@ -907,7 +919,7 @@ useScrollStory(story, progress);
       </UiFigure>
     </div>
 
-    <section class="slide reveal" aria-labelledby="worked-example">
+    <section class="slide slide--fit reveal" aria-labelledby="worked-example">
       <h2 id="worked-example">Worked example: auditing this repository</h2>
       <p class="prose">
         Filip Stack ships both code and agent guidance, so its audit checked
@@ -1015,6 +1027,7 @@ useScrollStory(story, progress);
           <dd>A newer model follows an instruction by default, so it adds no value or hurts results.</dd>
         </div>
       </dl>
+      <StaleFigure />
     </section>
 
     <div class="slide reveal">
@@ -1035,6 +1048,7 @@ useScrollStory(story, progress);
           first. A monthly agent can recheck sources and open a PR.
         </p>
       </div>
+      <DecayTestFigure />
     </div>
 
     <section class="slide reveal" aria-labelledby="durable-and-decaying-guidance">
@@ -1151,6 +1165,8 @@ useScrollStory(story, progress);
 
 .slide { display: flex; flex-direction: column; justify-content: center; gap: var(--space-4); min-height: 100svh; padding-block: var(--space-16); }
 .slide > * { min-width: 0; }
+/* A text-only slide with no figure to draw takes its content's height, so it never leaves most of a screen empty. */
+.slide--fit { min-height: auto; }
 .cover { min-height: calc(100svh - 5rem); padding-block: var(--space-6) var(--space-12); gap: var(--space-5); }
 .cover h1 { margin: 0; font-size: clamp(2.25rem, 6vw, 3.25rem); line-height: 1.05; }
 .slide h2 { margin: 0; font-size: clamp(1.75rem, 4.5vw, 2.5rem); line-height: 1.15; }

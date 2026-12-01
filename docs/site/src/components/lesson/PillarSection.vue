@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { UiBadge } from "@filipgutica/ui";
 import { principlesOf } from "./pillars";
+import PillarProgressFigure from "./PillarProgressFigure.vue";
 
 // One pillar: who builds it, when it runs, why it matters, and its audit check
 // stay open; the longer "good looks like" list sits in a native disclosure
@@ -49,6 +50,7 @@ const principles = principlesOf(number);
     <a class="pillar__source" :href="`${referenceBase}${reference}`"
       >Pillar {{ number }} reference in the skill</a
     >
+    <PillarProgressFigure :number="number" :job="job" />
   </article>
 </template>
 
