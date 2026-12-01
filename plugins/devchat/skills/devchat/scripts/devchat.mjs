@@ -2319,7 +2319,7 @@ const adminExport = async ({ args, env, out }) => {
   out(pull.items
     ? '# Board lines: pulled from the board just now.'
     : `# Board lines and ${sent.length} sent/ entries are left out (${flat(pull.reason)}): this list may be incomplete, but every line is still safe to run.`)
-  out("# Replay: run every line from every machine's list, in order. A create first checks the repo for its devchat-rid line, and a close is safe to repeat.")
+  out("# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. A create checks the repo for its devchat-rid line, and a close is safe to repeat.")
   out('# Each line is <op> <rid> <where> <command>. Run each command, everything after the third space, with sh.')
   if (skipped > 0) out(`# ${skipped} ${skipped === 1 ? 'record' : 'records'} skipped: malformed rid. Fix or remove each such file in local/ or outbox/, then export again.`)
   for (const { op, line } of all) if (op !== 'skip') out(line)
