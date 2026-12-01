@@ -35,8 +35,9 @@ the PR from merging without the user, ask before you continue.
 ## Stop at the gate
 
 Use full send's merge gate as the readiness check, in place of its merge step.
-Proof and review, by Sol or the council gate, must cover the final diff, so
-recheck behavior changes and meaningful conflict fixes before the handoff. With
+Proof and review, by Sol, its arbiter, or the council gate, must cover the
+final diff, so recheck behavior changes and meaningful conflict fixes before
+the handoff. With
 a council gate, never report the PR as ready until the gate passes.
 
 Before the handoff, fetch the default branch and check the live PR's head,
