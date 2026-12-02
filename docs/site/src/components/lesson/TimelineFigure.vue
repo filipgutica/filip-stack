@@ -65,7 +65,7 @@ const schedule = {
 <style scoped>
 /* Figure 1: setup above, the numbered path of one change, maintenance below.
    The dashed bands mark what sits outside the path. */
-.path { display: grid; gap: var(--space-3); font-size: var(--text-md); container-type: inline-size; }
+.path { display: grid; gap: var(--space-3); font-size: var(--text-md); container-type: inline-size; overflow-wrap: anywhere; }
 .path__band { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); max-width: none; margin: 0; padding: var(--space-3); border: 1px dashed var(--color-border); border-radius: var(--radius-panel); color: var(--color-muted); }
 .path__label { color: var(--color-text); font-weight: var(--weight-semibold); }
 

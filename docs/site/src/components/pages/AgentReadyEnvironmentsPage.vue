@@ -851,7 +851,7 @@ useScrollStory(story, progress);
       <h3 id="try-it">Try it: score your static gates</h3>
       <div class="prose">
         <ol>
-          <li>Find the command that runs every static gate: types, lint, dead code, complexity, and duplication.</li>
+          <li>Find the command that runs every static gate, such as types, lint, dead code, complexity, and duplication.</li>
           <li>Run it on clean <code>main</code>. Note commit, duration, and result.</li>
           <li>Check that CI runs the same command, and count suppressions.</li>
           <li>Compare with pillar 2's audit check and Figure 5. Level 2 needs all of steps 1 to 3: one command, a green run on clean <code>main</code>, the same command in CI, and counted suppressions.</li>
@@ -1174,6 +1174,8 @@ useScrollStory(story, progress);
 .slide h2 { margin: 0; font-size: clamp(1.75rem, 4.5vw, 2.5rem); line-height: 1.15; }
 .slide > h3 { margin: 0; font-size: clamp(1.375rem, 3vw, 1.75rem); line-height: 1.2; }
 .slide h3 + *, .slide h2 + * { margin-top: var(--space-1); }
+/* With a large default font a long word can be wider than a phone, so headings may break inside it. */
+.slide :is(h1, h2, h3) { overflow-wrap: anywhere; }
 .scroll-hint { color: var(--color-muted); font-size: var(--text-sm); }
 .scroll-hint span { display: inline-block; }
 .motion .live.scroll-hint span { animation: hint-bob 1.6s ease-in-out infinite; }
