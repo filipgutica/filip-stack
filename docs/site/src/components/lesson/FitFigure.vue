@@ -117,8 +117,8 @@ const rows = principles.map((principle, index) => {
 .fit__uses { display: none; }
 /* Too narrow for eight columns at the reader's text size: each principle lists
  * its pillars by job instead, and the list wraps. em follows the figure's text;
- * 20.5em leaves room for a browser minimum font size that enlarges the labels. */
-@container (max-width: 20.5em) {
+ * 21.5em leaves room for a browser minimum font size that enlarges the labels. */
+@container (max-width: 21.5em) {
   .fit__grid { grid-template-columns: minmax(0, 1fr); }
   :is(.fit__job, .fit__head, .fit__cell) { display: none; }
   .fit__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
