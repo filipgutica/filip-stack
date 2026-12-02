@@ -10,7 +10,9 @@ import { join } from 'node:path'
 // Provisional until @filipgutica/devchat publishes fixtures/guide.json (D3.1): the channel names,
 // and the labels a record and an observation carry.
 export const globalChannel = 'guide/global'
-const projectChannelPattern = /^guide\/gh\/([A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9._-]{1,100})$/u
+// Board channels cannot hold a dot, so a repo whose name has one has no project channel, and its
+// guidance stays on this machine (D3.1).
+const projectChannelPattern = /^guide\/gh\/([A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9_-]{1,100})$/u
 
 /** The repo a project guidance channel names, `<owner>/<repo>`, or null for any other channel. */
 const projectRepoOf = (channel) => projectChannelPattern.exec(channel)?.[1] ?? null
