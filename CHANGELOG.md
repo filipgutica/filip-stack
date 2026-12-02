@@ -1,3 +1,18 @@
+# [6.45.0](https://github.com/filipgutica/filip-stack/compare/v6.44.0...v6.45.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** guidance lifecycle hook, authority.json, exposures, and msg verify for devchat 1.11.0 ([#325](https://github.com/filipgutica/filip-stack/issues/325)) ([72aa47e](https://github.com/filipgutica/filip-stack/commit/72aa47e5362672a64177284f03ed3e0244850e5d))
+
+# [6.44.0](https://github.com/filipgutica/filip-stack/compare/v6.43.0...v6.44.0) (2026-12-02)
+
+
+### Features
+
+* **site:** present the agent-ready environments lesson as a scroll story ([#315](https://github.com/filipgutica/filip-stack/issues/315)) ([ec266f1](https://github.com/filipgutica/filip-stack/commit/ec266f14398b954f340af0f9dd74291d972a2453))
+* **skills:** add six principles and proof-first review to agent-ready-environments ([#313](https://github.com/filipgutica/filip-stack/issues/313)) ([b2c25d0](https://github.com/filipgutica/filip-stack/commit/b2c25d0f3be19d426fc0d2e00597b291c8d5d4c9))
+
 # [6.43.0](https://github.com/filipgutica/filip-stack/compare/v6.42.0...v6.43.0) (2026-12-02)
 
 
