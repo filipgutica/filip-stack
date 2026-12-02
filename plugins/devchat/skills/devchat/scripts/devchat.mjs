@@ -3349,7 +3349,7 @@ export const hookWork = ({ env = process.env, cwd }) => {
   return {
     open: open.filter(({ channel }) => channel === workChannel).length,
     pending: pending.length,
-    oldest: pending.length > 0 && ridPattern.test(pending[0].rid) ? pending[0].rid : null,
+    oldest: pending.length > 0 && isString(pending[0].rid) && ridPattern.test(pending[0].rid) ? pending[0].rid : null,
   }
 }
 

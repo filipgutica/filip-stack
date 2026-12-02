@@ -250,6 +250,10 @@ test('T6: the devchat line counts this repo\'s open work items and the waiting m
   const fallback = contextOf(start({ key: 'long' }))
   assert.equal(fallback, 'devchat: 1 open work item in this repo. 1 message from devchat for this repo: devchat work start lists it')
   assert.ok(byteLength(fallback) <= 200)
+
+  // A snapshot rid that is not a string is never named, even when its text form looks like a rid.
+  switchedMachine({ items: [workItem({ rid: ['work-forged-1'], answered: true })] })
+  assert.equal(contextOf(start({ key: 'not-a-string' })), 'devchat: 1 open work item in this repo. 1 message from devchat for this repo: devchat work start lists it')
 })
 
 const confirmedSoon = boardRecord({ subject: 'pr-merge', text: 'Delete the branch after a merge.' })
