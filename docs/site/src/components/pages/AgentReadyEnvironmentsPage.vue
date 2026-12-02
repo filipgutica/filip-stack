@@ -1290,7 +1290,7 @@ useScrollStory(story, progress);
 .order__step { display: block; font-size: var(--text-lg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .order__scale { display: flex; justify-content: space-between; margin-top: var(--space-4); padding-top: var(--space-1); border-top: 1px solid var(--color-border-subtle); color: var(--color-muted); font-size: var(--text-xs); }
 /* Seven steps share one row only when each has room for its longest word. */
-@container (max-width: 44rem) {
+@container (max-width: 52rem) {
   .order__chips { grid-template-columns: minmax(0, 1fr); }
   .order__scale { display: none; }
 }
