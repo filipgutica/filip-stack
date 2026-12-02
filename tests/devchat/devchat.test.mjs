@@ -4453,3 +4453,40 @@ test('work lane: a capture the flush keeps local that this machine retired stays
   quietEqual([record.labels.state, record.observations.length], ['withdrawn', 1], 'the local record stays retired, with its one observation')
   quietEqual([filesIn('outbox', 'guide').length, lanePosts().length], [0, 0], 'nothing queued or posted')
 })
+
+test('work lane: a term listed while the flush reads the board keeps a capture from the next post', async () => {
+  await workMachine()
+  // A new record, and one a board session already posted, so both the root and the observation post are covered.
+  const fresh = { subject: `s-${randomUUID().slice(0, 8)}`, text: 'Plan the Borealis review.' }
+  const standing = { subject: `s-${randomUUID().slice(0, 8)}`, text: 'Plan the Borealis launch.' }
+  quietMatch((await capture(standing)).stdout, /^g-[0-9a-f]{32}: sent$/mu, 'the board session posts the standing record')
+  for (const [label, options] of Object.entries({ 'a new record': fresh, 'a standing record': standing })) {
+    const rid = await queueLaneCapture(options)
+    // The term is listed while sync reads this record from the board, after the check before the read.
+    guideProxy.onRequest = (req) => {
+      if (req.method === 'GET' && req.url.includes(rid)) writeTerms([...laneTerms, 'borealis'].join('\n'))
+    }
+    guideProxy.requests = []
+    const sync = await laneCli(['sync'])
+    guideProxy.onRequest = () => {}
+    writeTerms(laneTerms.join('\n'))
+    quietMatch(sync.stdout, new RegExp(`^kept ${rid} on this machine: the work lane refused it$`, 'mu'), `${label}: the capture is kept`)
+    quietEqual(lanePosts().length, 0, `${label}: no post`)
+    quietEqual(filesIn('outbox', 'guide').length, 0, `${label}: nothing stays queued`)
+  }
+})
+
+test('work lane: an explicit recapture that would set origin stays local; a lane label write sets only state and act', async () => {
+  await workMachine()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Keep each pull request to one change.'
+  quietMatch((await capture({ subject, text })).stdout, /^g-[0-9a-f]{32}: sent$/mu, 'the board session posts an inferred candidate')
+  guideProxy.requests = []
+  const explicit = await laneCapture({ subject, text, extra: ['--explicit'] })
+  const rid = laneCaptureRid(explicit.stdout)
+  quietMatch(explicit.stdout, new RegExp(`^${rid}: not sent: the work lane sets no label but state and act; saved on this machine only$`, 'mu'), 'the recapture is kept here')
+  quietEqual(lanePosts().length, 0, 'no post and no label write')
+  quietEqual((await guideOnBoard({ channel: globalChannel, rid })).labels.origin, 'inferred', 'the board record keeps its origin')
+  const local = readJson(join(localDir(), 'guide', `${localRidOf({ repo: null, subject, text })}.json`))
+  quietEqual([local.labels.state, local.labels.origin], ['active', 'explicit'], 'the local record takes the explicit capture')
+})

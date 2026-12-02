@@ -1292,7 +1292,7 @@ const keptLaneTodo = ({ env, name, entry, config, out, outcomes }) => {
   if (!closed && !refused) return false
   saveLocalRoot({ kind: 'todo', text: intent.text, identity: entry.repo, config, env, rid: intent.rid })
   ignoreMissing(() => unlinkSync(join(outboxDir(env), name)))
-  outcomes.set(name, { local: true })
+  outcomes.set(name, { local: 'the work lane refused it' })
   out(`kept ${intent.rid} on this machine: the work lane refused it`, { repo: entry.repo })
   return true
 }
@@ -1416,27 +1416,39 @@ const writeGuideLabels = async ({ client, channel, record, change, profile }) =>
   return { refused: `${record.labels.rid} changed on the board before this write landed (it is ${now?.labels.state ?? 'gone'} now), so nothing changed: run devchat sync, then try again` }
 }
 
+// The record a capture lands on: the one that stands under its rid, else the root it posts. A
+// record with this rid may already stand under another client ID (one the app or migration
+// wrote), so the root is posted only when none does. A work-lane capture is checked again right
+// before the post: a term listed during the read keeps it here (`{ local }`).
+const landingRecord = async ({ client, entry, laneRefusal }) => {
+  const { channel, text, labels, profile } = entry
+  const record = await readGuideRecord({ client, channel, rid: labels.rid })
+  if (record) return { record }
+  const kept = laneRefusal()
+  if (kept) return { local: kept }
+  const posted = await client.post({ body: JSON.stringify({ channel, id: labels.rid, text, labels }), profile })
+  if (!posted?.duplicateId && !isMessageId(posted?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
+  return { record: await readGuideRecord({ client, channel, rid: labels.rid }) }
+}
+
 /**
  * A capture at flush. It reads the record by its rid and posts the root only when none stands;
  * Board replays an older post a profile already made under that client ID, and answers
  * `duplicate_id` when another profile holds it. Then it reads the record as it is now and acts by
  * its state: a refusal names why, an archived record an explicit capture reactivates, and a
  * candidate or active one gains the observation, then its explicit activation or, when its
- * counted sources now suffice, its promotion. Never both.
+ * counted sources now suffice, its promotion. Never both. A work-lane capture (`laneRefusal`)
+ * is checked again before each post, and one it refuses returns `{ local }` with the reason.
  */
-const flushCapture = async ({ client, entry }) => {
-  const { channel, text, labels, observation, explicit, profile } = entry
-  // A record with this rid may already stand under another client ID (one the app or migration
-  // wrote), so the root is posted only when none does.
-  let record = await readGuideRecord({ client, channel, rid: labels.rid })
-  if (!record) {
-    const posted = await client.post({ body: JSON.stringify({ channel, id: labels.rid, text, labels }), profile })
-    if (!posted?.duplicateId && !isMessageId(posted?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
-    record = await readGuideRecord({ client, channel, rid: labels.rid })
-  }
+const flushCapture = async ({ client, entry, laneRefusal = () => null }) => {
+  const { channel, labels, observation, explicit, profile } = entry
+  const { record, local } = await landingRecord({ client, entry, laneRefusal })
+  if (local) return { local }
   if (!record) return { refused: `${labels.rid} is held on the board by a post that is not a guidance record` }
   const decision = recapture({ labels: record.labels, explicit })
   if (decision.outcome === 'refused') return { refused: decision.message }
+  const kept = laneRefusal(decision.change ?? decision.activate)
+  if (kept) return { local: kept }
   if (decision.outcome === 'reactivate') return writeGuideLabels({ client, channel, record, change: decision.change, profile })
   // Another profile holding this observation's id has already posted this source's support.
   const reply = await client.post({ body: JSON.stringify({ re: record.id, id: observation.id, text: observation.text, labels: observation.labels }), profile })
@@ -1470,23 +1482,35 @@ const flushGuidance = async ({ client, config, env, epoch, app, out, outcomes })
   const dir = guideOutboxDir(env)
   for (const name of outboxNames(dir)) {
     const entry = checkedOutboxEntry({ env, dir, folder: 'outbox/guide/', name, config, epoch, check: guideEntryProblem, out, outcomes })
-    if (!entry || keptLaneCapture({ env, dir, name, entry, config, out, outcomes })) continue
+    if (!entry) continue
+    if (laneCaptureRefusal({ entry, config })) {
+      keepCaptureHere({ env, dir, name, entry, out, outcomes })
+      continue
+    }
     const problem = contractProblem(app, guidanceWrites)
     if (problem) return `guide/${name} is a guidance write, and ${problem}: nothing is sent until the host runs ${guidanceWrites.deploy}`
-    await sendGuideEntry({ client, env, dir, name, entry, out, outcomes })
+    await sendGuideEntry({ client, config, env, dir, name, entry, out, outcomes })
   }
   return null
 }
 
 /**
- * The lane checks again at flush for a work-lane capture (`ctx=work`), with the config and term
- * list as they are now. One they refuse goes to the local store with its observation, as a capture
- * route() keeps here, never to `rejected/`, and its outbox file goes. Returns whether it kept it.
+ * Why a work-lane capture (`ctx=work`) stays on this machine, by the lane checks with the config
+ * and term list as they are now, and by the label `change` a recapture would write; null when the
+ * lane takes it, or for any other write. Flush asks before the contract hold and again right
+ * before each post. One it refuses goes to the local store, never to `rejected/`.
  */
-const keptLaneCapture = ({ env, dir, name, entry, config, out, outcomes }) => {
-  if (entry.op !== 'capture' || entry.observation.labels.ctx !== 'work') return false
+const laneCaptureRefusal = ({ entry, config, change }) => {
+  if (entry.op !== 'capture' || entry.observation.labels.ctx !== 'work') return null
+  // A work-lane label write sets `state` and `act` only (guide.json `lanes`): an explicit
+  // recapture, which also sets `origin`, stays here.
+  if (change && !Object.keys(change.set).every((key) => key === 'state' || key === 'act')) return 'the work lane sets no label but state and act'
   const { closed, refused } = laneCheck({ strings: [...captureStrings(entry), entry.profile], config })
-  if (!closed && !refused) return false
+  return closed || refused ? 'the work lane refused it' : null
+}
+
+// Keeps a work-lane capture on this machine, as a capture route() keeps here, with `reason`.
+const keepCaptureHere = ({ env, dir, name, entry, out, outcomes, reason = 'the work lane refused it' }) => {
   let refusedHere
   try {
     refusedHere = captureLocally({ env, repo: null, ...captureFieldsOf(entry), observation: entry.observation.labels }).refused
@@ -1494,24 +1518,28 @@ const keptLaneCapture = ({ env, dir, name, entry, config, out, outcomes }) => {
     if (!(error instanceof UsageError)) throw error
     // This machine's copy cannot be read or written: the capture stays queued, and the flush goes on.
     outcomes.set(name, { held: true })
-    out(`held ${entry.labels.rid}: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued`)
-    return true
+    out(`held ${entry.labels.rid}: ${reason}, and this machine's copy of its record cannot be read; it stays queued`)
+    return
   }
   ignoreMissing(() => unlinkSync(join(dir, name)))
   // A record the user retired here keeps its state and takes nothing, as a local capture would.
   if (refusedHere) {
-    outcomes.set(name, { dropped: refusedHere })
-    out(`dropped ${entry.labels.rid}: the work lane refused it, and ${refusedHere}`)
-    return true
+    outcomes.set(name, { dropped: `${reason}, and ${refusedHere}` })
+    out(`dropped ${entry.labels.rid}: ${reason}, and ${refusedHere}`)
+    return
   }
-  outcomes.set(name, { local: true })
-  out(`kept ${entry.labels.rid} on this machine: the work lane refused it`)
-  return true
+  outcomes.set(name, { local: reason })
+  out(`kept ${entry.labels.rid} on this machine: ${reason}`)
 }
 
 // Makes one checked guidance write and records what the board's record did with it.
-const sendGuideEntry = async ({ client, env, dir, name, entry, out, outcomes }) => {
-  const { refused } = entry.op === 'capture' ? await flushCapture({ client, entry }) : await flushGuideLabel({ client, entry })
+const sendGuideEntry = async ({ client, config, env, dir, name, entry, out, outcomes }) => {
+  const laneRefusal = (change) => laneCaptureRefusal({ entry, config, change })
+  const { refused, local } = entry.op === 'capture' ? await flushCapture({ client, entry, laneRefusal }) : await flushGuideLabel({ client, entry })
+  if (local) {
+    keepCaptureHere({ env, dir, name, entry, out, outcomes, reason: local })
+    return
+  }
   if (refused) {
     rejectOutboxFile({ env, name, problem: refused, out, from: dir })
     outcomes.set(name, { refused })
@@ -1683,8 +1711,8 @@ const outcomeText = ({ outcome, reason }) => {
   if (outcome?.taken) return 'not sent: another post already holds its id on the board; moved to outbox/rejected/'
   if (outcome?.rejected) return `not sent: the check at flush rejected it (${outcome.rejected}) and moved it to outbox/rejected/`
   if (outcome?.refused) return `not applied: ${outcome.refused}; moved to outbox/rejected/`
-  if (outcome?.local) return 'not sent: the work lane refused it; saved on this machine only'
-  if (outcome?.dropped) return `not sent: the work lane refused it, and ${outcome.dropped}; nothing was saved`
+  if (outcome?.local) return `not sent: ${outcome.local}; saved on this machine only`
+  if (outcome?.dropped) return `not sent: ${outcome.dropped}; nothing was saved`
   if (outcome?.held) return "not sent: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued"
   return `not sent yet (${reason ?? 'it is still queued'}): the next devchat sync sends it`
 }
