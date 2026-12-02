@@ -218,7 +218,9 @@ codex plugin add devchat@filip-stack        # Codex, then restart Codex
 - **Router:** A write can reach the board only from a recorded Claude Code
   session, in mode `readwrite`, when the starting repository and the working
   directory are both GitHub repositories whose owner is on your allowlist.
-  Everything else stays on the machine. A board write waits in the outbox
+  Everything else stays on the machine, except a generic todo or global
+  learning from a work repo when you turn on the work lanes for that machine
+  and keep a private term list. A board write waits in the outbox
   until a sync sends it: right after the write, from a 15-minute timer, or
   with `devchat sync`. Mode `read` pulls the board and sends nothing.
 - **Work items:** An agent runs `devchat work start` when work starts, `work
@@ -243,8 +245,8 @@ codex plugin add devchat@filip-stack        # Codex, then restart Codex
   `~/.local/bin`, and a sync timer, without sudo. Add `--dry-run` to see the
   steps first. No token is stored: the tailnet identifies the machine.
 - **Config:** `~/.config/devchat/config.json` (or under `$XDG_CONFIG_HOME`)
-  holds `mode`, `githubLogin`, `allowlist`, and `boardUrl`. Without it the
-  mode is `off`, and devchat makes no network request.
+  holds `mode`, `githubLogin`, `allowlist`, `boardUrl`, and `lanes`. Without
+  it the mode is `off`, and devchat makes no network request.
   State lives in `~/.local/state/devchat` (or under `$XDG_STATE_HOME`).
 - **Codex:** Every write stays on the machine, even with a trusted hook and a
   session record. Codex can skip the hook on resume, and records the first

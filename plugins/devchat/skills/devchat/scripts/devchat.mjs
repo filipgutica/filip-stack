@@ -17,6 +17,7 @@ import {
   matchRid, pinChange, promotedState, rankGuidance, recapture, recordLabels, uniqueByRid,
 } from './devchat-guide.mjs'
 import { readAuthority, removeEntry } from './devchat-authority.mjs'
+import { laneTextRefusal, openLanes, termsPathFor } from './devchat-lanes.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
 export const agentCommands = ['work start', 'work note', 'work done', 'todo add']
@@ -94,13 +95,18 @@ const machineProblem = (machine) => {
   return null
 }
 
+// The optional keys whose value the config fixes, each with the problem a wrong one has.
+const keyChecks = [
+  [(config) => config.mode === undefined || modes.includes(config.mode), `mode must be one of ${modes.join(', ')}`],
+  [(config) => config.githubLogin === undefined || typeof config.githubLogin === 'string', 'githubLogin must be a string'],
+  [(config) => config.allowlist === undefined || (Array.isArray(config.allowlist) && config.allowlist.every((owner) => typeof owner === 'string')), 'allowlist must be an array of GitHub owners'],
+  [(config) => config.lanes === undefined || ['on', 'off'].includes(config.lanes), 'lanes must be on or off'],
+]
+
 const validateConfig = (config) => {
   if (typeof config !== 'object' || config === null || Array.isArray(config)) return 'config must be a JSON object'
-  if (config.mode !== undefined && !modes.includes(config.mode)) return `mode must be one of ${modes.join(', ')}`
-  if (config.githubLogin !== undefined && typeof config.githubLogin !== 'string') return 'githubLogin must be a string'
-  if (config.allowlist !== undefined && !(Array.isArray(config.allowlist) && config.allowlist.every((owner) => typeof owner === 'string'))) {
-    return 'allowlist must be an array of GitHub owners'
-  }
+  const keyProblem = keyChecks.find(([passes]) => !passes(config))?.[1]
+  if (keyProblem) return keyProblem
   const machine = machineProblem(config.machine)
   if (machine) return machine
   const urlProblem = config.boardUrl === undefined ? null : checkBoardUrl(config.boardUrl).problem
@@ -137,7 +143,7 @@ const checkBoardUrl = (value) => {
  */
 const readConfig = (env = process.env) => {
   const path = configPath(env)
-  if (!existsSync(path)) return { path, exists: false, mode: 'off', allowlist: [], machine: hostname() }
+  if (!existsSync(path)) return { path, exists: false, mode: 'off', allowlist: [], machine: hostname(), lanes: 'off' }
   let config
   try {
     config = readJson(path)
@@ -155,6 +161,8 @@ const readConfig = (env = process.env) => {
     allowlist: config.allowlist ?? (config.githubLogin ? [config.githubLogin] : []),
     machine: config.machine ?? hostname(),
     boardUrl: config.boardUrl === undefined ? undefined : checkBoardUrl(config.boardUrl).url,
+    // The work lanes (spec §5) are off unless the user turns them on for this machine.
+    lanes: config.lanes ?? 'off',
   }
 }
 
@@ -264,13 +272,18 @@ const sessionKeyOf = (env = process.env) => {
   return { key: { harness, id: env[name] }, source: name }
 }
 
-/** Reads a session record. An unreadable record counts as conflicting, so it routes to local. */
+/**
+ * Reads a session record. An unreadable or malformed record counts as conflicting, so it routes
+ * to local and never reaches a work lane: only `recordSession`'s shape, a string `repo` ('' outside
+ * a repo) and a boolean `conflicting`, is a record.
+ */
 const readSessionRecord = ({ key, env = process.env }) => {
   const path = sessionPath({ key, env })
   if (!existsSync(path)) return null
   try {
     const record = readJson(path)
-    return { repo: typeof record.repo === 'string' ? record.repo : '', conflicting: record.conflicting !== false }
+    if (!isString(record?.repo) || typeof record.conflicting !== 'boolean') return { repo: '', conflicting: true }
+    return { repo: record.repo, conflicting: record.conflicting }
   } catch {
     return { repo: '', conflicting: true }
   }
@@ -319,12 +332,16 @@ export const refreshPluginPath = ({ root, version, env = process.env }) => {
 // Router
 
 const local = (reason) => ({ target: 'local', reason })
+// A session that started or runs off the allowlist, with its provenance settled: its writes stay on
+// this machine, and only such a session may try a work lane (R3.3).
+const elsewhere = (reason) => ({ target: 'local', reason, laneEligible: true })
 
 /**
  * Decides where a write goes (spec §5). Unknown provenance is settled first: no session key, a
  * harness whose hook cannot prove where its session started (Codex, for now), no session record,
  * or a conflicting record keeps the write on this machine. A board write needs
  * mode `readwrite` and both the session's starting repo and the working directory allowlisted.
+ * A `readwrite` session that fails only those carries `laneEligible`: a work lane may take its write.
  */
 export const route = ({ mode, sessionKey, record, cwdIdentity, allowlist }) => {
   if (!sessionKey) return local('no session key')
@@ -334,9 +351,9 @@ export const route = ({ mode, sessionKey, record, cwdIdentity, allowlist }) => {
   if (!record) return local('no session record')
   if (record.conflicting) return local('conflicting session record')
   if (mode !== 'readwrite') return local(`mode ${mode}`)
-  if (!allowlistedRepo({ identity: record.repo, allowlist })) return local('the session started outside an allowlisted repo')
+  if (!allowlistedRepo({ identity: record.repo, allowlist })) return elsewhere('the session started outside an allowlisted repo')
   const repo = allowlistedRepo({ identity: cwdIdentity, allowlist })
-  if (!repo) return local('the working directory is not an allowlisted repo')
+  if (!repo) return elsewhere('the working directory is not an allowlisted repo')
   return { target: 'board', repo }
 }
 
@@ -651,6 +668,10 @@ const intentShapes = {
   // An ack writes no post, so it has no text: the app sets `done` on the record it names.
   ack: { required: ['v', 'rid', 'kind', 'delivery', 'nonce', 'thread', 'by'], optional: [] },
 }
+// A work-lane todo (R3.3): `work: 1`, and no `repo`, `machine`, or `thread`, so nothing of the work
+// repo, its session, or this machine but the profile reaches the board.
+const laneTodoShape = { channel: todoChannel, required: ['v', 'rid', 'kind', 'channel', 'text', 'by', 'work'], optional: [] }
+const shapeOf = (intent) => (intent.kind === 'todo' && intent.work !== undefined ? laneTodoShape : intentShapes[intent.kind])
 // The kinds only the coordinator sends; the app refuses them from any other profile.
 const coordinatorKinds = new Set(['msg', 'queue', 'ack'])
 // A delivery record's nonce, which `msg verify` prints and `msg ack` returns.
@@ -662,7 +683,7 @@ const isResolveKind = (kind) => kind === 'done' || kind === 'drop'
 // The canonical intent and request body. Sync compares a file's stored body with these bytes, so a
 // body that parses to the same values through duplicate keys or another order is refused.
 const canonicalIntent = (intent) => {
-  const { required, optional } = intentShapes[intent.kind]
+  const { required, optional } = shapeOf(intent)
   return Object.fromEntries([...required, ...optional].filter((key) => intent[key] !== undefined).map((key) => [key, intent[key]]))
 }
 const requestBodyOf = (intent) => JSON.stringify({ channel: 'inbox', id: intent.rid, text: JSON.stringify(intent) })
@@ -686,11 +707,13 @@ const intentSize = ({ fields, rid, profile }) => JSON.stringify(canonicalIntent(
  * Queues an intent (`fields` without `v`, `rid`, and `by`): one label-free `inbox` post whose `id`
  * is the intent's `rid`, so a retry replays it. `profile` is its `by`, this machine's by default. The request body is stored as the exact canonical
  * string sync sends, so every retry is byte-identical. `repo` is the source repo the router
- * allowlisted. `epoch` defaults to the snapshot's; a reply takes its root's, so sync holds it
+ * allowlisted; on a work-lane todo (`lane` `work`), the checkout's scope identity, so a refusal at
+ * flush can keep the todo in that checkout's local list. It is never part of the request.
+ * `epoch` defaults to the snapshot's; a reply takes its root's, so sync holds it
  * when the board's has changed since. Returns the rid and the outbox file name, which sorts by
  * queue time.
  */
-const queueIntent = ({ fields, repo, config, env, epoch = intendedEpoch({ config, env }), rid = newRid(fields.kind), profile = profileOf(config.machine), contract }) => {
+const queueIntent = ({ fields, repo, lane = 'repo', config, env, epoch = intendedEpoch({ config, env }), rid = newRid(fields.kind), profile = profileOf(config.machine), contract }) => {
   const intent = canonicalIntent({ ...fields, v: 1, rid, by: profile })
   const size = intentSize({ fields, rid, profile })
   if (size > boardTextLimit) {
@@ -698,7 +721,7 @@ const queueIntent = ({ fields, repo, config, env, epoch = intendedEpoch({ config
   }
   const queuedAt = new Date().toISOString()
   const name = nextOutboxName({ env, rid })
-  writeJsonAtomic(join(outboxDir(env), name), { schema: 1, op: 'post', target: rid, profile, repo, lane: 'repo', board: config.boardUrl, epoch, contract, body: requestBodyOf(intent), queuedAt })
+  writeJsonAtomic(join(outboxDir(env), name), { schema: 1, op: 'post', target: rid, profile, repo, lane, board: config.boardUrl, epoch, contract, body: requestBodyOf(intent), queuedAt })
   return { rid, name }
 }
 
@@ -762,24 +785,24 @@ const parseJson = (text) => {
 // Field types and values follow devchat's intent schema, with no coercion. Each check runs only
 // after the ones before it pass.
 const intentProblem = ({ entry, body, intent, config }) => {
-  const shape = intentShapes[intent.kind]
+  const shape = shapeOf(intent)
   const strings = Object.entries(intent).filter(([key]) => !numericFields.has(key)).map(([, value]) => value)
   const labels = ['by', 'repo', 'machine', 'thread', 'issue', 'pr', 'dest'].filter((key) => intent[key] !== undefined).map((key) => intent[key])
   const checks = [
     [() => isIntentKind(intent.kind) && shape.required.every((key) => Object.hasOwn(intent, key))
       && Object.keys(intent).every((key) => shape.required.includes(key) || shape.optional.includes(key))
-      && intent.v === 1 && intent.channel === shape.channel && [intent.block, intent.summary].every((flag) => flag === undefined || flag === 1), 'the intent is not a devchat intent'],
+      && intent.v === 1 && intent.channel === shape.channel && [intent.block, intent.summary, intent.work].every((flag) => flag === undefined || flag === 1), 'the intent is not a devchat intent'],
     [() => strings.every(isString), 'an intent field is not a string'],
     [() => ridPattern.test(intent.rid) && !isUiRid(intent.rid) && intent.rid === body.id && intent.rid === entry.target, 'the intent rid does not match the post id'],
     [() => [intent.root, intent.re].every((rid) => rid === undefined || ridPattern.test(rid)), 'a target is not a rid'],
     [() => intent.kind !== 'ack' || (isDeliveryId(intent.delivery) && noncePattern.test(intent.nonce)), 'the ack names no delivery ID and nonce'],
-    [() => intent.by === entry.profile && (!isRootKind(intent.kind) || intent.repo === entry.repo), 'the intent does not match its outbox record'],
+    [() => (intent.work === 1) === (entry.lane === 'work'), 'the intent does not match its lane'],
+    [() => intent.by === entry.profile && (!isRootKind(intent.kind) || entry.lane === 'work' || intent.repo === entry.repo), 'the intent does not match its outbox record'],
     // The board refuses a bad profile with a 400, which would stop every flush at this file.
     [() => profilePattern.test(entry.profile) && intent.by !== 'user', 'the profile is not a board profile name'],
     [() => !coordinatorKinds.has(intent.kind) || intent.by === coordinator, 'only the coordinator sends this kind'],
-    // Every coordinator write is a message write and carries the contract; a new todo or work item never does.
-    [() => (intent.by === coordinator ? entry.contract === messageContract : !isRootKind(intent.kind) || entry.contract === undefined), 'the contract does not match the write'],
-    [() => allowlistedRepo({ identity: `github.com/${entry.repo}`, allowlist: config.allowlist }) === entry.repo, 'the source repo is not on the allowlist'],
+    [() => contractFits({ entry, intent }), 'the contract does not match the write'],
+    [() => entry.lane === 'work' || allowlistedRepo({ identity: `github.com/${entry.repo}`, allowlist: config.allowlist }) === entry.repo, 'the source repo is not on the allowlist'],
     [() => textFits(intent), 'the text is empty or too long'],
     [() => labels.every(isLabelValue), 'a provenance field is not a board label value'],
     [() => intent.pr === undefined || prRepoOf(intent.pr) !== null, 'the pr is not a pull request URL'],
@@ -790,8 +813,16 @@ const intentProblem = ({ entry, body, intent, config }) => {
   return checks.find(([passes]) => !passes())?.[1] ?? null
 }
 
+// Every coordinator write is a message write and carries the contract, and a work-lane todo the
+// release 3 one; another new todo or work item carries none, and a reply never the release 3 one.
+const contractFits = ({ entry, intent }) => {
+  if (intent.by === coordinator) return entry.contract === messageContract
+  if (entry.lane === 'work') return entry.contract === guideContract
+  return isRootKind(intent.kind) ? entry.contract === undefined : entry.contract !== guideContract
+}
+
 // The intent fields that hold the number 1, not a string.
-const numericFields = new Set(['v', 'block', 'summary'])
+const numericFields = new Set(['v', 'block', 'summary', 'work'])
 
 // A resolve and a queue have no text: the app writes their fixed text. An ack has no text field. Only the coordinator closes
 // a message with its own text.
@@ -818,11 +849,12 @@ const referencedRepos = (intent) => [
 const isBoardUrl = (value) => isString(value) && checkBoardUrl(value).url === value
 
 // Whether `entry` has exactly the outbox record's fields, of their types. A file without an epoch
-// was queued with the epoch unknown; only a message write has a contract.
+// was queued with the epoch unknown; only a message write or a work-lane todo has a contract.
 const isOutboxPost = (entry) => {
   const recordFields = [entry?.target, entry?.profile, entry?.repo, entry?.board, entry?.body, entry?.queuedAt]
   return hasExactly({ epoch: null, contract: undefined, ...entry }, outboxFields) && (entry.epoch == null || isString(entry.epoch))
-    && [undefined, messageContract].includes(entry.contract) && entry.schema === 1 && entry.op === 'post' && entry.lane === 'repo' && recordFields.every(isString)
+    && [undefined, messageContract, guideContract].includes(entry.contract) && entry.schema === 1 && entry.op === 'post'
+    && ['repo', 'work'].includes(entry.lane) && recordFields.every(isString)
 }
 
 const outboxProblem = ({ entry, config }) => {
@@ -1192,8 +1224,6 @@ const rejectOutboxFile = ({ env, name, problem, out, from = outboxDir(env) }) =>
   })
 }
 
-const heldMessageBrief = 'a message write waits for a host that takes messages; run devchat sync for details'
-
 /**
  * Reads one queued file in `dir` (`outbox/`, or `outbox/guide/` shown as `folder`) and checks it.
  * A file queued for another board holds the flush, and no other check applies to it. One that
@@ -1227,23 +1257,44 @@ const checkedOutboxEntry = ({ env, dir, folder, name, config, epoch, check, out,
 
 /**
  * Sends the outbox in time order. A file queued for another board stops the flush and stays, and
- * no other check applies to it. A file that fails the check moves to `rejected/`. The first
- * failed send stops the flush, and its file stays. A message write while the app takes no
- * messages also stops it, and the flush returns why, so sync still saves what it reads; else null.
+ * no other check applies to it. A file that fails the check moves to `rejected/`, and a work-lane
+ * todo the lane refuses now to `local/`. The first failed send stops the flush, and its file stays.
+ * A message write or a work-lane todo while the app takes no such write also stops it, and the
+ * flush returns why and the brief a write's own sync prints, so sync still saves what it reads;
+ * else null.
  */
 const flush = async ({ client, config, env, epoch, app, out, outcomes }) => {
   for (const name of pendingOutbox(env)) {
     const path = join(outboxDir(env), name)
     const entry = checkedOutboxEntry({ env, dir: outboxDir(env), folder: 'outbox/', name, config, epoch, check: outboxProblem, out, outcomes })
-    if (!entry) continue
-    // An app that does not take messages would refuse a message write and move past it, so it
-    // waits, in order, for a host that does.
-    if (entry.contract !== undefined && contractProblem(app)) {
-      return `${name} is a message write, and ${contractProblem(app)}: nothing is sent until the host runs @filipgutica/devchat 1.5.0 or later`
+    if (!entry || keptLaneTodo({ env, name, entry, config, out, outcomes })) continue
+    // An app below the write's contract would refuse it and move past it, so it waits, in order,
+    // for a host that takes it.
+    const need = entry.contract === guideContract ? laneWrites : messageWrites
+    if (entry.contract !== undefined && contractProblem(app, need)) {
+      return { message: `${name} is ${need.noun}, and ${contractProblem(app, need)}: nothing is sent until the host runs ${need.deploy}`, brief: need.brief }
     }
     await sendEntry({ client, env, name, path, entry, epoch, out, outcomes })
   }
   return null
+}
+
+/**
+ * The lane checks again at flush, with the config and term list as they are now. A work-lane todo
+ * they refuse goes back to `local/` under its rid, in the checkout its entry names, never to
+ * `rejected/`, and its outbox file goes. A crash between the two repeats both. Returns whether it
+ * kept the todo.
+ */
+const keptLaneTodo = ({ env, name, entry, config, out, outcomes }) => {
+  if (entry.lane !== 'work') return false
+  const intent = intentOfEntry(entry)
+  const { closed, refused } = laneCheck({ strings: [intent.text, entry.profile], config })
+  if (!closed && !refused) return false
+  saveLocalRoot({ kind: 'todo', text: intent.text, identity: entry.repo, config, env, rid: intent.rid })
+  ignoreMissing(() => unlinkSync(join(outboxDir(env), name)))
+  outcomes.set(name, { local: 'the work lane refused it' })
+  out(`kept ${intent.rid} on this machine: the work lane refused it`, { repo: entry.repo })
+  return true
 }
 
 // Posts one checked outbox file and records what the board did with it.
@@ -1321,21 +1372,25 @@ const guideLabelProblem = ({ entry }) => {
   return isDeepStrictEqual(change, guideLifecycle[transition](read)) ? null : `the change is not a ${transition}`
 }
 
+// A queued capture's fields as the command parsed them, read back from its record's labels.
+const captureFieldsOf = ({ text, explicit, labels }) => ({
+  subject: labels.subject, text, explicit, generic: labels.generic === '1', linked: labels.linked?.split(',') ?? [],
+  triggers: Object.keys(labels).filter((key) => key.startsWith('trigger.')).map((key) => key.slice('trigger.'.length)),
+})
+
 const guideCaptureProblem = ({ entry, config }) => {
   const { channel, text, explicit, labels, observation } = entry
   if (!isString(text) || captureTextRefusal(text, guardReason) !== null) return 'the text is not a learning a capture takes'
   if (typeof explicit !== 'boolean' || !isGuideRecordLabels(labels) || Object.values(labels).some(guardReason)) return 'the record labels are not a capture\'s'
   // The record must be the one a fresh capture of this text posts: its rid, its state, and nothing a later write adds.
-  const fresh = captureRecord({
-    channel, subject: labels.subject, text, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred',
-    generic: labels.generic === '1', created: labels.created, linked: labels.linked?.split(',') ?? [],
-    triggers: Object.keys(labels).filter((key) => key.startsWith('trigger.')).map((key) => key.slice('trigger.'.length)),
-  })
+  const fresh = captureRecord({ channel, ...captureFieldsOf(entry), state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: labels.created })
   if (!isDeepStrictEqual(labels, fresh.labels)) return 'the record is not the one a capture of this text posts'
   if (!hasExactly(observation, ['id', 'text', 'labels']) || !isObservationLabels(observation.labels)) return 'the observation is not an observation'
   const { signal, src, ctx } = observation.labels
   if (signal !== 'support' || observation.text !== 'support' || observation.id !== observationId({ rid: labels.rid, signal, src })) return 'the observation is not this capture\'s support'
-  if (ctx === 'work' || !config.allowlist.some((owner) => owner.toLowerCase() === ctx.split('/')[0])) return 'the observation names no allowlisted repo'
+  // A work-lane capture (R3.3) goes only to guide/global.
+  if (ctx === 'work') return channel === globalChannel ? null : 'a work-lane capture goes only to guide/global'
+  if (!config.allowlist.some((owner) => owner.toLowerCase() === ctx.split('/')[0])) return 'the observation names no allowlisted repo'
   return null
 }
 
@@ -1361,27 +1416,39 @@ const writeGuideLabels = async ({ client, channel, record, change, profile }) =>
   return { refused: `${record.labels.rid} changed on the board before this write landed (it is ${now?.labels.state ?? 'gone'} now), so nothing changed: run devchat sync, then try again` }
 }
 
+// The record a capture lands on: the one that stands under its rid, else the root it posts. A
+// record with this rid may already stand under another client ID (one the app or migration
+// wrote), so the root is posted only when none does. A work-lane capture is checked again right
+// before the post: a term listed during the read keeps it here (`{ local }`).
+const landingRecord = async ({ client, entry, laneRefusal }) => {
+  const { channel, text, labels, profile } = entry
+  const record = await readGuideRecord({ client, channel, rid: labels.rid })
+  if (record) return { record }
+  const kept = laneRefusal()
+  if (kept) return { local: kept }
+  const posted = await client.post({ body: JSON.stringify({ channel, id: labels.rid, text, labels }), profile })
+  if (!posted?.duplicateId && !isMessageId(posted?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
+  return { record: await readGuideRecord({ client, channel, rid: labels.rid }) }
+}
+
 /**
  * A capture at flush. It reads the record by its rid and posts the root only when none stands;
  * Board replays an older post a profile already made under that client ID, and answers
  * `duplicate_id` when another profile holds it. Then it reads the record as it is now and acts by
  * its state: a refusal names why, an archived record an explicit capture reactivates, and a
  * candidate or active one gains the observation, then its explicit activation or, when its
- * counted sources now suffice, its promotion. Never both.
+ * counted sources now suffice, its promotion. Never both. A work-lane capture (`laneRefusal`)
+ * is checked again before each post, and one it refuses returns `{ local }` with the reason.
  */
-const flushCapture = async ({ client, entry }) => {
-  const { channel, text, labels, observation, explicit, profile } = entry
-  // A record with this rid may already stand under another client ID (one the app or migration
-  // wrote), so the root is posted only when none does.
-  let record = await readGuideRecord({ client, channel, rid: labels.rid })
-  if (!record) {
-    const posted = await client.post({ body: JSON.stringify({ channel, id: labels.rid, text, labels }), profile })
-    if (!posted?.duplicateId && !isMessageId(posted?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
-    record = await readGuideRecord({ client, channel, rid: labels.rid })
-  }
+const flushCapture = async ({ client, entry, laneRefusal = () => null }) => {
+  const { channel, labels, observation, explicit, profile } = entry
+  const { record, local } = await landingRecord({ client, entry, laneRefusal })
+  if (local) return { local }
   if (!record) return { refused: `${labels.rid} is held on the board by a post that is not a guidance record` }
   const decision = recapture({ labels: record.labels, explicit })
   if (decision.outcome === 'refused') return { refused: decision.message }
+  const kept = laneRefusal(decision.change ?? decision.activate)
+  if (kept) return { local: kept }
   if (decision.outcome === 'reactivate') return writeGuideLabels({ client, channel, record, change: decision.change, profile })
   // Another profile holding this observation's id has already posted this source's support.
   const reply = await client.post({ body: JSON.stringify({ re: record.id, id: observation.id, text: observation.text, labels: observation.labels }), profile })
@@ -1416,16 +1483,63 @@ const flushGuidance = async ({ client, config, env, epoch, app, out, outcomes })
   for (const name of outboxNames(dir)) {
     const entry = checkedOutboxEntry({ env, dir, folder: 'outbox/guide/', name, config, epoch, check: guideEntryProblem, out, outcomes })
     if (!entry) continue
+    if (laneCaptureRefusal({ entry, config })) {
+      keepCaptureHere({ env, dir, name, entry, out, outcomes })
+      continue
+    }
     const problem = contractProblem(app, guidanceWrites)
     if (problem) return `guide/${name} is a guidance write, and ${problem}: nothing is sent until the host runs ${guidanceWrites.deploy}`
-    await sendGuideEntry({ client, env, dir, name, entry, out, outcomes })
+    await sendGuideEntry({ client, config, env, dir, name, entry, out, outcomes })
   }
   return null
 }
 
+/**
+ * Why a work-lane capture (`ctx=work`) stays on this machine, by the lane checks with the config
+ * and term list as they are now, and by the label `change` a recapture would write; null when the
+ * lane takes it, or for any other write. Flush asks before the contract hold and again right
+ * before each post. One it refuses goes to the local store, never to `rejected/`.
+ */
+const laneCaptureRefusal = ({ entry, config, change }) => {
+  if (entry.op !== 'capture' || entry.observation.labels.ctx !== 'work') return null
+  // A work-lane label write sets `state` and `act` only (guide.json `lanes`): an explicit
+  // recapture, which also sets `origin`, stays here.
+  if (change && !Object.keys(change.set).every((key) => key === 'state' || key === 'act')) return 'the work lane sets no label but state and act'
+  const { closed, refused } = laneCheck({ strings: [...captureStrings(entry), entry.profile], config })
+  return closed || refused ? 'the work lane refused it' : null
+}
+
+// Keeps a work-lane capture on this machine, as a capture route() keeps here, with `reason`.
+const keepCaptureHere = ({ env, dir, name, entry, out, outcomes, reason = 'the work lane refused it' }) => {
+  let refusedHere
+  try {
+    refusedHere = captureLocally({ env, repo: null, ...captureFieldsOf(entry), observation: entry.observation.labels }).refused
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error
+    // This machine's copy cannot be read or written: the capture stays queued, and the flush goes on.
+    outcomes.set(name, { held: true })
+    out(`held ${entry.labels.rid}: ${reason}, and this machine's copy of its record cannot be read; it stays queued`)
+    return
+  }
+  ignoreMissing(() => unlinkSync(join(dir, name)))
+  // A record the user retired here keeps its state and takes nothing, as a local capture would.
+  if (refusedHere) {
+    outcomes.set(name, { dropped: `${reason}, and ${refusedHere}` })
+    out(`dropped ${entry.labels.rid}: ${reason}, and ${refusedHere}`)
+    return
+  }
+  outcomes.set(name, { local: reason })
+  out(`kept ${entry.labels.rid} on this machine: ${reason}`)
+}
+
 // Makes one checked guidance write and records what the board's record did with it.
-const sendGuideEntry = async ({ client, env, dir, name, entry, out, outcomes }) => {
-  const { refused } = entry.op === 'capture' ? await flushCapture({ client, entry }) : await flushGuideLabel({ client, entry })
+const sendGuideEntry = async ({ client, config, env, dir, name, entry, out, outcomes }) => {
+  const laneRefusal = (change) => laneCaptureRefusal({ entry, config, change })
+  const { refused, local } = entry.op === 'capture' ? await flushCapture({ client, entry, laneRefusal }) : await flushGuideLabel({ client, entry })
+  if (local) {
+    keepCaptureHere({ env, dir, name, entry, out, outcomes, reason: local })
+    return
+  }
   if (refused) {
     rejectOutboxFile({ env, name, problem: refused, out, from: dir })
     outcomes.set(name, { refused })
@@ -1543,7 +1657,7 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   }
   // A held message write stops the sync once the snapshot holds the app it read, so the next
   // message write is refused at once.
-  if (held) throw new SyncStop(held, heldMessageBrief)
+  if (held) throw new SyncStop(held.message, held.brief)
   if (heldGuidance) throw new SyncStop(heldGuidance, heldGuidanceBrief)
 }
 
@@ -1597,6 +1711,9 @@ const outcomeText = ({ outcome, reason }) => {
   if (outcome?.taken) return 'not sent: another post already holds its id on the board; moved to outbox/rejected/'
   if (outcome?.rejected) return `not sent: the check at flush rejected it (${outcome.rejected}) and moved it to outbox/rejected/`
   if (outcome?.refused) return `not applied: ${outcome.refused}; moved to outbox/rejected/`
+  if (outcome?.local) return `not sent: ${outcome.local}; saved on this machine only`
+  if (outcome?.dropped) return `not sent: ${outcome.dropped}; nothing was saved`
+  if (outcome?.held) return "not sent: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued"
   return `not sent yet (${reason ?? 'it is still queued'}): the next devchat sync sends it`
 }
 
@@ -1787,7 +1904,10 @@ const reportQueued = async ({ queued: { rid, name }, repo, config, env, out }) =
 }
 
 // What a message write needs from the app, and what a guidance write needs (release 3).
-const messageWrites = { contract: messageContract, writes: 'messages', deploy: '@filipgutica/devchat 1.5.0 or later' }
+const messageWrites = {
+  contract: messageContract, writes: 'messages', deploy: '@filipgutica/devchat 1.5.0 or later', noun: 'a message write',
+  brief: 'a message write waits for a host that takes messages; run devchat sync for details',
+}
 const guidanceWrites = { contract: guideContract, writes: 'guidance writes', deploy: '@filipgutica/devchat 1.9.0 or later' }
 
 /** Why `app`, the app a sync read, takes none of `need`'s writes (messages by default), or null when it takes them. */
@@ -1801,6 +1921,41 @@ const contractProblem = (app, need = messageWrites) => {
 const requireContract = ({ config, env, need = messageWrites, outcome = 'Nothing was saved.' }) => {
   const problem = contractProblem(currentSnapshot({ config, env })?.app, need)
   if (problem) throw new UsageError(`${problem}: deploy ${need.deploy} on the host, run devchat sync, then try again. ${outcome}`)
+}
+
+// Work lanes (spec §5, R3.3). A write from a session route() keeps here tries a lane only after
+// route() settled its provenance, so the term list is never read for an unknown session. Anything
+// the lane cannot take stays on this machine, with the reason; a refusal names only a class.
+
+// What a work-lane todo needs from the app: the release 3 contract, as a guidance write does.
+const laneWrites = {
+  contract: guideContract, writes: 'work-lane writes', deploy: guidanceWrites.deploy, noun: 'a work-lane write',
+  brief: 'a work-lane write waits for a host that takes guidance; run devchat sync for details',
+}
+
+/**
+ * The lane's own checks of `strings`, with the config and term list as they are now: `{ closed }`,
+ * the reason the lanes are closed, or `{ terms, refused }`, the class of the first refusal or null.
+ */
+const laneCheck = ({ strings, config }) => {
+  const lane = openLanes({ lanes: config.lanes, path: termsPathFor(config.path) })
+  if (lane.closed) return { closed: lane.closed }
+  return { terms: lane.terms, refused: laneTextRefusal({ strings, terms: lane.terms, guardReason }) }
+}
+
+/**
+ * Why a write route() keeps here stays on this machine, or null when a work lane takes it: the
+ * lanes are on, the term list is usable, the last sync read an app at contract 3, and every
+ * string, this machine's profile included, passes the guards and the term list. With the lanes off,
+ * the reason is route()'s own.
+ */
+const laneRefusal = ({ decision, config, env, strings }) => {
+  if (!decision.laneEligible || config.lanes !== 'on') return decision.reason
+  const { closed, refused } = laneCheck({ strings: [...strings, profileOf(config.machine)], config })
+  if (closed) return `${decision.reason}, and the work lane is closed: ${closed}`
+  const contract = contractProblem(currentSnapshot({ config, env })?.app, laneWrites)
+  if (contract) return `the work lane waits for the host: ${contract}`
+  return refused ? `the work lane refused the text: ${refused}` : null
 }
 
 // The repo `--pr <number>` names: a board item's pickup repo, or a local item's github.com repo.
@@ -2037,17 +2192,34 @@ const work = ({ args: [subcommand, ...args], ...context }) => {
 
 // Todo commands
 
+// A todo within the text limit can still outgrow the board's once serialized as an intent. On the
+// work lane it then stays here, as any write the lane cannot take does.
+const laneTooLong = ({ fields, rid, config }) => (intentSize({ fields, rid, profile: profileOf(config.machine) }) > boardTextLimit
+  ? 'the work lane refused the text: longer than the board takes'
+  : null)
+
 const todoAdd = async ({ args, env, cwd, out }) => {
   if (args.length !== 1) throw new UsageError('usage: devchat todo add "<text>"')
   const text = requireText(args[0])
   const config = readConfig(env)
   const decision = routeHere({ config, env, cwd })
-  if (decision.target !== 'board') {
-    out(`${saveLocalRoot({ kind: 'todo', text, identity: scopeIdentityOf({ cwd, env }), config, env })}: saved on this machine only (${decision.reason})`)
+  if (decision.target === 'board') {
+    const queued = queueIntent({ fields: { kind: 'todo', channel: todoChannel, text, repo: decision.repo, machine: config.machine }, repo: decision.repo, config, env })
+    await reportQueued({ queued, repo: decision.repo, config, env, out })
     return 0
   }
-  const queued = queueIntent({ fields: { kind: 'todo', channel: todoChannel, text, repo: decision.repo, machine: config.machine }, repo: decision.repo, config, env })
-  await reportQueued({ queued, repo: decision.repo, config, env, out })
+  const identity = scopeIdentityOf({ cwd, env })
+  // A work-lane todo (R3.3): only the board's #global shows it, and only the UI resolves it.
+  const fields = { kind: 'todo', channel: todoChannel, text, work: 1 }
+  const rid = newRid('todo')
+  const kept = laneRefusal({ decision, config, env, strings: [text] }) ?? laneTooLong({ fields, rid, config })
+  if (kept !== null) {
+    out(`${saveLocalRoot({ kind: 'todo', text, identity, config, env, rid })}: saved on this machine only (${kept})`)
+    return 0
+  }
+  const queued = queueIntent({ fields, rid, repo: identity, lane: 'work', contract: guideContract, config, env })
+  out(`${queued.rid}: saved to the board (work lane) through the outbox`)
+  out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo: identity, out })}`)
   return 0
 }
 
@@ -2450,7 +2622,18 @@ const localChecks = ({ config, env, cwd }) => {
     { ok: true, line: `session key: ${source ?? 'none'}` },
     { ok: true, line: `session record: ${key ? sessionStatus({ key, env }) : 'none'}` },
     { ok: true, line: `route here: ${decision.target === 'board' ? `board (${decision.repo})` : `this machine only (${decision.reason})`}` },
+    lanesStatus(config),
   ]
+}
+
+// The work lanes: off, closed with the reason, or on with the term count. A profile the lane
+// refuses keeps every lane write here, so doctor fails then too, naming only the class.
+const lanesStatus = (config) => {
+  if (config.lanes !== 'on') return { ok: true, line: 'work lanes: off' }
+  const { closed, terms, refused } = laneCheck({ strings: [profileOf(config.machine)], config })
+  if (closed) return { ok: false, line: `work lanes: closed (${closed})` }
+  const profile = refused ? `, but the work lane refuses this machine's profile (${refused}): set machine in the config` : ''
+  return { ok: !refused, line: `work lanes: on (${terms.length} term(s))${profile}` }
 }
 
 const outboxCheck = ({ config, env }) => {
@@ -3037,8 +3220,9 @@ const rollbackLine = ({ item, where, host, repo }) => {
 
 // The line an intent this machine queued or sent, and the board has not applied, stands for: a
 // todo root is created, and a resolve of an imported todo closes its issue.
-const intentLine = ({ intent, where, repo }) => {
-  if (intent.kind === 'todo') return rollbackLine({ item: { rid: intent.rid, text: intent.text, labels: { status: 'open', repo: intent.repo } }, where, host: intent.machine, repo })
+// A work-lane todo names no machine: it is this machine's.
+const intentLine = ({ intent, where, repo, machine }) => {
+  if (intent.kind === 'todo') return rollbackLine({ item: { rid: intent.rid, text: intent.text, labels: { status: 'open', repo: intent.repo } }, where, host: intent.machine ?? machine, repo })
   if (isResolveKind(intent.kind)) return rollbackLine({ item: { rid: intent.root, labels: { status: intent.kind === 'done' ? 'done' : 'dropped' } }, where, repo })
   return []
 }
@@ -3072,6 +3256,18 @@ const exportRepo = (env) => {
 
 const entriesIn = (dir) => outboxNames(dir).map((name) => readOutboxEntry(join(dir, name)).entry)
 
+/**
+ * On a machine with the work lanes on, whether a create would print text the work lane refuses
+ * (R3.3), or any text while the term list is closed: replaying it would put that text in an issue.
+ */
+const laneHidden = (config) => {
+  if (config.lanes !== 'on') return () => false
+  const lane = openLanes({ lanes: config.lanes, path: termsPathFor(config.path) })
+  // The text as a create line prints it: control characters as spaces, whitespace runs as one.
+  const printed = (text) => oneLine(flat(text), Infinity)
+  return (strings) => lane.closed !== undefined || laneTextRefusal({ strings: strings.map(printed), terms: lane.terms, guardReason }) !== null
+}
+
 /** Every rollback line this machine knows, from each source, without a todo a queued resolve cancels. */
 const exportLines = ({ pull, queued, config, env, repo }) => {
   const intents = [
@@ -3080,10 +3276,21 @@ const exportLines = ({ pull, queued, config, env, repo }) => {
   ].filter(({ intent }) => intent)
   // A todo never imported that a queued or unapplied resolve ends needs no issue.
   const cancelled = new Set(intents.filter(({ intent }) => isResolveKind(intent.kind) && importedIssue(intent.root) === undefined).map(({ intent }) => intent.root))
+  // A local or work-lane todo whose create the lane hides becomes `{ op: 'hidden' }`, which the
+  // header counts. A work-lane todo names no machine, so its line names this one.
+  const hidden = laneHidden(config)
+  const unless = ({ lane, strings }) => (line) => (lane && line.op === 'create' && hidden(strings) ? { op: 'hidden' } : line)
   return [
-    ...(pull.items ?? []).flatMap((item) => rollbackLine({ item, where: 'board', host: item.labels.machine ?? config.machine, repo })),
-    ...intents.flatMap(({ intent, where }) => intentLine({ intent, where, repo })),
-    ...readLocalItems(env).filter((item) => item.channel === todoChannel).flatMap((item) => rollbackLine({ item, where: 'local', host: item.labels.host ?? config.machine, repo })),
+    ...(pull.items ?? []).flatMap((item) => {
+      const host = item.labels.machine ?? config.machine
+      return rollbackLine({ item, where: 'board', host, repo }).map(unless({ lane: item.labels.work === '1', strings: [item.text, host] }))
+    }),
+    ...intents.flatMap(({ intent, where }) => intentLine({ intent, where, repo, machine: config.machine })
+      .map(unless({ lane: intent.work === 1, strings: [intent.text, config.machine] }))),
+    ...readLocalItems(env).filter((item) => item.channel === todoChannel).flatMap((item) => {
+      const host = item.labels.host ?? config.machine
+      return rollbackLine({ item, where: 'local', host, repo }).map(unless({ lane: true, strings: [item.text, host] }))
+    }),
   ].filter(({ op, rid }) => !(op === 'create' && cancelled.has(rid)))
 }
 
@@ -3102,6 +3309,7 @@ const adminExport = async ({ args, env, out }) => {
   const pull = await pullForExport({ config, sent })
   const all = exportLines({ pull, queued, config, env, repo })
   const skipped = all.filter(({ op }) => op === 'skip').length
+  const hidden = all.filter(({ op }) => op === 'hidden').length
   out(`# devchat rollback list for ${repo}. Every list you replay must name this same repo.`)
   out(pull.items
     ? '# Board lines: pulled from the board just now.'
@@ -3109,7 +3317,8 @@ const adminExport = async ({ args, env, out }) => {
   out("# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. Wait a minute or more before a rerun. A create checks the repo for its devchat-rid line, and a close is safe to repeat.")
   out('# Each line is <op> <rid> <where> <command>. Run each command, everything after the third space, with sh.')
   if (skipped > 0) out(`# ${skipped} ${skipped === 1 ? 'record' : 'records'} skipped: malformed rid. Fix or remove each such file in local/ or outbox/, then export again.`)
-  for (const { op, line } of all) if (op !== 'skip') out(line)
+  if (hidden > 0) out(`# ${hidden} todo(s) left out: work lanes are on here, and the work lane refuses their text, or the term list is closed.`)
+  for (const { line } of all) if (line) out(line)
   return 0
 }
 
@@ -3149,24 +3358,29 @@ const localGuideDir = (env) => join(localDir(env), 'guide')
 // A local observation's labels: a board observation's, or one with `ctx=local`, from outside any github.com checkout.
 const isLocalObservation = (labels) => isObservationLabels(labels) || (labels?.ctx === 'local' && isObservationLabels({ ...labels, ctx: 'work' }))
 
-const readLocalGuidance = (env) => {
-  const dir = localGuideDir(env)
-  return outboxNames(dir).map((name) => {
-    const path = join(dir, name)
-    let record
-    try {
-      record = readJson(path)
-    } catch (error) {
-      throw new UsageError(`${path} is not a readable devchat guidance record: ${error.message}`)
-    }
-    const repoOk = record?.repo === null || (isGithubRepoName(record?.repo) && record.repo === record.repo.toLowerCase())
-    if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !repoOk
-      || !isString(record.text) || captureTextRefusal(record.text, guardReason) !== null || !Array.isArray(record.observations) || !record.observations.every(isLocalObservation)) {
-      throw new UsageError(`${path} is not a devchat guidance record`)
-    }
-    return record
-  })
+// One local guidance file, checked. A refusal names the file and never quotes it: the parser's
+// message can hold the file's text.
+const readLocalGuideFile = ({ dir, name }) => {
+  const path = join(dir, name)
+  let record
+  try {
+    record = readJson(path)
+  } catch {
+    throw new UsageError(`${path} is not a readable devchat guidance record`)
+  }
+  const repoOk = record?.repo === null || (isGithubRepoName(record?.repo) && record.repo === record.repo.toLowerCase())
+  if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !repoOk
+    || !isString(record.text) || captureTextRefusal(record.text, guardReason) !== null || !Array.isArray(record.observations) || !record.observations.every(isLocalObservation)) {
+    throw new UsageError(`${path} is not a devchat guidance record`)
+  }
+  return record
 }
+
+const readLocalGuidance = (env) => outboxNames(localGuideDir(env)).map((name) => readLocalGuideFile({ dir: localGuideDir(env), name }))
+
+// This machine's record `rid`, or null. Only that file is read, so another file this machine
+// cannot read never stops a capture.
+const localGuideRecord = ({ env, rid }) => (existsSync(join(localGuideDir(env), `${rid}.json`)) ? readLocalGuideFile({ dir: localGuideDir(env), name: `${rid}.json` }) : null)
 
 const writeLocalGuidance = ({ env, record }) => {
   if (!isGuideRecordLabels(record.labels)) throw new UsageError(`${record.rid} would hold labels no guidance record takes after this change. Nothing was changed.`)
@@ -3175,23 +3389,23 @@ const writeLocalGuidance = ({ env, record }) => {
 
 /**
  * A capture route() keeps on this machine, decided as a board capture is: a new record, or the
- * existing one by its state, its observation counted once per source, then its explicit
- * activation or its promotion. Returns the rid.
+ * existing one by its state, its observation's labels (`observation`) counted once per source,
+ * then its explicit activation or its promotion. Returns the rid, and `refused` when the record's
+ * state takes no capture, which then changes nothing.
  */
-const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, triggers, source, ctx }) => {
+const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, triggers, observation }) => {
   const rid = localRidOf({ repo, subject, text })
-  const observation = { signal: 'support', ...observationSource(source), ctx }
-  const held = readLocalGuidance(env).find((record) => record.rid === rid)
+  const held = localGuideRecord({ env, rid })
   if (!held) {
     const labels = recordLabels({ rid, subject, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', generic, created: today(), linked, triggers })
     writeLocalGuidance({ env, record: { schema: 1, rid, repo, text, labels, observations: [observation], createdAt: new Date().toISOString() } })
-    return rid
+    return { rid }
   }
   const decision = recapture({ labels: held.labels, explicit })
-  if (decision.outcome === 'refused') throw new UsageError(`${decision.message}. Nothing was saved.`)
+  if (decision.outcome === 'refused') return { rid, refused: decision.message }
   if (decision.outcome === 'reactivate') {
     writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, decision.change) } })
-    return rid
+    return { rid }
   }
   const observations = held.observations.some((seen) => seen.signal === 'support' && seen.src === observation.src) ? held.observations : [...held.observations, observation]
   let labels = held.labels
@@ -3201,7 +3415,7 @@ const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, t
     if (state === 'active' && labels.state === 'candidate') labels = applyChange(labels, guideLifecycle.promote(labels))
   }
   writeLocalGuidance({ env, record: { ...held, labels, observations } })
-  return rid
+  return { rid }
 }
 
 /** This checkout's github.com repo, lowercase `<owner>/<repo>`, whatever its owner, or null. */
@@ -3228,16 +3442,21 @@ const parseCapture = (args) => {
   return { project: values.scope === 'project', subject: values.subject, text: values.text, explicit: values.explicit === true, generic: values.generic === true, linked, triggers }
 }
 
-/** A board capture: refused at once when the last sync saw its record retired, else queued and synced. */
-const captureOnBoard = async ({ config, env, out, channel, repo, capture: { project, explicit, ...fields } }) => {
+/**
+ * A board capture: refused at once when the last sync saw its record retired, else queued and
+ * synced. `ctx` is its observation's: the lowercase repo, or `work` from the work lane. `repo`
+ * picks the refusals its own sync prints.
+ */
+const captureOnBoard = async ({ config, env, out, channel, repo, ctx, capture }) => {
   requireContract({ config, env, need: guidanceWrites })
-  const record = captureRecord({ channel, ...fields, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: today() })
+  const { explicit, text } = capture
+  const record = captureRecordOf({ channel, capture })
   // What the last sync saw answers at once; flush decides again on the record as it is then.
   const known = guidanceRecords({ config, env })?.find((held) => held.channel === channel && held.rid === record.id)
   const seen = known ? recapture({ labels: known.labels, explicit }) : null
   if (seen?.outcome === 'refused') throw new UsageError(`${seen.message}. Nothing was saved.`)
-  const observation = observationPost({ rid: record.id, signal: 'support', text: 'support', source: captureSource(env), ctx: repo.toLowerCase() })
-  const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text: fields.text, explicit, labels: record.labels, observation } })
+  const observation = observationPost({ rid: record.id, signal: 'support', text: 'support', source: captureSource(env), ctx })
+  const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text, explicit, labels: record.labels, observation } })
   out(`${queued.rid}: captured for ${channel} through the outbox`)
   out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo, out })}`)
 }
@@ -3252,11 +3471,32 @@ const guideCapture = async ({ args, env, cwd, out }) => {
   // cannot name as a channel.
   const decision = routeHere({ config, env, cwd })
   const channel = decision.target !== 'board' ? null : capture.project ? guideChannelFor(decision.repo) : globalChannel
-  if (channel) return captureOnBoard({ config, env, out, channel, repo: decision.repo, capture })
-  const reason = decision.target !== 'board' ? decision.reason : guideRepoRefusal(decision.repo)
+  if (channel) return captureOnBoard({ config, env, out, channel, repo: decision.repo, ctx: decision.repo.toLowerCase(), capture })
+  const reason = keptCaptureReason({ decision, capture, config, env })
+  if (reason === null) return captureOnBoard({ config, env, out, channel: globalChannel, repo: scopeIdentityOf({ cwd, env }), ctx: 'work', capture })
   const { project, ...fields } = capture
-  const rid = captureLocally({ env, ...fields, repo: project ? here : null, source: captureSource(env), ctx: here ?? 'local' })
+  const observation = { signal: 'support', ...observationSource(captureSource(env)), ctx: here ?? 'local' }
+  const { rid, refused } = captureLocally({ env, ...fields, repo: project ? here : null, observation })
+  if (refused) throw new UsageError(`${refused}. Nothing was saved.`)
   out(`${rid}: saved on this machine only (${reason})`)
+}
+
+// The record a capture posts in `channel` today.
+const captureRecordOf = ({ channel, capture: { project, explicit, ...fields } }) => captureRecord({
+  channel, ...fields, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: today(),
+})
+
+// The strings of a capture the work lane checks, exactly as they are sent, the profile aside: the
+// text, the subject, the `linked` label as one value, and each `trigger.<event>` key.
+const captureStrings = ({ text, labels }) => [
+  text, labels.subject, ...(labels.linked === undefined ? [] : [labels.linked]), ...Object.keys(labels).filter((key) => key.startsWith('trigger.')),
+]
+
+// Why a capture the board cannot take here stays on this machine, or null when the work lane takes
+// it: only a global capture from a session route() keeps here for being off the allowlist may go.
+const keptCaptureReason = ({ decision, capture, config, env }) => {
+  if (decision.target === 'board') return guideRepoRefusal(decision.repo)
+  return capture.project ? decision.reason : laneRefusal({ decision, config, env, strings: captureStrings(captureRecordOf({ channel: globalChannel, capture })) })
 }
 
 /** The snapshot's guidance records for the configured board, or null before a sync after the switch pulled them. */
@@ -3310,10 +3550,15 @@ const hookLocalGuidance = (env) => {
 // The session's starting repo, lowercase, when route()'s provenance rules trust its record: a
 // Claude Code session, a record that is not conflicting, an owner on the allowlist. Mode and the
 // working directory decide where a write goes, not where a session started, so they pass here.
+// A trusted session that started off the allowlist is `work` in mode readwrite while the lanes are open
+// (R3.3), so the marks release 4 sends route by the lane; else null.
 const trustedSessionRepo = ({ config, env, key }) => {
   const record = key ? readSessionRecord({ key, env }) : null
   const decision = route({ mode: 'readwrite', sessionKey: key, record, cwdIdentity: record?.repo, allowlist: config.allowlist })
-  return decision.target === 'board' ? decision.repo.toLowerCase() : null
+  if (decision.target === 'board') return decision.repo.toLowerCase()
+  // A lane write needs mode readwrite, so only then is a work session's exposure the lane's.
+  const laneOpen = config.mode === 'readwrite' && openLanes({ lanes: config.lanes, path: termsPathFor(config.path) }).closed === undefined
+  return decision.laneEligible && laneOpen ? 'work' : null
 }
 
 /**

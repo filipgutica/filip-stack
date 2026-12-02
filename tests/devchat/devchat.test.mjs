@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { foldState, startBoardServer } from '@filipgutica/devchat/testing'
-import { captureRecord, globalChannel, guideChannelFor } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
+import { captureRecord, globalChannel, guideChannelFor, localRidOf, observationId } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 import { agentCommands, foldStep, isDeliveryId, route } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
@@ -172,11 +173,11 @@ test('route decides by provenance first, then mode, then both allowlists', () =>
     [{ record: { ...allowedRecord, conflicting: true } }, { target: 'local', reason: 'conflicting session record' }],
     [{ mode: 'off' }, { target: 'local', reason: 'mode off' }],
     [{ mode: 'read' }, { target: 'local', reason: 'mode read' }],
-    [{ record: { repo: 'github.com/other-owner/service', conflicting: false } }, { target: 'local', reason: 'the session started outside an allowlisted repo' }],
-    [{ cwdIdentity: 'github.com/other-owner/service' }, { target: 'local', reason: 'the working directory is not an allowlisted repo' }],
-    [{ cwdIdentity: `github-alias/${allowed}/tools` }, { target: 'local', reason: 'the working directory is not an allowlisted repo' }],
-    [{ cwdIdentity: '' }, { target: 'local', reason: 'the working directory is not an allowlisted repo' }],
-    [{ allowlist: [] }, { target: 'local', reason: 'the session started outside an allowlisted repo' }],
+    [{ record: { repo: 'github.com/other-owner/service', conflicting: false } }, { target: 'local', reason: 'the session started outside an allowlisted repo', laneEligible: true }],
+    [{ cwdIdentity: 'github.com/other-owner/service' }, { target: 'local', reason: 'the working directory is not an allowlisted repo', laneEligible: true }],
+    [{ cwdIdentity: `github-alias/${allowed}/tools` }, { target: 'local', reason: 'the working directory is not an allowlisted repo', laneEligible: true }],
+    [{ cwdIdentity: '' }, { target: 'local', reason: 'the working directory is not an allowlisted repo', laneEligible: true }],
+    [{ allowlist: [] }, { target: 'local', reason: 'the session started outside an allowlisted repo', laneEligible: true }],
     [{ sessionKey: null, mode: 'off', record: null }, { target: 'local', reason: 'no session key' }],
   ]
   for (const [change, expected] of rows) assert.deepEqual(route({ ...base, ...change }), expected, JSON.stringify(change))
@@ -1105,6 +1106,16 @@ const queuedFile = (index = 0) => {
   const withIntent = (changed, raw = JSON.stringify(changed)) => ({ ...entry, body: JSON.stringify({ channel: 'inbox', id: intent.rid, text: raw }) })
   return { entry, intent, withIntent }
 }
+// Plants each `{ label: [entry, reason] }` in outbox/ as `0000-<index>.json`, which sorts before every queued file.
+const plantOutbox = (planted) => {
+  for (const [index, [value]] of Object.values(planted).entries()) writeFileSync(join(stateDir(), 'outbox', `0000-${String(index).padStart(2, '0')}.json`), JSON.stringify(value))
+}
+/** Asserts the sync rejected each planted file with its reason. */
+const assertPlantedRejected = ({ stdout, planted }) => {
+  for (const [index, [label, [, reason]]] of Object.entries(planted).entries()) {
+    assert.match(stdout, new RegExp(`rejected 0000-${String(index).padStart(2, '0')}\\.json: ${reason.replace(/[.()]/gu, '\\$&')}\n`, 'u'), label)
+  }
+}
 
 test('the check at flush sends only what the router queued, byte for byte', async () => {
   const [rid] = await queueOffline(['A real todo.'])
@@ -1134,7 +1145,7 @@ test('the check at flush sends only what the router queued, byte for byte', asyn
     'an intent over the board limit': [{ ...entry, body: JSON.stringify({ channel: 'inbox', id: rid, text: 'x'.repeat(10_001) }) }, "the intent is longer than the board's 10000-character limit"],
   }
   const outbox = join(stateDir(), 'outbox')
-  for (const [index, [value]] of Object.values(planted).entries()) writeFileSync(join(outbox, `0000-${String(index).padStart(2, '0')}.json`), JSON.stringify(value))
+  plantOutbox(planted)
   const odd = { '0001-text.json': 'not readable JSON', '0001-large.json': 'larger than 65536 bytes', '0001-link.json': 'a symbolic link' }
   writeFileSync(join(outbox, '0001-text.json'), 'not json')
   writeFileSync(join(outbox, '0001-large.json'), JSON.stringify({ ...entry, padding: 'x'.repeat(70_000) }))
@@ -1146,9 +1157,7 @@ test('the check at flush sends only what the router queued, byte for byte', asyn
 
   const sync = await syncOk()
   assert.deepEqual(posts().map(({ body }) => body), [entry.body], 'only the queued file is sent')
-  for (const [index, [label, [, reason]]] of Object.entries(planted).entries()) {
-    assert.match(sync.stdout, new RegExp(`rejected 0000-${String(index).padStart(2, '0')}\\.json: ${reason.replace(/[.()]/gu, '\\$&')}\n`, 'u'), label)
-  }
+  assertPlantedRejected({ stdout: sync.stdout, planted })
   for (const [file, reason] of Object.entries(odd)) assert.match(sync.stdout, new RegExp(`rejected ${file}: ${reason}\n`, 'u'), file)
   const rejected = Object.keys(planted).length + Object.keys(odd).length
   assert.equal(filesIn('outbox', 'rejected').length, rejected)
@@ -3924,4 +3933,581 @@ test('guide undo at flush: a queued change that does not clear what the live rec
   assert.equal(sync.status, 0, sync.stderr)
   assert.match(sync.stdout, new RegExp(`^rejected ${name}: ${rid} on the board does not take this undo as queued, so nothing changed$`, 'mu'))
   assert.equal((await guideOnBoard({ channel: globalChannel, rid })).labels.state, 'superseded')
+})
+
+// Lane test assertions print only their label on failure, never the value, which may hold a term.
+const quietEqual = (actual, expected, label = 'a lane value is not the expected one') => assert.ok(isDeepStrictEqual(actual, expected), label)
+const quietMatch = (text, pattern, label = 'a lane output does not match') => assert.ok(pattern.test(text), label)
+const quietNoMatch = (text, pattern, label = 'a lane output matches what it must not') => assert.ok(!pattern.test(text), label)
+
+// Work lanes (R3.3), on the guide board, whose app reports contract 3. A work session is a Claude
+// session that started in `repos.other`, a github.com repo off the fixture's allowlist, on a
+// machine with the lanes on and a private term list. The terms are synthetic.
+const laneTerms = ['zephyrcorp', 'Quillon']
+const workSession = { CLAUDE_CODE_SESSION_ID: 'work-session' }
+const termsPath = () => join(env.XDG_CONFIG_HOME, 'devchat', 'terms.txt')
+/** Writes the term list, its mode set after the write so umask cannot change it. */
+const writeTerms = (content, mode = 0o600) => {
+  writeFileSync(termsPath(), content)
+  chmodSync(termsPath(), mode)
+}
+// What every lane command printed, which `leaks` scans. The local views (`todo list`, `guide
+// list`) print the user's own text by design, so they run through `devchatAsync` and stay out.
+let laneOutputs = []
+const laneCli = async (args, { cwd = repos.other, sessionEnv = workSession, ...options } = {}) => {
+  const result = await devchatAsync({ args, cwd, sessionEnv, ...options })
+  laneOutputs.push(['stdout', result.stdout], ['stderr', result.stderr])
+  return result
+}
+/**
+ * A work machine on the guide board: a readwrite config with `lanes` (left out when null),
+ * the term list (none when `terms` is null), the switch flag, a work session, and one sync that
+ * reads the contract 3 app.
+ */
+const workMachine = async ({ terms = laneTerms, mode = 0o600, lanes = 'on', machineName = machine } = {}) => {
+  laneOutputs = []
+  writeConfig({ mode: 'readwrite', githubLogin: fixtureOwner, allowlist: intentsFixture.allowlist, machine: machineName, boardUrl: guideProxy.url, ...(lanes === null ? {} : { lanes }) })
+  if (terms !== null) writeTerms(terms.join('\n'), mode)
+  writeSwitchFlag()
+  if (!existsSync(join(stateDir(), 'sessions'))) startSession({ key: workSession.CLAUDE_CODE_SESSION_ID, cwd: repos.other })
+  guideProxy.fault = () => null
+  guideProxy.app = guideApp
+  const sync = await laneCli(['sync'])
+  quietEqual(sync.status, 0, 'sync exits 0')
+  guideProxy.requests = []
+}
+const lanePosts = () => guideProxy.requests.filter(({ method }) => method === 'POST')
+/** A global capture from the work session, under a fresh subject unless one is given. */
+const laneCapture = ({ text = 'Review the handoff before closing the thread.', subject = `s-${randomUUID().slice(0, 8)}`, extra = [], ...options } = {}) => laneCli(['guide', 'capture', '--subject', subject, '--text', text, ...extra], options)
+const laneCaptureRid = (stdout) => stdout.match(/^(g-[0-9a-f]{32}): captured for guide\/global through the outbox$/mu)?.[1]
+const laneRid = (stdout) => stdout.match(/^(todo-[a-z0-9-]+): saved to the board \(work lane\) through the outbox$/mu)?.[1]
+const keptRid = (stdout) => stdout.match(/^((?:todo|g)-[a-z0-9-]+): saved on this machine only \((.*)\)$/mu)?.slice(1)
+/** Every file under outbox/, as text. */
+const outboxTexts = () => {
+  const dir = join(stateDir(), 'outbox')
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { recursive: true }).map((name) => join(dir, name)).filter((path) => statSync(path).isFile()).map((path) => [path, readFileSync(path, 'utf8')])
+}
+/**
+ * Fails, naming only where, when `term` appears in any request (path, profile, body), any line a
+ * lane command printed, any outbox file, or `more` (such as an export). Never prints the text.
+ */
+const leaks = (term, more = []) => {
+  const needle = term.toLowerCase()
+  const places = [
+    ...guideProxy.requests.flatMap(({ method, path, profile, body }, index) => [[`request ${index} (${method}) path`, path], [`request ${index} profile`, profile ?? ''], [`request ${index} body`, body]]),
+    ...laneOutputs.map(([stream, text], index) => [`command ${Math.floor(index / 2)} ${stream}`, text]),
+    ...outboxTexts(),
+    ...more,
+  ]
+  for (const [where, text] of places) assert.ok(!text.toLowerCase().includes(needle), `a term leaked into ${where}`)
+}
+
+test('work lane: a generic todo from a work session reaches the board as the work-lane intent, and the app writes work=1', async () => {
+  await workMachine()
+  const add = await laneCli(['todo', 'add', 'Update the release checklist.'])
+  quietEqual(add.status, 0, 'add exits 0')
+  const rid = laneRid(add.stdout)
+  assert.ok(rid, 'the todo went through the work lane')
+  quietMatch(add.stdout, new RegExp(`^${rid}: sent$`, 'mu'))
+  const [post, ...others] = lanePosts()
+  quietEqual(others, [], 'one post')
+  quietEqual(post.profile, profile)
+  const body = JSON.parse(post.body)
+  quietEqual(Object.keys(body), ['channel', 'id', 'text'])
+  quietEqual([body.channel, body.id], ['inbox', rid])
+  const guideLanes = devchatFixture('guide.json').lanes
+  const intent = JSON.parse(body.text)
+  quietEqual(Object.keys(intent), guideLanes.todo.fields)
+  quietEqual(intent, { v: 1, rid, kind: 'todo', channel: 'todos', text: 'Update the release checklist.', by: profile, work: 1 })
+  for (const leaked of ['other-owner', 'service', repos.other, workSession.CLAUDE_CODE_SESSION_ID]) {
+    assert.ok(!guideProxy.requests.some((request) => JSON.stringify(request).includes(leaked)), leaked)
+  }
+  // The app's state writer applies it as intents.json's work-lane case pins.
+  runWriter('await writer.pass()', { on: guideBoard, allowlist: intentsFixture.allowlist, stateFile: join(root, 'lane-writer-state.json') })
+  const read = await (await fetch(`${guideBoard.url}/threads?${new URLSearchParams({ channel: 'todos', label: `rid=${rid}` })}`, { headers: { authorization: `Bearer ${guideBoard.ownerToken}` } })).json()
+  const { rootLabels } = fixtureCase('work-lane todo: work=1, no repo, no thread')
+  const { digest, ...labels } = read.threads[0]?.message.labels ?? {}
+  quietEqual(labels, { ...rootLabels, rid, by: profile })
+  quietMatch(digest, /^[0-9a-f]{64}$/u, 'the app labels each post it writes with its text digest')
+  // No checkout's scope holds it: only a list outside any checkout shows it.
+  await laneCli(['sync'])
+  quietNoMatch((await devchatAsync({ args: ['todo', 'list'], cwd: repos.other, sessionEnv: workSession })).stdout, new RegExp(rid, 'u'))
+  quietMatch((await devchatAsync({ args: ['todo', 'list'], cwd: root, sessionEnv: workSession })).stdout, new RegExp(`^${rid} `, 'mu'))
+})
+
+test('work lane: a URL, a file path, a code span, a ticket key, or a listed term keeps a todo or capture local, naming only the class', async () => {
+  await workMachine()
+  const refused = guardFixture.filter(({ general, workLane }) => general && !workLane).map(({ text }) => text)
+  const classes = ['URL', 'file path', 'code span', 'ticket key', "a term on this machine's private list"]
+  for (const [index, text] of [...refused, 'Ask ZEPHYRCORP about the plan.'].entries()) {
+    const add = await laneCli(['todo', 'add', text])
+    quietEqual(add.status, 0, 'add exits 0')
+    const [rid, reason] = keptRid(add.stdout) ?? []
+    quietEqual(reason, `the work lane refused the text: ${classes[index]}`, classes[index])
+    assert.ok(readJson(join(localDir(), `${rid}.json`)).text === text, `the ${classes[index]} todo is kept in local/`)
+  }
+  for (const [index, text] of [...refused, 'Ask ZEPHYRCORP about the plan.'].entries()) {
+    const kept = await laneCapture({ text })
+    quietEqual(kept.status, 0, 'kept exits 0')
+    quietEqual(keptRid(kept.stdout)?.[1], `the work lane refused the text: ${classes[index]}`, classes[index])
+  }
+  // A term in the subject, a linked subject, or a trigger keeps the capture local too.
+  for (const [option, extra] of Object.entries({ '--linked': ['--linked', 'quillon-plans'], '--trigger': ['--trigger', 'zephyrcorp'] })) {
+    quietEqual(keptRid((await laneCapture({ extra })).stdout)?.[1], "the work lane refused the text: a term on this machine's private list", `a term in ${option}`)
+  }
+  quietEqual(keptRid((await laneCapture({ subject: 'zephyrcorp-notes' })).stdout)?.[1], "the work lane refused the text: a term on this machine's private list")
+  quietEqual(filesIn('local', 'guide').length, 8)
+  quietEqual(lanePosts(), [], 'no post')
+  quietEqual([filesIn('outbox'), filesIn('outbox', 'guide')], [[], []])
+  leaks('zephyrcorp')
+  leaks('quillon')
+})
+
+test('work lane: lanes off, or a term list that is missing, empty, open to others, a link, not UTF-8, or holds a short term, sends nothing', async () => {
+  const started = 'the session started outside an allowlisted repo'
+  const rows = [
+    [{ lanes: 'off' }, started],
+    [{ lanes: null }, started],
+    [{ terms: null }, `${started}, and the work lane is closed: no term list`],
+    [{ terms: [] }, `${started}, and the work lane is closed: the term list is empty`],
+    [{ terms: ['# employer names', ''] }, `${started}, and the work lane is closed: the term list is empty`],
+    [{ mode: 0o640 }, `${started}, and the work lane is closed: the term list is readable by others: chmod 600 it`],
+    [{ mode: 0o604 }, `${started}, and the work lane is closed: the term list is readable by others: chmod 600 it`],
+    [{ terms: ['zephyrcorp', 'qu'] }, `${started}, and the work lane is closed: line 2 of the term list is under 3 characters`],
+  ]
+  for (const [row, [options, reason]] of rows.entries()) {
+    rmSync(termsPath(), { force: true })
+    await workMachine(options)
+    const add = await laneCli(['todo', 'add', 'Update the release checklist.'])
+    quietEqual(add.stdout.replace(/^todo-[a-z0-9-]+/u, '<rid>'), `<rid>: saved on this machine only (${reason})\n`, `row ${row}: ${reason}`)
+    const kept = await laneCapture()
+    quietEqual(kept.stdout.replace(/^g-[0-9a-f]+/u, '<rid>'), `<rid>: saved on this machine only (${reason})\n`, `row ${row}: ${reason}`)
+  }
+  // A symbolic link to a good list, and a list that is not UTF-8.
+  writeFileSync(join(home, 'good-terms.txt'), 'zephyrcorp\n')
+  chmodSync(join(home, 'good-terms.txt'), 0o600)
+  rmSync(termsPath())
+  symlinkSync(join(home, 'good-terms.txt'), termsPath())
+  quietMatch((await laneCli(['todo', 'add', 'Update the release checklist.'])).stdout, /the work lane is closed: the term list is not a regular file\)$/mu)
+  quietMatch((await laneCapture()).stdout, /the work lane is closed: the term list is not a regular file\)$/mu)
+  rmSync(termsPath())
+  writeFileSync(termsPath(), Buffer.from([0x7a, 0x65, 0x70, 0xff, 0x0a]))
+  chmodSync(termsPath(), 0o600)
+  quietMatch((await laneCli(['todo', 'add', 'Update the release checklist.'])).stdout, /the work lane is closed: the term list is not UTF-8\)$/mu)
+  quietMatch((await laneCapture()).stdout, /the work lane is closed: the term list is not UTF-8\)$/mu)
+  quietEqual(lanePosts(), [], 'no post')
+  quietEqual([filesIn('outbox'), filesIn('outbox', 'guide')], [[], []])
+  quietMatch((await devchatAsync({ args: ['doctor'], cwd: repos.other, sessionEnv: workSession })).stdout, /^FAIL work lanes: closed \(the term list is not UTF-8\)$/mu)
+  // Any other value of the key is refused, so a typo never opens a lane.
+  writeConfig({ ...readJson(join(env.XDG_CONFIG_HOME, 'devchat', 'config.json')), lanes: 'yes' })
+  const typo = await laneCli(['todo', 'add', 'Update the release checklist.'])
+  quietEqual(typo.status, 1)
+  quietMatch(typo.stderr, /config\.json: lanes must be on or off/u)
+})
+
+test("work lane: with lanes open, a session route() does not trust keeps today's reason, and never reads the term list", async () => {
+  await workMachine()
+  startSession({ key: 'conflicted', cwd: repos.other })
+  startSession({ key: 'conflicted', cwd: msgRepos.project, source: 'clear' })
+  const rows = [
+    [{}, 'no session key'],
+    [{ CLAUDE_CODE_SESSION_ID: 'unrecorded' }, 'no session record'],
+    [{ CLAUDE_CODE_SESSION_ID: 'conflicted' }, 'conflicting session record'],
+    [{ CODEX_THREAD_ID: 'codex-thread' }, 'codex sessions stay on this machine'],
+    [{ ...workSession, CODEX_THREAD_ID: 'codex-thread' }, 'no session key'],
+  ]
+  const lines = async () => {
+    const printed = []
+    for (const [sessionEnv, reason] of rows) {
+      const add = await laneCli(['todo', 'add', 'Update the release checklist.'], { sessionEnv })
+      quietEqual(add.stdout.replace(/^todo-[a-z0-9-]+/u, '<rid>'), `<rid>: saved on this machine only (${reason})\n`, reason)
+      const kept = await laneCapture({ sessionEnv })
+      quietEqual(kept.stdout.replace(/^g-[0-9a-f]+/u, '<rid>'), `<rid>: saved on this machine only (${reason})\n`, reason)
+      printed.push(add.stdout.replace(/^todo-[a-z0-9-]+/u, '<rid>'), kept.stdout.replace(/^g-[0-9a-f]+/u, '<rid>'))
+    }
+    return printed
+  }
+  const readable = await lines()
+  // An unreadable list changes nothing: the lane is never opened before provenance is settled.
+  chmodSync(termsPath(), 0o000)
+  quietEqual(await lines(), readable)
+  chmodSync(termsPath(), 0o600)
+  writeConfig({ ...readJson(join(env.XDG_CONFIG_HOME, 'devchat', 'config.json')), mode: 'read' })
+  quietEqual((await laneCli(['todo', 'add', 'Update the release checklist.'])).stdout.replace(/^todo-[a-z0-9-]+/u, '<rid>'), '<rid>: saved on this machine only (mode read)\n')
+  quietEqual((await laneCapture()).stdout.replace(/^g-[0-9a-f]+/u, '<rid>'), '<rid>: saved on this machine only (mode read)\n')
+  quietEqual(lanePosts(), [], 'no post')
+})
+
+test('work lane: a global capture from a work session sends only the record, labels, and ctx=work observation guide.json names', async () => {
+  await workMachine()
+  const lanes = devchatFixture('guide.json').lanes
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const sent = await laneCapture({ subject, extra: ['--generic', '--linked', 'code-review', '--trigger', 'pre-commit'] })
+  const rid = laneCaptureRid(sent.stdout)
+  quietMatch(sent.stdout, new RegExp(`^${rid}: sent$`, 'mu'))
+  const [root, reply, ...others] = lanePosts().map(({ body, profile: header }) => ({ ...JSON.parse(body), header }))
+  quietEqual(others, [])
+  quietEqual([root.channel, root.id, root.header], [globalChannel, rid, profile])
+  const recordKey = (key) => (key.startsWith('trigger.') ? 'trigger.<event>' : key)
+  for (const key of Object.keys(root.labels)) assert.ok(lanes.record.labels.includes(recordKey(key)), 'every record label is one guide.json names')
+  quietEqual(Object.keys(reply.labels), lanes.observation.labels)
+  quietEqual([reply.text, reply.labels.ctx, reply.labels.counts], ['support', 'work', '1'])
+  // A board session's capture of the same learning, then the work session's: two ctx promote it,
+  // and the work session's promotion sets only state and act.
+  const promoted = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Keep each commit to one change.'
+  quietMatch((await capture({ subject: promoted, text, extra: ['--generic'] })).stdout, /^g-[0-9a-f]{32}: sent$/mu)
+  guideProxy.requests = []
+  const second = await laneCapture({ subject: promoted, text, extra: ['--generic'] })
+  const promotedRid = laneCaptureRid(second.stdout)
+  const label = guideProxy.requests.find(({ method, path }) => method === 'POST' && path.endsWith('/labels'))
+  quietEqual(Object.keys(JSON.parse(label.body).set), ['state', 'act'])
+  quietEqual((await guideOnBoard({ channel: globalChannel, rid: promotedRid })).labels.state, 'active')
+  const requests = JSON.stringify(guideProxy.requests)
+  for (const leaked of ['other-owner', 'service', repos.other, workSession.CLAUDE_CODE_SESSION_ID, '"machine"']) assert.ok(!requests.includes(leaked), leaked)
+})
+
+/** Queues a lane todo while the guide board answers 503, then lets it answer again. Returns its rid. */
+const queueLaneTodo = async (text) => {
+  guideProxy.fault = () => 503
+  const add = await laneCli(['todo', 'add', text])
+  quietMatch(add.stdout, /not sent yet \(GET \/api\/board\/threads answered 503\)/u)
+  guideProxy.fault = () => null
+  return laneRid(add.stdout)
+}
+
+test('work lane: a queued lane todo or capture that a later term, an open list, or lanes off refuses at flush goes back to local/, never to rejected/', async () => {
+  await workMachine()
+  const closeLane = {
+    'a term added later': () => writeTerms([...laneTerms, 'borealis'].join('\n')),
+    'a list opened to others': () => chmodSync(termsPath(), 0o644),
+    'lanes off': () => writeConfig({ ...readJson(join(env.XDG_CONFIG_HOME, 'devchat', 'config.json')), lanes: 'off' }),
+  }
+  for (const [label, close] of Object.entries(closeLane)) {
+    await workMachine()
+    const rid = await queueLaneTodo('Plan the Borealis review.')
+    guideProxy.fault = () => 503
+    const subject = `s-${randomUUID().slice(0, 8)}`
+    const captured = laneCaptureRid((await laneCapture({ subject, text: 'Plan the Borealis review.' })).stdout)
+    guideProxy.fault = () => null
+    close()
+    guideProxy.requests = []
+    const sync = await laneCli(['sync'])
+    quietEqual(sync.status, 0, 'sync exits 0')
+    quietMatch(sync.stdout, new RegExp(`^kept ${rid} on this machine: the work lane refused it$`, 'mu'), label)
+    quietEqual(lanePosts(), [], label)
+    quietEqual(readJson(join(localDir(), `${rid}.json`)).identity, 'github.com/other-owner/service', label)
+    quietMatch((await devchatAsync({ args: ['todo', 'list'], cwd: repos.other, sessionEnv: workSession })).stdout, new RegExp(`^${rid} .* local +Plan the Borealis review\\.$`, 'mu'), label)
+    quietMatch(sync.stdout, new RegExp(`^kept ${captured} on this machine: the work lane refused it$`, 'mu'), label)
+    const local = readdirSync(join(localDir(), 'guide')).map((name) => readJson(join(localDir(), 'guide', name))).find(({ labels }) => labels.subject === subject)
+    quietEqual([local?.text, local?.observations.map(({ ctx }) => ctx)], ['Plan the Borealis review.', ['work']], label)
+    quietMatch((await devchatAsync({ args: ['guide', 'list'], cwd: repos.other, sessionEnv: workSession })).stdout, new RegExp(`^${local.rid}  candidate   ${subject}  Plan the Borealis review\\.$`, 'mu'), label)
+    quietEqual([filesIn('outbox'), filesIn('outbox', 'guide'), filesIn('outbox', 'rejected')], [[], [], []], label)
+    // workMachine() resets what leaks() scans, so each round is scanned on its own.
+    leaks('borealis')
+  }
+})
+
+test("work lane: the write's own sync reports a todo the check at flush keeps local", async () => {
+  await workMachine({ terms: ['zephyrcorp'] })
+  // A term added between the command's check and its own sync, which a racing edit could do.
+  guideProxy.onRequest = (req) => {
+    if (req.method === 'GET' && req.url.includes('/threads')) writeTerms('zephyrcorp\nchecklist\n')
+  }
+  const add = await laneCli(['todo', 'add', 'Update the release checklist.'])
+  guideProxy.onRequest = () => {}
+  const rid = laneRid(add.stdout)
+  quietMatch(add.stdout, new RegExp(`^${rid}: not sent: the work lane refused it; saved on this machine only$`, 'mu'))
+  quietEqual(lanePosts(), [])
+})
+
+test('work lane: the check at flush holds a lane todo to its shape, its lane, and contract 3', async () => {
+  await workMachine()
+  await queueLaneTodo('Update the release checklist.')
+  const { entry, intent, withIntent } = queuedFile()
+  const regular = { v: 1, rid: intent.rid, kind: 'todo', channel: 'todos', text: intent.text, by: intent.by, repo: `${fixtureOwner}/project`, machine }
+  const planted = {
+    'a lane todo with a repo': [withIntent({ ...intent, repo: `${fixtureOwner}/project` }), 'the intent is not a devchat intent'],
+    'a lane todo with a machine': [withIntent({ ...intent, machine }), 'the intent is not a devchat intent'],
+    'a lane todo with a thread': [withIntent({ ...intent, thread: 't3-thread' }), 'the intent is not a devchat intent'],
+    'a lane todo whose work is not 1': [withIntent({ ...intent, work: 2 }), 'the intent is not a devchat intent'],
+    'a lane todo in the repo lane': [{ ...entry, lane: 'repo' }, 'the intent does not match its lane'],
+    'a regular todo in the work lane': [{ ...withIntent(regular), repo: regular.repo }, 'the intent does not match its lane'],
+    'a lane todo with the message contract': [{ ...entry, contract: 2 }, 'the contract does not match the write'],
+    'a lane todo without a contract': [{ ...entry, contract: undefined }, 'the contract does not match the write'],
+    'a regular todo with contract 3': [{ ...withIntent(regular), repo: regular.repo, lane: 'repo' }, 'the contract does not match the write'],
+    'another lane': [{ ...entry, lane: 'global' }, 'not a devchat outbox post'],
+  }
+  plantOutbox(planted)
+  // A work-lane capture planted for a project channel, its record and observation otherwise whole.
+  guideProxy.fault = () => 503
+  await laneCapture()
+  guideProxy.fault = () => null
+  const [queuedCapture] = filesIn('outbox', 'guide')
+  const capture = readJson(join(stateDir(), 'outbox', 'guide', queuedCapture))
+  const project = captureRecord({ channel: guideChannelFor(`${fixtureOwner}/project`), subject: capture.labels.subject, text: capture.text, state: 'candidate', origin: 'inferred', generic: false, created: capture.labels.created })
+  const { src } = capture.observation.labels
+  const observation = { ...capture.observation, id: observationId({ rid: project.id, signal: 'support', src }) }
+  writeFileSync(join(stateDir(), 'outbox', 'guide', 'g000000000000-capture-planted.json'), JSON.stringify({ ...capture, channel: project.channel, labels: project.labels, observation }))
+  const sync = await laneCli(['sync'])
+  quietEqual(sync.status, 0, 'sync exits 0')
+  quietEqual(lanePosts().filter(({ body }) => JSON.parse(body).channel === 'inbox').map(({ body }) => body), [entry.body], 'only the queued todo is sent')
+  assertPlantedRejected({ stdout: sync.stdout, planted })
+  quietMatch(sync.stdout, /^rejected g000000000000-capture-planted\.json: a work-lane capture goes only to guide\/global$/mu)
+  quietMatch(sync.stdout, new RegExp(`^sent ${capture.labels.rid}$`, 'mu'), 'the queued capture is sent')
+})
+
+test('work lane: an app below contract 3 keeps a lane todo or capture local, and holds one queued under 3', async () => {
+  await workMachine()
+  guideProxy.app = { ...releaseApp, version: '1.8.0', contract: 2 }
+  await laneCli(['sync'])
+  const waits = "the work lane waits for the host: the board's devchat app is 1.8.0 with intent contract 2, and work-lane writes need contract 3"
+  const add = await laneCli(['todo', 'add', 'Update the release checklist.'])
+  quietEqual(keptRid(add.stdout)?.[1], waits)
+  quietEqual(keptRid((await laneCapture()).stdout)?.[1], waits)
+  // Queued while the last sync read contract 3; the host rolled back before the flush.
+  await workMachine()
+  guideProxy.app = { ...releaseApp, version: '1.8.0', contract: 2 }
+  const queued = await laneCli(['todo', 'add', 'Update the release checklist.'])
+  quietMatch(queued.stdout, /not sent yet \(a work-lane write waits for a host that takes guidance; run devchat sync for details\)/u)
+  const held = await laneCli(['sync'])
+  quietEqual(held.status, 1)
+  quietMatch(held.stderr, /is a work-lane write, and the board's devchat app is 1\.8\.0 with intent contract 2, and work-lane writes need contract 3: nothing is sent until the host runs @filipgutica\/devchat 1\.9\.0 or later/u)
+  quietEqual(lanePosts(), [])
+  quietEqual(filesIn('outbox').length, 1)
+  // A queued lane capture, on its own: a held todo would stop the flush before the guidance writes.
+  rmSync(join(stateDir(), 'outbox'), { recursive: true })
+  await workMachine()
+  guideProxy.app = { ...releaseApp, version: '1.8.0', contract: 2 }
+  const captured = await laneCapture()
+  quietMatch(captured.stdout, /not sent yet \(a guidance write waits for a host that takes guidance; run devchat sync for details\)/u)
+  const heldCapture = await laneCli(['sync'])
+  quietEqual(heldCapture.status, 1)
+  quietMatch(heldCapture.stderr, /is a guidance write, and the board's devchat app is 1\.8\.0 with intent contract 2, and guidance writes need contract 3/u)
+  quietEqual(lanePosts(), [])
+  quietEqual(filesIn('outbox', 'guide').length, 1)
+})
+
+test('work lane: no other write leaves a work session with open lanes', async () => {
+  await workMachine()
+  const [rid] = keptRid((await laneCli(['todo', 'add', 'Ask ZEPHYRCORP about the plan.'])).stdout)
+  const inThread = { ...workSession, T3CODE_THREAD_ID: 'lane-thread' }
+  for (const args of [['work', 'start', 'Ship the export fix.'], ['work', 'note', 'Opened the fix.'], ['work', 'done'], ['todo', 'done', rid]]) {
+    const run = await laneCli(args, { sessionEnv: inThread })
+    quietEqual(run.status, 0, `${args.join(' ')}: ${run.stderr}`)
+    quietMatch(run.stdout, /saved on this machine only/u, args.join(' '))
+  }
+  const project = await laneCapture({ extra: ['--scope', 'project'] })
+  quietMatch(project.stdout, /^g-[0-9a-f]{32}: saved on this machine only \(the session started outside an allowlisted repo\)$/mu)
+  quietEqual(lanePosts(), [], 'nothing reaches the board')
+  // A board record this machine sees: a work session may not retire it.
+  const record = guideRecord({ state: 'active' })
+  postGuide(record)
+  await laneCli(['sync'])
+  guideProxy.requests = []
+  const retire = await laneCli(['guide', 'retire', record.id])
+  quietEqual(retire.stderr, `devchat: ${record.id} is on the board, and this session's writes stay on this machine (the session started outside an allowlisted repo). Nothing was saved.\n`)
+  quietEqual(lanePosts(), [], 'nothing reaches the board')
+})
+
+/** The rollback list as one text, for `leaks`. */
+const rollbackText = async () => {
+  const { header, lines } = await rollbackOf()
+  return [...header, ...lines].join('\n')
+}
+// The header line that counts the todos the lane left out; the list itself may hold a term on failure, so no assertion prints it.
+const hiddenLine = (text) => /^# \d+ todo\(s\) left out.*$/mu.exec(text)?.[0] ?? 'no such line'
+const hiddenCount = (text) => Number(/^# (\d+) todo\(s\) left out/mu.exec(text)?.[1] ?? 0)
+
+test('work lane: no term reaches a request, a printed line, the outbox, doctor, or the rollback list', async () => {
+  await workMachine()
+  for (const text of ['Ask ZEPHYRCORP about the plan.', 'Plan the quillon launch.']) {
+    await laneCli(['todo', 'add', text])
+    await laneCapture({ text })
+  }
+  await laneCapture({ subject: 'zephyrcorp-notes' })
+  // A todo kept here for another reason, which the rollback list still names.
+  const plain = keptRid((await laneCli(['todo', 'add', 'Water the plants.'], { sessionEnv: {} })).stdout)[0]
+  // A lane todo and capture queued before the user lists a new term.
+  await queueLaneTodo('Plan the Borealis review.')
+  guideProxy.fault = () => 503
+  await laneCapture({ text: 'Plan the Borealis review.' })
+  guideProxy.fault = () => null
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const before = await rollbackText()
+  quietEqual(hiddenLine(before), '# 3 todo(s) left out: work lanes are on here, and the work lane refuses their text, or the term list is closed.')
+  assert.ok(before.split('\n').some((line) => line.startsWith(`create ${plain} local `)), 'the plain todo is listed')
+  const sync = await laneCli(['sync'])
+  quietEqual(sync.status, 0, 'sync exits 0')
+  const after = await rollbackText()
+  quietEqual(hiddenCount(after), 3)
+  const doctor = await laneCli(['doctor'])
+  quietMatch(doctor.stdout, /^ok {3}work lanes: on \(3 term\(s\)\)$/mu)
+  quietEqual(lanePosts(), [], 'no post')
+  for (const term of ['zephyrcorp', 'quillon', 'borealis']) leaks(term, [['the rollback list before sync', before], ['the rollback list after sync', after]])
+  // A closed term list leaves out every local and work-lane todo: the export cannot tell which
+  // hold a term. The board may hold earlier tests' work-lane todos too.
+  chmodSync(termsPath(), 0o644)
+  const closed = await rollbackText()
+  assert.ok(hiddenCount(closed) >= 4, 'the plain todo is left out too')
+  assert.ok(!closed.split('\n').some((line) => line.startsWith(`create ${plain} `)), 'the plain todo is not listed')
+})
+
+test('work lane: a machine name that holds a term keeps every lane write local, and doctor and export never print it', async () => {
+  await workMachine({ machineName: 'quillon-box' })
+  for (const run of [() => laneCli(['todo', 'add', 'Update the release checklist.']), () => laneCapture()]) {
+    quietEqual(keptRid((await run()).stdout)?.[1], "the work lane refused the text: a term on this machine's private list")
+  }
+  const doctor = await laneCli(['doctor'])
+  quietMatch(doctor.stdout, /^FAIL work lanes: on \(2 term\(s\)\), but the work lane refuses this machine's profile \(a term on this machine's private list\): set machine in the config$/mu)
+  // Every work-lane todo's line would name this machine, so each is left out.
+  const exported = await rollbackText()
+  assert.ok(hiddenCount(exported) >= 1, 'the kept todo is left out')
+  quietEqual(lanePosts(), [], 'no post')
+  leaks('quillon', [['the rollback list', exported]])
+})
+
+test('work lane: a malformed session record is never lane-eligible; a record with an empty repo is', async () => {
+  await workMachine()
+  const recordPath = (id) => join(stateDir(), 'sessions', `${createHash('sha256').update(`claude\0${id}`).digest('hex').slice(0, 32)}.json`)
+  writeFileSync(recordPath('no-repo'), JSON.stringify({ conflicting: false }))
+  const malformed = await laneCli(['todo', 'add', 'Update the release checklist.'], { sessionEnv: { CLAUDE_CODE_SESSION_ID: 'no-repo' } })
+  quietEqual(keptRid(malformed.stdout)?.[1], 'conflicting session record', 'a record without a repo reads as conflicting')
+  writeFileSync(recordPath('empty-repo'), JSON.stringify({ schema: 1, repo: '', conflicting: false, recordedAt: '2026-12-02T00:00:00.000Z' }))
+  const outside = await laneCli(['todo', 'add', 'Update the release checklist.'], { sessionEnv: { CLAUDE_CODE_SESSION_ID: 'empty-repo' } })
+  assert.ok(laneRid(outside.stdout), 'a session that started outside any repo may use the lane')
+})
+
+test('work lane: a term that only the joined linked label or a trigger key holds keeps the capture local, at queue time and at flush', async () => {
+  await workMachine({ terms: [...laneTerms, 'notes,beta', 'trigger.deploy'] })
+  const refusedClass = "the work lane refused the text: a term on this machine's private list"
+  quietEqual(keptRid((await laneCapture({ extra: ['--linked', 'alpha-notes,beta-plans'] })).stdout)?.[1], refusedClass, 'the joined linked label')
+  quietEqual(keptRid((await laneCapture({ extra: ['--trigger', 'deploy'] })).stdout)?.[1], refusedClass, 'the trigger key')
+  quietEqual(lanePosts().length, 0, 'no post at queue time')
+  // Queued before the user lists the joined value: the flush checks the label as it is sent.
+  writeTerms(laneTerms.join('\n'))
+  guideProxy.fault = () => 503
+  const rid = laneCaptureRid((await laneCapture({ extra: ['--linked', 'alpha-notes,beta-plans'] })).stdout)
+  guideProxy.fault = () => null
+  writeTerms([...laneTerms, 'notes,beta'].join('\n'))
+  guideProxy.requests = []
+  const sync = await laneCli(['sync'])
+  quietMatch(sync.stdout, new RegExp(`^kept ${rid} on this machine: the work lane refused it$`, 'mu'), 'the flush keeps it')
+  quietEqual(lanePosts().length, 0, 'no post at flush')
+  leaks('notes,beta')
+})
+
+/** Queues a lane capture while the guide board answers 503, then lets it answer again. Returns its board rid. */
+const queueLaneCapture = async (options) => {
+  guideProxy.fault = () => 503
+  const rid = laneCaptureRid((await laneCapture(options)).stdout)
+  guideProxy.fault = () => null
+  return rid
+}
+
+test('work lane: a capture kept local at flush reads only its own local record, and one it cannot read stays queued without stopping sync', async () => {
+  await workMachine()
+  const pulledAt = () => readJson(join(stateDir(), 'snapshot.json')).pulledAt
+  // Another local record that is not JSON: its text must never print, and it must not stop the flush.
+  mkdirSync(join(localDir(), 'guide'), { recursive: true })
+  writeFileSync(join(localDir(), 'guide', `g-${'a'.repeat(32)}.json`), 'zephyrcorp notes')
+  const kept = await queueLaneCapture({ text: 'Plan the Borealis review.' })
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const before = pulledAt()
+  const sync = await laneCli(['sync'])
+  quietEqual(sync.status, 0, 'sync exits 0')
+  quietMatch(sync.stdout, new RegExp(`^kept ${kept} on this machine: the work lane refused it$`, 'mu'), 'the capture is kept local')
+  assert.ok(pulledAt() !== before, 'the snapshot is written')
+  // This capture's own local record is not JSON: it stays queued, and sync still writes the snapshot.
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Plan the Borealis launch.'
+  writeTerms(laneTerms.join('\n'))
+  const held = await queueLaneCapture({ subject, text })
+  writeFileSync(join(localDir(), 'guide', `${localRidOf({ repo: null, subject, text })}.json`), 'quillon notes')
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const again = pulledAt()
+  const second = await laneCli(['sync'])
+  quietEqual(second.status, 0, 'the second sync exits 0')
+  quietMatch(second.stdout, new RegExp(`^held ${held}: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued$`, 'mu'), 'the capture is held')
+  quietEqual(filesIn('outbox', 'guide').length, 1, 'the capture stays queued')
+  assert.ok(pulledAt() !== again, 'the snapshot is written again')
+  quietEqual(lanePosts().length, 0, 'no post')
+  leaks('zephyrcorp')
+  leaks('quillon')
+})
+
+test('work lane: a capture the flush keeps local that this machine retired stays retired, and sync says so', async () => {
+  await workMachine()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Plan the Borealis review.'
+  // The same learning, captured and retired here first.
+  const local = keptRid((await laneCli(['guide', 'capture', '--subject', subject, '--text', text], { sessionEnv: {} })).stdout)[0]
+  quietEqual((await laneCli(['guide', 'retire', local], { sessionEnv: {} })).status, 0, 'the local retire exits 0')
+  const rid = await queueLaneCapture({ subject, text })
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const sync = await laneCli(['sync'])
+  quietMatch(sync.stdout, new RegExp(`^dropped ${rid}: the work lane refused it, and ${local} was retired by the user; ask the user whether to restore it$`, 'mu'), 'sync reports the refused recapture')
+  quietNoMatch(sync.stdout, new RegExp(`^kept ${rid} `, 'mu'), 'sync does not report it as kept')
+  const record = readJson(join(localDir(), 'guide', `${local}.json`))
+  quietEqual([record.labels.state, record.observations.length], ['withdrawn', 1], 'the local record stays retired, with its one observation')
+  quietEqual([filesIn('outbox', 'guide').length, lanePosts().length], [0, 0], 'nothing queued or posted')
+})
+
+test('work lane: a term listed while the flush reads the board keeps a capture from the next post', async () => {
+  await workMachine()
+  // A new record, and one a board session already posted, so both the root and the observation post are covered.
+  const fresh = { subject: `s-${randomUUID().slice(0, 8)}`, text: 'Plan the Borealis review.' }
+  const standing = { subject: `s-${randomUUID().slice(0, 8)}`, text: 'Plan the Borealis launch.' }
+  quietMatch((await capture(standing)).stdout, /^g-[0-9a-f]{32}: sent$/mu, 'the board session posts the standing record')
+  for (const [label, options] of Object.entries({ 'a new record': fresh, 'a standing record': standing })) {
+    const rid = await queueLaneCapture(options)
+    // The term is listed while sync reads this record from the board, after the check before the read.
+    guideProxy.onRequest = (req) => {
+      if (req.method === 'GET' && req.url.includes(rid)) writeTerms([...laneTerms, 'borealis'].join('\n'))
+    }
+    guideProxy.requests = []
+    const sync = await laneCli(['sync'])
+    guideProxy.onRequest = () => {}
+    writeTerms(laneTerms.join('\n'))
+    quietMatch(sync.stdout, new RegExp(`^kept ${rid} on this machine: the work lane refused it$`, 'mu'), `${label}: the capture is kept`)
+    quietEqual(lanePosts().length, 0, `${label}: no post`)
+    quietEqual(filesIn('outbox', 'guide').length, 0, `${label}: nothing stays queued`)
+  }
+})
+
+test('work lane: an explicit recapture that would set origin stays local; a lane label write sets only state and act', async () => {
+  await workMachine()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Keep each pull request to one change.'
+  quietMatch((await capture({ subject, text })).stdout, /^g-[0-9a-f]{32}: sent$/mu, 'the board session posts an inferred candidate')
+  guideProxy.requests = []
+  const explicit = await laneCapture({ subject, text, extra: ['--explicit'] })
+  const rid = laneCaptureRid(explicit.stdout)
+  quietMatch(explicit.stdout, new RegExp(`^${rid}: not sent: the work lane sets no label but state and act; saved on this machine only$`, 'mu'), 'the recapture is kept here')
+  quietEqual(lanePosts().length, 0, 'no post and no label write')
+  quietEqual((await guideOnBoard({ channel: globalChannel, rid })).labels.origin, 'inferred', 'the board record keeps its origin')
+  const local = readJson(join(localDir(), 'guide', `${localRidOf({ repo: null, subject, text })}.json`))
+  quietEqual([local.labels.state, local.labels.origin], ['active', 'explicit'], 'the local record takes the explicit capture')
+})
+
+test('work lane: the rollback list screens a todo as it prints it, with its whitespace collapsed', async () => {
+  await workMachine({ terms: [...laneTerms, 'zephyr corp'] })
+  for (const text of ['Ask zephyr  corp about the plan.', 'Ask zephyr\tcorp about the plan.']) {
+    quietMatch((await laneCli(['todo', 'add', text], { sessionEnv: {} })).stdout, /saved on this machine only \(no session key\)/u, 'a local todo')
+  }
+  const exported = await rollbackText()
+  assert.ok(!exported.toLowerCase().includes('zephyr corp'), 'a term leaked into the rollback list')
+  quietEqual(hiddenCount(exported), 2, 'both todos are left out')
+})
+
+test('work lane: a todo within the text limit whose intent outgrows the board stays local', async () => {
+  await workMachine()
+  const text = 'Plan the review. '.repeat(600).slice(0, 9990).trim()
+  const add = await laneCli(['todo', 'add', text])
+  quietEqual(add.status, 0, 'todo add exits 0')
+  const [rid, reason] = keptRid(add.stdout) ?? []
+  quietEqual(reason, 'the work lane refused the text: longer than the board takes', 'the reason names only the class')
+  quietEqual(readJson(join(localDir(), `${rid}.json`)).text.length, text.length, 'the todo is kept in local/')
+  quietEqual(lanePosts().length, 0, 'no post')
 })
