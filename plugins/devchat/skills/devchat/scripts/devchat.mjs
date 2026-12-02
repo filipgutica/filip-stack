@@ -3886,8 +3886,15 @@ const placeLate = ({ manifest, records, config }) => {
   return same ? null : { placed, changed }
 }
 
+// Refuses a bundle the contract would refuse, before anything is written.
+const checkBundle = (bundle) => {
+  const problem = bundleProblem(bundle)
+  if (problem) throw new UsageError(`this machine's bundle would be refused (${problem}): set another machine name in the config if it is the machine. Nothing was written.`)
+}
+
 // Writes the bundle, or removes a late bundle that no record is left in.
 const writeBundle = ({ path, bundle, late }) => {
+  checkBundle(bundle)
   if (bundle.records.length > 0 || !late) writeJsonAtomic(path, bundle)
   else rmSync(path, { force: true })
   return bundle.records.length > 0 || !late ? path : null
@@ -3914,6 +3921,7 @@ const migrateCollect = ({ args, env, cwd, out, ask }) => {
     out('no Field Guide store')
     return 0
   }
+  checkBundle(bundleOf({ machine: config.machine, digest: storeDigest([]), records: [] }))
   const manifest = existsSync(manifestPath(env)) ? readJson(manifestPath(env)) : null
   const refusal = collectRefusal({ values, manifest, config })
   if (refusal) throw new UsageError(`${refusal}. Nothing was written.`)

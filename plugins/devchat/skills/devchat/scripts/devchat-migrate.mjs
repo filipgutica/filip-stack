@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { captureTextRefusal, globalChannel, guideRepoRefusal, isDay, isGithubRepo, isSubject, maxGuideText, migratedRid, recordLabels } from './devchat-guide.mjs'
+import { captureTextRefusal, globalChannel, guideRepoRefusal, isDay, isGithubRepo, isLabelValue, isSubject, maxGuideText, migratedRid, recordLabels } from './devchat-guide.mjs'
 import { laneTextRefusal } from './devchat-lanes.mjs'
 
 const hex = (text) => createHash('sha256').update(text).digest('hex')
@@ -52,7 +52,7 @@ const isIndexEntry = (entry) => hasExactly(entry, ['id', 'fingerprint']) && matc
 const bundleChecks = [
   [(bundle) => hasExactly(bundle, bundleKeys), 'its fields are not the bundle shape'],
   [(bundle) => bundle.schema === 1, 'its schema is not 1'],
-  [(bundle) => typeof bundle.machine === 'string' && bundle.machine.length >= 1 && bundle.machine.length <= 256, 'its machine is not a label value'],
+  [(bundle) => isLabelValue(bundle.machine), 'its machine is not a label value: 1 to 256 characters, no control character or lone surrogate'],
   [(bundle) => matches(/^[0-9a-f]{64}$/u, bundle.digest), 'its digest is not a SHA-256'],
   [(bundle) => Array.isArray(bundle.records) && Array.isArray(bundle.index), 'its records or index is not a list'],
   [(bundle) => bundle.index.every(isIndexEntry), 'an index entry is not {id, fingerprint}'],

@@ -576,3 +576,14 @@ test('R3: a late collect places every late record again, and removes a late bund
   collect({ node, store, args: ['--late'] })
   assert.equal(existsSync(join(node.migrateDir, 'bundle-r3-late.json')), false, 'an empty late bundle is removed')
 })
+
+test('R10: the bundle check and collect refuse a machine name the package refuses', () => {
+  const [{ bundle }] = guide.bundles.valid
+  const cases = [...guide.bundles.valid, ...guide.bundles.invalid, { bundle: { ...bundle, machine: 'lap\ntop' } }, { bundle: { ...bundle, machine: 'lap\ud800top' } }]
+  for (const [index, { bundle: each }] of cases.entries()) assert.equal(bundleProblem(each) === null, migrationBundle.safeParse(each).success, `case ${index + 1}`)
+  const node = machine({ name: 'r10', config: { machine: 'lap\ud800top' } })
+  const result = node.run(['migrate', 'collect', '--guide-root', writeStore(join(root, 'store-r10'), [shared('Run the linter.')])])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /machine name/u)
+  assert.deepEqual(node.files(), [])
+})

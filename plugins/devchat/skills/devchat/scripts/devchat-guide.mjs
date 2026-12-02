@@ -244,7 +244,7 @@ export const recordLabels = ({ rid, subject, state, origin, generic, created, li
 // 0.56.1's limits: a key is 1 to 64 of a-z, 0-9, `.`, `_`, and `-`, outside `board.`, and a value
 // 1 to 256 UTF-16 code units with no control character or lone surrogate.
 const isLabelKey = (key) => key.length <= 64 && /^[a-z0-9][a-z0-9_.-]*$/u.test(key) && !key.startsWith('board.') && !Object.hasOwn(Object.prototype, key) && key !== 'prototype'
-const isLabelValue = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 256 && !/\p{Cc}/u.test(value) && value.isWellFormed()
+export const isLabelValue = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 256 && !/\p{Cc}/u.test(value) && value.isWellFormed()
 /** A subject key: Field Guide's portable slug, at most 128 characters. */
 export const isSubject = (value) => typeof value === 'string' && value.length <= 128 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(value)
 const isRecordRid = (value) => /^g-[0-9a-f]{32}$/u.test(value)
