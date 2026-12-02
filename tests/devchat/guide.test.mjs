@@ -3,6 +3,7 @@
 // Run alone with `node --test tests/devchat/guide.test.mjs`.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -56,13 +57,22 @@ const submission = ({ learning, scope = 'project', source, manual = false, expli
 const fieldGuideRun = (steps) => {
   const guideRoot = mkdtempSync(join(root, 'store-'))
   for (const repo of Object.keys(repos)) runFieldGuide({ guideRoot, repo, args: ['init'] })
+  const ids = []
+  const recordIndex = firstSeen()
   return steps.map(({ repo = 'one', target, ...step }, index) => {
     const input = join(guideRoot, `submit-${index}.json`)
-    const relationship = target === undefined ? undefined : { kind: step.relationship, targetId: `guidance:v1:${fingerprintOf({ channel: channelOf({ ...steps[target], repo: steps[target].repo ?? 'one' }), subject: 'testing', text: steps[target].learning })}` }
+    const relationship = target === undefined ? undefined : { kind: step.relationship, targetId: ids[target] }
     writeFileSync(input, JSON.stringify(submission({ ...step, relationship })))
     const { result } = runFieldGuide({ guideRoot, repo, args: ['submit', '--input', input] })
-    return { id: result.targetId.replace(/^guidance:v1:/u, ''), state: result.status, reason: result.promotionReason }
+    ids.push(result.targetId)
+    return { record: recordIndex(result.targetId), state: result.status, reason: result.promotionReason }
   })
+}
+
+// Numbers each record by the capture that first made it, so two runs compare without sharing IDs.
+const firstSeen = () => {
+  const seen = []
+  return (id) => (seen.includes(id) ? seen.indexOf(id) : seen.push(id) - 1)
 }
 
 const channelOf = ({ scope = 'project', repo }) => (scope === 'shared' ? globalChannel : `guide/gh/example/${repo}`)
@@ -75,18 +85,19 @@ const channelOf = ({ scope = 'project', repo }) => (scope === 'shared' ? globalC
  */
 const devchatRun = (steps) => {
   const records = new Map()
+  const recordIndex = firstSeen()
   return steps.map(({ repo = 'one', learning, source, manual = false, explicit, generic, relationship, scope }) => {
     const channel = channelOf({ scope, repo })
     const rid = fingerprintOf({ channel, subject: 'testing', text: learning })
     const entry = records.get(rid) ?? { record: { rid, channel, text: learning, labels: { state: 'candidate', subject: 'testing' } }, observations: [], sources: new Set() }
     records.set(rid, entry)
     if (generic) entry.record.labels.generic = '1'
-    if (entry.sources.has(source)) return { id: rid, state: entry.record.labels.state, reason: undefined }
+    if (entry.sources.has(source)) return { record: recordIndex(rid), state: entry.record.labels.state, reason: undefined }
     entry.sources.add(source)
     entry.observations.push({ labels: { signal: 'support', counts: manual ? '0' : '1', ctx: `example/${repo}` } })
     const decided = desiredState({ record: entry.record, observations: entry.observations, explicit, relationship })
     entry.record.labels.state = decided.state
-    return { id: rid, ...decided }
+    return { record: recordIndex(rid), ...decided }
   })
 }
 
@@ -152,6 +163,13 @@ test('ranking matches Field Guide: subject, linked subject, then query overlap',
     const expected = runFieldGuide({ guideRoot, repo: 'one', args }).result.guidance.map(({ id }) => id.replace(/^guidance:v1:/u, ''))
     assert.deepEqual(rankGuidance({ records, repo: 'example/one', subject, query }).map(({ rid }) => rid), expected, `${subject} ${query ?? ''}`)
   }
+})
+
+test('a fingerprint hashes the board channel, the subject, and the normalized text, as Field Guide hashes its scope', () => {
+  const hash = (values) => createHash('sha256').update(JSON.stringify(values)).digest('hex')
+  assert.equal(fingerprintOf({ channel: 'guide/gh/example/one', subject: 'testing', text: ' Verify   keyboard behavior! ' }), hash([1, 'guide/gh/example/one', 'testing', 'verify keyboard behavior']))
+  assert.equal(fingerprintOf({ channel: globalChannel, subject: 'testing', text: 'Keep it.' }), hash([1, 'guide/global', 'testing', 'keep it']))
+  assert.notEqual(fingerprintOf({ channel: globalChannel, subject: 'testing', text: 'Keep it.' }), fingerprintOf({ channel: 'guide/gh/example/one', subject: 'testing', text: 'Keep it.' }))
 })
 
 test('the switch flag reads as switched only when it is exactly the flag migrate local writes', () => {

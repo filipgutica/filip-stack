@@ -8,12 +8,9 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs
 import { join } from 'node:path'
 
 // Provisional until @filipgutica/devchat publishes fixtures/guide.json (D3.1): the channel names,
-// the scope string a fingerprint hashes, and the labels a record and an observation carry.
+// and the labels a record and an observation carry.
 export const globalChannel = 'guide/global'
 const projectChannelPattern = /^guide\/gh\/([A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9._-]{1,100})$/u
-// Field Guide's scope identity: `shared`, or `project:remote:github.com/<owner>/<repo>`, so a
-// fingerprint equals the one Field Guide stored for the same record and migration dedupes on it.
-const scopeOfChannel = (channel) => (channel === globalChannel ? 'shared' : `project:remote:github.com/${projectChannelPattern.exec(channel)?.[1]}`)
 
 /** The repo a project guidance channel names, `<owner>/<repo>`, or null for any other channel. */
 const projectRepoOf = (channel) => projectChannelPattern.exec(channel)?.[1] ?? null
@@ -47,11 +44,12 @@ export const guidanceSwitched = (stateDir) => {
 const normalizeLearning = (learning) => learning.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim().replace(/[.!?]+$/u, '')
 
 /**
- * Field Guide's fingerprint: the SHA-256 of `[1, scope, subject, normalized learning]` as JSON, hex.
- * The scope is `shared` for the global channel and Field Guide's project identity for a project one.
+ * A record's fingerprint: Field Guide's, with the board channel as the scope, the SHA-256 of
+ * `[1, channel, subject, normalized learning]` as JSON, hex. Migration maps each Field Guide scope
+ * to its channel before it hashes, so a migrated record and a fresh capture dedupe.
  */
 export const fingerprintOf = ({ channel, subject, text }) => createHash('sha256')
-  .update(JSON.stringify([1, scopeOfChannel(channel), subject, normalizeLearning(text)]))
+  .update(JSON.stringify([1, channel, subject, normalizeLearning(text)]))
   .digest('hex')
 
 // Promotion (spec §4, F18): Field Guide's `desiredStatus`, over a board record and its
