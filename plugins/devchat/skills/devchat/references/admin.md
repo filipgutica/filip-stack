@@ -90,10 +90,31 @@ devchat msg ack <delivery id> <nonce> --profile coordinator
 
 - An imported todo that is not in the pull gets no line, so its issue stays open: one resolved on the board longer ago than the latest 500 resolved roots. A queued resolve of a board todo that was never imported cancels its `create` only on the machine that queued it; another machine's list still creates it.
 
+## Guidance
+
+From release 3, guidance lives on the board in `guide/global` and in one `guide/gh/<owner>/<repo>` channel for each allowlisted repo, named in lowercase. Until `devchat migrate local` writes the switch flag on this machine, Field Guide keeps its guidance and every `guide` command exits 1 and names Field Guide.
+
+```text
+devchat guide get (--subject <s> | --query "<q>" | --event <e>)   # the active guidance that applies here, at most 5 records
+devchat guide capture --subject <s> --text "<learning>" [--scope global|project] [--explicit] [--generic] [--linked <s,s>] [--trigger <event>]...
+devchat guide list [--scope global|project]   # every record for guide/global and this repo's channel, then this machine's own
+devchat guide retire <rid>    # active or candidate to withdrawn
+devchat guide undo <rid>      # a withdrawn, superseded, or archived record back to active
+devchat guide pin <rid> [--off]   # pin or unpin a record; a pin grants nothing
+```
+
+- `get` and `list` read the snapshot and this machine's guidance in `local/guide/`. Run `devchat sync` to see newer board guidance.
+- `retire`, `undo`, and `pin` are the user's commands. Run them only when the user asks. An agent that finds a retired record asks the user whether to restore it. Each acts on every copy of the record: a copy on this machine changes at once, and a board copy needs a session whose writes reach the board; from a terminal, change it in the devchat UI.
+- A capture goes where the router sends any write (see Where a write goes). One the router keeps on this machine, or a project capture for a repo whose lowercase name holds a `.` or starts with `_` or `-`, which has no board channel, saves to `local/guide/` and says why. Local guidance never leaves this machine by itself.
+- A board write needs the app beside the board at contract 3 (`@filipgutica/devchat` 1.9.0 or later) at the last sync. It saves nothing otherwise.
+- `capture` refuses text over 400 UTF-16 code units, text with a NUL or a lone surrogate, text with the literal `[confirmed]`, text with no learning in it, and text the guard refuses. `--scope project` needs a checkout of a github.com repo.
+- A capture records one observation per session. A capture with no session key counts for nothing toward promotion.
+- Each write waits in `outbox/guide/`, and sync decides it on the record as the board holds it then. A capture of a retired record, or a lifecycle step on a record that changed since the last sync, changes nothing and moves to `outbox/rejected/` with the reason. A write whose change the board already holds counts as sent.
+
 ## Where devchat keeps its files
 
 - Config: `$XDG_CONFIG_HOME/devchat/config.json`, by default `~/.config/devchat/config.json`. It holds `mode` (`off`, `read`, or `readwrite`; `off` without a config), `githubLogin`, `allowlist` (GitHub owners; defaults to `githubLogin`), `boardUrl` (required unless the mode is `off`), and `machine` (a name without control characters; defaults to the host name).
-- State: `$XDG_STATE_HOME/devchat`, by default `~/.local/state/devchat`. `local/` holds this machine's todos and work items, `outbox/` the board writes not sent yet (`sent/` the sent ones, `rejected/` the ones the check at flush or the app refused, or whose id another post already holds on the board), `snapshot.json` the board state the last sync pulled (open todos, work items, and messages, and for one with a waiting reply, its last three replies and every unanswered one; and the app's version and intent contract), `claims/` one file per delivery `msg verify` passed, `sessions/` one record per session, `import-source.json` the todos repo the first import claimed, and `plugin-path` the plugin root and version for the `devchat` shim.
+- State: `$XDG_STATE_HOME/devchat`, by default `~/.local/state/devchat`. `local/` holds this machine's todos and work items (`local/guide/` its guidance), `outbox/` the board writes not sent yet (`guide/` the guidance writes, `sent/` the sent intents, `rejected/` the ones the check at flush, the app, or the board's record refused, or whose id another post already holds on the board), `snapshot.json` the board state the last sync pulled (open todos, work items, and messages, and for one with a waiting reply, its last three replies and every unanswered one; the app's version and intent contract; and after the switch, the guidance records), `switch.json` the switch flag that moves this machine's guidance from Field Guide to devchat, `claims/` one file per delivery `msg verify` passed, `sessions/` one record per session, `import-source.json` the todos repo the first import claimed, and `plugin-path` the plugin root and version for the `devchat` shim.
 
 ## Where a write goes
 

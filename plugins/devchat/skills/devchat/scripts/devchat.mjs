@@ -10,7 +10,12 @@ import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lin
 import { homedir, hostname } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
+import {
+  applyChange, captureRecord, captureTextRefusal, changeHeld, fitWholeRecords, globalChannel, guidanceSwitched, guideChannelFor, guideLifecycle,
+  guideRepoRefusal, isGuideChannel, isGuideRecordLabels, isObservationLabels, isSubject, localRidOf, observationId, observationPost, observationSource,
+  pinChange, promotedState, rankGuidance, recapture, recordLabels,
+} from './devchat-guide.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
 export const agentCommands = ['work start', 'work note', 'work done', 'todo add']
@@ -358,7 +363,7 @@ const guardPatterns = [
 ]
 
 /** Returns the reason the guard refuses `text`, or null when it passes. */
-const guardReason = (text) => guardPatterns.find(({ pattern }) => pattern.test(text))?.reason ?? null
+export const guardReason = (text) => guardPatterns.find(({ pattern }) => pattern.test(text))?.reason ?? null
 
 // Local todos and work items. Each is one file in `local/`, in the snapshot's item shape, with
 // `identity`, the scope identity (`scopeIdentityOf`) of the checkout it was saved in, so commands
@@ -617,6 +622,8 @@ const outboxFields = ['schema', 'op', 'target', 'profile', 'repo', 'lane', 'boar
 // The contract a message write needs from the app (the release 2 intents). An older app labels such
 // an intent `refused=deferred` and moves `applied` past it, so the client never sends one there.
 const messageContract = 2
+// The contract a guidance write needs (release 3).
+const guideContract = 3
 // Board refuses a post whose text is longer than this, in UTF-16 code units. An intent's post text
 // is the serialized intent.
 const boardTextLimit = 10_000
@@ -837,6 +844,19 @@ const heldBrief = 'the outbox is held by a write queued for another board or epo
 
 const requestTimeoutMs = 10_000
 
+/**
+ * Board's 409 `duplicate_id` on a POST means the id is taken for good and nothing was written, and
+ * `label_conflict` on a label write means its `if` no longer held and nothing changed: the caller
+ * decides what each means. Any other conflict stops the run, as every other error answer does. The
+ * board's code is printed only when it is a plain code, since the message reaches the rollback header.
+ */
+const conflictAnswer = async ({ response, method, url, where }) => {
+  const code = (await response.json().catch(() => null))?.error?.code
+  if (method === 'POST' && code === 'duplicate_id') return { duplicateId: true }
+  if (method === 'POST' && code === 'label_conflict' && url.endsWith('/labels')) return { labelConflict: true }
+  throw new SyncStop(`${where} answered 409 ${code === undefined ? 'without an error code' : /^[a-z0-9_]{1,64}$/u.test(code) ? code : 'with an unknown error code'}`)
+}
+
 const boardClient = ({ boardUrl, signal, onAnswer = () => {} }) => {
   const base = boardUrl.replace(/\/+$/u, '')
   const call = async ({ url, method = 'GET', body, headers }) => {
@@ -849,14 +869,7 @@ const boardClient = ({ boardUrl, signal, onAnswer = () => {} }) => {
       throw new SyncStop(`the board is unreachable (${error.cause?.code ?? error.cause?.message ?? error.name})`)
     }
     onAnswer()
-    // Board's 409 `duplicate_id` on a POST means the id is taken for good and nothing was written.
-    // Any other conflict stops the run, as every other error answer does. The board's code is
-    // printed only when it is a plain code, since the message reaches the rollback header.
-    if (response.status === 409) {
-      const code = (await response.json().catch(() => null))?.error?.code
-      if (method === 'POST' && code === 'duplicate_id') return { duplicateId: true }
-      throw new SyncStop(`${where} answered 409 ${code === undefined ? 'without an error code' : /^[a-z0-9_]{1,64}$/u.test(code) ? code : 'with an unknown error code'}`)
-    }
+    if (response.status === 409) return conflictAnswer({ response, method, url, where })
     if (!response.ok) {
       await response.body?.cancel()
       throw new SyncStop(`${where} answered ${response.status}`)
@@ -872,6 +885,7 @@ const boardClient = ({ boardUrl, signal, onAnswer = () => {} }) => {
     // The app's own description, served beside the board on the same origin.
     app: () => call({ url: new URL('/devchat.json', base).href }),
     post: ({ body, profile }) => call({ url: `${base}/messages`, method: 'POST', body, headers: { 'content-type': 'application/json', 'x-board-profile': profile } }),
+    label: ({ id, change, profile }) => call({ url: `${base}/messages/${encodeURIComponent(id)}/labels`, method: 'POST', body: JSON.stringify(change), headers: { 'content-type': 'application/json', 'x-board-profile': profile } }),
   }
 }
 
@@ -1035,6 +1049,47 @@ const pullSnapshotItems = async (client) => {
   return { items, resolved }
 }
 
+// Guidance (release 3): the record roots in `guide/global` and in each project channel of an
+// allowlisted owner, pulled once the switch flag moved this machine's guidance to devchat. Any
+// tailnet client can write there, so a root whose labels or text break the contract is left out,
+// and of two roots in one channel that carry one rid, the oldest stands.
+/** Whether a root in `channel` is a guidance record a client takes: labels and text within the contract. */
+const isGuideRoot = ({ message, channel }) => !message.deleted && message.channel === channel && message.re == null && isMessageId(message.id)
+  && isGuideRecordLabels(message.labels) && isString(message.text) && captureTextRefusal(message.text, guardReason) === null
+
+/** The guidance record `rid` in `channel` as the board holds it now: the oldest valid root that carries it, or null. */
+const readGuideRecord = async ({ client, channel, rid }) => (await pullChannel({ client, channel, label: `rid=${rid}` }))
+  .filter((message) => isGuideRoot({ message, channel }) && message.labels.rid === rid)
+  .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))[0] ?? null
+
+const listGuideChannels = async ({ client, allowlist }) => {
+  const owners = new Set(allowlist.map((owner) => owner.toLowerCase()))
+  const channels = []
+  let after = null
+  do {
+    const query = new URLSearchParams({ prefix: 'guide/gh/', limit: '500' })
+    if (after) query.set('after', after)
+    const page = await client.get(`/channels?${query}`)
+    if (!Array.isArray(page?.channels)) throw new SyncStop('GET /channels sent an unexpected answer')
+    channels.push(...page.channels.map(({ path }) => path).filter((path) => isGuideChannel(path) && owners.has(path.split('/')[2])))
+    after = page.next ?? null
+  } while (after)
+  return [globalChannel, ...[...new Set(channels)].sort()]
+}
+
+const pullGuidance = async ({ client, allowlist }) => {
+  const records = new Map()
+  for (const channel of await listGuideChannels({ client, allowlist })) {
+    for (const message of (await pullChannel({ client, channel })).filter((root) => isGuideRoot({ message: root, channel }))) {
+      const { id, labels, text } = message
+      const key = `${channel}\0${labels.rid}`
+      const held = records.get(key)
+      if (!held || BigInt(id) < BigInt(held.id)) records.set(key, { id, channel, rid: labels.rid, text, labels, createdAt: message.createdAt })
+    }
+  }
+  return [...records.values()]
+}
+
 // Sync (spec §3). One flusher per device: sync takes a lock file in `outbox/`, and a second sync
 // exits. A lock the OS frees on exit, such as an abstract Unix socket, is scoped to a network
 // namespace, and Claude Code's sandbox runs each command in its own; so a sandboxed post-write
@@ -1121,15 +1176,46 @@ const ignoreMissing = (action) => {
   }
 }
 
-const rejectOutboxFile = ({ env, name, problem, out }) => {
+const rejectOutboxFile = ({ env, name, problem, out, from = outboxDir(env) }) => {
   mkdirSync(rejectedDir(env), { recursive: true })
   ignoreMissing(() => {
-    renameSync(join(outboxDir(env), name), join(rejectedDir(env), name))
+    renameSync(join(from, name), join(rejectedDir(env), name))
     out(`rejected ${name}: ${problem}`)
   })
 }
 
 const heldMessageBrief = 'a message write waits for a host that takes messages; run devchat sync for details'
+
+/**
+ * Reads one queued file in `dir` (`outbox/`, or `outbox/guide/` shown as `folder`) and checks it.
+ * A file queued for another board holds the flush, and no other check applies to it. One that
+ * fails `check` moves to `outbox/rejected/`, and the flush goes on: this returns null. A file
+ * queued with the epoch unknown takes the epoch of the first sync that reads the marker; one queued
+ * under another epoch holds the flush, since the board was restored after it was queued. A reply
+ * queued on a root still in outbox/ takes the root's epoch, or none when the root has none: it
+ * sorts after the root, so the flush stamps it right after the root, or stops at the root first.
+ */
+const checkedOutboxEntry = ({ env, dir, folder, name, config, epoch, check, out, outcomes }) => {
+  const path = join(dir, name)
+  const shown = `${folder.slice('outbox/'.length)}${name}`
+  const { entry, problem: unreadable, gone } = readOutboxEntry(path)
+  if (gone) return null
+  // Only a valid, normalized board URL names another board; any other value fails the check below.
+  if (isBoardUrl(entry?.board) && entry.board !== config.boardUrl) {
+    throw new SyncStop(`${shown} was queued for another board than the configured one: nothing is sent until the config names that board again, or the file leaves ${folder}`, heldBrief)
+  }
+  const problem = unreadable ?? check({ entry, config })
+  if (problem) {
+    rejectOutboxFile({ env, name, problem, out, from: dir })
+    outcomes.set(name, { rejected: problem })
+    return null
+  }
+  if (entry.epoch == null) writeJsonAtomic(path, { ...entry, epoch })
+  else if (entry.epoch !== epoch) {
+    throw new SyncStop(`${shown} was queued under board epoch ${entry.epoch}, and the board's is ${epoch}: nothing is sent until the file leaves ${folder}`, heldBrief)
+  }
+  return { ...entry, epoch }
+}
 
 /**
  * Sends the outbox in time order. A file queued for another board stops the flush and stays, and
@@ -1140,27 +1226,8 @@ const heldMessageBrief = 'a message write waits for a host that takes messages; 
 const flush = async ({ client, config, env, epoch, app, out, outcomes }) => {
   for (const name of pendingOutbox(env)) {
     const path = join(outboxDir(env), name)
-    const { entry, problem: unreadable, gone } = readOutboxEntry(path)
-    if (gone) continue
-    // Only a valid, normalized board URL names another board; any other value fails the check below.
-    if (isBoardUrl(entry?.board) && entry.board !== config.boardUrl) {
-      throw new SyncStop(`${name} was queued for another board than the configured one: nothing is sent until the config names that board again, or the file leaves outbox/`, heldBrief)
-    }
-    const problem = unreadable ?? outboxProblem({ entry, config })
-    if (problem) {
-      rejectOutboxFile({ env, name, problem, out })
-      outcomes.set(name, { rejected: problem })
-      continue
-    }
-    // A file queued with the epoch unknown takes the epoch of the first sync that reads the
-    // marker. One queued under another epoch is held: the board was restored after it was queued.
-    // A reply queued on a root still in outbox/ takes the root's epoch, or none when the root has
-    // none: it sorts after the root, so this loop stamps it right after the root, under the same
-    // epoch, or stops at the root first.
-    if (entry.epoch == null) writeJsonAtomic(path, { ...entry, epoch })
-    else if (entry.epoch !== epoch) {
-      throw new SyncStop(`${name} was queued under board epoch ${entry.epoch}, and the board's is ${epoch}: nothing is sent until the file leaves outbox/`, heldBrief)
-    }
+    const entry = checkedOutboxEntry({ env, dir: outboxDir(env), folder: 'outbox/', name, config, epoch, check: outboxProblem, out, outcomes })
+    if (!entry) continue
     // An app that does not take messages would refuse a message write and move past it, so it
     // waits, in order, for a host that does.
     if (entry.contract !== undefined && contractProblem(app)) {
@@ -1189,6 +1256,176 @@ const sendEntry = async ({ client, env, name, path, entry, epoch, out, outcomes 
   ignoreMissing(() => unlinkSync(path))
   outcomes.set(name, { sent: true })
   out(`sent ${entry.target}`)
+}
+
+// Guidance writes (release 3). A client posts and labels in `guide/*` itself, as the tailnet login,
+// so these wait in `outbox/guide/`, never in `inbox`, and nothing waits in `sent/` for the app to
+// decide them. Each is checked again at flush, then decided on the record as the board holds it
+// then: what the command read only named the write. Every label write holds on what it read.
+const guideOutboxDir = (env) => join(outboxDir(env), 'guide')
+const heldGuidanceBrief = 'a guidance write waits for a host that takes guidance; run devchat sync for details'
+
+// Guide names sort in queue order by their own sequence: `g` and 12 digits.
+const nextGuideOutboxName = ({ env, op, rid }) => {
+  const used = [guideOutboxDir(env), rejectedDir(env)].flatMap(outboxNames).map((name) => /^g(\d{12})-/u.exec(name)?.[1]).filter(Boolean)
+  // A random tail keeps two sessions that queue the same write at once from sharing a name.
+  return `g${String(Math.max(0, ...used.map(Number)) + 1).padStart(12, '0')}-${op}-${rid}-${randomBytes(4).toString('hex')}.json`
+}
+
+// The fields of each guidance write. A capture carries the record a fresh capture posts and its
+// first observation; a label write carries the change, built from the labels the command read.
+const guideEntryFields = {
+  capture: ['schema', 'op', 'board', 'epoch', 'profile', 'queuedAt', 'channel', 'text', 'explicit', 'labels', 'observation'],
+  label: ['schema', 'op', 'board', 'epoch', 'profile', 'queuedAt', 'channel', 'rid', 'transition', 'change'],
+}
+
+/** Queues one guidance write for the configured board. Returns its rid and outbox name. */
+const queueGuideWrite = ({ config, env, write }) => {
+  const rid = write.op === 'capture' ? write.labels.rid : write.rid
+  const name = nextGuideOutboxName({ env, op: write.op, rid })
+  const entry = { schema: 1, board: config.boardUrl, epoch: intendedEpoch({ config, env }), profile: profileOf(config.machine), queuedAt: new Date().toISOString(), ...write }
+  writeJsonAtomic(join(guideOutboxDir(env), name), entry)
+  return { rid, name }
+}
+
+/** Whether `channel` is a guidance channel this machine writes: `guide/global`, or a project channel of an allowlisted owner. */
+const isWritableGuideChannel = ({ channel, config }) => isGuideChannel(channel)
+  && (channel === globalChannel || config.allowlist.some((owner) => owner.toLowerCase() === channel.split('/')[2]))
+
+// The labels a lifecycle write's `if` read. A write that unsets `superseded-by` read one.
+const labelsRead = ({ change, rid }) => ({
+  state: change.if.state,
+  ...(change.if.act === null ? {} : { act: change.if.act }),
+  ...(change.unset?.includes('superseded-by') ? { 'superseded-by': rid } : {}),
+})
+
+const isGuideRid = (value) => isString(value) && /^g-[0-9a-f]{32}$/u.test(value)
+
+const guideLabelProblem = ({ entry }) => {
+  const { transition, change, rid } = entry
+  if (!isGuideRid(rid)) return 'the rid is not a guidance record rid'
+  if (transition === 'pin' || transition === 'unpin') return isDeepStrictEqual(change, pinChange(transition === 'pin')) ? null : 'the change is not a pin'
+  if (transition !== 'retire' && transition !== 'undo') return 'the transition is not retire, undo, pin, or unpin'
+  if (!isRecord(change) || !hasExactly(change.if, ['state', 'act']) || !(change.unset === undefined || (Array.isArray(change.unset) && change.unset.every(isString)))) return 'the change holds on no state and act'
+  // The labels it read must be a record's, so the change it builds from them is too.
+  const read = labelsRead({ change, rid })
+  if (!isGuideRecordLabels({ ...read, subject: 'x', origin: 'inferred', created: '2026-01-01', rid })) return 'the change holds on labels no record has'
+  return isDeepStrictEqual(change, guideLifecycle[transition](read)) ? null : `the change is not a ${transition}`
+}
+
+const guideCaptureProblem = ({ entry, config }) => {
+  const { channel, text, explicit, labels, observation } = entry
+  if (!isString(text) || captureTextRefusal(text, guardReason) !== null) return 'the text is not a learning a capture takes'
+  if (typeof explicit !== 'boolean' || !isGuideRecordLabels(labels) || Object.values(labels).some(guardReason)) return 'the record labels are not a capture\'s'
+  // The record must be the one a fresh capture of this text posts: its rid, its state, and nothing a later write adds.
+  const fresh = captureRecord({
+    channel, subject: labels.subject, text, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred',
+    generic: labels.generic === '1', created: labels.created, linked: labels.linked?.split(',') ?? [],
+    triggers: Object.keys(labels).filter((key) => key.startsWith('trigger.')).map((key) => key.slice('trigger.'.length)),
+  })
+  if (!isDeepStrictEqual(labels, fresh.labels)) return 'the record is not the one a capture of this text posts'
+  if (!hasExactly(observation, ['id', 'text', 'labels']) || !isObservationLabels(observation.labels)) return 'the observation is not an observation'
+  const { signal, src, ctx } = observation.labels
+  if (signal !== 'support' || observation.text !== 'support' || observation.id !== observationId({ rid: labels.rid, signal, src })) return 'the observation is not this capture\'s support'
+  if (ctx === 'work' || !config.allowlist.some((owner) => owner.toLowerCase() === ctx.split('/')[0])) return 'the observation names no allowlisted repo'
+  return null
+}
+
+/** Why a queued guidance write must not be sent, or null. */
+const guideEntryProblem = ({ entry, config }) => {
+  const fields = isRecord(entry) && isString(entry.op) && Object.hasOwn(guideEntryFields, entry.op) ? guideEntryFields[entry.op] : null
+  if (!fields || !hasExactly(entry, fields) || entry.schema !== 1) return 'not a devchat guidance write'
+  if (!isBoardUrl(entry.board) || !(entry.epoch === null || isString(entry.epoch)) || !isString(entry.queuedAt) || !isString(entry.profile) || !profilePattern.test(entry.profile)) return 'not a devchat guidance write'
+  if (!isWritableGuideChannel({ channel: entry.channel, config })) return 'the channel is not a guidance channel of an allowlisted owner'
+  return entry.op === 'capture' ? guideCaptureProblem({ entry, config }) : guideLabelProblem({ entry })
+}
+
+/**
+ * Makes one label write on `record`. A 409 whose current labels already hold the change means an
+ * earlier run landed it; any other 409 means the record moved since it was read, and nothing changed.
+ */
+const writeGuideLabels = async ({ client, channel, record, change, profile }) => {
+  if (!isGuideRecordLabels(applyChange(record.labels, change))) return { refused: `${record.labels.rid} would hold labels no guidance record takes after this write, so nothing changed` }
+  const answer = await client.label({ id: record.id, change, profile })
+  if (!answer?.labelConflict) return {}
+  const now = await readGuideRecord({ client, channel, rid: record.labels.rid })
+  if (now && changeHeld(now.labels, change)) return {}
+  return { refused: `${record.labels.rid} changed on the board before this write landed (it is ${now?.labels.state ?? 'gone'} now), so nothing changed: run devchat sync, then try again` }
+}
+
+/**
+ * A capture at flush. It reads the record by its rid and posts the root only when none stands;
+ * Board replays an older post a profile already made under that client ID, and answers
+ * `duplicate_id` when another profile holds it. Then it reads the record as it is now and acts by
+ * its state: a refusal names why, an archived record an explicit capture reactivates, and a
+ * candidate or active one gains the observation, then its explicit activation or, when its
+ * counted sources now suffice, its promotion. Never both.
+ */
+const flushCapture = async ({ client, entry }) => {
+  const { channel, text, labels, observation, explicit, profile } = entry
+  // A record with this rid may already stand under another client ID (one the app or migration
+  // wrote), so the root is posted only when none does.
+  let record = await readGuideRecord({ client, channel, rid: labels.rid })
+  if (!record) {
+    const posted = await client.post({ body: JSON.stringify({ channel, id: labels.rid, text, labels }), profile })
+    if (!posted?.duplicateId && !isMessageId(posted?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
+    record = await readGuideRecord({ client, channel, rid: labels.rid })
+  }
+  if (!record) return { refused: `${labels.rid} is held on the board by a post that is not a guidance record` }
+  const decision = recapture({ labels: record.labels, explicit })
+  if (decision.outcome === 'refused') return { refused: decision.message }
+  if (decision.outcome === 'reactivate') return writeGuideLabels({ client, channel, record, change: decision.change, profile })
+  // Another profile holding this observation's id has already posted this source's support.
+  const reply = await client.post({ body: JSON.stringify({ re: record.id, id: observation.id, text: observation.text, labels: observation.labels }), profile })
+  if (!reply?.duplicateId && !isMessageId(reply?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
+  if (decision.activate) return writeGuideLabels({ client, channel, record, change: decision.activate, profile })
+  const observations = (await readReplies({ client, id: record.id })).filter((message) => !message.deleted && isObservationLabels(message.labels)).map((message) => message.labels)
+  const state = promotedState({ current: record.labels.state, explicit: false, relationship: null, channel, generic: record.labels.generic === '1', observations })
+  if (state !== 'active' || record.labels.state !== 'candidate') return {}
+  return writeGuideLabels({ client, channel, record, change: guideLifecycle.promote(record.labels), profile })
+}
+
+const flushGuideLabel = async ({ client, entry }) => {
+  const record = await readGuideRecord({ client, channel: entry.channel, rid: entry.rid })
+  if (!record) return { refused: `no guidance record ${entry.rid} in ${entry.channel}` }
+  // While the record still holds the state and act the change was built on, the change must be the
+  // one its live labels build: the queued file alone cannot say which labels it must clear.
+  const { if: held } = entry.change
+  if (held && record.labels.state === held.state && (record.labels.act ?? null) === held.act
+    && !isDeepStrictEqual(entry.change, stepChange({ step: entry.transition, labels: record.labels }))) {
+    return { refused: `${entry.rid} on the board does not take this ${entry.transition} as queued, so nothing changed` }
+  }
+  return writeGuideLabels({ client, channel: entry.channel, record, change: entry.change, profile: entry.profile })
+}
+
+/**
+ * Sends `outbox/guide/` in queue order, after the intents. A write queued for another board or
+ * epoch holds it, as an intent does; one that fails the check, or that the board's record refuses,
+ * moves to `outbox/rejected/`. While the app takes no guidance, the flush stops and returns why.
+ */
+const flushGuidance = async ({ client, config, env, epoch, app, out, outcomes }) => {
+  const dir = guideOutboxDir(env)
+  for (const name of outboxNames(dir)) {
+    const entry = checkedOutboxEntry({ env, dir, folder: 'outbox/guide/', name, config, epoch, check: guideEntryProblem, out, outcomes })
+    if (!entry) continue
+    const problem = contractProblem(app, guidanceWrites)
+    if (problem) return `guide/${name} is a guidance write, and ${problem}: nothing is sent until the host runs ${guidanceWrites.deploy}`
+    await sendGuideEntry({ client, env, dir, name, entry, out, outcomes })
+  }
+  return null
+}
+
+// Makes one checked guidance write and records what the board's record did with it.
+const sendGuideEntry = async ({ client, env, dir, name, entry, out, outcomes }) => {
+  const { refused } = entry.op === 'capture' ? await flushCapture({ client, entry }) : await flushGuideLabel({ client, entry })
+  if (refused) {
+    rejectOutboxFile({ env, name, problem: refused, out, from: dir })
+    outcomes.set(name, { refused })
+    return
+  }
+  ignoreMissing(() => unlinkSync(join(dir, name)))
+  outcomes.set(name, { sent: true })
+  out(`sent ${entry.op === 'capture' ? entry.labels.rid : entry.rid}`)
 }
 
 // Board message IDs are log indexes: compare them as integers, never as strings ('9' < '10').
@@ -1259,9 +1496,13 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   const held = config.mode === 'readwrite'
     ? await flush({ client, config, env, epoch, app, out, outcomes })
     : null
+  const heldGuidance = config.mode === 'readwrite' && !held
+    ? await flushGuidance({ client, config, env, epoch, app, out, outcomes })
+    : null
   const applied = await readApplied(client)
   const pulledAt = new Date().toISOString()
   const { items, resolved } = await pullSnapshotItems(client)
+  const guidance = guidanceSwitched(stateDir(env)) ? await pullGuidance({ client, allowlist: config.allowlist }) : null
   const decided = await readDecided({ client, config, env, epoch, applied })
   // A restore during this sync would make every read above an old board's. Read the epoch again
   // before anything local changes.
@@ -1273,13 +1514,14 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   if (newerSnapshotInPlace({ env, board: config.boardUrl, epoch, applied })) {
     out('a newer snapshot is already in place: this sync leaves it and its receipts')
   } else {
-    writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved })
-    out(`snapshot: ${items.length} open item(s), epoch ${epoch}`)
+    writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved, ...(guidance ? { guidance } : {}) })
+    out(`snapshot: ${items.length} open item(s)${guidance ? `, ${guidance.length} guidance record(s)` : ''}, epoch ${epoch}`)
     retireDecided({ env, decided, items, out })
   }
   // A held message write stops the sync once the snapshot holds the app it read, so the next
   // message write is refused at once.
   if (held) throw new SyncStop(held, heldMessageBrief)
+  if (heldGuidance) throw new SyncStop(heldGuidance, heldGuidanceBrief)
 }
 
 /**
@@ -1307,7 +1549,10 @@ const runSync = async ({ config, env, out = () => {}, signal, outcomes = new Map
 // already succeeded, so no outcome here fails the command.
 const postWriteSyncMs = 3000
 
-const syncAfterWrite = async ({ config, env, name, repo, out }) => {
+const syncAfterWrite = async ({ config, env, name, repo, out }) => (await syncAfterWrites({ config, env, names: [name], repo, out }))[0]
+
+/** One post-write sync for several queued files; returns what it did with each, in order. */
+const syncAfterWrites = async ({ config, env, names, repo, out }) => {
   // What this sync's flush did with each file, by name.
   const outcomes = new Map()
   let reason
@@ -1320,7 +1565,7 @@ const syncAfterWrite = async ({ config, env, name, repo, out }) => {
   } catch (error) {
     reason = error.message
   }
-  return outcomeText({ outcome: outcomes.get(name), reason })
+  return names.map((name) => outcomeText({ outcome: outcomes.get(name), reason }))
 }
 
 // What a sync's flush did with one outbox file, as a write reports it.
@@ -1328,6 +1573,7 @@ const outcomeText = ({ outcome, reason }) => {
   if (outcome?.sent) return 'sent'
   if (outcome?.taken) return 'not sent: another post already holds its id on the board; moved to outbox/rejected/'
   if (outcome?.rejected) return `not sent: the check at flush rejected it (${outcome.rejected}) and moved it to outbox/rejected/`
+  if (outcome?.refused) return `not applied: ${outcome.refused}; moved to outbox/rejected/`
   return `not sent yet (${reason ?? 'it is still queued'}): the next devchat sync sends it`
 }
 
@@ -1482,9 +1728,9 @@ const findTarget = ({ prefix, channels, openOnly = false, config, env, cwd }) =>
  * item's repo and epoch need no check here: `findTarget` sees only this repo's items of the
  * configured board's current epoch. Nothing about the item prints before this passes.
  */
-const boardWriteTo = ({ target, config, env, cwd }) => {
+const boardWriteTo = ({ target, config, env, cwd, outcome = 'Nothing was saved.' }) => {
   const decision = routeHere({ config, env, cwd })
-  if (decision.target !== 'board') throw new UsageError(`${target.rid} is on the board, and this session's writes stay on this machine (${decision.reason}). Nothing was saved.`)
+  if (decision.target !== 'board') throw new UsageError(`${target.rid} is on the board, and this session's writes stay on this machine (${decision.reason}). ${outcome}`)
   return decision
 }
 
@@ -1517,17 +1763,21 @@ const reportQueued = async ({ queued: { rid, name }, repo, config, env, out }) =
   out(`${rid}: ${await syncAfterWrite({ config, env, name, repo, out })}`)
 }
 
-/** Why `app`, the app a sync read, takes no message write, or null when it takes them. */
-const contractProblem = (app) => {
+// What a message write needs from the app, and what a guidance write needs (release 3).
+const messageWrites = { contract: messageContract, writes: 'messages', deploy: '@filipgutica/devchat 1.5.0 or later' }
+const guidanceWrites = { contract: guideContract, writes: 'guidance writes', deploy: '@filipgutica/devchat 1.9.0 or later' }
+
+/** Why `app`, the app a sync read, takes none of `need`'s writes (messages by default), or null when it takes them. */
+const contractProblem = (app, need = messageWrites) => {
   if (!app) return 'no devchat app answered beside this board'
-  if (Number.isSafeInteger(app.contract) && app.contract >= messageContract) return null
-  return `the board's devchat app is ${app.version ?? 'an unknown version'} with intent contract ${app.contract ?? 'unknown'}, and messages need contract ${messageContract}`
+  if (Number.isSafeInteger(app.contract) && app.contract >= need.contract) return null
+  return `the board's devchat app is ${app.version ?? 'an unknown version'} with intent contract ${app.contract ?? 'unknown'}, and ${need.writes} need contract ${need.contract}`
 }
 
-/** Refuses a message write unless the last sync read an app with the release 2 contract. */
-const requireContract = ({ config, env }) => {
-  const problem = contractProblem(currentSnapshot({ config, env })?.app)
-  if (problem) throw new UsageError(`${problem}: deploy @filipgutica/devchat 1.5.0 or later on the host, run devchat sync, then try again. Nothing was saved.`)
+/** Refuses a write unless the last sync read an app with the contract `need` names (messages by default). */
+const requireContract = ({ config, env, need = messageWrites, outcome = 'Nothing was saved.' }) => {
+  const problem = contractProblem(currentSnapshot({ config, env })?.app, need)
+  if (problem) throw new UsageError(`${problem}: deploy ${need.deploy} on the host, run devchat sync, then try again. ${outcome}`)
 }
 
 // The repo `--pr <number>` names: a board item's pickup repo, or a local item's github.com repo.
@@ -2162,7 +2412,9 @@ const outboxCheck = ({ config, env }) => {
   const elsewhere = sent.filter((name) => readOutboxEntry(join(sentDir(env), name)).entry?.board !== config.boardUrl).length
   const rejected = outboxNames(rejectedDir(env)).length
   const sentLine = elsewhere > 0 ? `${sent.length} sent (${elsewhere} to another board)` : `${sent.length} sent`
-  return { ok: rejected === 0, line: `outbox: ${pendingOutbox(env).length} queued, ${sentLine}, ${rejected} rejected` }
+  const guidance = outboxNames(guideOutboxDir(env)).length
+  const queuedLine = guidance > 0 ? `${pendingOutbox(env).length} queued and ${guidance} guidance write(s)` : `${pendingOutbox(env).length} queued`
+  return { ok: rejected === 0, line: `outbox: ${queuedLine}, ${sentLine}, ${rejected} rejected` }
 }
 
 // A machine that has not synced for 3 days fails doctor (spec §3).
@@ -2821,13 +3073,284 @@ const admin = ({ args: [subcommand, ...args], ...context }) => {
   return adminCommands[subcommand]({ args, ...context })
 }
 
-const commands = { work, todo, msg, guard, doctor, sync, setup, admin }
+// Guidance (release 3, spec §4, §6). Field Guide keeps this machine's guidance until `devchat
+// migrate local` writes the switch flag. Until then every guide command refuses, so only one of
+// the two ever holds it. Writes go to `outbox/guide/` and need the board's app at contract 3; reads
+// use the snapshot's guidance, which sync pulls once the switch is made.
+
+const subjectRule = 'lowercase words of letters and digits joined by hyphens, at most 128 characters, such as code-review'
+
+/** Checks a list of subjects for `--linked` or `--trigger`. */
+const requireSubjects = ({ values, name, max, maxLength = 128 }) => {
+  if (values.length > max || new Set(values).size !== values.length || !values.every((value) => isSubject(value) && value.length <= maxLength)) {
+    throw new UsageError(`${name} takes up to ${max} distinct subjects, each ${subjectRule.replace('128', String(maxLength))}. Nothing was saved.`)
+  }
+  return values
+}
+
+// The source an observation hashes: this harness session, or, with no session key, a manual
+// source that never counts toward promotion. Only route() decides whether it leaves this machine.
+const captureSource = (env) => {
+  const { key } = sessionKeyOf(env)
+  return key ? { kind: 'session', harness: key.harness, sessionId: key.id } : { kind: 'manual', label: 'cli' }
+}
+
+// The local guidance store (spec §3): `local/guide/<rid>.json`, one record each, for a capture
+// route() keeps on this machine. It never leaves by itself: the work lanes (R3.3) and migration
+// decide what may. A record keeps the board's shape: its labels, and its observations' labels.
+const localGuideDir = (env) => join(localDir(env), 'guide')
+
+// A local observation's labels: a board observation's, or one with `ctx=local`, from outside any github.com checkout.
+const isLocalObservation = (labels) => isObservationLabels(labels) || (labels?.ctx === 'local' && isObservationLabels({ ...labels, ctx: 'work' }))
+
+const readLocalGuidance = (env) => {
+  const dir = localGuideDir(env)
+  return outboxNames(dir).map((name) => {
+    const path = join(dir, name)
+    let record
+    try {
+      record = readJson(path)
+    } catch (error) {
+      throw new UsageError(`${path} is not a readable devchat guidance record: ${error.message}`)
+    }
+    const repoOk = record?.repo === null || (isGithubRepoName(record?.repo) && record.repo === record.repo.toLowerCase())
+    if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !repoOk
+      || !isString(record.text) || captureTextRefusal(record.text, guardReason) !== null || !Array.isArray(record.observations) || !record.observations.every(isLocalObservation)) {
+      throw new UsageError(`${path} is not a devchat guidance record`)
+    }
+    return record
+  })
+}
+
+const writeLocalGuidance = ({ env, record }) => {
+  if (!isGuideRecordLabels(record.labels)) throw new UsageError(`${record.rid} would hold labels no guidance record takes after this change. Nothing was changed.`)
+  writeJsonAtomic(join(localGuideDir(env), `${record.rid}.json`), { ...record, updatedAt: new Date().toISOString() })
+}
+
+/**
+ * A capture route() keeps on this machine, decided as a board capture is: a new record, or the
+ * existing one by its state, its observation counted once per source, then its explicit
+ * activation or its promotion. Returns the rid.
+ */
+const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, triggers, source, ctx }) => {
+  const rid = localRidOf({ repo, subject, text })
+  const observation = { signal: 'support', ...observationSource(source), ctx }
+  const held = readLocalGuidance(env).find((record) => record.rid === rid)
+  if (!held) {
+    const labels = recordLabels({ rid, subject, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', generic, created: today(), linked, triggers })
+    writeLocalGuidance({ env, record: { schema: 1, rid, repo, text, labels, observations: [observation], createdAt: new Date().toISOString() } })
+    return rid
+  }
+  const decision = recapture({ labels: held.labels, explicit })
+  if (decision.outcome === 'refused') throw new UsageError(`${decision.message}. Nothing was saved.`)
+  if (decision.outcome === 'reactivate') {
+    writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, decision.change) } })
+    return rid
+  }
+  const observations = held.observations.some((seen) => seen.signal === 'support' && seen.src === observation.src) ? held.observations : [...held.observations, observation]
+  let labels = held.labels
+  if (decision.activate) labels = applyChange(labels, decision.activate)
+  else {
+    const state = promotedState({ current: labels.state, explicit: false, relationship: null, channel: repo === null ? globalChannel : 'local', generic: labels.generic === '1', observations })
+    if (state === 'active' && labels.state === 'candidate') labels = applyChange(labels, guideLifecycle.promote(labels))
+  }
+  writeLocalGuidance({ env, record: { ...held, labels, observations } })
+  return rid
+}
+
+/** This checkout's github.com repo, lowercase `<owner>/<repo>`, whatever its owner, or null. */
+const githubRepoHere = ({ env, cwd }) => /^github\.com\/([^/]+\/[^/]+)$/u.exec(repoIdentityOf({ cwd, env }) ?? '')?.[1].toLowerCase() ?? null
+
+const today = () => new Date().toISOString().slice(0, 10)
+
+const captureUsage = 'usage: devchat guide capture --subject <s> --text "<learning>" [--scope global|project] [--explicit] [--generic] [--linked <s,s>] [--trigger <event>]...'
+
+/** Reads and checks a capture's arguments; it refuses only invalid input, before anything is read or saved. */
+const parseCapture = (args) => {
+  const options = {
+    subject: { type: 'string' }, text: { type: 'string' }, scope: { type: 'string' }, explicit: { type: 'boolean' },
+    generic: { type: 'boolean' }, linked: { type: 'string' }, trigger: { type: 'string', multiple: true },
+  }
+  const { values, positionals } = parseCommand({ args, options, usage: captureUsage })
+  if (positionals.length > 0 || values.subject === undefined || values.text === undefined || ![undefined, 'global', 'project'].includes(values.scope)) throw new UsageError(captureUsage)
+  if (!isSubject(values.subject)) throw new UsageError(`the subject must be ${subjectRule}. Nothing was saved.`)
+  const refused = captureTextRefusal(values.text, guardReason)
+  if (refused) throw new UsageError(`the guidance text is refused: ${refused}. Nothing was saved.`)
+  const linked = requireSubjects({ values: values.linked?.split(',') ?? [], name: '--linked', max: 16 })
+  if (linked.join(',').length > 256) throw new UsageError('--linked is longer than the board\'s 256-character label. Nothing was saved.')
+  const triggers = requireSubjects({ values: values.trigger ?? [], name: '--trigger', max: 16, maxLength: 56 })
+  return { project: values.scope === 'project', subject: values.subject, text: values.text, explicit: values.explicit === true, generic: values.generic === true, linked, triggers }
+}
+
+/** A board capture: refused at once when the last sync saw its record retired, else queued and synced. */
+const captureOnBoard = async ({ config, env, out, channel, repo, capture: { project, explicit, ...fields } }) => {
+  requireContract({ config, env, need: guidanceWrites })
+  const record = captureRecord({ channel, ...fields, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: today() })
+  // What the last sync saw answers at once; flush decides again on the record as it is then.
+  const known = guidanceRecords({ config, env })?.find((held) => held.channel === channel && held.rid === record.id)
+  const seen = known ? recapture({ labels: known.labels, explicit }) : null
+  if (seen?.outcome === 'refused') throw new UsageError(`${seen.message}. Nothing was saved.`)
+  const observation = observationPost({ rid: record.id, signal: 'support', text: 'support', source: captureSource(env), ctx: repo.toLowerCase() })
+  const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text: fields.text, explicit, labels: record.labels, observation } })
+  out(`${queued.rid}: captured for ${channel} through the outbox`)
+  out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo, out })}`)
+}
+
+const guideCapture = async ({ args, env, cwd, out }) => {
+  const capture = parseCapture(args)
+  const config = readConfig(env)
+  const here = githubRepoHere({ env, cwd })
+  if (capture.project && !here) throw new UsageError('--scope project needs a checkout of a github.com repo. Nothing was saved.')
+  // The router decides, as for every write: a capture with unknown provenance, or from a session
+  // that started outside an allowlisted repo, stays on this machine. So does one for a repo Board
+  // cannot name as a channel.
+  const decision = routeHere({ config, env, cwd })
+  const channel = decision.target !== 'board' ? null : capture.project ? guideChannelFor(decision.repo) : globalChannel
+  if (channel) return captureOnBoard({ config, env, out, channel, repo: decision.repo, capture })
+  const reason = decision.target !== 'board' ? decision.reason : guideRepoRefusal(decision.repo)
+  const { project, ...fields } = capture
+  const rid = captureLocally({ env, ...fields, repo: project ? here : null, source: captureSource(env), ctx: here ?? 'local' })
+  out(`${rid}: saved on this machine only (${reason})`)
+}
+
+/** The snapshot's guidance records for the configured board, or null before a sync after the switch pulled them. */
+const guidanceRecords = ({ config, env }) => {
+  const snapshot = currentSnapshot({ config, env })
+  return Array.isArray(snapshot?.guidance) ? snapshot.guidance : null
+}
+
+/**
+ * The guidance `get`, `list`, and the lifecycle commands see: the snapshot's board records, then
+ * every local one (`local: true`). A local record may share its rid with a board one: both stay
+ * visible, and `get` shows one of them. Null when there is neither.
+ */
+const visibleGuidance = ({ config, env }) => {
+  const board = config.mode === 'off' ? null : guidanceRecords({ config, env })
+  const local = readLocalGuidance(env).map((record) => ({ ...record, local: true }))
+  return board === null && local.length === 0 ? null : [...(board ?? []), ...local]
+}
+
+/** The guidance `get` and `list` read here, and this checkout's github.com repo. */
+const guidanceHere = ({ env, cwd }) => {
+  const records = visibleGuidance({ config: readConfig(env), env })
+  if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again')
+  return { records, repo: githubRepoHere({ env, cwd }) }
+}
+
+/**
+ * Every visible copy of the one rid that starts with `prefix` (`g-` and at least 4 hex
+ * characters): the board's, in each channel that holds it, and this machine's.
+ */
+const findGuidance = ({ prefix, config, env }) => {
+  if (!/^g-[0-9a-f]{4,32}$/u.test(prefix)) throw new UsageError('give the rid as devchat guide list prints it: g- and at least 4 of its hex characters. Nothing was changed.')
+  const records = visibleGuidance({ config, env })
+  if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again. Nothing was changed.')
+  const found = records.filter(({ rid }) => rid.startsWith(prefix))
+  const rids = new Set(found.map(({ rid }) => rid))
+  if (rids.size === 0) throw new UsageError(`no guidance record has a rid that starts with ${prefix}: find it with devchat guide list. Nothing was changed.`)
+  if (rids.size > 1) throw new UsageError(`${rids.size} guidance records have a rid that starts with ${prefix}: give more of it. Nothing was changed.`)
+  return found
+}
+
+const stepChange = ({ step, labels }) => (step === 'pin' || step === 'unpin' ? pinChange(step === 'pin') : guideLifecycle[step](labels))
+
+// A lifecycle step or a pin, as the user asks for it, on every copy of the record that allows it:
+// a local copy changes at once, and a board copy needs a session whose writes reach the board,
+// as a todo resolve does. Its change holds on the labels the last sync read; a record that moved
+// since answers 409 at flush and changes nothing.
+const guideLabelCommand = (transition) => async ({ args, env, cwd, out }) => {
+  const usage = transition === 'pin' ? 'usage: devchat guide pin <rid> [--off]' : `usage: devchat guide ${transition} <rid>`
+  const { values, positionals } = parseCommand({ args, options: transition === 'pin' ? { off: { type: 'boolean' } } : {}, usage })
+  if (positionals.length !== 1) throw new UsageError(usage)
+  const config = readConfig(env)
+  const step = transition === 'pin' && values.off ? 'unpin' : transition
+  const found = findGuidance({ prefix: positionals[0], config, env })
+  const [{ rid, labels }] = found
+  const copies = found.map((record) => ({ record, change: stepChange({ step, labels: record.labels }) })).filter(({ change }) => change)
+  if (copies.length === 0) throw new UsageError(`${rid} is ${labels.state}, and ${step} takes ${step === 'undo' ? 'a withdrawn, superseded, or archived' : 'an active or candidate'} record. Nothing was changed.`)
+  // This machine's copy changes first: a board copy this session cannot write leaves it changed.
+  const here = copies.filter(({ record }) => record.local)
+  for (const { record: { local, ...held }, change } of here) {
+    writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, change) } })
+    out(`${rid}: ${step} saved on this machine`)
+  }
+  const onBoard = copies.filter(({ record }) => !record.local)
+  if (onBoard.length === 0) return
+  const outcome = here.length > 0 ? 'Only this machine\'s copy changed.' : 'Nothing was saved.'
+  boardWriteTo({ target: { rid }, config, env, cwd, outcome })
+  requireContract({ config, env, need: guidanceWrites, outcome })
+  const names = onBoard.map(({ record, change }) => queueGuideWrite({ config, env, write: { op: 'label', channel: record.channel, rid, transition: step, change } }).name)
+  out(`${rid}: ${step} queued through the outbox`)
+  for (const outcome of await syncAfterWrites({ config, env, names, repo: null, out })) out(`${rid}: ${outcome}`)
+}
+
+// Board text prints on one line: whitespace collapsed, and every control or line-breaking
+// character escaped, so a record cannot forge another line.
+const printable = (text, max) => lineSafe(oneLine(text, max).replace(/\p{Cc}/gu, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`))
+
+const guideLine = ({ rid, labels, text }) => `${rid}  ${labels.state.padEnd(10)}  ${labels.subject}  ${printable(text, 400)}`
+
+const guideList = ({ args, env, cwd, out }) => {
+  const usage = 'usage: devchat guide list [--scope global|project]'
+  const { values, positionals } = parseCommand({ args, options: { scope: { type: 'string' } }, usage })
+  if (positionals.length > 0 || ![undefined, 'global', 'project'].includes(values.scope)) throw new UsageError(usage)
+  const { records, repo } = guidanceHere({ env, cwd })
+  const project = repo ? guideChannelFor(repo) : null
+  const bySubject = (a, b) => a.labels.subject.localeCompare(b.labels.subject) || a.rid.localeCompare(b.rid)
+  const groups = [
+    ...(values.scope === 'project' ? [] : [[globalChannel, (record) => !record.local && record.channel === globalChannel]]),
+    ...(values.scope === 'global' || !project ? [] : [[project, (record) => !record.local && record.channel === project]]),
+    ['this machine only', (record) => record.local && (values.scope === 'global' ? record.repo === null : values.scope === 'project' ? repo !== null && record.repo === repo : record.repo === null || record.repo === repo)],
+  ]
+  for (const [title, matches] of groups) {
+    const here = records.filter(matches).sort(bySubject)
+    out(`${title}: ${here.length} record(s)`)
+    for (const record of here) out(guideLine(record))
+  }
+}
+
+const guideGet = ({ args, env, cwd, out }) => {
+  const usage = 'usage: devchat guide get (--subject <s> | --query "<q>" | --event <e>)'
+  const { values, positionals } = parseCommand({ args, options: { subject: { type: 'string' }, query: { type: 'string' }, event: { type: 'string' } }, usage })
+  const given = ['subject', 'query', 'event'].filter((key) => values[key] !== undefined)
+  if (positionals.length > 0 || given.length !== 1) throw new UsageError(usage)
+  const { records, repo } = guidanceHere({ env, cwd })
+  const ranked = values.event === undefined
+    ? rankGuidance({ records, repo, subject: values.subject, query: values.query })
+    : rankGuidance({ records, repo, subject: undefined, query: undefined, event: values.event })
+  // Every copy is ranked; a rid held by more than one shows once, as its best-ranked copy.
+  const shown = ranked.filter((record, index) => ranked.findIndex(({ rid }) => rid === record.rid) === index)
+  const { records: fitted, omittedCount } = fitWholeRecords({ records: shown.map(({ rid, labels, text }) => ({ rid, subject: labels.subject, text })), maxRecords: 5, maxBytes: 6144 })
+  if (fitted.length === 0) {
+    out('No guidance applies.')
+    return
+  }
+  for (const { rid, subject, text } of fitted) out(`${rid}  ${subject}  ${printable(text, 400)}`)
+  if (omittedCount > 0) out(`${omittedCount} more record(s) did not fit; narrow the query.`)
+}
+
+const guideCommands = {
+  get: guideGet,
+  capture: guideCapture,
+  list: guideList,
+  retire: guideLabelCommand('retire'),
+  undo: guideLabelCommand('undo'),
+  pin: guideLabelCommand('pin'),
+}
+
+const guide = ({ args: [subcommand, ...args], ...context }) => {
+  if (!guidanceSwitched(stateDir(context.env))) throw new UsageError('guidance on this machine still lives in Field Guide: use the field-guide skill until devchat migrate local switches it. Nothing was changed.')
+  if (!Object.hasOwn(guideCommands, subcommand ?? '')) throw new UsageError('usage: devchat guide <get|capture|list|retire|undo|pin> ...')
+  return guideCommands[subcommand]({ args, ...context })
+}
+
+const commands = { work, todo, msg, guide, guard, doctor, sync, setup, admin }
 
 /** Runs one CLI invocation and returns its exit code. */
 const main = async ({ argv, env = process.env, cwd = process.cwd(), out = (line) => process.stdout.write(`${line}\n`), stdin = () => readFileSync(0, 'utf8'), ask = readLine }) => {
   const [command, ...args] = argv
   try {
-    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|msg|sync|doctor|setup|guard|admin> ...')
+    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|msg|guide|sync|doctor|setup|guard|admin> ...')
     return (await commands[command]({ args, env, cwd, out, stdin, ask })) ?? 0
   } catch (error) {
     if (!(error instanceof UsageError)) throw error
