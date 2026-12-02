@@ -146,7 +146,7 @@ A work session is a Claude Code session in mode `readwrite` whose record is clea
 
 Turn the lanes on with `"lanes": "on"` in the config and a term list in `terms.txt` beside it: the names, products, and other words that must never leave this machine.
 
-- One term per line. Lines are trimmed; a blank line and one that starts with `#` hold no term. Terms match ignoring case, after Unicode NFKC.
+- One term per line. Lines are trimmed; a blank line and one that starts with `#` hold no term. Terms match ignoring case, after Unicode NFKC, with any run of whitespace read as one space.
 - The list must be a regular file, not a link, with no group or other permission (`chmod 600`), at most 64 KiB of UTF-8, and hold at least one term. A term under 3 characters closes the lanes and names its line number, never the term.
 - While the lanes are off or the list fails a rule, every lane write stays here: `saved on this machine only (<route reason>, and the work lane is closed: <reason>)`. With the lanes off, the reason is the router's alone.
 
