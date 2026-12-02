@@ -1211,9 +1211,10 @@ useScrollStory(story, progress);
 .cover h1 { margin: 0; font-size: clamp(2.25rem, 6vw, 3.25rem); line-height: 1.05; }
 .slide h2 { margin: 0; font-size: clamp(1.75rem, 4.5vw, 2.5rem); line-height: 1.15; }
 .slide > h3 { margin: 0; font-size: clamp(1.375rem, 3vw, 1.75rem); line-height: 1.2; }
-.slide h3 + *, .slide h2 + * { margin-top: var(--space-1); }
-/* With a large default font a long word can be wider than a phone, so headings may break inside it. */
-.slide :is(h1, h2, h3) { overflow-wrap: anywhere; }
+/* The Back button's empty slot can follow a slide's heading after a jump; the element after it keeps its margin. */
+.slide h3 + *, .slide h2 + *, .slide h2 + :deep(.return-link-slot + *), .slide > h3 + :deep(.return-link-slot + *) { margin-top: var(--space-1); }
+/* With a large default font a long word can be wider than a phone, so headings and pull quotes may break inside it. */
+.slide :is(h1, h2, h3, .pull) { overflow-wrap: anywhere; }
 .scroll-hint { color: var(--color-muted); font-size: var(--text-sm); }
 .scroll-hint span { display: inline-block; }
 .motion .live.scroll-hint span { animation: hint-bob 1.6s ease-in-out infinite; }

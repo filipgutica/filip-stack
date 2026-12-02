@@ -2,8 +2,9 @@
 // Where each piece sits, top to bottom along one change: AGENTS.md, loaded
 // every session, and skills and docs, loaded when a task needs them, feed the
 // host; the sandbox surrounds the agent, a deny rule keeps it out of .env, the
-// Stop hook guards its exit, and required CI guards the main branch. Motion builds the stack in that order; the base styles are the
-// final state. HTML rather than SVG, so labels wrap at any text size.
+// Stop hook guards its exit, and required CI guards the main branch. Motion
+// builds the stack in that order; the base styles are the final state. HTML
+// rather than SVG, so labels wrap at any text size.
 </script>
 
 <template>

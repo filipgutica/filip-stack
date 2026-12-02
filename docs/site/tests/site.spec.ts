@@ -176,6 +176,74 @@ test("the lesson contents open above main in a narrow frame", async ({ page }) =
   expect(contentsBox.y + contentsBox.height).toBeLessThanOrEqual(mainBox.y);
 });
 
+test("the lesson's Back button returns from in-page jumps", async ({ page }) => {
+  const lesson = "/filip-stack/agent-ready-environments/";
+  const back = page.getByRole("button", { name: /^Back to / });
+  const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+
+  // Keyboard: Enter on a story link, then Tab reaches the button first, and
+  // Enter on it brings back the address, the scroll position, and focus.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(lesson);
+  await expect(page.getByRole("group", { name: "Color theme" })).toBeVisible();
+  const storyLink = page.locator('.story a[href="#who-does-what"]').first();
+  await storyLink.scrollIntoViewIfNeeded();
+  const start = await scrollY();
+  await storyLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#who-does-what$/);
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`${lesson}$`));
+  await expect(back).toHaveCount(0);
+  await expect(storyLink).toBeFocused();
+  await expect.poll(scrollY).toBe(start);
+
+  // Reading on for a few screens and then scrolling back near the start on
+  // your own also retires the button. Enter, unlike a test click, jumps
+  // without first scrolling the link, so the jump starts at start.
+  await storyLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(back).toBeVisible();
+  await page.evaluate(() => window.scrollBy({ top: 3 * window.innerHeight, behavior: "instant" }));
+  // Scroll events fire once a frame; let this position's event fire first.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(back, "Reading on keeps the way back").toBeVisible();
+  await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), start);
+  await expect(back).toHaveCount(0);
+
+  // Phone: the page gains room at its end, so the footer clears the button.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(lesson);
+  await expect(page.getByRole("group", { name: "Color theme" })).toBeAttached();
+  await storyLink.scrollIntoViewIfNeeded();
+  await storyLink.click();
+  await expect(back).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  const report = page.getByRole("link", { name: "Report an issue", exact: true });
+  await expect.poll(() => report.evaluate((link) => {
+    const box = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }), "The footer link is not under the Back button").toBe(true);
+  await back.click();
+
+  // Phone contents drawer: the link goes away with the drawer, so focus
+  // returns to the button that opened it.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  const trigger = page.getByRole("button", { name: /^Documentation: / });
+  await trigger.click();
+  await page
+    .getByRole("dialog", { name: "Documentation" })
+    .getByRole("navigation", { name: "On this page", exact: true })
+    .getByRole("link", { name: "When each piece runs", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#when-each-piece-runs$/);
+  await back.click();
+  await expect(page).toHaveURL(new RegExp(`${lesson}$`));
+  await expect(trigger).toBeFocused();
+});
+
 test("every route is reachable and marks only its current navigation link", async ({
   page,
 }) => {
