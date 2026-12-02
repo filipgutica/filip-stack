@@ -311,7 +311,29 @@ const applicabilityScore = ({ record, query }) => {
   return overlap >= (requested.size === 1 ? 1 : 2) ? overlap : 0
 }
 
-const isProject = (record) => recordRepo(record) !== null
+/** Whether a record is a project record: of a repo, not global. */
+export const isProject = (record) => recordRepo(record) !== null
+
+/** Newest `created` first, then by rid: Field Guide's order by update time, then by ID. */
+export const newestFirst = (left, right) => (right.labels.created ?? '').localeCompare(left.labels.created ?? '') || left.rid.localeCompare(right.rid)
+
+/** The first copy of each rid, in order: the board's before this machine's, as `get` shows one. */
+export const uniqueByRid = (records) => records.filter((record, index) => records.findIndex(({ rid }) => rid === record.rid) === index)
+
+/**
+ * Field Guide's `applicableGuidance`: the active records, global or of `repo` (null outside a
+ * github.com checkout), without a global record whose text a project record repeats.
+ */
+export const applicableGuidance = ({ records, repo }) => {
+  const applicable = records.filter((record) => record.labels.state === 'active' && (recordRepo(record) === null || recordRepo(record) === repo))
+  const repeated = new Set(applicable.filter(isProject).map(({ text }) => normalizeLearning(text)))
+  return applicable.filter((record) => isProject(record) || !repeated.has(normalizeLearning(record.text)))
+}
+
+/** The applicable records with a `trigger.<event>` label for any of `events`: project first, then newest first. */
+export const eventTagged = ({ records, repo, events }) => applicableGuidance({ records, repo })
+  .filter(({ labels }) => events.some((event) => labels[`trigger.${event}`] === '1'))
+  .sort((left, right) => Number(isProject(right)) - Number(isProject(left)) || newestFirst(left, right))
 
 /**
  * The active records `get` returns for `repo` (null outside an allowlisted repo), in Field Guide's
@@ -320,12 +342,10 @@ const isProject = (record) => recordRepo(record) !== null
  * shared record whose text a project record repeats is left out.
  */
 export const rankGuidance = ({ records, repo, subject, query, event }) => {
-  const applicable = records.filter((record) => record.labels.state === 'active' && (recordRepo(record) === null || recordRepo(record) === repo))
-  const repeated = new Set(applicable.filter(isProject).map(({ text }) => normalizeLearning(text)))
-  const visible = applicable.filter((record) => isProject(record) || !repeated.has(normalizeLearning(record.text)))
+  if (event !== undefined) return eventTagged({ records, repo, events: [event] })
+  const visible = applicableGuidance({ records, repo })
   const linked = new Set(visible.filter(({ labels }) => labels.subject === subject).flatMap(linkedOf))
   const ranked = visible.flatMap((record) => {
-    if (event !== undefined) return record.labels[`trigger.${event}`] === '1' ? [{ record, rank: isProject(record) ? 0 : 1, score: 0 }] : []
     if (record.labels.subject === subject) return [{ record, rank: isProject(record) ? 0 : 1, score: 0 }]
     if (linked.has(record.labels.subject)) return [{ record, rank: 2, score: 0 }]
     const score = applicabilityScore({ record, query })
@@ -334,16 +354,34 @@ export const rankGuidance = ({ records, repo, subject, query, event }) => {
   ranked.sort((left, right) => left.rank - right.rank
     || right.score - left.score
     || Number(isProject(right.record)) - Number(isProject(left.record))
-    || (right.record.labels.created ?? '').localeCompare(left.record.labels.created ?? '')
-    || left.record.rid.localeCompare(right.record.rid))
+    || newestFirst(left.record, right.record))
   return ranked.map(({ record }) => record)
 }
 
-/** Field Guide's `fitWholeRecords`: whole records, in order, while the count and the JSON size fit. */
-export const fitWholeRecords = ({ records, maxRecords, maxBytes }) => {
+/** A prompt's distinct retrieval terms as one query: the whole prompt counts, but a long paste costs no more than its vocabulary. */
+export const promptQuery = (prompt) => [...relevanceTerms(prompt)].join(' ')
+
+/**
+ * The copies of the one rid that starts with `prefix` (`g-` and 4 to 32 hex characters), as
+ * `{ found }`, or `{ problem }` when the prefix is malformed or names no rid or more than one.
+ */
+export const matchRid = ({ prefix, records }) => {
+  if (!/^g-[0-9a-f]{4,32}$/u.test(prefix)) return { problem: 'give the rid as devchat guide list prints it: g- and at least 4 of its hex characters' }
+  const found = records.filter(({ rid }) => rid.startsWith(prefix))
+  const rids = new Set(found.map(({ rid }) => rid))
+  if (rids.size === 0) return { problem: `no guidance record has a rid that starts with ${prefix}: find it with devchat guide list` }
+  if (rids.size > 1) return { problem: `${rids.size} guidance records have a rid that starts with ${prefix}: give more of it` }
+  return { found }
+}
+
+/**
+ * Field Guide's `fitWholeRecords`: whole records, in order, while the count and the JSON size fit.
+ * `measure` picks what of each record counts toward the size (by default the whole record).
+ */
+export const fitWholeRecords = ({ records, maxRecords, maxBytes, measure = (record) => record }) => {
   const included = []
   for (const record of records) {
-    if (included.length >= maxRecords || Buffer.byteLength(JSON.stringify([...included, record])) > maxBytes) continue
+    if (included.length >= maxRecords || Buffer.byteLength(JSON.stringify([...included, record].map(measure))) > maxBytes) continue
     included.push(record)
   }
   return { records: included, omittedCount: records.length - included.length }
