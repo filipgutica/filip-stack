@@ -3024,6 +3024,45 @@ const rollBackHostAndSync = async () => {
   assert.deepEqual(msgSent(), [], 'nothing reaches the old app')
 }
 
+// Guidance (release 3): the switch flag `devchat migrate local` writes last.
+const writeSwitchFlag = () => {
+  mkdirSync(stateDir(), { recursive: true })
+  writeFileSync(join(stateDir(), 'switch.json'), JSON.stringify({ schema: 1, guidance: 'devchat', at: '2026-12-02T00:00:00Z', plan: 'a'.repeat(64) }))
+}
+const captureArgs = ({ subject = 'testing', text = 'Run the keyboard tests first.' } = {}) => ['guide', 'capture', '--subject', subject, '--text', text]
+
+test('guide commands refuse while Field Guide holds this machine\'s guidance', async () => {
+  joinMsg()
+  await msgSync()
+  for (const args of [captureArgs(), ['guide', 'list'], ['guide']]) {
+    const result = await msgCli(args)
+    assert.equal(result.status, 1, args.join(' '))
+    assert.equal(result.stderr, 'devchat: guidance on this machine still lives in Field Guide: use the field-guide skill until devchat migrate local switches it. Nothing was changed.\n')
+  }
+  assert.deepEqual([...filesIn('outbox'), ...filesIn('local')], [])
+})
+
+test('guide capture refuses text over 400 characters, the confirmed mark, guarded text, a bad subject, and an app below contract 3', async () => {
+  joinMsg()
+  await msgSync()
+  writeSwitchFlag()
+  const refusals = [
+    [captureArgs({ text: 'a'.repeat(401) }), 'devchat: guidance text exceeds 400 characters\n'],
+    [captureArgs({ text: 'Keep it. [confirmed]' }), 'devchat: guidance text must not contain [confirmed]: only a confirmation on this device marks guidance. Nothing was saved.\n'],
+    [captureArgs({ text: 'api_key=<secret>' }), /^devchat: the guard refused the text: /u],
+    [captureArgs({ subject: 'Code Review' }), 'devchat: the subject must be lowercase words of letters and digits joined by hyphens, such as code-review. Nothing was saved.\n'],
+    [captureArgs(), "devchat: the board's devchat app is 1.5.0 with intent contract 2, and guidance writes need contract 3: deploy the @filipgutica/devchat release with intent contract 3 on the host, run devchat sync, then try again. Nothing was saved.\n"],
+  ]
+  for (const [args, stderr] of refusals) {
+    const result = await msgCli(args)
+    assert.equal(result.status, 1, args.join(' '))
+    if (typeof stderr === 'string') assert.equal(result.stderr, stderr)
+    else assert.match(result.stderr, stderr)
+  }
+  assert.equal((await msgCli(captureArgs({ text: 'a'.repeat(400) }))).stderr.includes('contract 3'), true, '400 characters pass the length check')
+  assert.deepEqual([...filesIn('outbox'), ...filesIn('local')], [])
+})
+
 test('contract gate: a message queued for a release 2 app waits while the host runs an older one', async () => {
   joinMsg()
   await msgSync()

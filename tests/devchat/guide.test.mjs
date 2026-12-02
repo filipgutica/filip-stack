@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { desiredState, fingerprintOf, globalChannel, guidanceSwitched, rankGuidance } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
+import { desiredState, fingerprintOf, globalChannel, guidanceSwitched, rankGuidance, recaptureRefusal } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 
 const fieldGuide = fileURLToPath(new URL('../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs', import.meta.url))
 const root = mkdtempSync(join(tmpdir(), 'devchat-guide-'))
@@ -170,6 +170,13 @@ test('a fingerprint hashes the board channel, the subject, and the normalized te
   assert.equal(fingerprintOf({ channel: 'guide/gh/example/one', subject: 'testing', text: ' Verify   keyboard behavior! ' }), hash([1, 'guide/gh/example/one', 'testing', 'verify keyboard behavior']))
   assert.equal(fingerprintOf({ channel: globalChannel, subject: 'testing', text: 'Keep it.' }), hash([1, 'guide/global', 'testing', 'keep it']))
   assert.notEqual(fingerprintOf({ channel: globalChannel, subject: 'testing', text: 'Keep it.' }), fingerprintOf({ channel: 'guide/gh/example/one', subject: 'testing', text: 'Keep it.' }))
+})
+
+test('a capture never revives a withdrawn record: it names guide undo', () => {
+  const record = (state) => ({ rid: 'abc123', channel: globalChannel, labels: { state } })
+  assert.equal(recaptureRefusal(record('withdrawn')), 'abc123 was retired: run devchat guide undo abc123 to restore it. Nothing was saved.')
+  for (const state of ['candidate', 'active']) assert.equal(recaptureRefusal(record(state)), null, state)
+  assert.equal(recaptureRefusal(undefined), null, 'a new record')
 })
 
 test('the switch flag reads as switched only when it is exactly the flag migrate local writes', () => {

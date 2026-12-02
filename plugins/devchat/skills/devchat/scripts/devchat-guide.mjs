@@ -52,6 +52,14 @@ export const fingerprintOf = ({ channel, subject, text }) => createHash('sha256'
   .update(JSON.stringify([1, channel, subject, normalizeLearning(text)]))
   .digest('hex')
 
+/**
+ * Why a capture may not reach `record`, the record its fingerprint names, or null. A user's retire
+ * outranks an agent's capture, so a withdrawn record comes back only through `guide undo`.
+ */
+export const recaptureRefusal = (record) => (record?.labels.state === 'withdrawn'
+  ? `${record.rid} was retired: run devchat guide undo ${record.rid} to restore it. Nothing was saved.`
+  : null)
+
 // Promotion (spec §4, F18): Field Guide's `desiredStatus`, over a board record and its
 // observations. An explicit capture wins over a refining or contradicting one, as in Field Guide.
 const isCounted = (observation) => observation.labels.signal === 'support' && observation.labels.counts === '1'

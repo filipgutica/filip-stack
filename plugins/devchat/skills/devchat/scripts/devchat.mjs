@@ -11,6 +11,7 @@ import { homedir, hostname } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { guidanceSwitched, recaptureRefusal } from './devchat-guide.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
 export const agentCommands = ['work start', 'work note', 'work done', 'todo add']
@@ -507,9 +508,9 @@ const readSnapshot = (env) => {
   return snapshot
 }
 
-const requireText = (text, noun = 'todo') => {
+const requireText = (text, noun = 'todo', maxLength = maxTextLength) => {
   if (typeof text !== 'string' || text.trim().length === 0) throw new UsageError(`${noun} text is required`)
-  if (text.length > maxTextLength) throw new UsageError(`${noun} text exceeds ${maxTextLength} characters`)
+  if (text.length > maxLength) throw new UsageError(`${noun} text exceeds ${maxLength} characters`)
   const reason = guardReason(text)
   if (reason) throw new UsageError(`the guard refused the text: ${reason}. Rewrite it without that and try again.`)
   return text
@@ -617,6 +618,10 @@ const outboxFields = ['schema', 'op', 'target', 'profile', 'repo', 'lane', 'boar
 // The contract a message write needs from the app (the release 2 intents). An older app labels such
 // an intent `refused=deferred` and moves `applied` past it, so the client never sends one there.
 const messageContract = 2
+// The contract a guidance write needs (release 3), and, provisional until @filipgutica/devchat
+// publishes D3.1, the release that brings it.
+const guideContract = 3
+const guideRelease = 'the @filipgutica/devchat release with intent contract 3'
 // Board refuses a post whose text is longer than this, in UTF-16 code units. An intent's post text
 // is the serialized intent.
 const boardTextLimit = 10_000
@@ -1517,17 +1522,21 @@ const reportQueued = async ({ queued: { rid, name }, repo, config, env, out }) =
   out(`${rid}: ${await syncAfterWrite({ config, env, name, repo, out })}`)
 }
 
-/** Why `app`, the app a sync read, takes no message write, or null when it takes them. */
-const contractProblem = (app) => {
+// What a message write needs from the app, and what a guidance write needs (release 3).
+const messageWrites = { contract: messageContract, writes: 'messages', deploy: '@filipgutica/devchat 1.5.0 or later' }
+const guidanceWrites = { contract: guideContract, writes: 'guidance writes', deploy: guideRelease }
+
+/** Why `app`, the app a sync read, takes none of `need`'s writes (messages by default), or null when it takes them. */
+const contractProblem = (app, need = messageWrites) => {
   if (!app) return 'no devchat app answered beside this board'
-  if (Number.isSafeInteger(app.contract) && app.contract >= messageContract) return null
-  return `the board's devchat app is ${app.version ?? 'an unknown version'} with intent contract ${app.contract ?? 'unknown'}, and messages need contract ${messageContract}`
+  if (Number.isSafeInteger(app.contract) && app.contract >= need.contract) return null
+  return `the board's devchat app is ${app.version ?? 'an unknown version'} with intent contract ${app.contract ?? 'unknown'}, and ${need.writes} need contract ${need.contract}`
 }
 
-/** Refuses a message write unless the last sync read an app with the release 2 contract. */
-const requireContract = ({ config, env }) => {
-  const problem = contractProblem(currentSnapshot({ config, env })?.app)
-  if (problem) throw new UsageError(`${problem}: deploy @filipgutica/devchat 1.5.0 or later on the host, run devchat sync, then try again. Nothing was saved.`)
+/** Refuses a write unless the last sync read an app with the contract `need` names (messages by default). */
+const requireContract = ({ config, env, need = messageWrites }) => {
+  const problem = contractProblem(currentSnapshot({ config, env })?.app, need)
+  if (problem) throw new UsageError(`${problem}: deploy ${need.deploy} on the host, run devchat sync, then try again. Nothing was saved.`)
 }
 
 // The repo `--pr <number>` names: a board item's pickup repo, or a local item's github.com repo.
@@ -2821,13 +2830,47 @@ const admin = ({ args: [subcommand, ...args], ...context }) => {
   return adminCommands[subcommand]({ args, ...context })
 }
 
-const commands = { work, todo, msg, guard, doctor, sync, setup, admin }
+// Guidance (release 3, spec §4, §6). Field Guide keeps this machine's guidance until `devchat
+// migrate local` writes the switch flag. Until then every guide command refuses, so only one of
+// the two ever holds it.
+const maxGuidanceLength = 400
+// Only a confirmation made on this device marks guidance (R6), so no captured text may carry the mark.
+const confirmedMark = '[confirmed]'
+// Field Guide's portable subject key.
+const subjectPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
+
+const guideCapture = ({ args, env }) => {
+  const usage = 'usage: devchat guide capture --subject <s> --text "<learning>" [--scope global|project] [--explicit]'
+  const options = { subject: { type: 'string' }, text: { type: 'string' }, scope: { type: 'string' }, explicit: { type: 'boolean' } }
+  const { values, positionals } = parseCommand({ args, options, usage })
+  if (positionals.length > 0 || values.subject === undefined || values.text === undefined || ![undefined, 'global', 'project'].includes(values.scope)) throw new UsageError(usage)
+  if (!subjectPattern.test(values.subject) || !isLabelValue(values.subject)) throw new UsageError('the subject must be lowercase words of letters and digits joined by hyphens, such as code-review. Nothing was saved.')
+  if (values.text.includes(confirmedMark)) throw new UsageError(`guidance text must not contain ${confirmedMark}: only a confirmation on this device marks guidance. Nothing was saved.`)
+  requireText(values.text, 'guidance', maxGuidanceLength)
+  const config = readConfig(env)
+  requireContract({ config, env, need: guidanceWrites })
+  // DRAFT (R3.1): find the record by fingerprint in the snapshot, refuse with recaptureRefusal,
+  // then queue the root or observation and the promotion label write once guide.json publishes.
+  const refusal = recaptureRefusal(null)
+  if (refusal) throw new UsageError(refusal)
+  throw new UsageError('guide capture does not write to the board yet')
+}
+
+const guideCommands = { capture: guideCapture }
+
+const guide = ({ args: [subcommand, ...args], ...context }) => {
+  if (!guidanceSwitched(stateDir(context.env))) throw new UsageError('guidance on this machine still lives in Field Guide: use the field-guide skill until devchat migrate local switches it. Nothing was changed.')
+  if (!Object.hasOwn(guideCommands, subcommand ?? '')) throw new UsageError('usage: devchat guide capture ...')
+  return guideCommands[subcommand]({ args, ...context })
+}
+
+const commands = { work, todo, msg, guide, guard, doctor, sync, setup, admin }
 
 /** Runs one CLI invocation and returns its exit code. */
 const main = async ({ argv, env = process.env, cwd = process.cwd(), out = (line) => process.stdout.write(`${line}\n`), stdin = () => readFileSync(0, 'utf8'), ask = readLine }) => {
   const [command, ...args] = argv
   try {
-    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|msg|sync|doctor|setup|guard|admin> ...')
+    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|msg|guide|sync|doctor|setup|guard|admin> ...')
     return (await commands[command]({ args, env, cwd, out, stdin, ask })) ?? 0
   } catch (error) {
     if (!(error instanceof UsageError)) throw error
