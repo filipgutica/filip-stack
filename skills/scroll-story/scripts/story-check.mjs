@@ -3,7 +3,7 @@
 // script errors and horizontal overflow, screenshots every .slide and [data-step] after motion
 // settles, and sweeps the [data-step] sequence to check that the active step's text is fully on
 // screen wherever the pinned [data-stage] list is pinned.
-// Usage: node story-check.mjs --file <page.html> [--project <dir>] [--widths 390,1280]
+// Usage: node story-check.mjs --file <page.html or http(s) URL> [--project <dir>] [--widths 390,1280]
 //   [--themes light,dark] [--settle 4500] [--out <dir>]
 // Playwright resolves from --project (default: the current directory). Prints one line per failure.
 // Exits 1 when a check fails and 2 when a check cannot run.
@@ -13,6 +13,17 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+
+// A served page, such as a site whose assets use root-relative paths, is checked at its URL.
+export const pageUrl = (file) => (/^https?:\/\//i.test(file) ? file : pathToFileURL(resolve(file)).href)
+
+// A served error page would otherwise pass every check, so a page that fails to load, or holds no
+// .slide or [data-step], is a failure.
+export const loadFailure = ({ status, sections }) => {
+  if (status >= 400) return `the page returned HTTP ${status}`
+  if (sections === 0) return 'the page has no .slide or [data-step]'
+  return null
+}
 
 const VIEWPORT_HEIGHT = { phone: 844, laptop: 800 }
 const SWEEP_STEP = 40
@@ -95,7 +106,7 @@ const run = async (opts) => {
   const chromium = load(opts.project)
   const out = opts.out ?? join(tmpdir(), `story-check-${Date.now()}`)
   mkdirSync(out, { recursive: true })
-  const url = pathToFileURL(resolve(opts.file)).href
+  const url = pageUrl(opts.file)
   const failures = []
   const browser = await chromium.launch()
   try {
@@ -106,11 +117,18 @@ const run = async (opts) => {
         const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme })
         const page = await context.newPage()
         page.on('pageerror', (err) => failures.push(`${tag}: script error: ${err.message}`))
-        await page.goto(url, { waitUntil: 'load' })
+        const response = await page.goto(url, { waitUntil: 'load' })
+        // Count after the settle wait: a page may render its sections from script after load.
         await page.waitForTimeout(opts.settle)
+        const count = await page.evaluate(() => document.querySelectorAll('.slide, [data-step]').length)
+        const notLoaded = loadFailure({ status: response?.status() ?? 0, sections: count })
+        if (notLoaded) {
+          failures.push(`${tag}: cannot check ${url}: ${notLoaded}`)
+          await context.close()
+          continue
+        }
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         if (wide > 0) failures.push(`${tag}: page is ${wide}px wider than the viewport`)
-        const count = await page.evaluate(() => document.querySelectorAll('.slide, [data-step]').length)
         for (let i = 0; i < count; i += 1) {
           await page.evaluate((n) => document.querySelectorAll('.slide, [data-step]')[n].scrollIntoView({ block: 'center' }), i)
           await page.waitForTimeout(opts.settle)

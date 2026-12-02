@@ -22,6 +22,9 @@ node scripts/story-check.mjs --file <page.html> --project <dir with playwright> 
   [--widths 390,1280] [--themes light,dark] [--settle 4500] [--out <dir>]
 ```
 
+When the page needs a server, such as a site whose assets use root-relative
+paths, serve it and pass its URL to `--file` instead.
+
 For each width and theme it:
 
 1. loads the page and records script errors;

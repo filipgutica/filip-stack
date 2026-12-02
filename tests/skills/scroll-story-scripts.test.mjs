@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { markPinned, parseArgs, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
+import { loadFailure, markPinned, pageUrl, parseArgs, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
 
 test('requires a file and checks phone and laptop widths in both themes by default', () => {
   assert.throws(() => parseArgs([]), /--file/)
   const opts = parseArgs(['--file', 'page.html'])
   assert.deepEqual([opts.widths, opts.themes], [[390, 1280], ['light', 'dark']])
+})
+
+test('opens a served page by its URL and a local page as a file', () => {
+  // A site that needs a server, such as one with root-relative asset paths, is checked at its URL.
+  assert.equal(pageUrl('http://127.0.0.1:4321/docs/'), 'http://127.0.0.1:4321/docs/')
+  assert.equal(pageUrl('https://example.com/story/'), 'https://example.com/story/')
+  assert.equal(pageUrl('HTTP://127.0.0.1:4321/docs/'), 'HTTP://127.0.0.1:4321/docs/')
+  assert.match(pageUrl('page.html'), /^file:\/\/\/.+\/page\.html$/)
+})
+
+test('fails a page that returns an HTTP error or holds no story sections', () => {
+  assert.match(loadFailure({ status: 404, sections: 1 }), /HTTP 404/)
+  assert.match(loadFailure({ status: 200, sections: 0 }), /no \.slide/)
+  // A local file has no HTTP status.
+  assert.equal(loadFailure({ status: 0, sections: 3 }), null)
+  assert.equal(loadFailure({ status: 200, sections: 3 }), null)
 })
 
 test('fails a pinned position whose active text sits under the pinned strip', () => {
