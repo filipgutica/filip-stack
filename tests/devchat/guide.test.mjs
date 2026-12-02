@@ -174,7 +174,7 @@ test('a mixed-case origin hashes its lowercased identity, so its rid differs fro
 test('a capture revives a retired record only as Field Guide\'s lifecycle allows', () => {
   const record = (state) => ({ rid: 'abc123', channel: globalChannel, labels: { state, ...(state === 'superseded' ? { 'superseded-by': 'def456' } : {}) } })
   for (const explicit of [false, true]) {
-    assert.equal(recaptureRefusal({ record: record('withdrawn'), explicit }), 'abc123 was retired: run devchat guide undo abc123 to restore it. Nothing was saved.')
+    assert.equal(recaptureRefusal({ record: record('withdrawn'), explicit }), 'abc123 was retired by the user: ask the user whether to restore it. Nothing was saved.')
     assert.equal(recaptureRefusal({ record: record('superseded'), explicit }), 'abc123 was replaced by def456: capture against that record instead. Nothing was saved.')
     for (const state of ['candidate', 'active']) assert.equal(recaptureRefusal({ record: record(state), explicit }), null, state)
     assert.equal(recaptureRefusal({ record: undefined, explicit }), null, 'a new record')

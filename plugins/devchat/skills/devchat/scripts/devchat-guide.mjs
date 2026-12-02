@@ -62,12 +62,12 @@ export const fingerprintOf = ({ channel, subject, text }) => createHash('sha256'
 /**
  * Why a capture may not reach `record`, the record its fingerprint names, or null, as Field Guide's
  * lifecycle allows. A user's retire outranks an agent's capture, so a withdrawn record comes back
- * only through `guide undo`; a superseded one stays behind its replacement; an archived one comes
+ * only when the user undoes the retire; a superseded one stays behind its replacement; an archived one comes
  * back only through an explicit capture, which reactivates it.
  */
 export const recaptureRefusal = ({ record, explicit = false }) => {
   const state = record?.labels.state
-  if (state === 'withdrawn') return `${record.rid} was retired: run devchat guide undo ${record.rid} to restore it. Nothing was saved.`
+  if (state === 'withdrawn') return `${record.rid} was retired by the user: ask the user whether to restore it. Nothing was saved.`
   if (state === 'superseded') return `${record.rid} was replaced by ${record.labels['superseded-by']}: capture against that record instead. Nothing was saved.`
   if (state === 'archived' && !explicit) return `${record.rid} is archived: only an explicit capture reactivates it. Nothing was saved.`
   return null
