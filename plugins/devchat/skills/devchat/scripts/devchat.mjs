@@ -2851,7 +2851,7 @@ const guideCapture = ({ args, env }) => {
   requireContract({ config, env, need: guidanceWrites })
   // DRAFT (R3.1): find the record by fingerprint in the snapshot, refuse with recaptureRefusal,
   // then queue the root or observation and the promotion label write once guide.json publishes.
-  const refusal = recaptureRefusal(null)
+  const refusal = recaptureRefusal({ record: null, explicit: values.explicit })
   if (refusal) throw new UsageError(refusal)
   throw new UsageError('guide capture does not write to the board yet')
 }

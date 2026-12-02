@@ -58,12 +58,18 @@ export const fingerprintOf = ({ channel, subject, text }) => createHash('sha256'
   .digest('hex')
 
 /**
- * Why a capture may not reach `record`, the record its fingerprint names, or null. A user's retire
- * outranks an agent's capture, so a withdrawn record comes back only through `guide undo`.
+ * Why a capture may not reach `record`, the record its fingerprint names, or null, as Field Guide's
+ * lifecycle allows. A user's retire outranks an agent's capture, so a withdrawn record comes back
+ * only through `guide undo`; a superseded one stays behind its replacement; an archived one comes
+ * back only through an explicit capture, which reactivates it.
  */
-export const recaptureRefusal = (record) => (record?.labels.state === 'withdrawn'
-  ? `${record.rid} was retired: run devchat guide undo ${record.rid} to restore it. Nothing was saved.`
-  : null)
+export const recaptureRefusal = ({ record, explicit = false }) => {
+  const state = record?.labels.state
+  if (state === 'withdrawn') return `${record.rid} was retired: run devchat guide undo ${record.rid} to restore it. Nothing was saved.`
+  if (state === 'superseded') return `${record.rid} was replaced by ${record.labels['superseded-by']}: capture against that record instead. Nothing was saved.`
+  if (state === 'archived' && !explicit) return `${record.rid} is archived: only an explicit capture reactivates it. Nothing was saved.`
+  return null
+}
 
 // Promotion (spec §4, F18): Field Guide's `desiredStatus`, over a board record and its
 // observations. An explicit capture wins over a refining or contradicting one, as in Field Guide.

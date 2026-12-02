@@ -171,11 +171,16 @@ test('a mixed-case origin hashes its lowercased identity, so its rid differs fro
   }
 })
 
-test('a capture never revives a withdrawn record: it names guide undo', () => {
-  const record = (state) => ({ rid: 'abc123', channel: globalChannel, labels: { state } })
-  assert.equal(recaptureRefusal(record('withdrawn')), 'abc123 was retired: run devchat guide undo abc123 to restore it. Nothing was saved.')
-  for (const state of ['candidate', 'active']) assert.equal(recaptureRefusal(record(state)), null, state)
-  assert.equal(recaptureRefusal(undefined), null, 'a new record')
+test('a capture revives a retired record only as Field Guide\'s lifecycle allows', () => {
+  const record = (state) => ({ rid: 'abc123', channel: globalChannel, labels: { state, ...(state === 'superseded' ? { 'superseded-by': 'def456' } : {}) } })
+  for (const explicit of [false, true]) {
+    assert.equal(recaptureRefusal({ record: record('withdrawn'), explicit }), 'abc123 was retired: run devchat guide undo abc123 to restore it. Nothing was saved.')
+    assert.equal(recaptureRefusal({ record: record('superseded'), explicit }), 'abc123 was replaced by def456: capture against that record instead. Nothing was saved.')
+    for (const state of ['candidate', 'active']) assert.equal(recaptureRefusal({ record: record(state), explicit }), null, state)
+    assert.equal(recaptureRefusal({ record: undefined, explicit }), null, 'a new record')
+  }
+  assert.equal(recaptureRefusal({ record: record('archived') }), 'abc123 is archived: only an explicit capture reactivates it. Nothing was saved.')
+  assert.equal(recaptureRefusal({ record: record('archived'), explicit: true }), null, 'an explicit capture reactivates it')
 })
 
 test('the switch flag reads as switched only when it is exactly the flag migrate local writes', () => {
