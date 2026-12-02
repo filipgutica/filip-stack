@@ -757,6 +757,8 @@ const intentProblem = ({ entry, body, intent, config }) => {
     // The board refuses a bad profile with a 400, which would stop every flush at this file.
     [() => profilePattern.test(entry.profile) && intent.by !== 'user', 'the profile is not a board profile name'],
     [() => !coordinatorKinds.has(intent.kind) || intent.by === coordinator, 'only the coordinator sends this kind'],
+    // Every coordinator write is a message write and carries the contract; a new todo or work item never does.
+    [() => (intent.by === coordinator ? entry.contract === messageContract : !isRootKind(intent.kind) || entry.contract === undefined), 'the contract does not match the write'],
     [() => allowlistedRepo({ identity: `github.com/${entry.repo}`, allowlist: config.allowlist }) === entry.repo, 'the source repo is not on the allowlist'],
     [() => textFits(intent), 'the text is empty or too long'],
     [() => labels.every(isLabelValue), 'a provenance field is not a board label value'],
@@ -931,7 +933,8 @@ const readAppInfo = async (client) => {
     throw error
   }
   if (!isRecord(info) || info.app !== 'devchat') return null
-  return { version: isString(info.version) ? info.version : null, contract: Number.isSafeInteger(info.contract) ? info.contract : 1 }
+  // The version reaches printed errors, so it must be one line: a board label value.
+  return { version: isLabelValue(info.version) ? info.version : null, contract: Number.isSafeInteger(info.contract) ? info.contract : 1 }
 }
 
 const snapshotItem = (message) => ({
@@ -1517,8 +1520,8 @@ const requireContract = ({ config, env }) => {
   if (problem) throw new UsageError(`${problem}: deploy @filipgutica/devchat 1.5.0 or later on the host, run devchat sync, then try again. Nothing was saved.`)
 }
 
-// The repo `--pr <number>` names: a board item's `repo`, or a local item's github.com repo.
-const repoOfItem = (item) => item.labels.repo ?? /^github\.com\/([^/]+\/[^/]+)$/u.exec(item.identity ?? '')?.[1]
+// The repo `--pr <number>` names: a board item's pickup repo, or a local item's github.com repo.
+const repoOfItem = (item) => pickupRepoOf(item) ?? /^github\.com\/([^/]+\/[^/]+)$/u.exec(item.identity ?? '')?.[1]
 
 // Pending replies (spec §13, pickup): for each pending item one line with the call that answers
 // every unanswered message, `--re <turn>`, then the messages, cut short.
@@ -1863,13 +1866,15 @@ const msgReply = async ({ args, env, cwd, out }) => {
   const target = findMessage({ prefix: positionals[0], config, env })
   // While the user's message waits, a close without `re` sends nothing: the app would refuse it.
   if (values.done && isPending(target) && fields.re === undefined) {
-    out(`${target.rid} waits on the user's message ${target.labels.turn}, so msg reply --done sent nothing. ${target.changed
+    out(`${target.rid} waits on the user's message, so msg reply --done sent nothing. ${target.changed
       ? `It ${changedNote}.`
       : `Close it: devchat msg reply ${target.rid} "<text>" --re ${target.labels.turn} --done --profile coordinator`}`)
     return 1
   }
   await writeReply({ target, fields, config, env, cwd, out, profile: coordinator, rid: msgRid({ values, kind }) })
-  if (isPending(target) && fields.re !== target.labels.turn) out(`${target.rid} waits on the user's message, so this reply changes nothing there until one names it with --re ${target.labels.turn}.`)
+  if (isPending(target) && fields.re !== target.labels.turn) {
+    out(`${target.rid} waits on the user's message, so this reply changes nothing there ${target.changed ? `yet: it ${changedNote}` : `until one names it with --re ${target.labels.turn}`}.`)
+  }
   return 0
 }
 
@@ -1877,7 +1882,7 @@ const msgQueue = async ({ args, env, cwd, out }) => {
   const usage = 'usage: devchat msg queue <rid> [--repo <owner>/<repo>] [--for <delivery id>] --profile coordinator'
   const { values, positionals, config } = msgCommand({ args, options: { repo: { type: 'string' } }, usage, env, cwd })
   if (positionals.length !== 1) throw new UsageError(usage)
-  const dest = values.repo
+  const dest = values.repo === undefined ? undefined : requireLabel({ value: values.repo, name: '--repo' })
   if (dest !== undefined && !(isGithubRepoName(dest) && isAllowlisted({ repo: dest, allowlist: config.allowlist }))) {
     throw new UsageError('--repo must be <owner>/<repo>, a GitHub repo whose owner is on the allowlist. Nothing was saved.')
   }

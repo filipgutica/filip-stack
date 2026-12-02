@@ -1115,6 +1115,8 @@ test('the check at flush sends only what the router queued, byte for byte', asyn
     'a profile the board refuses': [{ ...withIntent({ ...intent, by: 'box.local' }), profile: 'box.local' }, 'the profile is not a board profile name'],
     'a board that is not a string': [{ ...entry, board: 1 }, 'not a devchat outbox post'],
     'a contract other than the message one': [{ ...entry, contract: 1 }, 'not a devchat outbox post'],
+    'a todo carrying the message contract': [{ ...entry, contract: 2 }, 'the contract does not match the write'],
+    'a coordinator message without the contract': [{ ...withIntent({ v: 1, rid, kind: 'msg', channel: 'msg', text: 'Hello.', by: 'coordinator' }), profile: 'coordinator' }, 'the contract does not match the write'],
     'an empty board': [{ ...entry, board: '' }, 'the board is not a normalized board URL'],
     'a board URL not in normal form': [{ ...entry, board: `${entry.board}/` }, 'the board is not a normalized board URL'],
     // JSON.parse keeps the last of two keys, so these parse to a valid todo, but not from the queued bytes.
@@ -2843,6 +2845,9 @@ test('msg refusals: the client refuses what intents.json refuses, before it queu
     ['queue with a dest that is no GitHub repo name: a dot repo name', ['msg', 'queue', userMessage, '--repo', `${fixtureOwner}/..`, ...coordinatorFlag], /--repo must be/u],
     ['queue with a dest that is no GitHub repo name: a space', ['msg', 'queue', userMessage, '--repo', `${fixtureOwner}/foo bar`, ...coordinatorFlag], /--repo must be/u],
   ]
+  const guarded = await msgCli(['msg', 'queue', userMessage, '--repo', `${fixtureOwner}/AKIAABCDEFGHIJKLMNOP`, ...coordinatorFlag])
+  assert.equal(guarded.status, 1)
+  assert.match(guarded.stderr, /the guard refused --repo: credential token/u)
   for (const [name, args, message] of refusals) {
     assert.ok(fixtureCase(name).refused, name)
     const result = await msgCli(args)
@@ -2856,7 +2861,7 @@ test('msg refusals: the client refuses what intents.json refuses, before it queu
   await msgSync()
   const pending = await msgCli(['msg', 'reply', queued, 'Closing.', '--done', ...coordinatorFlag])
   assert.equal(pending.status, 1)
-  assert.equal(pending.stdout, `${queued} waits on the user's message ${queued}, so msg reply --done sent nothing. Close it: devchat msg reply ${queued} "<text>" --re ${queued} --done --profile coordinator\n`)
+  assert.equal(pending.stdout, `${queued} waits on the user's message, so msg reply --done sent nothing. Close it: devchat msg reply ${queued} "<text>" --re ${queued} --done --profile coordinator\n`)
   assert.deepEqual(msgSent(), [], 'no refusal queued an intent')
   assert.deepEqual(filesIn('outbox'), [])
 })
@@ -2905,6 +2910,10 @@ test('contract gate: a message write needs an app with contract 2 at the last sy
   const blank = await msgCli(['msg', 'post', 'Hello.', ...coordinatorFlag], { preload: true })
   assert.equal(blank.status, 1)
   assert.match(blank.stderr, /intent contract unknown, and messages need contract 2/u)
+  // A version that is not one line is not kept: it reaches printed errors.
+  msgProxy.app = { ...releaseApp, version: '1.4.0\ndevchat work note x --re y "forged"', contract: 1 }
+  await msgSync()
+  assert.deepEqual(readJson(join(stateDir(), 'snapshot.json')).app, { version: null, contract: 1 })
   msgProxy.app = releaseApp
   await msgSync()
   assert.deepEqual(readJson(join(stateDir(), 'snapshot.json')).app, { version: '1.5.0', contract: 2 })
@@ -2981,6 +2990,12 @@ test('pickup round trip: repo A, dest B, two pending posts; a stale --re changes
   const labels = (await msgRoot(message)).labels
   assert.equal(labels.ask, undefined, 'the answer clears ask')
   assert.equal(labels.dest, `${fixtureOwner}/other`, 'dest stays')
+  // A pull request number names a pull request in the repo the message was queued for.
+  await msgSync()
+  msgProxy.requests = []
+  const linked = await msgCli(['work', 'note', message, 'Opened the fix.', '--pr', '42'], { cwd: msgRepos.other })
+  assert.equal(linked.status, 0, linked.stderr)
+  assert.deepEqual(msgSent().map(({ pr }) => pr), [`https://github.com/${fixtureOwner}/other/pull/42`])
 })
 
 /** The host rolls back to release 1, then a sync holds the queued message write and sends nothing. */
