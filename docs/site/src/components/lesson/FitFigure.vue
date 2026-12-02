@@ -70,10 +70,13 @@ const rows = principles.map((principle, index) => {
 .fit__head { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-1); min-width: 0; padding-block: var(--space-2) var(--space-3); border-block-start: 2px solid var(--color-text); }
 .fit__job { color: var(--color-text); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
 /* A name sits beside its tile and wraps between words. Only when its longest
- * word does not fit there does it move under the tile, so no pillar name breaks
- * inside a word. A zero basis makes the line break test use that longest word. */
+ * word does not fit there does it move under the tile, so the name stays whole.
+ * A zero basis makes the line break test use that longest word. The width cap
+ * also caps that test, so a word wider than the whole column, which only a
+ * browser minimum font size causes, breaks inside the column instead of
+ * running into the next one. */
 .fit__key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; color: var(--color-muted); font-size: var(--text-xs); line-height: 1.3; }
-.fit__key > :last-child { flex: 1 1 0; }
+.fit__key > :last-child { flex: 1 1 0; max-width: 100%; overflow-wrap: break-word; }
 /* A pillar is a numbered square tile wherever it appears in the lesson. */
 .fit__tile { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; min-width: 1.5rem; min-height: 1.5rem; padding-inline: 0.2em; line-height: 1.1; border: 1px solid var(--color-border); border-radius: var(--radius-inline); background: var(--color-surface-raised); color: var(--color-text); font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
 .fit__key .fit__tile { min-width: 1.25rem; min-height: 1.25rem; }
@@ -88,7 +91,7 @@ const rows = principles.map((principle, index) => {
  * lists its pillars by job on the line under its name, and the heads follow as
  * the key. Job columns without the name column left tiles under unlabeled
  * columns, so the list takes over here. */
-@container (max-width: 34rem) {
+@container (width < 34rem) {
   .fit__grid { display: flex; flex-wrap: wrap; column-gap: var(--space-4); }
   .fit__corner { display: none; }
   .fit__head { flex: 1 0 100%; order: 1; }
