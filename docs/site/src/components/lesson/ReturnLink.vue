@@ -60,11 +60,19 @@ const forget = () => {
   slot.value = undefined;
 };
 const restore = ({ y, link, fallback }: Origin) => {
-  // The first of these the reader can still see: the link, the button that
-  // opened its drawer, or a link to the same place in the current layout, such
-  // as the side contents after a phone turns or a window widens.
-  const same = document.querySelectorAll<HTMLElement>(`a[href="${link.getAttribute("href")}"]`);
-  [link, fallback, ...same].find((node) => node?.isConnected && node.checkVisibility())?.focus({ preventScroll: true });
+  // A link in the story stays put. A link in the page's contents can go away
+  // when the layout changes, such as when a phone turns or a window resizes:
+  // focus then goes to the first of these the reader can still see: the button
+  // that opened its drawer, the contents button on a phone, or the contents
+  // link to the same place on a wider screen.
+  const contents = within!.contains(link)
+    ? []
+    : [
+        fallback,
+        ...document.querySelectorAll<HTMLElement>('button[aria-haspopup="dialog"]'),
+        ...[...document.querySelectorAll<HTMLElement>(`a[href="${link.getAttribute("href")}"]`)].filter((node) => !within!.contains(node)),
+      ];
+  [link, ...contents].find((node) => node?.isConnected && node.checkVisibility())?.focus({ preventScroll: true });
   // Instant, like the jump out: a smooth scroll back through the pinned
   // timeline lands short of where the reader was.
   window.scrollTo({ top: y, behavior: "instant" });
