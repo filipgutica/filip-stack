@@ -2038,7 +2038,12 @@ const msgVerify = async ({ args, env, cwd, out }) => {
   return 0
 }
 
-// Label values hold no line break, so each prints as is; board texts print JSON-quoted.
+// Escapes what JSON leaves raw and a reader may still take as a line break (NEL, U+2028, U+2029)
+// or a reordering of the line (bidirectional controls), so no board value prints a forged line.
+const lineSafe = (text) => text.replace(/[\u0085\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`)
+
+// One `key: value` line each. A label value holds no control character, so it prints as is, with
+// lineSafe's escapes; a board text prints JSON-quoted with them.
 const printDelivery = ({ id, record: { labels }, source, out }) => {
   out(`delivery: ${id}`)
   out(`kind: ${labels.kind}`)
@@ -2046,9 +2051,9 @@ const printDelivery = ({ id, record: { labels }, source, out }) => {
   if (labels.kind === 'summary') {
     out(`line: Post the morning summary: devchat msg post --summary "<text>" --for ${id} --profile coordinator`)
   } else {
-    for (const key of ['root', ...routingLabels, 're']) if (labels[key] !== undefined) out(`${key}: ${labels[key]}`)
-    if (source.ask !== undefined) out(`ask: ${JSON.stringify(source.ask)}`)
-    out(`user: ${JSON.stringify(source.user)}`)
+    for (const key of ['root', ...routingLabels, 're']) if (labels[key] !== undefined) out(`${key}: ${lineSafe(labels[key])}`)
+    if (source.ask !== undefined) out(`ask: ${lineSafe(JSON.stringify(source.ask))}`)
+    out(`user: ${lineSafe(JSON.stringify(source.user))}`)
   }
   out(`ack: devchat msg ack ${id} ${labels.nonce} --profile coordinator`)
 }
