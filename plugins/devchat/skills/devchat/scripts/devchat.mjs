@@ -18,6 +18,9 @@ export const agentCommands = ['work start', 'work note', 'work done', 'todo add'
 const modes = ['off', 'read', 'readwrite']
 const todoChannel = 'todos'
 const workChannel = 'work'
+const msgChannel = 'msg'
+// The profile that alone may post a message root, queue one, or close one with its text.
+const coordinator = 'coordinator'
 const maxTextLength = 10_000
 
 class UsageError extends Error {}
@@ -395,6 +398,22 @@ const resolveRow = (state, post) => {
   clearAsk(state)
   state.status = post.kind === 'done' ? 'done' : 'dropped'
 }
+/**
+ * Keeps a note's `pr.<n>` link on the root. PR numbers repeat across repos, so a different URL with
+ * a number the root already holds goes to the next free `pr.<n>.2`, `pr.<n>.3`, in log order; a URL
+ * the root already holds changes nothing.
+ */
+const linkPr = (state, key, url) => {
+  for (let slot = 1; ; slot += 1) {
+    const at = slot === 1 ? key : `${key}.${slot}`
+    if (state[at] === url) return
+    if (state[at] === undefined) {
+      state[at] = url
+      return
+    }
+  }
+}
+
 // One row of the fold table per post kind: each changes `state`, the root's labels, in place.
 const foldRows = {
   answer: (state, post) => {
@@ -407,13 +426,23 @@ const foldRows = {
   note: (state, post) => {
     clearAsk(state)
     state.status = 'open'
-    for (const [key, value] of Object.entries(post)) if (key.startsWith('pr.')) state[key] = value
+    for (const [key, url] of Object.entries(post)) if (key.startsWith('pr.')) linkPr(state, key, url)
   },
   ask: (state, post) => {
     if (post.rid === undefined) return
     state.ask = 'open'
     state.turn = post.rid
     state.status = post.block === '1' ? 'blocked' : 'open'
+  },
+  // The coordinator's queue on the user's message root with no ask: the message now waits for the
+  // worker in `dest`, or in the root's own repo. A queue on a resolved message reopens it.
+  queue: (state, post) => {
+    if (state.by !== 'user' || state.rid === undefined || state.ask !== undefined) return
+    if (isResolved(state)) state.status = 'open'
+    state.ask = 'answered'
+    state.turn = state.rid
+    if (post.dest === undefined) delete state.dest
+    else state.dest = post.dest
   },
   done: resolveRow,
   drop: resolveRow,
@@ -553,10 +582,12 @@ const postLabelsOf = (intent) => definedLabels({
   kind: intent.kind,
   re: intent.re,
   block: intent.block === 1 ? '1' : undefined,
+  dest: intent.dest,
   ...(intent.pr === undefined ? {} : { [`pr.${prNumberOf(intent.pr)}`]: intent.pr }),
 })
-// The app writes a resolve with fixed text, because Board refuses a post with none.
-const replyTextOf = (intent) => ({ done: 'Resolved.', drop: 'Dropped.' })[intent.kind] ?? intent.text
+// The app writes a resolve and a queue with fixed text, because Board refuses a post with none.
+// The coordinator's `done` under a message root keeps its closing text.
+const replyTextOf = (intent) => ({ done: intent.text || 'Resolved.', drop: 'Dropped.', queue: 'Queued.' })[intent.kind] ?? intent.text
 
 const saveLocalRoot = ({ kind, text, labels = {}, identity, config, env, rid = newRid(kind) }) => {
   writeJsonAtomic(join(localDir(env), `${rid}.json`), localRoot({ kind, text, labels, identity, config, rid }))
@@ -581,14 +612,18 @@ const profileOf = (machine) => {
 
 // The fields of the outbox record that carries an intent. `target` is the intent's own rid, `repo`
 // the source repo the router allowlisted, and `board` the normalized board URL the file was queued for.
-const outboxFields = ['schema', 'op', 'target', 'profile', 'repo', 'lane', 'board', 'epoch', 'body', 'queuedAt']
+// `contract`, on a message write only, is the intent contract the app must take before sync sends it.
+const outboxFields = ['schema', 'op', 'target', 'profile', 'repo', 'lane', 'board', 'epoch', 'contract', 'body', 'queuedAt']
+// The contract a message write needs from the app (the release 2 intents). An older app labels such
+// an intent `refused=deferred` and moves `applied` past it, so the client never sends one there.
+const messageContract = 2
 // Board refuses a post whose text is longer than this, in UTF-16 code units. An intent's post text
 // is the serialized intent.
 const boardTextLimit = 10_000
 
-// The release 1 intents the client sends, as devchat's `src/shared/layout.ts` defines them: the
-// fields of each kind in their canonical order, required ones first. A new root names its channel;
-// a reply names its root's rid. `thread`, `issue`, `re`, `pr`, and `block` are optional.
+// The intents the client sends, as devchat's `src/shared/layout.ts` defines them: the fields of
+// each kind in their canonical order, required ones first. A new root names its channel; a reply
+// names its root's rid. A message root never carries `repo`: the client sends no message about a repo.
 const intentShapes = {
   todo: { channel: todoChannel, required: ['v', 'rid', 'kind', 'channel', 'text', 'by', 'repo', 'machine'], optional: [] },
   work: { channel: workChannel, required: ['v', 'rid', 'kind', 'channel', 'text', 'by', 'repo', 'machine'], optional: ['thread', 'issue'] },
@@ -596,7 +631,11 @@ const intentShapes = {
   ask: { required: ['v', 'rid', 'kind', 'root', 'text', 'by'], optional: ['re', 'block'] },
   done: { required: ['v', 'rid', 'kind', 'root', 'text', 'by'], optional: ['re'] },
   drop: { required: ['v', 'rid', 'kind', 'root', 'text', 'by'], optional: ['re'] },
+  msg: { channel: msgChannel, required: ['v', 'rid', 'kind', 'channel', 'text', 'by'], optional: ['summary'] },
+  queue: { required: ['v', 'rid', 'kind', 'root', 'text', 'by'], optional: ['dest'] },
 }
+// The kinds only the coordinator sends; the app refuses them from any other profile.
+const coordinatorKinds = new Set(['msg', 'queue'])
 const isIntentKind = (kind) => isString(kind) && Object.hasOwn(intentShapes, kind)
 const isRootKind = (kind) => kind === 'todo' || kind === 'work'
 const isResolveKind = (kind) => kind === 'done' || kind === 'drop'
@@ -608,7 +647,7 @@ const canonicalIntent = (intent) => {
   return Object.fromEntries([...required, ...optional].filter((key) => intent[key] !== undefined).map((key) => [key, intent[key]]))
 }
 const requestBodyOf = (intent) => JSON.stringify({ channel: 'inbox', id: intent.rid, text: JSON.stringify(intent) })
-const intentNouns = { todo: 'todo', work: 'goal', note: 'note', ask: 'question' }
+const intentNouns = { todo: 'todo', work: 'goal', note: 'note', ask: 'question', done: 'closing reply', msg: 'message' }
 
 // The board epoch an intent is queued for: the one in the configured board's snapshot, or null when
 // this machine has no readable snapshot of that board. Sync holds a file whose epoch has changed.
@@ -622,26 +661,25 @@ const intendedEpoch = ({ config, env }) => {
 }
 
 // The length of an intent's canonical JSON, which the board's text limit bounds.
-const intentSize = ({ fields, rid, config }) => JSON.stringify(canonicalIntent({ ...fields, v: 1, rid, by: profileOf(config.machine) })).length
+const intentSize = ({ fields, rid, profile }) => JSON.stringify(canonicalIntent({ ...fields, v: 1, rid, by: profile })).length
 
 /**
  * Queues an intent (`fields` without `v`, `rid`, and `by`): one label-free `inbox` post whose `id`
- * is the intent's `rid`, so a retry replays it. The request body is stored as the exact canonical
+ * is the intent's `rid`, so a retry replays it. `profile` is its `by`, this machine's by default. The request body is stored as the exact canonical
  * string sync sends, so every retry is byte-identical. `repo` is the source repo the router
  * allowlisted. `epoch` defaults to the snapshot's; a reply takes its root's, so sync holds it
  * when the board's has changed since. Returns the rid and the outbox file name, which sorts by
  * queue time.
  */
-const queueIntent = ({ fields, repo, config, env, epoch = intendedEpoch({ config, env }), rid = newRid(fields.kind) }) => {
-  const profile = profileOf(config.machine)
+const queueIntent = ({ fields, repo, config, env, epoch = intendedEpoch({ config, env }), rid = newRid(fields.kind), profile = profileOf(config.machine), contract }) => {
   const intent = canonicalIntent({ ...fields, v: 1, rid, by: profile })
-  const size = intentSize({ fields, rid, config })
+  const size = intentSize({ fields, rid, profile })
   if (size > boardTextLimit) {
     throw new UsageError(`the ${intentNouns[fields.kind]} is too long for the board: its intent is ${size} characters, and the board takes at most ${boardTextLimit}. Shorten it and try again. Nothing was saved.`)
   }
   const queuedAt = new Date().toISOString()
   const name = nextOutboxName({ env, rid })
-  writeJsonAtomic(join(outboxDir(env), name), { schema: 1, op: 'post', target: rid, profile, repo, lane: 'repo', board: config.boardUrl, epoch, body: requestBodyOf(intent), queuedAt })
+  writeJsonAtomic(join(outboxDir(env), name), { schema: 1, op: 'post', target: rid, profile, repo, lane: 'repo', board: config.boardUrl, epoch, contract, body: requestBodyOf(intent), queuedAt })
   return { rid, name }
 }
 
@@ -688,6 +726,11 @@ const hasExactly = (value, keys) => isRecord(value) && Object.keys(value).length
 const isString = (value) => typeof value === 'string'
 const ridPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,195}$/u
 const isLabelValue = (value) => isString(value) && value.length >= 1 && value.length <= 256 && !/\p{Cc}/u.test(value)
+// The web UI's rid namespace: the app refuses an intent whose rid starts with it, ignoring case.
+const isUiRid = (rid) => /^ui-/iu.test(rid)
+// `<owner>/<repo>` as GitHub names it, never a `.` or `..` repo: devchat's `isGithubRepo`.
+const isGithubRepoName = (value) => isString(value) && /^(?=[^/]{1,39}\/)[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9._-]{1,100}$/u.test(value) && !/\/\.{1,2}$/u.test(value)
+const isValidText = (text) => text.trim().length > 0 && text.length <= maxTextLength
 
 const parseJson = (text) => {
   try {
@@ -701,29 +744,50 @@ const parseJson = (text) => {
 // after the ones before it pass.
 const intentProblem = ({ entry, body, intent, config }) => {
   const shape = intentShapes[intent.kind]
-  const strings = Object.entries(intent).filter(([key]) => key !== 'v' && key !== 'block').map(([, value]) => value)
-  const labels = ['by', 'repo', 'machine', 'thread', 'issue', 'pr'].filter((key) => intent[key] !== undefined).map((key) => intent[key])
+  const strings = Object.entries(intent).filter(([key]) => !numericFields.has(key)).map(([, value]) => value)
+  const labels = ['by', 'repo', 'machine', 'thread', 'issue', 'pr', 'dest'].filter((key) => intent[key] !== undefined).map((key) => intent[key])
   const checks = [
     [() => isIntentKind(intent.kind) && shape.required.every((key) => Object.hasOwn(intent, key))
       && Object.keys(intent).every((key) => shape.required.includes(key) || shape.optional.includes(key))
-      && intent.v === 1 && intent.channel === shape.channel && (intent.block === undefined || intent.block === 1), 'the intent is not a release 1 intent'],
+      && intent.v === 1 && intent.channel === shape.channel && [intent.block, intent.summary].every((flag) => flag === undefined || flag === 1), 'the intent is not a devchat intent'],
     [() => strings.every(isString), 'an intent field is not a string'],
-    [() => ridPattern.test(intent.rid) && intent.rid === body.id && intent.rid === entry.target, 'the intent rid does not match the post id'],
+    [() => ridPattern.test(intent.rid) && !isUiRid(intent.rid) && intent.rid === body.id && intent.rid === entry.target, 'the intent rid does not match the post id'],
     [() => [intent.root, intent.re].every((rid) => rid === undefined || ridPattern.test(rid)), 'a target is not a rid'],
     [() => intent.by === entry.profile && (!isRootKind(intent.kind) || intent.repo === entry.repo), 'the intent does not match its outbox record'],
     // The board refuses a bad profile with a 400, which would stop every flush at this file.
     [() => profilePattern.test(entry.profile) && intent.by !== 'user', 'the profile is not a board profile name'],
+    [() => !coordinatorKinds.has(intent.kind) || intent.by === coordinator, 'only the coordinator sends this kind'],
+    // Every coordinator write is a message write and carries the contract; a new todo or work item never does.
+    [() => (intent.by === coordinator ? entry.contract === messageContract : !isRootKind(intent.kind) || entry.contract === undefined), 'the contract does not match the write'],
     [() => allowlistedRepo({ identity: `github.com/${entry.repo}`, allowlist: config.allowlist }) === entry.repo, 'the source repo is not on the allowlist'],
-    // A resolve has no text: the app writes its fixed text.
-    [() => (isResolveKind(intent.kind) ? intent.text === '' : intent.text.trim().length > 0 && intent.text.length <= maxTextLength), 'the text is empty or too long'],
+    [() => textFits(intent), 'the text is empty or too long'],
     [() => labels.every(isLabelValue), 'a provenance field is not a board label value'],
     [() => intent.pr === undefined || prRepoOf(intent.pr) !== null, 'the pr is not a pull request URL'],
-    [() => [intent.issue === undefined ? '' : issueRepoOf(intent.issue), intent.pr === undefined ? '' : prRepoOf(intent.pr)].every((repo) => repo !== null && isAllowlisted({ repo, allowlist: config.allowlist })), 'a reference names a repo off the allowlist'],
+    [() => referencedRepos(intent).every((repo) => repo !== null && isAllowlisted({ repo, allowlist: config.allowlist })), 'a reference names a repo off the allowlist'],
     [() => strings.every((field) => !guardReason(field)), 'the guard refused an outbound field'],
     [() => entry.body === requestBodyOf(canonicalIntent(intent)), 'the request body is not in canonical form'],
   ]
   return checks.find(([passes]) => !passes())?.[1] ?? null
 }
+
+// The intent fields that hold the number 1, not a string.
+const numericFields = new Set(['v', 'block', 'summary'])
+
+// A resolve and a queue have no text: the app writes their fixed text. Only the coordinator closes
+// a message with its own text.
+const textFits = (intent) => {
+  if (intent.kind === 'queue' || intent.kind === 'drop') return intent.text === ''
+  if (intent.kind === 'done' && (intent.text === '' || intent.by !== coordinator)) return intent.text === ''
+  return isValidText(intent.text)
+}
+
+// The repos an intent's references name: an issue, a pull request, and a queue's `dest`, each
+// null when it is no reference devchat takes; '' for none.
+const referencedRepos = (intent) => [
+  intent.issue === undefined ? '' : issueRepoOf(intent.issue),
+  intent.pr === undefined ? '' : prRepoOf(intent.pr),
+  intent.dest === undefined ? '' : isGithubRepoName(intent.dest) ? intent.dest : null,
+]
 
 /**
  * The check at flush (spec §5). Sync sends only an intent shaped exactly as `queueIntent` wrote it,
@@ -732,16 +796,22 @@ const intentProblem = ({ entry, body, intent, config }) => {
  */
 const isBoardUrl = (value) => isString(value) && checkBoardUrl(value).url === value
 
-const outboxProblem = ({ entry, config }) => {
+// Whether `entry` has exactly the outbox record's fields, of their types. A file without an epoch
+// was queued with the epoch unknown; only a message write has a contract.
+const isOutboxPost = (entry) => {
   const recordFields = [entry?.target, entry?.profile, entry?.repo, entry?.board, entry?.body, entry?.queuedAt]
-  // A file without an epoch was queued with the epoch unknown.
-  if (!hasExactly({ epoch: null, ...entry }, outboxFields) || !(entry.epoch == null || isString(entry.epoch)) || entry.schema !== 1 || entry.op !== 'post' || entry.lane !== 'repo' || !recordFields.every(isString)) return 'not a devchat outbox post'
+  return hasExactly({ epoch: null, contract: undefined, ...entry }, outboxFields) && (entry.epoch == null || isString(entry.epoch))
+    && [undefined, messageContract].includes(entry.contract) && entry.schema === 1 && entry.op === 'post' && entry.lane === 'repo' && recordFields.every(isString)
+}
+
+const outboxProblem = ({ entry, config }) => {
+  if (!isOutboxPost(entry)) return 'not a devchat outbox post'
   if (!isBoardUrl(entry.board)) return 'the board is not a normalized board URL'
   const body = parseJson(entry.body)
   if (!hasExactly(body, ['channel', 'id', 'text']) || body.channel !== 'inbox' || !isString(body.text)) return 'the request is not an inbox post'
   if (body.text.length > boardTextLimit) return `the intent is longer than the board's ${boardTextLimit}-character limit`
   const intent = parseJson(body.text)
-  if (!isRecord(intent)) return 'the intent is not a release 1 intent'
+  if (!isRecord(intent)) return 'the intent is not a devchat intent'
   return intentProblem({ entry, body, intent, config })
 }
 
@@ -793,6 +863,8 @@ const boardClient = ({ boardUrl, signal, onAnswer = () => {} }) => {
   }
   return {
     get: (path) => call({ url: `${base}${path}` }),
+    // The app's own description, served beside the board on the same origin.
+    app: () => call({ url: new URL('/devchat.json', base).href }),
     post: ({ body, profile }) => call({ url: `${base}/messages`, method: 'POST', body, headers: { 'content-type': 'application/json', 'x-board-profile': profile } }),
   }
 }
@@ -845,7 +917,25 @@ const readApplied = async (client) => {
 }
 
 // The snapshot keeps open and blocked roots of these channels, in the local item shape.
-const snapshotChannels = [todoChannel, workChannel]
+const snapshotChannels = [todoChannel, workChannel, msgChannel]
+
+/**
+ * Reads the app's `/devchat.json`: its `version` and its intent `contract`, which a release 1 app
+ * (no `contract` field) has as 1. Returns null when the app does not answer as devchat, so a board
+ * without the app still syncs its todos and work items, and no message write is queued for it.
+ */
+const readAppInfo = async (client) => {
+  let info
+  try {
+    info = await client.app()
+  } catch (error) {
+    if (error instanceof SyncStop) return null
+    throw error
+  }
+  if (!isRecord(info) || info.app !== 'devchat') return null
+  // The version reaches printed errors, so it must be one line: a board label value.
+  return { version: isLabelValue(info.version) ? info.version : null, contract: Number.isSafeInteger(info.contract) ? info.contract : 1 }
+}
 
 const snapshotItem = (message) => ({
   rid: message.labels.rid,
@@ -871,7 +961,25 @@ const readReplies = async ({ client, id }) => {
   }
 }
 
-const foldedLabels = ['status', 'ask', 'turn']
+const foldedLabels = ['status', 'ask', 'turn', 'dest']
+
+// A root's labels before any reply: the labels it was written with, as the fold starts from them.
+const rootStart = (labels) => ({
+  ...Object.fromEntries(Object.entries(labels).filter(([key]) => !foldedLabels.includes(key) && !key.startsWith('pr.'))),
+  status: labels.kind === 'summary' ? 'done' : 'open',
+})
+
+/**
+ * The root's labels after the replies sync read. After a queue, `turn` names the root itself, and no
+ * reply marks where the labels were read, so the whole thread folds from the root's start; else the
+ * replies after the post `turn` names fold onto the labels. Null when no reply is that post.
+ */
+const foldedAfterRead = ({ replies, labels }) => {
+  const step = (state, reply) => foldStep(state, reply.labels)
+  if (labels.turn === labels.rid) return replies.reduce(step, rootStart(labels))
+  const turn = replies.findIndex((reply) => reply.labels.rid === labels.turn)
+  return turn < 0 ? null : replies.slice(turn + 1).reduce(step, labels)
+}
 
 /**
  * The replies the snapshot keeps for a pending root (spec §3): the last three, the user's
@@ -884,9 +992,8 @@ const keptReplies = ({ messages, labels }) => {
   const replies = messages
     .filter((message) => !message.deleted && isRecord(message.labels) && isString(message.labels.rid))
     .map((message) => ({ labels: message.labels, text: message.text, createdAt: message.createdAt }))
-  const turn = replies.findIndex((reply) => reply.labels.rid === labels.turn)
-  const folded = replies.slice(turn + 1).reduce((state, reply) => foldStep(state, reply.labels), labels)
-  const changed = turn < 0 || foldedLabels.some((key) => folded[key] !== labels[key])
+  const folded = foldedAfterRead({ replies, labels })
+  const changed = folded === null || foldedLabels.some((key) => folded[key] !== labels[key])
   const unanswered = unansweredOf({ labels, replies })
   const asked = new Set(unanswered.map(({ labels }) => labels.re))
   const kept = new Set([...replies.slice(-3), ...unanswered])
@@ -1012,12 +1119,15 @@ const rejectOutboxFile = ({ env, name, problem, out }) => {
   })
 }
 
+const heldMessageBrief = 'a message write waits for a host that takes messages; run devchat sync for details'
+
 /**
  * Sends the outbox in time order. A file queued for another board stops the flush and stays, and
  * no other check applies to it. A file that fails the check moves to `rejected/`. The first
- * failed send stops the flush, and its file stays.
+ * failed send stops the flush, and its file stays. A message write while the app takes no
+ * messages also stops it, and the flush returns why, so sync still saves what it reads; else null.
  */
-const flush = async ({ client, config, env, epoch, out, outcomes }) => {
+const flush = async ({ client, config, env, epoch, app, out, outcomes }) => {
   for (const name of pendingOutbox(env)) {
     const path = join(outboxDir(env), name)
     const { entry, problem: unreadable, gone } = readOutboxEntry(path)
@@ -1041,8 +1151,14 @@ const flush = async ({ client, config, env, epoch, out, outcomes }) => {
     else if (entry.epoch !== epoch) {
       throw new SyncStop(`${name} was queued under board epoch ${entry.epoch}, and the board's is ${epoch}: nothing is sent until the file leaves outbox/`, heldBrief)
     }
+    // An app that does not take messages would refuse a message write and move past it, so it
+    // waits, in order, for a host that does.
+    if (entry.contract !== undefined && contractProblem(app)) {
+      return `${name} is a message write, and ${contractProblem(app)}: nothing is sent until the host runs @filipgutica/devchat 1.5.0 or later`
+    }
     await sendEntry({ client, env, name, path, entry, epoch, out, outcomes })
   }
+  return null
 }
 
 // Posts one checked outbox file and records what the board did with it.
@@ -1129,7 +1245,10 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   if (snapshotEpochDiffers({ snapshot, config, epoch })) {
     throw new SyncStop(`the board epoch is ${epoch} and the snapshot's is ${snapshot.epoch}: nothing is sent or pulled until the outbox is reconciled`)
   }
-  if (config.mode === 'readwrite') await flush({ client, config, env, epoch, out, outcomes })
+  const app = await readAppInfo(client)
+  const held = config.mode === 'readwrite'
+    ? await flush({ client, config, env, epoch, app, out, outcomes })
+    : null
   const applied = await readApplied(client)
   const pulledAt = new Date().toISOString()
   const { items, resolved } = await pullSnapshotItems(client)
@@ -1143,11 +1262,14 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   // retires receipts only by its own cursor and refusals, so no data is lost.
   if (newerSnapshotInPlace({ env, board: config.boardUrl, epoch, applied })) {
     out('a newer snapshot is already in place: this sync leaves it and its receipts')
-    return
+  } else {
+    writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved })
+    out(`snapshot: ${items.length} open item(s), epoch ${epoch}`)
+    retireDecided({ env, decided, items, out })
   }
-  writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, items, resolved })
-  out(`snapshot: ${items.length} open item(s), epoch ${epoch}`)
-  retireDecided({ env, decided, items, out })
+  // A held message write stops the sync once the snapshot holds the app it read, so the next
+  // message write is refused at once.
+  if (held) throw new SyncStop(held, heldMessageBrief)
 }
 
 /**
@@ -1279,18 +1401,23 @@ const viewItems = ({ config, env }) => [
 // or holds the root first. A sent root waits for a sync, which may find the board restored.
 const inCurrentEpoch = ({ item, epoch }) => (epoch === null || item.epoch == null ? item.source === 'queued' : item.epoch === epoch)
 
+// The repo a board root belongs to for pickup: a message's `dest` when the coordinator queued it
+// for another repo, else the root's `repo`.
+const pickupRepoOf = (item) => item.labels.dest ?? item.labels.repo
+
 /**
- * Whether an item belongs to the checkout containing `cwd`: a local item by its identity, a board
- * item by its `repo` label and the configured board's current epoch. Null outside a checkout.
+ * Whether an item belongs to the checkout whose scope identity is `identity` (`scopeIdentityOf`): a
+ * local item by its identity, a board item by its pickup repo and the configured board's current
+ * epoch. Null outside a checkout (`identity` '').
  */
-const repoScope = ({ config, env, cwd }) => {
-  const identity = scopeIdentityOf({ cwd, env })
+const scopeOf = ({ identity, config, env }) => {
   if (identity === '') return null
   const epoch = currentSnapshot({ config, env })?.epoch ?? null
   return (item) => (item.source === 'local'
     ? sameRepo(item.identity, identity)
-    : sameRepo(`github.com/${item.labels.repo}`, identity) && inCurrentEpoch({ item, epoch }))
+    : sameRepo(`github.com/${pickupRepoOf(item)}`, identity) && inCurrentEpoch({ item, epoch }))
 }
+const repoScope = ({ config, env, cwd }) => scopeOf({ identity: scopeIdentityOf({ cwd, env }), config, env })
 
 /**
  * The items a command may see (spec §5). Inside a git checkout, whatever the session, only that
@@ -1303,8 +1430,11 @@ const visibleItems = ({ config, env, cwd }) => {
   return inRepo === null ? items : items.filter(inRepo)
 }
 
-const nouns = { [todoChannel]: 'todo', [workChannel]: 'work item' }
+const nouns = { [todoChannel]: 'todo', [workChannel]: 'work item', [msgChannel]: 'message' }
 const listCommands = { [todoChannel]: 'devchat todo list', [workChannel]: 'devchat work list' }
+// The channels each command family names a root in. A worker answers a message queued for its
+// repo with the work commands, so they name work items and messages.
+const workChannels = [workChannel, msgChannel]
 
 const threadItem = ({ items, noun, env }) => {
   const thread = env.T3CODE_THREAD_ID
@@ -1317,15 +1447,16 @@ const threadItem = ({ items, noun, env }) => {
 }
 
 /**
- * Finds the item a command names, in this machine's view of the configured board and `local/`:
- * by its rid or a prefix unique among all of them, or, for a work item named by neither, the open
- * one whose `thread` is this T3 thread (`T3CODE_THREAD_ID`, F24). A resolve names only open items.
- * A rid this machine has not seen names nothing: run sync first. The argument may be anything the
- * agent pasted, so no error prints it.
+ * Finds the item a command names in `channels`, in this machine's view of the configured board and
+ * `local/`: by its rid or a prefix unique among all of them, or, for a work item named by neither,
+ * the open one whose `thread` is this T3 thread (`T3CODE_THREAD_ID`, F24). A resolve names only
+ * open items. A rid this machine has not seen names nothing: run sync first. The argument may be
+ * anything the agent pasted, so no error prints it.
  */
-const findTarget = ({ prefix, channel, openOnly = false, config, env, cwd }) => {
+const findTarget = ({ prefix, channels, openOnly = false, config, env, cwd }) => {
+  const [channel] = channels
   const noun = nouns[channel]
-  const items = visibleItems({ config, env, cwd }).filter((item) => item.channel === channel)
+  const items = visibleItems({ config, env, cwd }).filter((item) => channels.includes(item.channel))
   if (prefix === undefined) return threadItem({ items, noun, env })
   if (!ridPattern.test(prefix)) throw new UsageError(`the ${noun} rid is not a devchat rid: it holds letters, digits, and . _ : - only`)
   const exact = items.filter((item) => item.rid === prefix)
@@ -1352,7 +1483,7 @@ const boardWriteTo = ({ target, config, env, cwd }) => {
  * this machine folds it into its `local/` record. A board item takes it as an intent queued under
  * the item's epoch, which needs `boardWriteTo` to pass: anything else saves nothing.
  */
-const writeReply = async ({ target, fields, config, env, cwd, out }) => {
+const writeReply = async ({ target, fields, config, env, cwd, out, profile, rid }) => {
   const intent = { ...fields, root: target.rid }
   if (target.source === 'local') {
     const rid = newRid(fields.kind)
@@ -1363,13 +1494,34 @@ const writeReply = async ({ target, fields, config, env, cwd, out }) => {
     return
   }
   const decision = boardWriteTo({ target, config, env, cwd })
-  const { rid, name } = queueIntent({ fields: intent, repo: decision.repo, epoch: target.epoch, config, env })
-  out(`${rid}: saved to the board (${decision.repo}) through the outbox`)
-  out(`${rid}: ${await syncAfterWrite({ config, env, name, repo: decision.repo, out })}`)
+  // Every reply on a message root is a message write: the coordinator's and a worker's alike.
+  const contract = target.channel === msgChannel ? messageContract : undefined
+  if (contract) requireContract({ config, env })
+  const queued = queueIntent({ fields: intent, repo: decision.repo, epoch: target.epoch, config, env, profile, rid, contract })
+  await reportQueued({ queued, repo: decision.repo, config, env, out })
 }
 
-// The repo `--pr <number>` names: a board item's `repo`, or a local item's github.com repo.
-const repoOfItem = (item) => item.labels.repo ?? /^github\.com\/([^/]+\/[^/]+)$/u.exec(item.identity ?? '')?.[1]
+// The two lines every board write prints: where it went, then what its own sync did with it.
+const reportQueued = async ({ queued: { rid, name }, repo, config, env, out }) => {
+  out(`${rid}: saved to the board (${repo}) through the outbox`)
+  out(`${rid}: ${await syncAfterWrite({ config, env, name, repo, out })}`)
+}
+
+/** Why `app`, the app a sync read, takes no message write, or null when it takes them. */
+const contractProblem = (app) => {
+  if (!app) return 'no devchat app answered beside this board'
+  if (Number.isSafeInteger(app.contract) && app.contract >= messageContract) return null
+  return `the board's devchat app is ${app.version ?? 'an unknown version'} with intent contract ${app.contract ?? 'unknown'}, and messages need contract ${messageContract}`
+}
+
+/** Refuses a message write unless the last sync read an app with the release 2 contract. */
+const requireContract = ({ config, env }) => {
+  const problem = contractProblem(currentSnapshot({ config, env })?.app)
+  if (problem) throw new UsageError(`${problem}: deploy @filipgutica/devchat 1.5.0 or later on the host, run devchat sync, then try again. Nothing was saved.`)
+}
+
+// The repo `--pr <number>` names: a board item's pickup repo, or a local item's github.com repo.
+const repoOfItem = (item) => pickupRepoOf(item) ?? /^github\.com\/([^/]+\/[^/]+)$/u.exec(item.identity ?? '')?.[1]
 
 // Pending replies (spec §13, pickup): for each pending item one line with the call that answers
 // every unanswered message, `--re <turn>`, then the messages, cut short.
@@ -1397,8 +1549,12 @@ const pendingReplies = (item) => {
   ])
 }
 
+// A message the coordinator queued: `turn` names the root, so the user's own message is what waits.
+const queuedMessage = (item) => (item.labels.turn === item.rid && !item.changed ? [`  the user wrote: ${oneLine(item.text, 120)}`] : [])
+
 const pendingLines = (item) => [
   pendingSummary(item),
+  ...queuedMessage(item),
   ...pendingReplies(item),
   `  Read them whole: devchat work show ${item.rid}`,
 ]
@@ -1457,16 +1613,18 @@ const flagOf = (item) => {
  * their size; then the waiting messages, cut short; then open work items; then open todos. A board
  * item is this repo's by its `repo` label, a local one by its identity.
  */
-const startContext = ({ config, env, cwd, exclude }) => {
-  const inRepo = repoScope({ config, env, cwd }) ?? (() => false)
+const startContext = ({ config, env, identity, exclude }) => {
+  const inRepo = scopeOf({ identity, config, env }) ?? (() => false)
   const open = viewItems({ config, env }).filter(inRepo).filter((item) => item.rid !== exclude && isOpen(item))
   const work = open.filter(({ channel }) => channel === workChannel)
   const pending = work.filter(isPending)
+  const messages = open.filter((item) => item.channel === msgChannel && isPending(item))
   const refusals = refusedReplies({ config, env })
   const notesFor = (item) => refusals
     .filter(({ intent }) => intent.root === item.rid)
     .map(({ intent, reason }) => `  not applied: ${intent.rid} (${intent.kind}), refused: ${reason}`)
   const lines = fitSections([
+    { header: 'Messages from the user for this repo; answer each with its call:', blocks: messages.map((item) => [pendingSummary(item), ...queuedMessage(item), ...pendingReplies(item), ...notesFor(item)]), always: true },
     { header: 'Replies waiting for you; answer each with its call:', blocks: pending.map((item) => [pendingSummary(item), ...notesFor(item)]), always: true },
     { header: 'What the user replied, cut short; devchat work show <rid> prints it whole:', blocks: pending.filter((item) => !item.changed).map((item) => [`${item.rid}:`, ...pendingReplies(item)]) },
     { header: 'Open work items here; add a note with devchat work note <rid> "<text>":', blocks: work.filter((item) => !isPending(item)).map((item) => [`${item.rid}  ${flagOf(item)}${oneLine(item.text, 80)}`]) },
@@ -1495,17 +1653,18 @@ const workStart = async ({ args, env, cwd, out }) => {
   const config = readConfig(env)
   const decision = routeHere({ config, env, cwd })
   const issue = values.issue === undefined ? undefined : requireIssue({ value: values.issue, board: decision.target === 'board', config })
+  // The scope comes first: when git cannot read the checkout, the command saves nothing.
+  const identity = scopeIdentityOf({ cwd, env })
   let rid
   if (decision.target === 'board') {
     const queued = queueIntent({ fields: { kind: 'work', channel: workChannel, text, repo: decision.repo, machine: config.machine, thread, issue }, repo: decision.repo, config, env })
     rid = queued.rid
-    out(`${rid}: saved to the board (${decision.repo}) through the outbox`)
-    out(`${rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo: decision.repo, out })}`)
+    await reportQueued({ queued, repo: decision.repo, config, env, out })
   } else {
-    rid = saveLocalRoot({ kind: 'work', text, labels: { thread, issue }, identity: scopeIdentityOf({ cwd, env }), config, env })
+    rid = saveLocalRoot({ kind: 'work', text, labels: { thread, issue }, identity, config, env })
     out(`${rid}: saved on this machine only (${decision.reason})`)
   }
-  for (const line of startContext({ config, env, cwd, exclude: rid })) out(line)
+  for (const line of startContext({ config, env, identity, exclude: rid })) out(line)
 }
 
 const workNote = async ({ args, env, cwd, out }) => {
@@ -1523,7 +1682,7 @@ const workNote = async ({ args, env, cwd, out }) => {
     block: values.blocked ? 1 : undefined,
   }
   const config = readConfig(env)
-  const target = findTarget({ prefix, channel: workChannel, config, env, cwd })
+  const target = findTarget({ prefix, channels: workChannels, config, env, cwd })
   if (values.pr !== undefined) fields.pr = requirePr({ value: values.pr, repo: repoOfItem(target), board: target.source !== 'local', config })
   await writeReply({ target, fields, config, env, cwd, out })
   // While a reply is pending, a note that does not name `turn` is stored and changes nothing (spec §2).
@@ -1539,7 +1698,8 @@ const workResolve = (kind) => async ({ args, env, cwd, out }) => {
   if (positionals.length > 1 || (kind === 'drop' && positionals.length !== 1)) throw new UsageError(usage)
   const re = values.re === undefined ? undefined : requireRid({ value: values.re, name: '--re' })
   const config = readConfig(env)
-  const target = findTarget({ prefix: positionals[0], channel: workChannel, openOnly: true, config, env, cwd })
+  // A worker closes a message it picked up with `work done`; `work drop` names work items only.
+  const target = findTarget({ prefix: positionals[0], channels: kind === 'done' ? workChannels : [workChannel], openOnly: true, config, env, cwd })
   if (target.source !== 'local') boardWriteTo({ target, config, env, cwd })
   // While the view shows a pending reply, a resolve without `re` sends nothing: the app would
   // refuse it, and the user's message would wait unseen (spec §4).
@@ -1567,7 +1727,7 @@ const workList = ({ args, env, cwd, out }) => {
 // while one is pending, and a local item keeps all of its own.
 const workShow = ({ args, env, cwd, out }) => {
   if (args.length !== 1) throw new UsageError('usage: devchat work show <rid>')
-  const item = findTarget({ prefix: args[0], channel: workChannel, config: readConfig(env), env, cwd })
+  const item = findTarget({ prefix: args[0], channels: workChannels, config: readConfig(env), env, cwd })
   const { status = 'open', repo, issue } = item.labels
   out(`${item.rid}  ${item.source}  ${status}${repo ? `  ${repo}` : ''}${issue ? `  issue ${issue}` : ''}`)
   if (item.text) out(item.text)
@@ -1598,9 +1758,8 @@ const todoAdd = async ({ args, env, cwd, out }) => {
     out(`${saveLocalRoot({ kind: 'todo', text, identity: scopeIdentityOf({ cwd, env }), config, env })}: saved on this machine only (${decision.reason})`)
     return 0
   }
-  const { rid, name } = queueIntent({ fields: { kind: 'todo', channel: todoChannel, text, repo: decision.repo, machine: config.machine }, repo: decision.repo, config, env })
-  out(`${rid}: saved to the board (${decision.repo}) through the outbox`)
-  out(`${rid}: ${await syncAfterWrite({ config, env, name, repo: decision.repo, out })}`)
+  const queued = queueIntent({ fields: { kind: 'todo', channel: todoChannel, text, repo: decision.repo, machine: config.machine }, repo: decision.repo, config, env })
+  await reportQueued({ queued, repo: decision.repo, config, env, out })
   return 0
 }
 
@@ -1618,7 +1777,7 @@ const todoList = ({ args, env, cwd, out }) => {
 const todoResolve = (kind) => async ({ args, env, cwd, out }) => {
   if (args.length !== 1) throw new UsageError(`usage: devchat todo ${kind} <rid>`)
   const config = readConfig(env)
-  const target = findTarget({ prefix: args[0], channel: todoChannel, openOnly: true, config, env, cwd })
+  const target = findTarget({ prefix: args[0], channels: [todoChannel], openOnly: true, config, env, cwd })
   await writeReply({ target, fields: { kind, text: '' }, config, env, cwd, out })
 }
 
@@ -1627,6 +1786,118 @@ const todoCommands = { add: todoAdd, list: todoList, done: todoResolve('done'), 
 const todo = ({ args: [subcommand, ...args], ...context }) => {
   if (!Object.hasOwn(todoCommands, subcommand ?? '')) throw new UsageError('usage: devchat todo add "<text>" | list | done <rid> | drop <rid>')
   return todoCommands[subcommand]({ args, ...context })
+}
+
+// Message commands (spec §13): the coordinator's writes in `msg`. Each sends one intent, only to
+// the board, and only once the app beside it takes the release 2 contract.
+
+// Whether a string is a calendar date `YYYY-MM-DD`.
+const isCalendarDate = (value) => /^\d{4}-\d{2}-\d{2}$/u.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+  && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value)
+
+/**
+ * Whether `value` is a delivery ID: a message's rid, `summary@<YYYY-MM-DD>`, or `<rid>@<YYYY-MM-DD>`,
+ * at most 196 characters, as devchat's `parseDeliveryId` reads it (`fixtures/delivery.json`).
+ */
+export const isDeliveryId = (value) => {
+  if (!isString(value) || value.length > 196) return false
+  const at = value.indexOf('@')
+  if (at === -1) return ridPattern.test(value)
+  return ridPattern.test(value.slice(0, at)) && isCalendarDate(value.slice(at + 1))
+}
+
+/**
+ * The rid of the `kind` post a delivery's action makes (`--for`): the same for every redo, so a
+ * redo after a crash replays the same post and writes nothing new. A hash, since a delivery ID may
+ * hold `@` or start with `ui-`, which no rid the client sends may.
+ */
+const deliveryRid = ({ id, kind }) => {
+  if (!isDeliveryId(id)) throw new UsageError('--for takes a delivery ID: a message rid, summary@<YYYY-MM-DD>, or <rid>@<YYYY-MM-DD>')
+  return `${kind}-for-${createHash('sha256').update(`${id}\0${kind}`).digest('hex').slice(0, 32)}`
+}
+
+const msgUsage = 'usage: devchat msg post "<text>" [--summary] | reply <rid> "<text>" [--re <id>] [--done] | queue <rid> [--repo <owner>/<repo>], each with [--for <delivery id>] --profile coordinator'
+
+/**
+ * Parses a message command and checks what every one needs: `--profile coordinator`, and a session
+ * whose writes reach the board. Returns the parsed values, the config, and the router's decision.
+ */
+const msgCommand = ({ args, options, usage, env, cwd }) => {
+  const { values, positionals } = parseCommand({ args, options: { ...options, for: { type: 'string' }, profile: { type: 'string' } }, usage })
+  if (values.profile !== coordinator) throw new UsageError(`${usage}\nOnly the coordinator writes messages: pass --profile coordinator. Nothing was saved.`)
+  const config = readConfig(env)
+  const decision = routeHere({ config, env, cwd })
+  if (decision.target !== 'board') throw new UsageError(`a message goes only to the board, and this session's writes stay on this machine (${decision.reason}). Nothing was saved.`)
+  return { values, positionals, config, decision }
+}
+
+// The rid of a message command's post: derived from `--for`, else a new one.
+const msgRid = ({ values, kind }) => (values.for === undefined ? newRid(kind) : deliveryRid({ id: values.for, kind }))
+
+/**
+ * Finds the message root `rid` names exactly, in this machine's view of the configured board's
+ * current epoch. The coordinator answers any message, so no repo scope applies; it never names a
+ * todo or work item.
+ */
+const findMessage = ({ prefix, config, env }) => {
+  if (!ridPattern.test(prefix ?? '')) throw new UsageError('the message rid is not a devchat rid: it holds letters, digits, and . _ : - only')
+  const epoch = currentSnapshot({ config, env })?.epoch ?? null
+  const found = viewItems({ config, env }).find((item) => item.channel === msgChannel && item.rid === prefix && item.source !== 'local' && inCurrentEpoch({ item, epoch }))
+  if (!found) throw new UsageError('no message on this machine has that rid: run devchat sync, then try again')
+  return found
+}
+
+const msgPost = async ({ args, env, cwd, out }) => {
+  const usage = 'usage: devchat msg post "<text>" [--summary] [--for <delivery id>] --profile coordinator'
+  const { values, positionals, config, decision } = msgCommand({ args, options: { summary: { type: 'boolean' } }, usage, env, cwd })
+  if (positionals.length !== 1) throw new UsageError(usage)
+  const fields = { kind: 'msg', channel: msgChannel, text: requireText(positionals[0], 'message'), summary: values.summary ? 1 : undefined }
+  requireContract({ config, env })
+  const queued = queueIntent({ fields, repo: decision.repo, config, env, profile: coordinator, rid: msgRid({ values, kind: 'msg' }), contract: messageContract })
+  await reportQueued({ queued, repo: decision.repo, config, env, out })
+}
+
+const msgReply = async ({ args, env, cwd, out }) => {
+  const usage = 'usage: devchat msg reply <rid> "<text>" [--re <id>] [--done] [--for <delivery id>] --profile coordinator'
+  const { values, positionals, config } = msgCommand({ args, options: { re: { type: 'string' }, done: { type: 'boolean' } }, usage, env, cwd })
+  if (positionals.length !== 2) throw new UsageError(usage)
+  const kind = values.done ? 'done' : 'note'
+  const fields = { kind, text: requireText(positionals[1], 'reply'), re: values.re === undefined ? undefined : requireRid({ value: values.re, name: '--re' }) }
+  const target = findMessage({ prefix: positionals[0], config, env })
+  // While the user's message waits, a close without `re` sends nothing: the app would refuse it.
+  if (values.done && isPending(target) && fields.re === undefined) {
+    out(`${target.rid} waits on the user's message, so msg reply --done sent nothing. ${target.changed
+      ? `It ${changedNote}.`
+      : `Close it: devchat msg reply ${target.rid} "<text>" --re ${target.labels.turn} --done --profile coordinator`}`)
+    return 1
+  }
+  await writeReply({ target, fields, config, env, cwd, out, profile: coordinator, rid: msgRid({ values, kind }) })
+  if (isPending(target) && fields.re !== target.labels.turn) {
+    out(target.changed
+      ? `${target.rid} changed since the last sync: run devchat sync to see whether this reply answered the user's message.`
+      : `${target.rid} waits on the user's message, so this reply changes nothing there until one names it with --re ${target.labels.turn}.`)
+  }
+  return 0
+}
+
+const msgQueue = async ({ args, env, cwd, out }) => {
+  const usage = 'usage: devchat msg queue <rid> [--repo <owner>/<repo>] [--for <delivery id>] --profile coordinator'
+  const { values, positionals, config } = msgCommand({ args, options: { repo: { type: 'string' } }, usage, env, cwd })
+  if (positionals.length !== 1) throw new UsageError(usage)
+  const dest = values.repo === undefined ? undefined : requireLabel({ value: values.repo, name: '--repo' })
+  if (dest !== undefined && !(isGithubRepoName(dest) && isAllowlisted({ repo: dest, allowlist: config.allowlist }))) {
+    throw new UsageError('--repo must be <owner>/<repo>, a GitHub repo whose owner is on the allowlist. Nothing was saved.')
+  }
+  const target = findMessage({ prefix: positionals[0], config, env })
+  if (target.labels.by !== 'user') throw new UsageError(`${target.rid} is not a message the user wrote, and only those are queued. Nothing was saved.`)
+  await writeReply({ target, fields: { kind: 'queue', text: '', dest }, config, env, cwd, out, profile: coordinator, rid: msgRid({ values, kind: 'queue' }) })
+}
+
+const msgCommands = { post: msgPost, reply: msgReply, queue: msgQueue }
+
+const msg = ({ args: [subcommand, ...args], ...context }) => {
+  if (!Object.hasOwn(msgCommands, subcommand ?? '')) throw new UsageError(msgUsage)
+  return msgCommands[subcommand]({ args, ...context })
 }
 
 const guard = ({ args, stdin }) => {
@@ -2074,7 +2345,7 @@ const planIssue = ({ issue, local, config }) => {
   const repo = allowlistedRepo({ identity, allowlist: config.allowlist })
   if (repo === null) return { rid, title, from, local: identity ?? undefined }
   const fields = { kind: 'todo', channel: todoChannel, text: title, repo, machine: config.machine }
-  if (intentSize({ fields, rid, config }) > boardTextLimit) return { rid, title, skip: 'refused: too long for the board' }
+  if (intentSize({ fields, rid, profile: profileOf(config.machine) }) > boardTextLimit) return { rid, title, skip: 'refused: too long for the board' }
   return { rid, title, from, board: repo, fields }
 }
 
@@ -2331,13 +2602,13 @@ const admin = ({ args: [subcommand, ...args], ...context }) => {
   return adminCommands[subcommand]({ args, ...context })
 }
 
-const commands = { work, todo, guard, doctor, sync, setup, admin }
+const commands = { work, todo, msg, guard, doctor, sync, setup, admin }
 
 /** Runs one CLI invocation and returns its exit code. */
 const main = async ({ argv, env = process.env, cwd = process.cwd(), out = (line) => process.stdout.write(`${line}\n`), stdin = () => readFileSync(0, 'utf8'), ask = readLine }) => {
   const [command, ...args] = argv
   try {
-    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|sync|doctor|setup|guard|admin> ...')
+    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|msg|sync|doctor|setup|guard|admin> ...')
     return (await commands[command]({ args, env, cwd, out, stdin, ask })) ?? 0
   } catch (error) {
     if (!(error instanceof UsageError)) throw error

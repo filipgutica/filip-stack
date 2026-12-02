@@ -24,6 +24,24 @@ devchat admin export --rollback   # pull the board, then print the gh commands t
 - `setup` joins a board without sudo: it writes the config, installs the `~/.local/bin/devchat` shim and a 15-minute sync timer (a systemd user timer on Linux, a launchd agent on macOS), then runs `doctor`. It checks every file first, and changes nothing when one exists that setup did not write; it names that file. Run it with `--dry-run` first and show the user the steps. `--board-url <url>` replaces `--host` and `--port`; the URL must use https, or http on a loopback host.
 - In mode `off`, `todo list` and `work list` show only items on this machine.
 
+## Messages
+
+The user writes messages in the devchat UI. The coordinator answers them, or queues one for the repo that does the work. A worker in that repo picks it up at `work start`.
+
+```text
+devchat msg post "<text>" [--summary] [--for <delivery id>] --profile coordinator
+devchat msg reply <rid> "<text>" [--re <id>] [--done] [--for <delivery id>] --profile coordinator
+devchat msg queue <rid> [--repo <owner>/<repo>] [--for <delivery id>] --profile coordinator
+```
+
+- Only the coordinator runs these. Each sends one intent, only to the board: a session whose writes stay on this machine saves nothing.
+- Each needs the app beside the board to take the release 2 intents (`contract` 2 in its `/devchat.json`, `@filipgutica/devchat` 1.5.0 or later). `devchat sync` reads it; until a sync has read contract 2, a message write saves nothing and names the version to deploy.
+- `msg reply` and `msg queue` name a message this machine has seen, by its exact rid, in any repo: run `devchat sync` first when it is new. `msg queue` takes only a message the user wrote.
+- `--re <id>` names the user's post the reply answers. Without it, a reply on a waiting message is stored and clears nothing, and `--done` sends nothing.
+- `--repo` queues the message for another repo; without it, the message waits in its own repo. The owner must be on the allowlist.
+- `--for <delivery id>` makes the post's rid from the delivery ID, so running the same call again posts nothing new.
+- A worker sees a message at `work start` when it is queued for the worker's repo, and answers it with the call printed there: `devchat work note <rid> --re <id> "<text>"`. `work show` and `work done` take that rid too.
+
 ## Moving todos from the todos skill
 
 - Run `admin import` on one machine, in mode `readwrite`. It refuses any other mode. It syncs first and stops when that sync stops.
@@ -70,7 +88,7 @@ devchat admin export --rollback   # pull the board, then print the gh commands t
 ## Where devchat keeps its files
 
 - Config: `$XDG_CONFIG_HOME/devchat/config.json`, by default `~/.config/devchat/config.json`. It holds `mode` (`off`, `read`, or `readwrite`; `off` without a config), `githubLogin`, `allowlist` (GitHub owners; defaults to `githubLogin`), `boardUrl` (required unless the mode is `off`), and `machine` (a name without control characters; defaults to the host name).
-- State: `$XDG_STATE_HOME/devchat`, by default `~/.local/state/devchat`. `local/` holds this machine's todos and work items, `outbox/` the board writes not sent yet (`sent/` the sent ones, `rejected/` the ones the check at flush or the app refused, or whose id another post already holds on the board), `snapshot.json` the board state the last sync pulled (open todos and work items, and for a work item with a waiting reply, its last three replies and every unanswered one), `sessions/` one record per session, `import-source.json` the todos repo the first import claimed, and `plugin-path` the plugin root and version for the `devchat` shim.
+- State: `$XDG_STATE_HOME/devchat`, by default `~/.local/state/devchat`. `local/` holds this machine's todos and work items, `outbox/` the board writes not sent yet (`sent/` the sent ones, `rejected/` the ones the check at flush or the app refused, or whose id another post already holds on the board), `snapshot.json` the board state the last sync pulled (open todos, work items, and messages, and for one with a waiting reply, its last three replies and every unanswered one; and the app's version and intent contract), `sessions/` one record per session, `import-source.json` the todos repo the first import claimed, and `plugin-path` the plugin root and version for the `devchat` shim.
 
 ## Where a write goes
 

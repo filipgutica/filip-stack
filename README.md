@@ -224,6 +224,10 @@ codex plugin add devchat@filip-stack        # Codex, then restart Codex
   for an agent, with the one call that answers it. While a reply waits, a
   note that does not answer it changes nothing, and `work done` sends
   nothing.
+- **Messages:** The coordinator answers the messages you write in the devchat
+  UI with `devchat msg post`, `msg reply`, and `msg queue`. A queued message
+  waits for the repo that does the work, and `work start` there prints it with
+  the call that answers it. Messages need devchat 1.5.0 or later on the host.
 - **Moving from the todos skill:** `devchat admin import` previews the open
   issues of your private todos repo and, once you approve, imports each as a
   todo: to the board when its `From:` repo is on your allowlist, otherwise on
