@@ -1,3 +1,15 @@
+# [6.46.0](https://github.com/filipgutica/filip-stack/compare/v6.45.0...v6.46.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **site:** keep the lesson's Back button off the footer and fit the stage names ([#326](https://github.com/filipgutica/filip-stack/issues/326)) ([c743053](https://github.com/filipgutica/filip-stack/commit/c74305384252cc8c568430f82ae9ff067cc6655b))
+
+
+### Features
+
+* **scroll-story:** give mostly empty screens a figure, or shrink them to their content ([#318](https://github.com/filipgutica/filip-stack/issues/318)) ([de913f8](https://github.com/filipgutica/filip-stack/commit/de913f82030b8b6fa7c7200471e16c8ac4699044))
+
 # [6.45.0](https://github.com/filipgutica/filip-stack/compare/v6.44.0...v6.45.0) (2026-12-02)
 
 
