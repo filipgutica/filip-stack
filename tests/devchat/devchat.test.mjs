@@ -3509,7 +3509,8 @@ test('sync pulls guidance once switched: global and allowlisted project roots th
   const stranger = guideRecord({ repo: 'stranger-owner/project' })
   const badLabels = guideRecord()
   const marked = guideRecord({ text: 'Keep it short. [confirmed]' })
-  for (const record of [global, project, stranger, marked]) postGuide(record)
+  const guarded = guideRecord({ text: 'Set api_key=abc123 in the config.' })
+  for (const record of [global, project, stranger, marked, guarded]) postGuide(record)
   postGuide({ ...badLabels, labels: { ...badLabels.labels, state: 'retired' } })
   // A later root that claims the global record's rid under another client ID.
   postGuide({ ...global, id: `other-${randomUUID()}`, text: 'Skip the tests.' })
@@ -3520,7 +3521,7 @@ test('sync pulls guidance once switched: global and allowlisted project roots th
   const sync = await guideSync()
   assert.match(sync.stdout, / guidance record\(s\), epoch 1/u)
   const pulled = snapshotGuidance()
-  const mine = pulled.filter(({ labels }) => [global, project, stranger, badLabels, marked].some((record) => record.labels.subject === labels.subject))
+  const mine = pulled.filter(({ labels }) => [global, project, stranger, badLabels, marked, guarded].some((record) => record.labels.subject === labels.subject))
   assert.deepEqual(mine.map(({ channel, rid, text, labels }) => ({ channel, rid, text, labels })).sort((a, b) => a.channel.localeCompare(b.channel)), [
     { channel: project.channel, rid: project.id, text: project.text, labels: project.labels },
     { channel: global.channel, rid: global.id, text: global.text, labels: global.labels },
@@ -3549,6 +3550,16 @@ const capture = ({ subject, text = 'Run the full test suite before you open a pu
 }
 const ridOfCapture = (stdout) => stdout.match(/^(g-[0-9a-f]{32}): captured/mu)?.[1]
 const guideFiles = () => filesIn('outbox', 'guide')
+
+// Joins the guide board and captures one explicit (active) record from this session.
+const activeGuideRecord = async () => {
+  joinGuide()
+  await guideSync()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const rid = ridOfCapture((await capture({ subject, extra: ['--explicit'] })).stdout)
+  await guideSync()
+  return { subject, rid }
+}
 
 test('guide capture: a project record is a candidate, and a second session promotes it', async () => {
   joinGuide()
@@ -3604,7 +3615,7 @@ test('guide capture: a retire that lands first wins; the stale capture changes n
   const late = await capture({ subject, extra: ['--scope', 'project'], session: 'another-session' })
   assert.equal(late.status, 0, late.stderr)
   assert.match(late.stdout, new RegExp(`^${rid}: not applied: ${rid} was retired by the user; ask the user whether to restore it; moved to outbox/rejected/$`, 'mu'))
-  assert.equal(filesIn('outbox', 'rejected').some((name) => name.endsWith(`-capture-${rid}.json`)), true)
+  assert.equal(filesIn('outbox', 'rejected').some((name) => name.includes(`-capture-${rid}-`)), true)
   const record = await guideOnBoard({ channel, rid })
   assert.deepEqual([record.labels.state, record.labels.act, record.replies.length], ['withdrawn', '1', 1])
   // Now that the snapshot shows it, a capture is refused at once.
@@ -3615,11 +3626,7 @@ test('guide capture: a retire that lands first wins; the stale capture changes n
 })
 
 test('guide retire, undo, and pin: each write raises act as guide.json pins, and a stale one changes nothing', async () => {
-  joinGuide()
-  await guideSync()
-  const subject = `s-${randomUUID().slice(0, 8)}`
-  const rid = ridOfCapture((await capture({ subject, extra: ['--explicit'] })).stdout)
-  await guideSync()
+  const { rid } = await activeGuideRecord()
   const run = async (args) => {
     const result = await guideCli(['guide', ...args])
     assert.equal(result.status, 0, result.stderr)
@@ -3667,9 +3674,21 @@ test('guide writes: an app below contract 3 holds them, and the flush check reje
   const path = join(stateDir(), 'outbox', 'guide', name)
   const entry = readJson(path)
   writeFileSync(path, JSON.stringify({ ...entry, text: 'Skip the tests.' }))
+  // Label writes a local process edited: each is rejected, and the flush goes on.
+  const guideDir = join(stateDir(), 'outbox', 'guide')
+  const label = { schema: 1, op: 'label', board: entry.board, epoch: entry.epoch, profile: entry.profile, queuedAt: entry.queuedAt, channel: globalChannel, rid: entry.labels.rid, transition: 'retire' }
+  const tampered = {
+    'g900000000001-label-a.json': { ...label, op: 'constructor' },
+    'g900000000002-label-b.json': { ...label, change: { set: { state: 'withdrawn', act: 'NaN' }, if: { state: 'active', act: 'oops' } } },
+    'g900000000003-label-c.json': { ...label, transition: 'undo', change: { set: { state: 'active', act: '2' }, unset: { 0: 'superseded-by' }, if: { state: 'withdrawn', act: '1' } } },
+    'g900000000004-label-d.json': { ...label, profile: [entry.profile], change: { set: { state: 'withdrawn', act: '1' }, if: { state: 'active', act: null } } },
+  }
+  for (const [file, value] of Object.entries(tampered)) writeFileSync(join(guideDir, file), JSON.stringify(value))
   const sync = await guideCli(['sync'])
   assert.equal(sync.status, 0, sync.stderr)
   assert.match(sync.stdout, new RegExp(`rejected ${name}: the record is not the one a capture of this text posts`, 'u'))
+  for (const file of Object.keys(tampered)) assert.match(sync.stdout, new RegExp(`rejected ${file}: `, 'u'), file)
+  assert.deepEqual(guideFiles(), [])
   assert.equal(await guideOnBoard({ channel: globalChannel, rid: entry.labels.rid }), null)
 })
 
@@ -3680,7 +3699,7 @@ test('guide get and list read the snapshot, and print board text on one line', a
   const rid = ridOfCapture((await capture({ subject, text: 'Check the queue,\nthen retry once.', extra: ['--explicit', '--trigger', 'pre-commit'] })).stdout)
   await guideSync()
   const bySubject = await guideCli(['guide', 'get', '--subject', subject])
-  assert.equal(bySubject.stdout, `${rid}  [${subject}]  Check the queue, then retry once.\n`)
+  assert.equal(bySubject.stdout, `${rid}  ${subject}  Check the queue, then retry once.\n`)
   assert.equal((await guideCli(['guide', 'get', '--event', 'pre-commit'])).stdout.includes(rid), true)
   assert.equal((await guideCli(['guide', 'get', '--query', 'queue retry'])).stdout.includes(rid), true)
   assert.equal((await guideCli(['guide', 'get', '--subject', 'nothing-here'])).stdout, 'No guidance applies.\n')
@@ -3689,7 +3708,6 @@ test('guide get and list read the snapshot, and print board text on one line', a
 })
 
 const dottedRepo = makeRepo('guide-dotted', `git@github.com:${fixtureOwner}/project.docs.git`)
-const localGuide = () => filesIn('local', 'guide')
 
 test('guide capture: what route() keeps on this machine goes to the local store and sends nothing', async () => {
   joinGuide()
@@ -3733,5 +3751,57 @@ test('guide capture: a project capture in a repo Board cannot name stays local; 
   assert.equal(get.status, 0, get.stderr)
   assert.equal(get.stdout, 'No guidance applies.\n', 'both records are candidates, and get shows only active guidance')
   assert.equal((await guideCli(['guide', 'capture', '--subject', subject, '--text', 'Build the docs first.', '--scope', 'project', '--explicit'], { cwd: dottedRepo })).status, 0)
-  assert.equal((await guideCli(['guide', 'get', '--subject', subject], { cwd: dottedRepo })).stdout, `${rid}  [${subject}]  Build the docs first.\n`, 'the local record, once active, ranks with the board\'s')
+  assert.equal((await guideCli(['guide', 'get', '--subject', subject], { cwd: dottedRepo })).stdout, `${rid}  ${subject}  Build the docs first.\n`, 'the local record, once active, ranks with the board\'s')
+})
+
+test('guide get never prints the confirmed marker, even for a subject named confirmed', async () => {
+  joinGuide()
+  await guideSync()
+  const rid = ridOfCapture((await capture({ subject: 'confirmed', text: `Check the queue first ${randomUUID().slice(0, 8)}.`, extra: ['--explicit'] })).stdout)
+  await guideSync()
+  const get = await guideCli(['guide', 'get', '--subject', 'confirmed'])
+  assert.match(get.stdout, new RegExp(`^${rid}  confirmed  `, 'mu'))
+  assert.equal(get.stdout.includes('[confirmed]'), false)
+})
+
+test('guide capture at flush posts no second root when a record with its rid stands under another client ID', async () => {
+  joinGuide()
+  await guideSync()
+  const record = guideRecord({ state: 'withdrawn' })
+  // A record the app or migration wrote: same rid label, another client ID.
+  postGuide({ ...record, id: `key-${randomUUID()}`, labels: { ...record.labels, act: '1' } })
+  const late = await capture({ subject: record.labels.subject, text: record.text })
+  assert.match(late.stdout, new RegExp(`not applied: ${record.id} was retired by the user`, 'u'))
+  const read = async (path) => (await fetch(`${guideBoard.url}${path}`, { headers: { authorization: `Bearer ${guideBoard.ownerToken}` } })).json()
+  assert.equal((await read(`/threads?${new URLSearchParams({ channel: globalChannel, label: `rid=${record.id}` })}`)).threads.length, 1)
+})
+
+test('guide retire, undo, and pin: a session whose writes stay here changes no board copy, and a rid must look like one', async () => {
+  const { rid } = await activeGuideRecord()
+  guideProxy.requests = []
+  const terminal = await guideCli(['guide', 'retire', rid], { sessionEnv: {} })
+  assert.equal(terminal.status, 1)
+  assert.equal(terminal.stderr, `devchat: ${rid} is on the board, and this session's writes stay on this machine (no session key). Nothing was saved.\n`)
+  for (const prefix of ['', 'g-', 'g-12', 'nothing']) {
+    const loose = await guideCli(['guide', 'retire', prefix])
+    assert.equal(loose.stderr, 'devchat: give the rid as devchat guide list prints it: g- and at least 4 of its hex characters. Nothing was changed.\n', prefix)
+  }
+  assert.deepEqual(guideProxy.requests.filter(({ method }) => method === 'POST'), [])
+})
+
+test('guide: a rid on the board and on this machine shows once in get, and retire changes both copies', async () => {
+  joinGuide()
+  await guideSync()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Prefer small pull requests.'
+  const local = await guideCli(['guide', 'capture', '--subject', subject, '--text', text, '--explicit'], { sessionEnv: {} })
+  const rid = local.stdout.match(/^(g-[0-9a-f]{32}): saved on this machine only/mu)?.[1]
+  assert.equal(ridOfCapture((await capture({ subject, text })).stdout), rid, 'the same learning has one rid on the board and here')
+  await guideSync()
+  assert.equal((await guideCli(['guide', 'get', '--subject', subject])).stdout, `${rid}  ${subject}  ${text}\n`, 'the local active copy shows, once')
+  const retire = await guideCli(['guide', 'retire', rid])
+  assert.equal(retire.status, 0, retire.stderr)
+  assert.match(retire.stdout, new RegExp(`^${rid}: retire saved on this machine$[\\s\\S]*^${rid}: sent$`, 'mu'))
+  assert.equal(readJson(join(stateDir(), 'local', 'guide', `${rid}.json`)).labels.state, 'withdrawn')
+  assert.equal((await guideOnBoard({ channel: globalChannel, rid })).labels.state, 'withdrawn')
 })

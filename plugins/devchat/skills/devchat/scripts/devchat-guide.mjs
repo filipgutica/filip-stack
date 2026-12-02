@@ -80,7 +80,10 @@ const scopeString = (repo) => (repo === null ? 'shared' : `project:remote:github
 const recordRepo = (record) => (record.repo !== undefined ? record.repo : projectRepoOf(record.channel))
 
 /** Field Guide's fingerprint, in hex: the SHA-256 of `[1, scope, subject, normalized learning]` as JSON. */
-export const fingerprintOf = ({ channel, subject, text }) => sha256([1, scopeString(channel === globalChannel ? null : projectRepoOf(channel)), subject, normalizeLearning(text)])
+export const fingerprintOf = ({ channel, subject, text }) => {
+  if (!isGuideChannel(channel)) throw new Error(`not a guidance channel: ${channel}`)
+  return sha256([1, scopeString(channel === globalChannel ? null : projectRepoOf(channel)), subject, normalizeLearning(text)])
+}
 
 /** A record's `rid` and client ID: `g-` and the first 32 hex characters of its fingerprint. */
 export const ridOf = (record) => `g-${fingerprintOf(record).slice(0, 32)}`
@@ -273,7 +276,7 @@ export const isGuideRecordLabels = (labels) => typeof labels === 'object' && lab
 /** Whether `labels` are an observation's: `signal`, `src`, `ctx` (`work` or a lowercase repo), and `counts`, and no others. */
 export const isObservationLabels = (labels) => typeof labels === 'object' && labels !== null && !Array.isArray(labels)
   && Object.keys(labels).length === 4
-  && ['support', 'miss'].includes(labels.signal) && /^[0-9a-f]{32}$/u.test(labels.src ?? '')
+  && ['support', 'miss'].includes(labels.signal) && typeof labels.src === 'string' && /^[0-9a-f]{32}$/u.test(labels.src)
   && (labels.ctx === 'work' || (isGithubRepo(labels.ctx) && labels.ctx === labels.ctx.toLowerCase()))
   && ['0', '1'].includes(labels.counts)
 

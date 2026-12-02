@@ -91,9 +91,9 @@ const devchatRun = (steps) => {
   return steps.map(({ repo = 'one', learning, source, manual = false, explicit = false, generic, relationship, scope }) => {
     const channel = channelOf({ scope, repo })
     const fingerprint = fingerprintOf({ channel, subject: 'testing', text: learning })
-    const entry = records.get(fingerprint) ?? { state: null, generic: false, observations: new Map() }
+    // The generic label is set when the root is posted, as captureRecord does, and never later.
+    const entry = records.get(fingerprint) ?? { state: null, generic: Boolean(generic), observations: new Map() }
     records.set(fingerprint, entry)
-    if (generic) entry.generic = true
     if (entry.observations.has(source)) return { fingerprint, state: entry.state }
     const labels = observationPost({ rid: 'g-0', signal: 'support', text: 'support', source: manual ? { kind: 'manual', label: source } : { kind: 'session', harness: 'codex', sessionId: source }, ctx: `example/${repo}` }).labels
     entry.observations.set(source, labels)

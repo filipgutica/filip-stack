@@ -512,9 +512,9 @@ const readSnapshot = (env) => {
   return snapshot
 }
 
-const requireText = (text, noun = 'todo', maxLength = maxTextLength) => {
+const requireText = (text, noun = 'todo') => {
   if (typeof text !== 'string' || text.trim().length === 0) throw new UsageError(`${noun} text is required`)
-  if (text.length > maxLength) throw new UsageError(`${noun} text exceeds ${maxLength} characters`)
+  if (text.length > maxTextLength) throw new UsageError(`${noun} text exceeds ${maxTextLength} characters`)
   const reason = guardReason(text)
   if (reason) throw new UsageError(`the guard refused the text: ${reason}. Rewrite it without that and try again.`)
   return text
@@ -1055,7 +1055,7 @@ const pullSnapshotItems = async (client) => {
 // and of two roots in one channel that carry one rid, the oldest stands.
 /** Whether a root in `channel` is a guidance record a client takes: labels and text within the contract. */
 const isGuideRoot = ({ message, channel }) => !message.deleted && message.channel === channel && message.re == null && isMessageId(message.id)
-  && isGuideRecordLabels(message.labels) && isString(message.text) && captureTextRefusal(message.text, () => null) === null
+  && isGuideRecordLabels(message.labels) && isString(message.text) && captureTextRefusal(message.text, guardReason) === null
 
 /** The guidance record `rid` in `channel` as the board holds it now: the oldest valid root that carries it, or null. */
 const readGuideRecord = async ({ client, channel, rid }) => (await pullChannel({ client, channel, label: `rid=${rid}` }))
@@ -1268,7 +1268,8 @@ const heldGuidanceBrief = 'a guidance write waits for a host that takes guidance
 // Guide names sort in queue order by their own sequence: `g` and 12 digits.
 const nextGuideOutboxName = ({ env, op, rid }) => {
   const used = [guideOutboxDir(env), rejectedDir(env)].flatMap(outboxNames).map((name) => /^g(\d{12})-/u.exec(name)?.[1]).filter(Boolean)
-  return `g${String(Math.max(0, ...used.map(Number)) + 1).padStart(12, '0')}-${op}-${rid}.json`
+  // A random tail keeps two sessions that queue the same write at once from sharing a name.
+  return `g${String(Math.max(0, ...used.map(Number)) + 1).padStart(12, '0')}-${op}-${rid}-${randomBytes(4).toString('hex')}.json`
 }
 
 // The fields of each guidance write. A capture carries the record a fresh capture posts and its
@@ -1298,13 +1299,18 @@ const labelsRead = ({ change, rid }) => ({
   ...(change.unset?.includes('superseded-by') ? { 'superseded-by': rid } : {}),
 })
 
+const isGuideRid = (value) => isString(value) && /^g-[0-9a-f]{32}$/u.test(value)
+
 const guideLabelProblem = ({ entry }) => {
   const { transition, change, rid } = entry
-  if (!/^g-[0-9a-f]{32}$/u.test(rid ?? '')) return 'the rid is not a guidance record rid'
+  if (!isGuideRid(rid)) return 'the rid is not a guidance record rid'
   if (transition === 'pin' || transition === 'unpin') return isDeepStrictEqual(change, pinChange(transition === 'pin')) ? null : 'the change is not a pin'
   if (transition !== 'retire' && transition !== 'undo') return 'the transition is not retire, undo, pin, or unpin'
-  if (!isRecord(change) || !hasExactly(change.if, ['state', 'act']) || !isString(change.if.state) || !(change.if.act === null || isString(change.if.act))) return 'the change holds on no state and act'
-  return isDeepStrictEqual(change, guideLifecycle[transition](labelsRead({ change, rid }))) ? null : `the change is not a ${transition}`
+  if (!isRecord(change) || !hasExactly(change.if, ['state', 'act']) || !(change.unset === undefined || (Array.isArray(change.unset) && change.unset.every(isString)))) return 'the change holds on no state and act'
+  // The labels it read must be a record's, so the change it builds from them is too.
+  const read = labelsRead({ change, rid })
+  if (!isGuideRecordLabels({ ...read, subject: 'x', origin: 'inferred', created: '2026-01-01', rid })) return 'the change holds on labels no record has'
+  return isDeepStrictEqual(change, guideLifecycle[transition](read)) ? null : `the change is not a ${transition}`
 }
 
 const guideCaptureProblem = ({ entry, config }) => {
@@ -1327,9 +1333,9 @@ const guideCaptureProblem = ({ entry, config }) => {
 
 /** Why a queued guidance write must not be sent, or null. */
 const guideEntryProblem = ({ entry, config }) => {
-  const fields = guideEntryFields[entry?.op]
+  const fields = isRecord(entry) && isString(entry.op) && Object.hasOwn(guideEntryFields, entry.op) ? guideEntryFields[entry.op] : null
   if (!fields || !hasExactly(entry, fields) || entry.schema !== 1) return 'not a devchat guidance write'
-  if (!isBoardUrl(entry.board) || !(entry.epoch === null || isString(entry.epoch)) || !isString(entry.queuedAt) || !profilePattern.test(entry.profile ?? '')) return 'not a devchat guidance write'
+  if (!isBoardUrl(entry.board) || !(entry.epoch === null || isString(entry.epoch)) || !isString(entry.queuedAt) || !isString(entry.profile) || !profilePattern.test(entry.profile)) return 'not a devchat guidance write'
   if (!isWritableGuideChannel({ channel: entry.channel, config })) return 'the channel is not a guidance channel of an allowlisted owner'
   return entry.op === 'capture' ? guideCaptureProblem({ entry, config }) : guideLabelProblem({ entry })
 }
@@ -1339,6 +1345,7 @@ const guideEntryProblem = ({ entry, config }) => {
  * earlier run landed it; any other 409 means the record moved since it was read, and nothing changed.
  */
 const writeGuideLabels = async ({ client, channel, record, change, profile }) => {
+  if (!isGuideRecordLabels(applyChange(record.labels, change))) return { refused: `${record.labels.rid} would hold labels no guidance record takes after this write, so nothing changed` }
   const answer = await client.label({ id: record.id, change, profile })
   if (!answer?.labelConflict) return {}
   const now = await readGuideRecord({ client, channel, rid: record.labels.rid })
@@ -1355,9 +1362,14 @@ const writeGuideLabels = async ({ client, channel, record, change, profile }) =>
  */
 const flushCapture = async ({ client, entry }) => {
   const { channel, text, labels, observation, explicit, profile } = entry
-  const posted = await client.post({ body: JSON.stringify({ channel, id: labels.rid, text, labels }), profile })
-  if (!posted?.duplicateId && !isMessageId(posted?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
-  const record = await readGuideRecord({ client, channel, rid: labels.rid })
+  // A record with this rid may already stand under another client ID (one the app or migration
+  // wrote), so the root is posted only when none does.
+  let record = await readGuideRecord({ client, channel, rid: labels.rid })
+  if (!record) {
+    const posted = await client.post({ body: JSON.stringify({ channel, id: labels.rid, text, labels }), profile })
+    if (!posted?.duplicateId && !isMessageId(posted?.message?.id)) throw new SyncStop('POST /messages sent no message ID')
+    record = await readGuideRecord({ client, channel, rid: labels.rid })
+  }
   if (!record) return { refused: `${labels.rid} is held on the board by a post that is not a guidance record` }
   const decision = recapture({ labels: record.labels, explicit })
   if (decision.outcome === 'refused') return { refused: decision.message }
@@ -1529,7 +1541,10 @@ const runSync = async ({ config, env, out = () => {}, signal, outcomes = new Map
 // already succeeded, so no outcome here fails the command.
 const postWriteSyncMs = 3000
 
-const syncAfterWrite = async ({ config, env, name, repo, out }) => {
+const syncAfterWrite = async ({ config, env, name, repo, out }) => (await syncAfterWrites({ config, env, names: [name], repo, out }))[0]
+
+/** One post-write sync for several queued files; returns what it did with each, in order. */
+const syncAfterWrites = async ({ config, env, names, repo, out }) => {
   // What this sync's flush did with each file, by name.
   const outcomes = new Map()
   let reason
@@ -1542,7 +1557,7 @@ const syncAfterWrite = async ({ config, env, name, repo, out }) => {
   } catch (error) {
     reason = error.message
   }
-  return outcomeText({ outcome: outcomes.get(name), reason })
+  return names.map((name) => outcomeText({ outcome: outcomes.get(name), reason }))
 }
 
 // What a sync's flush did with one outbox file, as a write reports it.
@@ -3065,12 +3080,6 @@ const requireSubjects = ({ values, name, max, maxLength = 128 }) => {
   return values
 }
 
-/** A guidance write needs mode readwrite and an app at contract 3 at the last sync. */
-const requireGuideWrites = ({ config, env }) => {
-  if (config.mode !== 'readwrite') throw new UsageError(`mode ${config.mode}: guidance writes need mode readwrite. Nothing was saved.`)
-  requireContract({ config, env, need: guidanceWrites })
-}
-
 // The source an observation hashes: this harness session, or, with no session key, a manual
 // source that never counts toward promotion. Only route() decides whether it leaves this machine.
 const captureSource = (env) => {
@@ -3083,6 +3092,9 @@ const captureSource = (env) => {
 // decide what may. A record keeps the board's shape: its labels, and its observations' labels.
 const localGuideDir = (env) => join(localDir(env), 'guide')
 
+// A local observation's labels: a board observation's, or one with `ctx=local`, from outside any github.com checkout.
+const isLocalObservation = (labels) => isObservationLabels(labels) || (labels?.ctx === 'local' && isObservationLabels({ ...labels, ctx: 'work' }))
+
 const readLocalGuidance = (env) => {
   const dir = localGuideDir(env)
   return outboxNames(dir).map((name) => {
@@ -3093,7 +3105,9 @@ const readLocalGuidance = (env) => {
     } catch (error) {
       throw new UsageError(`${path} is not a readable devchat guidance record: ${error.message}`)
     }
-    if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !isString(record.text)) {
+    const repoOk = record?.repo === null || (isGithubRepoName(record?.repo) && record.repo === record.repo.toLowerCase())
+    if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !repoOk
+      || !isString(record.text) || captureTextRefusal(record.text, guardReason) !== null || !Array.isArray(record.observations) || !record.observations.every(isLocalObservation)) {
       throw new UsageError(`${path} is not a devchat guidance record`)
     }
     return record
@@ -3196,12 +3210,12 @@ const guidanceRecords = ({ config, env }) => {
 
 /**
  * The guidance `get`, `list`, and the lifecycle commands see: the snapshot's board records, then
- * this machine's local ones (`local: true`) that the board does not hold. Null when there is neither.
+ * every local one (`local: true`). A local record may share its rid with a board one: both stay
+ * visible, and `get` shows one of them. Null when there is neither.
  */
 const visibleGuidance = ({ config, env }) => {
   const board = config.mode === 'off' ? null : guidanceRecords({ config, env })
-  const onBoard = new Set((board ?? []).map(({ rid }) => rid))
-  const local = readLocalGuidance(env).filter(({ rid }) => !onBoard.has(rid)).map((record) => ({ ...record, local: true }))
+  const local = readLocalGuidance(env).map((record) => ({ ...record, local: true }))
   return board === null && local.length === 0 ? null : [...(board ?? []), ...local]
 }
 
@@ -3212,37 +3226,50 @@ const guidanceHere = ({ env, cwd }) => {
   return { records, repo: githubRepoHere({ env, cwd }) }
 }
 
-/** The one visible record whose rid starts with `prefix`. */
+/**
+ * Every visible copy of the one rid that starts with `prefix` (`g-` and at least 4 hex
+ * characters): the board's, in each channel that holds it, and this machine's.
+ */
 const findGuidance = ({ prefix, config, env }) => {
+  if (!/^g-[0-9a-f]{4,32}$/u.test(prefix)) throw new UsageError('give the rid as devchat guide list prints it: g- and at least 4 of its hex characters. Nothing was changed.')
   const records = visibleGuidance({ config, env })
   if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again. Nothing was changed.')
   const found = records.filter(({ rid }) => rid.startsWith(prefix))
-  if (found.length === 0) throw new UsageError(`no guidance record has a rid that starts with ${prefix}: find it with devchat guide list. Nothing was changed.`)
-  if (found.length > 1) throw new UsageError(`${found.length} guidance records have a rid that starts with ${prefix}: give more of it. Nothing was changed.`)
-  return found[0]
+  const rids = new Set(found.map(({ rid }) => rid))
+  if (rids.size === 0) throw new UsageError(`no guidance record has a rid that starts with ${prefix}: find it with devchat guide list. Nothing was changed.`)
+  if (rids.size > 1) throw new UsageError(`${rids.size} guidance records have a rid that starts with ${prefix}: give more of it. Nothing was changed.`)
+  return found
 }
 
-// A lifecycle step or a pin on one record, as the user asks for it. The change holds on the
-// labels the last sync read; a record that moved since answers 409 at flush and changes nothing.
-const guideLabelCommand = (transition) => async ({ args, env, out }) => {
+const stepChange = ({ step, labels }) => (step === 'pin' || step === 'unpin' ? pinChange(step === 'pin') : guideLifecycle[step](labels))
+
+// A lifecycle step or a pin, as the user asks for it, on every copy of the record that allows it:
+// a local copy changes at once, and a board copy needs a session whose writes reach the board,
+// as a todo resolve does. Its change holds on the labels the last sync read; a record that moved
+// since answers 409 at flush and changes nothing.
+const guideLabelCommand = (transition) => async ({ args, env, cwd, out }) => {
   const usage = transition === 'pin' ? 'usage: devchat guide pin <rid> [--off]' : `usage: devchat guide ${transition} <rid>`
   const { values, positionals } = parseCommand({ args, options: transition === 'pin' ? { off: { type: 'boolean' } } : {}, usage })
   if (positionals.length !== 1) throw new UsageError(usage)
   const config = readConfig(env)
-  const record = findGuidance({ prefix: positionals[0], config, env })
   const step = transition === 'pin' && values.off ? 'unpin' : transition
-  const change = step === 'pin' || step === 'unpin' ? pinChange(step === 'pin') : guideLifecycle[step](record.labels)
-  if (!change) throw new UsageError(`${record.rid} is ${record.labels.state}, and ${step} takes ${step === 'undo' ? 'a withdrawn, superseded, or archived' : 'an active or candidate'} record. Nothing was changed.`)
-  if (record.local) {
-    const { local, ...held } = record
-    writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, change) } })
-    out(`${record.rid}: ${step} saved on this machine`)
-    return
+  const found = findGuidance({ prefix: positionals[0], config, env })
+  const [{ rid, labels }] = found
+  const copies = found.map((record) => ({ record, change: stepChange({ step, labels: record.labels }) })).filter(({ change }) => change)
+  if (copies.length === 0) throw new UsageError(`${rid} is ${labels.state}, and ${step} takes ${step === 'undo' ? 'a withdrawn, superseded, or archived' : 'an active or candidate'} record. Nothing was changed.`)
+  const onBoard = copies.filter(({ record }) => !record.local)
+  if (onBoard.length > 0) {
+    boardWriteTo({ target: { rid }, config, env, cwd })
+    requireContract({ config, env, need: guidanceWrites })
   }
-  requireGuideWrites({ config, env })
-  const queued = queueGuideWrite({ config, env, write: { op: 'label', channel: record.channel, rid: record.rid, transition: step, change } })
-  out(`${queued.rid}: ${step} queued through the outbox`)
-  out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo: null, out })}`)
+  for (const { record: { local, ...held }, change } of copies.filter(({ record }) => record.local)) {
+    writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, change) } })
+    out(`${rid}: ${step} saved on this machine`)
+  }
+  if (onBoard.length === 0) return
+  const names = onBoard.map(({ record, change }) => queueGuideWrite({ config, env, write: { op: 'label', channel: record.channel, rid, transition: step, change } }).name)
+  out(`${rid}: ${step} queued through the outbox`)
+  for (const outcome of await syncAfterWrites({ config, env, names, repo: null, out })) out(`${rid}: ${outcome}`)
 }
 
 // Board text prints on one line: whitespace collapsed, and every control or line-breaking
@@ -3261,7 +3288,7 @@ const guideList = ({ args, env, cwd, out }) => {
   const groups = [
     ...(values.scope === 'project' ? [] : [[globalChannel, (record) => !record.local && record.channel === globalChannel]]),
     ...(values.scope === 'global' || !project ? [] : [[project, (record) => !record.local && record.channel === project]]),
-    ['this machine only', (record) => record.local && (values.scope === 'global' ? record.repo === null : values.scope === 'project' ? record.repo === repo : record.repo === null || record.repo === repo)],
+    ['this machine only', (record) => record.local && (values.scope === 'global' ? record.repo === null : values.scope === 'project' ? repo !== null && record.repo === repo : record.repo === null || record.repo === repo)],
   ]
   for (const [title, matches] of groups) {
     const here = records.filter(matches).sort(bySubject)
@@ -3275,7 +3302,11 @@ const guideGet = ({ args, env, cwd, out }) => {
   const { values, positionals } = parseCommand({ args, options: { subject: { type: 'string' }, query: { type: 'string' }, event: { type: 'string' } }, usage })
   const given = ['subject', 'query', 'event'].filter((key) => values[key] !== undefined)
   if (positionals.length > 0 || given.length !== 1) throw new UsageError(usage)
-  const { records, repo } = guidanceHere({ env, cwd })
+  const { records: all, repo } = guidanceHere({ env, cwd })
+  // A rid on the board and on this machine shows once: an active copy, else the board's.
+  const byRid = new Map()
+  for (const record of all) if (!byRid.has(record.rid) || (byRid.get(record.rid).labels.state !== 'active' && record.labels.state === 'active')) byRid.set(record.rid, record)
+  const records = [...byRid.values()]
   const ranked = values.event === undefined
     ? rankGuidance({ records, repo, subject: values.subject, query: values.query })
     : rankGuidance({ records, repo, subject: undefined, query: undefined, event: values.event })
@@ -3284,7 +3315,7 @@ const guideGet = ({ args, env, cwd, out }) => {
     out('No guidance applies.')
     return
   }
-  for (const { rid, subject, text } of fitted) out(`${rid}  [${subject}]  ${printable(text, 400)}`)
+  for (const { rid, subject, text } of fitted) out(`${rid}  ${subject}  ${printable(text, 400)}`)
   if (omittedCount > 0) out(`${omittedCount} more record(s) did not fit; narrow the query.`)
 }
 
