@@ -44,10 +44,22 @@ It prints one line per failure and exits 1 when any check fails.
 
 ## Read the screenshots
 
-Open the screenshots for the cover, each figure, and the pinned section at
-both widths. Check that:
+Open every slide's screenshot at laptop width, and the screenshots for the
+cover, each figure, and the pinned section at phone width. Check that:
 
 - each figure shows its final state and its labels do not overlap;
+- at laptop width, no body section is mostly empty. Judge the height
+  between each body section's top and bottom padding, with or without a
+  figure: not the padding itself, and not the blank screen around a short
+  section that takes its content's height. A screenshot crops a section
+  taller than the screen, so check that section's full height in the
+  browser. For the pinned section, scroll it in the browser from its start
+  to its end, counting the pinned figure wherever it stays visible, and look
+  for empty stretches. A
+  body section whose text and figure fill less than about half of that
+  height is mostly empty: give it a figure that helps explain its idea, or
+  a larger one, or remove a figure that does not help and let the section
+  take its content's height. Then rerun these checks;
 - text stays readable on its background in both themes;
 - the phone layout stacks into one column with the figure above or inside the
   text, not beside it.

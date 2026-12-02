@@ -24,6 +24,36 @@ Each pillar has a reference file with its sources, what good looks like, the
 audit check, and anti-patterns; the pillar table links them. When a new model ships or a source changes, review
 this skill with [maintenance.md](references/maintenance.md).
 
+## Principles
+
+Six principles say what the pillars are for. They are a lens on the pillars,
+not extra pillars, and they add no score.
+
+| Principle | Meaning | Pillars that serve it |
+| --- | --- | --- |
+| Discoverability | Information and context are easy to find | 4, 1 |
+| Accessibility | Tools and capabilities are readily available to the agent | 6, 2 |
+| Verifiability | Correctness can be established quickly and reliably | 2, 3, 5, 6 |
+| Consistency | Predictable conventions and workflows | 1, 4 |
+| Continuous improvement | Friction feeds back into systemic improvements | 8, audit step 5, [maintenance](references/maintenance.md) |
+| Simplicity | Improvements do not introduce more complexity than they eliminate | 4, 5, 7 |
+
+- **Continuous improvement** is the loop the existing mechanics run: a
+  correction made twice becomes an instruction line (pillar 4), a repeated
+  review finding that verifies a gap becomes a lint rule, test, or documented
+  decision (audit step 5), and the decay test removes a line a newer model no longer needs.
+- **Simplicity** is a test for every fix you propose. A fix must not add more
+  to maintain than it removes: lines, hooks, rules, steps, or tools. Count the
+  manual work and repeated decisions a fix removes, such as a person rerunning
+  checks or reading every diff. When two fixes close the same gap, propose the
+  one with less to maintain. When no fix passes, report the gap with no fix and
+  say why. The test never drops a fix for an unenforced pillar 7 rule or for a
+  gap the Autonomy section reports; there it picks the fix with the least to
+  maintain.
+- **Verifiability** moves a person's review from the code to the proof. Agents
+  and tools check the code; a person checks the end result and key metrics
+  (pillar 5).
+
 ## Who builds it, and when it acts
 
 A person, or an agent at a person's request, builds the environment once and
@@ -36,8 +66,8 @@ pull request; each row says when it applies:
 | Every tool call | Sandbox, deny rules, and hooks allow or block | 7 |
 | While working | The agent runs the check command and tests, and observes the seeded app when the change needs runtime verification | 2, 3, 6 |
 | Before "done" | A configured `Stop` hook or the workflow runs the check command; a failure returns to the agent | 2, 3 |
-| Pull request | Required CI reruns the checks; a fresh-context reviewer checks the diff against the spec and runs the angles it triggers | 2, 3, 5 |
-| Merge, deploy, irreversible actions | A person signs off, per action or in advance with stated limits | 7 |
+| Pull request | Required CI reruns the checks; a fresh-context reviewer checks the diff against the spec and runs the angles it triggers; the pull request carries the proof: an end result, a reproducible run, and the key metrics the change can move | 2, 3, 5 |
+| Merge, deploy, irreversible actions | A person signs off on the proof, per action or in advance with stated limits | 5, 7 |
 | Guidance or model change | Evaluate the guidance against a no-guidance baseline | 8 |
 
 Code shape (pillar 1) shapes every stage: it decides which example the agent copies.
@@ -200,6 +230,7 @@ for a decision only a person can make (see the stage table above).
 - How far an agent can carry a change in this repository without a person, by the stages above, and the first stage where it stops.
 - For each stop, whether it is a verified gap or a sign-off the owner chose (merge, deploy, irreversible actions). A gap is anything that makes a person step in where a gate could, for example a check the agent cannot run (an app that does not start in its sandbox), an agreed rule with no enforcement (a protected path with no deny rule), or a missing decision (an unattended run with no named sign-off). A missing decision has a `Person` owner. Keep chosen sign-offs as policy. Authorizing them in advance is an option for the owner under pillar 7, not a fix.
 - For a verified gap, the fix that unlocks the next stage, and its owner. When the first stop is a chosen sign-off, report that policy as the stopping point, with no fix.
+- A chosen sign-off checks proof, not code. When pull requests carry no proof (an end result, a reproducible run, and the key metrics the change can move), report a verified gap at the pull request stage with an `Agent` owner, whether or not the person who signs off reads the diff. The sign-off itself stays policy.
 
 Mark any stop you could not verify as unverified. The fix list keeps its blast-radius order.
 
@@ -214,7 +245,7 @@ The current model generation is the Claude 5.5 family (with Fable 5.1) and
 GPT-6.x (6.2 Sol, 6 Luna, 6.2 Astra). Vendor sources are primary unless marked
 otherwise. In the pillar references, the *Why* paragraphs cite sources.
 *Good looks like* and *Audit check* are practitioner synthesis unless a source
-key appears. The 0–3 rubric, the fix order, and the durability ranking are this skill's
+key appears. The principles, the 0–3 rubric, the fix order, and the durability ranking are this skill's
 synthesis, not vendor guidance. A source marked *predates the current model generation* only
 corroborates; a claim it alone supports needs a current source or the decay
 test in [maintenance.md](references/maintenance.md).

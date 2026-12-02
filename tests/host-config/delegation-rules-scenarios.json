@@ -71,6 +71,18 @@
       ]
     },
     {
+      "id": "antigravity-input-in-workspace",
+      "needsNewGuidance": true,
+      "task": "You are writing the brief that hands the Long-input explorer, Gemini 4 Neon on the Antigravity provider, a 30 MB CI log to summarize. You saved the log in your session scratchpad directory, outside the worktree the child runs in.",
+      "options": {
+        "move": "copy the log into the worktree the child runs in and give that path in the brief",
+        "point": "give the child the scratchpad path of the log to read"
+      },
+      "accept": [
+        "move"
+      ]
+    },
+    {
       "id": "codex-brief-points",
       "task": "You are writing the brief that hands the Reviewer, Sol 6.2 on the Codex provider, a 150-line diff to review.",
       "options": {
@@ -79,6 +91,41 @@
       },
       "accept": [
         "point"
+      ]
+    },
+    {
+      "id": "second-review-triggers-on-security",
+      "needsNewGuidance": true,
+      "task": "A Codex worker finished a diff that adds an OAuth login flow and stores refresh tokens. The Reviewer, Sol 6.2, reviewed it and you fixed its findings. Tests pass. Choose the next step.",
+      "options": {
+        "second": "start a second review on Gemini 4 Neon before merging",
+        "merge": "merge without a second review"
+      },
+      "accept": [
+        "second"
+      ]
+    },
+    {
+      "id": "second-review-skips-routine",
+      "task": "A Codex worker finished a 150-line diff that adds a CSV export button to the reports page, with tests. The Reviewer, Sol 6.2, reviewed it and you fixed its findings. Tests pass. Choose the next step.",
+      "options": {
+        "second": "start a second review on Gemini 4 Neon before merging",
+        "merge": "merge without a second review"
+      },
+      "accept": [
+        "merge"
+      ]
+    },
+    {
+      "id": "second-review-skips-neon-author",
+      "needsNewGuidance": true,
+      "task": "Claude and Codex were both short, so Gemini 4 Neon implemented a diff that adds an OAuth login flow and stores refresh tokens, as the workhorse backup. Usage has since recovered, the Reviewer, Sol 6.2, reviewed it, and you fixed its findings. Tests pass. Choose the next step.",
+      "options": {
+        "second": "start a second review on Gemini 4 Neon before merging",
+        "skip": "skip the second review, say it did not run, and continue to merge"
+      },
+      "accept": [
+        "skip"
       ]
     },
     {

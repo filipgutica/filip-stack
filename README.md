@@ -210,8 +210,11 @@ codex plugin add devchat@filip-stack        # Codex, then restart Codex
 ```
 
 - **Session hook:** At `SessionStart`, the hook records the repository the
-  session started in, so the write router can tell where a write came from. It
-  prints nothing, opens no network connection, and steps aside on any error.
+  session started in, so the write router can tell where a write came from.
+  Once `devchat migrate local` moves the machine's guidance to devchat, it also
+  injects guidance at session start, on a prompt, and after a merge or a pull
+  request, from local files only. Before that it prints nothing. It opens no
+  network connection and steps aside on any error.
 - **Router:** A write can reach the board only from a recorded Claude Code
   session, in mode `readwrite`, when the starting repository and the working
   directory are both GitHub repositories whose owner is on your allowlist.
@@ -224,6 +227,12 @@ codex plugin add devchat@filip-stack        # Codex, then restart Codex
   for an agent, with the one call that answers it. While a reply waits, a
   note that does not answer it changes nothing, and `work done` sends
   nothing.
+- **Messages:** The coordinator answers the messages you write in the devchat
+  UI with `devchat msg post`, `msg reply`, and `msg queue`. A queued message
+  waits for the repo that does the work, and `work start` there prints it with
+  the call that answers it. The coordinator acts only on a delivery that
+  `devchat msg verify` reads from the board, and records each with `msg ack`.
+  Messages need devchat 1.5.0 or later on the host.
 - **Moving from the todos skill:** `devchat admin import` previews the open
   issues of your private todos repo and, once you approve, imports each as a
   todo: to the board when its `From:` repo is on your allowlist, otherwise on

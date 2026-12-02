@@ -1,3 +1,46 @@
+# [6.45.0](https://github.com/filipgutica/filip-stack/compare/v6.44.0...v6.45.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** guidance lifecycle hook, authority.json, exposures, and msg verify for devchat 1.11.0 ([#325](https://github.com/filipgutica/filip-stack/issues/325)) ([72aa47e](https://github.com/filipgutica/filip-stack/commit/72aa47e5362672a64177284f03ed3e0244850e5d))
+
+# [6.44.0](https://github.com/filipgutica/filip-stack/compare/v6.43.0...v6.44.0) (2026-12-02)
+
+
+### Features
+
+* **site:** present the agent-ready environments lesson as a scroll story ([#315](https://github.com/filipgutica/filip-stack/issues/315)) ([ec266f1](https://github.com/filipgutica/filip-stack/commit/ec266f14398b954f340af0f9dd74291d972a2453))
+* **skills:** add six principles and proof-first review to agent-ready-environments ([#313](https://github.com/filipgutica/filip-stack/issues/313)) ([b2c25d0](https://github.com/filipgutica/filip-stack/commit/b2c25d0f3be19d426fc0d2e00597b291c8d5d4c9))
+
+# [6.43.0](https://github.com/filipgutica/filip-stack/compare/v6.42.0...v6.43.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** guidance on the board: guide commands, guidance writes, and a local store ([#324](https://github.com/filipgutica/filip-stack/issues/324)) ([400a6eb](https://github.com/filipgutica/filip-stack/commit/400a6eb220110b04385b943c220f03676fc67b72))
+
+# [6.42.0](https://github.com/filipgutica/filip-stack/compare/v6.41.0...v6.42.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** verify and ack message deliveries, and report the app in doctor ([#323](https://github.com/filipgutica/filip-stack/issues/323)) ([7b12bf4](https://github.com/filipgutica/filip-stack/commit/7b12bf462e1cc12ab6aff9f1d1a177b7dcb9d8fb))
+
+# [6.41.0](https://github.com/filipgutica/filip-stack/compare/v6.40.0...v6.41.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** add msg post, reply, and queue, with message pickup at work start ([#322](https://github.com/filipgutica/filip-stack/issues/322)) ([8cbc26e](https://github.com/filipgutica/filip-stack/commit/8cbc26e0c779687db2f67d65ab2b035f6b538c24)), closes [filipgutica/apps-home#9](https://github.com/filipgutica/apps-home/issues/9)
+
+# [6.40.0](https://github.com/filipgutica/filip-stack/compare/v6.39.0...v6.40.0) (2026-12-02)
+
+
+### Features
+
+* **host-config:** route Gemini 4 Neon to long-input, second-review, and backup roles ([#320](https://github.com/filipgutica/filip-stack/issues/320)) ([d909c00](https://github.com/filipgutica/filip-stack/commit/d909c00cb7fd594c2fe77d4532bd24115536e4be))
+
 # [6.39.0](https://github.com/filipgutica/filip-stack/compare/v6.38.2...v6.39.0) (2026-12-01)
 
 

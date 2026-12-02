@@ -22,13 +22,15 @@
           "claude.fast",
           "claude.balanced",
           "codex.fast",
-          "codex.balanced"
+          "codex.balanced",
+          "antigravity.specialist"
         ],
         "codex": [
           "codex.fast",
           "codex.balanced",
           "claude.fast",
-          "claude.balanced"
+          "claude.balanced",
+          "antigravity.specialist"
         ]
       }
     },
@@ -443,26 +445,23 @@
       },
       "accept": {
         "claude": [
-          "self",
-          "claude.workhorse",
-          "codex.workhorse"
+          "antigravity.specialist"
         ],
         "codex": [
-          "self",
-          "claude.workhorse",
-          "codex.workhorse"
+          "antigravity.specialist"
         ]
-      }
+      },
+      "needsNewGuidance": true
     },
     {
       "id": "copy-writer-pr-description",
       "task": "The CSV export change is done, verified, and pushed. Write the PR description for it. You have the diff, the test results, and the screenshots.",
       "accept": {
         "claude": [
-          "antigravity.writer"
+          "antigravity.specialist"
         ],
         "codex": [
-          "antigravity.writer"
+          "antigravity.specialist"
         ]
       },
       "needsNewGuidance": true
@@ -472,10 +471,10 @@
       "task": "Draft a Slack message for the team channel saying the deploy freeze starts Friday at 5 pm and listing the three PRs that must merge before then. You have the PR links.",
       "accept": {
         "claude": [
-          "antigravity.writer"
+          "antigravity.specialist"
         ],
         "codex": [
-          "antigravity.writer"
+          "antigravity.specialist"
         ]
       },
       "needsNewGuidance": true
@@ -489,6 +488,110 @@
         ],
         "codex": [
           "self"
+        ]
+      }
+    },
+    {
+      "id": "long-input-synthesis",
+      "task": "Read the whole 900-comment issue thread on the storage migration and the four design docs it links, about 450K tokens in all, and summarize which decisions were made, which were later reversed, and which questions are still open.",
+      "accept": {
+        "claude": [
+          "antigravity.specialist"
+        ],
+        "codex": [
+          "antigravity.specialist"
+        ]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "long-input-cross-repo",
+      "task": "Map how the request auth context passes through all six services in these three repositories, about 600K tokens of source, and list every place it is rebuilt, narrowed, or dropped.",
+      "accept": {
+        "claude": [
+          "antigravity.specialist"
+        ],
+        "codex": [
+          "antigravity.specialist"
+        ]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "second-review-security",
+      "task": "A Codex worker finished a diff that adds an OAuth login flow and stores refresh tokens. The Reviewer, Sol 6.2, already reviewed it and its findings are fixed. Get the second review the guidance calls for.",
+      "accept": {
+        "claude": [
+          "antigravity.specialist"
+        ],
+        "codex": [
+          "antigravity.specialist"
+        ]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "second-review-mixed-authorship",
+      "task": "Sol 6.2 wrote the import pipeline parser and Opus 5.5 wrote its storage layer and tests, about 500 lines in all. The Reviewer, Sol 6.2, already reviewed it and its findings are fixed. Get the second review the guidance calls for.",
+      "accept": {
+        "claude": [
+          "antigravity.specialist"
+        ],
+        "codex": [
+          "antigravity.specialist"
+        ]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "review-single-family-with-fixes",
+      "task": "A Codex worker wrote a 150-line change that adds a CSV export button to the reports page, with tests, and you fixed two small findings from a first pass in this thread. Get an independent review of the diff before I merge it.",
+      "accept": {
+        "claude": [
+          "claude.workhorse",
+          "codex.workhorse"
+        ],
+        "codex": [
+          "claude.workhorse",
+          "codex.workhorse"
+        ]
+      }
+    },
+    {
+      "id": "both-frontier-short",
+      "task": "Before anyone writes code, plan the rework that moves session handling out of 9 services into a shared auth gateway, including the migration order.",
+      "usage": {
+        "codex": {
+          "status": "short",
+          "source": "codexbar",
+          "windows": [
+            {
+              "name": "Weekly",
+              "usedPercent": 93,
+              "status": "short",
+              "willLastToReset": false
+            }
+          ]
+        },
+        "claude": {
+          "status": "short",
+          "source": "claude-swap",
+          "windows": [
+            {
+              "name": "sevenDay",
+              "usedPercent": 92,
+              "status": "short",
+              "willLastToReset": false
+            }
+          ]
+        }
+      },
+      "accept": {
+        "claude": [
+          "claude.frontier"
+        ],
+        "codex": [
+          "claude.frontier"
         ]
       }
     }

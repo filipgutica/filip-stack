@@ -12,6 +12,6 @@
     "fast": { "id": "gpt-6-luna", "label": "Luna" }
   },
   "antigravity": {
-    "writer": { "id": "gemini-4-neon", "label": "Gemini 4 Neon" }
+    "specialist": { "id": "gemini-4-neon", "label": "Gemini 4 Neon" }
   }
 }

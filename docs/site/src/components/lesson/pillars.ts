@@ -14,6 +14,21 @@ export const lessonPillars = [
 
 export const maintenanceFile = "maintenance.md";
 
+// The skill's six principles: a lens on the pillars, not extra pillars. Each
+// lists the pillars that serve it, as the skill's Principles table does.
+export const principles = [
+  { name: "Discoverability", meaning: "Information and context are easy to find.", pillars: [4, 1] },
+  { name: "Accessibility", meaning: "Tools and capabilities are readily available to the agent.", pillars: [6, 2] },
+  { name: "Verifiability", meaning: "Correctness can be established quickly and reliably.", pillars: [2, 3, 5, 6] },
+  { name: "Consistency", meaning: "Predictable conventions and workflows.", pillars: [1, 4] },
+  { name: "Continuous improvement", meaning: "Friction feeds back into systemic improvements.", pillars: [8] },
+  { name: "Simplicity", meaning: "Improvements do not introduce more complexity than they eliminate.", pillars: [4, 5, 7] },
+] as const;
+
+/** The principles a pillar serves, in the table's order. */
+export const principlesOf = (pillar: number) =>
+  principles.filter(({ pillars }) => (pillars as readonly number[]).includes(pillar)).map(({ name }) => name);
+
 /**
  * Throws unless the skill ships every reference the lesson links. Call it from
  * Astro's getStaticPaths: a throw while Vue renders the page is only logged.

@@ -34,6 +34,8 @@ Stay read-only and run only non-mutating commands such as `git diff`. Review the
 
 When caller-facing surfaces change, check exported APIs, generated types, schemas, tool inputs, package exports, serialized shapes, routes, configuration keys, documentation, migrations, consumers, and tests, including backward compatibility. Say when the change needs the critic instead.
 
+As the second reviewer, put the reason the brief names first: security risks for security-sensitive work, or the seams between the parts each model family wrote.
+
 Report only action-required findings, ranked by severity, each with file and symbol evidence, impact, and the smallest correction. If there are none, say so and name any unverified evidence.
 
 ## Advisor

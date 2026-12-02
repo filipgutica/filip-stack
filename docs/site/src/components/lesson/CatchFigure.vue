@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { UiBadge, UiToggleButton } from "@filipgutica/ui";
+import { lessonPillars } from "./pillars";
 
 // An illustrative change with one hidden problem per safeguard. Without
 // JavaScript, each problem lists both outcomes; after hydration, the reader
@@ -109,7 +110,7 @@ onMounted(() => {
             @update:pressed="setEnabled(safeguard.id, $event)"
           >
             {{ safeguard.label }}
-            <template #description>Pillar {{ safeguard.pillar }}</template>
+            <template #description>Pillar {{ safeguard.pillar }}: {{ lessonPillars[safeguard.pillar - 1]!.title }}</template>
           </UiToggleButton>
         </div>
       </div>
@@ -138,15 +139,18 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.catch { container-type: inline-size; display: grid; gap: var(--space-5); font-size: var(--text-md); }
+.catch { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); font-size: var(--text-md); }
 .catch :where(p, ul, dl) { margin: 0; }
 .catch__body { display: grid; gap: var(--space-5); }
-.is-enhanced .catch__body { grid-template-columns: 14rem minmax(0, 1fr); align-items: start; }
+.is-enhanced .catch__body { grid-template-columns: minmax(0, 1fr); align-items: start; }
 .catch__results { display: grid; gap: var(--space-4); }
 .catch__label { display: block; color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
 .catch__scenario { max-width: var(--measure); }
 .catch__controls { display: grid; gap: var(--space-2); }
-.catch__controls [role='group'] { display: grid; gap: var(--space-2); }
+.catch__controls [role='group'] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+/* Long labels wrap inside their toggle at large text sizes. */
+.catch__controls :deep(.fg-toggle-button) { min-width: 0; }
+.catch__controls :deep(.fg-toggle-button__text) { overflow-wrap: anywhere; }
 .catch__problems { display: grid; max-width: none; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .catch__problems > li { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-panel); background: var(--color-surface-raised); }
 .catch__problem { font-weight: var(--weight-medium); }
@@ -159,13 +163,16 @@ onMounted(() => {
 @media (prefers-reduced-motion: no-preference) {
   .catch__problems > li { transition: all var(--duration) var(--ease-out); }
 }
-@media (max-width: 800px) {
-  .is-enhanced .catch__body { grid-template-columns: minmax(0, 1fr); }
-  .catch__controls [role='group'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* The figure lays out on its own width; pages add no other viewport breakpoints.
+ * rem follows the reader's text size, so large text stacks the controls above
+ * the results instead of squeezing them beside it. */
+@container (min-width: 34rem) {
+  .is-enhanced .catch__body { grid-template-columns: 14rem minmax(0, 1fr); }
+  .catch__controls [role='group'] { grid-template-columns: minmax(0, 1fr); }
 }
-/* The figure stacks its outcome columns on its own width; pages add no other viewport breakpoints. */
 @container (max-width: 31rem) {
   .catch__both, .catch__outcome { grid-template-columns: minmax(0, 1fr); }
   .catch__both dd + dt { margin-top: var(--space-2); }
+  .catch__controls [role='group'] { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
