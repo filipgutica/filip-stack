@@ -239,6 +239,11 @@ export const chosenLines = ({ answer, count }) => {
   return [...chosen].sort((left, right) => left - right)
 }
 
+/** A store record as its bundle holds it: `repo` only on a project record. */
+export const bundleRecordOf = ({ record: { id, fingerprint, scope, subject, text, state, origin, created, triggers }, repo }) => ({
+  id, fingerprint, scope, subject, text, state, origin, created, triggers, ...(repo === undefined ? {} : { repo }),
+})
+
 /**
  * This machine's bundle: `{schema: 1, machine, digest, records, index}`, where `records` are
  * `{record, repo?}` from the store and `index` lists the ID and fingerprint of each, and of nothing else.
@@ -247,9 +252,7 @@ export const bundleOf = ({ machine, digest, records }) => ({
   schema: 1,
   machine,
   digest,
-  records: records.map(({ record: { id, fingerprint, scope, subject, text, state, origin, created, triggers }, repo }) => ({
-    id, fingerprint, scope, subject, text, state, origin, created, triggers, ...(repo === undefined ? {} : { repo }),
-  })),
+  records: records.map(bundleRecordOf),
   index: records.map(({ record: { id, fingerprint } }) => ({ id, fingerprint })),
 })
 

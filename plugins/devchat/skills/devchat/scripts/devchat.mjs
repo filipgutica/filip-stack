@@ -19,7 +19,7 @@ import {
 import { readAuthority, removeEntry } from './devchat-authority.mjs'
 import { laneTextRefusal, openLanes, termsPathFor } from './devchat-lanes.mjs'
 import {
-  bundleOf, bundleProblem, capCounts, capLines, chosenLines, hostBundleProblem, itemsOf, personalPlace, planHash, planProblem, previewLines,
+  bundleOf, bundleProblem, bundleRecordOf, capCounts, capLines, chosenLines, hostBundleProblem, itemsOf, personalPlace, planHash, planProblem, previewLines,
   readFieldGuideStore, resolvePlan, storeChanges, storeDigest, workCandidates, workFinal,
 } from './devchat-migrate.mjs'
 
@@ -3763,7 +3763,26 @@ const collectUsage = 'usage: devchat migrate collect [--guide-root <path>] [--in
 const planUsage = 'usage: devchat migrate plan (--items --machines <a,b,...> | --from <plan.json>)'
 
 // A machine with a term list or the work lanes on bundles only on the work path, which needs `--index`.
-const isWorkMachine = (config) => config.lanes === 'on' || existsSync(termsPathFor(config.path))
+// Whether `terms.txt` exists at all, a link or a broken file included: then the work path must read it.
+const termListPresent = (config) => {
+  try {
+    lstatSync(termsPathFor(config.path))
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+const isWorkMachine = (config) => config.lanes === 'on' || termListPresent(config)
+
+// The work path's term list: read whenever the file exists, whatever the lanes say, and null when
+// there is none. A list that exists but cannot be read safely refuses the run; its reason holds no term.
+const workTerms = (config) => {
+  if (!termListPresent(config)) return null
+  const list = openLanes({ lanes: 'on', path: termsPathFor(config.path) })
+  if (list.closed) throw new UsageError(`the term list cannot be read safely: ${list.closed}. Nothing was written.`)
+  return list.terms
+}
 
 const readStore = (guideRoot) => {
   const store = readFieldGuideStore(guideRoot)
@@ -3780,7 +3799,8 @@ const readIndex = (path) => {
     throw new UsageError('the --index file is not readable JSON. Nothing was written.')
   }
   if (bundleProblem(bundle) !== null) throw new UsageError('the --index file is not a migration bundle. Nothing was written.')
-  return bundle.index
+  // The host's records themselves, not its `index`, so only a record the host bundles skips the approval.
+  return bundle.records.map(({ id, fingerprint }) => ({ id, fingerprint }))
 }
 
 const collectRefusal = ({ values, manifest, config }) => {
@@ -3800,32 +3820,41 @@ const personalBundle = ({ records, config, out }) => {
 
 // Step 3 of the work path: the user chooses which candidates leave. An agent passes the user's
 // choice as `--lines` with the digest of the list they saw. No answer chooses none.
+// Each line shows the whole record as it would leave, as JSON, with control characters escaped.
 const approveCandidates = ({ candidates, config, values, out, ask }) => {
   if (candidates.length === 0) return []
-  out('Shared records the host lacks that pass the guard, the work guard, and the term list:')
-  for (const [index, { subject, text }] of candidates.entries()) out(`${index + 1}  ${subject}  ${printable(text, 400)}`)
-  const digest = shortDigest([config.machine, ...candidates.map(({ id, subject, text, triggers }) => [id, subject, text, triggers])])
+  out('Shared records the host lacks that pass the guard, the work guard, and the term list, each as it would leave this machine:')
+  const leaving = candidates.map((record) => bundleRecordOf({ record }))
+  for (const [index, record] of leaving.entries()) out(`${index + 1}  ${controlSafe(JSON.stringify(record))}`)
+  const digest = shortDigest([config.machine, ...leaving])
   out(`candidate digest: ${digest}`)
-  if (values.yes !== undefined && values.yes !== digest) throw new UsageError(`these lines' digest is ${digest}, not ${values.yes}: show the user these lines, and run collect again with --lines and --yes ${digest} once they choose. Nothing was written.`)
+  if (values.yes !== undefined && values.yes !== digest) throw new UsageError(`--yes does not name these lines' digest, ${digest}: show the user these lines, and run collect again with --lines and --yes ${digest} once they choose. Nothing was written.`)
   if (values.yes === undefined) out('Bundle which lines? all, none, or a list such as 1,3-5 [none]')
   const chosen = chosenLines({ answer: values.lines ?? ask(), count: candidates.length })
   if (chosen === null) throw new UsageError('the answer names no lines of this list: answer all, none, or a list such as 1,3-5. Nothing was written.')
   return chosen.map((index) => candidates[index])
 }
 
-// The work path (plan §4): the host's records, then the approved candidates, each checked once more.
-// No message names a term or quotes a record that a check refused.
-const workBundle = ({ records, index, config, values, out, ask }) => {
-  const lane = openLanes({ lanes: config.lanes, path: termsPathFor(config.path) })
-  const terms = lane.terms ?? null
+const checkMachineName = ({ config, terms }) => {
   const refused = laneTextRefusal({ strings: [config.machine], terms: terms ?? [], guardReason })
   if (refused) throw new UsageError(`this machine's name is refused: ${refused}. Set another machine name in the config. Nothing was written.`)
+}
+
+// The work path (plan §4): the host's records, then the approved candidates, each checked once more
+// against the term list as it is after the approval. No message names a term or quotes a record
+// that a check refused.
+const workBundle = ({ records, index, config, values, out, ask }) => {
+  const terms = workTerms(config)
+  checkMachineName({ config, terms })
   out(terms === null
-    ? `Bundling as a work machine with the work lanes closed (${lane.closed}): only shared records the host's bundle holds leave this machine.`
+    ? 'Bundling as a work machine with no term list: only shared records the host\'s bundle holds leave this machine.'
     : 'Bundling as a work machine: shared records the host\'s bundle holds leave this machine, and others only once you approve them.')
   const { indexed, candidates } = workCandidates({ records, index, terms, guardReason })
   const approved = approveCandidates({ candidates, config, values, out, ask })
-  const kept = new Set(workFinal({ records: [...indexed, ...approved], terms, guardReason }))
+  const now = workTerms(config)
+  if (terms !== null && now === null) throw new UsageError('the term list went away during the collect. Nothing was written.')
+  checkMachineName({ config, terms: now })
+  const kept = new Set(workFinal({ records: [...indexed, ...approved], terms: now, guardReason }))
   return records.map((record) => (kept.has(record) ? { record } : { record, held: 'work' }))
 }
 

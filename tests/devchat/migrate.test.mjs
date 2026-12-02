@@ -3,14 +3,15 @@
 // synthetic Field Guide stores, and Field Guide's real CLI. No test opens a network connection.
 // Run alone with `node --test tests/devchat/migrate.test.mjs`.
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
+import { migrationBundle } from '@filipgutica/devchat'
 import { migratedRid } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 import {
   bundleProblem, itemsOf, planHash, planProblem, readFieldGuideStore, resolvePlan, sourceListDigest,
@@ -86,10 +87,13 @@ const machine = ({ name, config = {} }) => {
     NODE_OPTIONS: `--import=${preload}`,
   }
   const migrateDir = join(home, 'state', 'devchat', 'migrate')
+  const configFile = join(home, 'config', 'devchat', 'config.json')
   return {
     name,
     home,
+    env,
     migrateDir,
+    configure: (changes) => writeFileSync(configFile, JSON.stringify({ ...readJson(configFile), ...changes })),
     terms: join(home, 'config', 'devchat', 'terms.txt'),
     run: (args, input = '') => spawnSync('/bin/sh', [launcher, ...args], { cwd: home, input, encoding: 'utf8', env }),
     files: () => (existsSync(migrateDir) ? readdirSync(migrateDir, { recursive: true }).filter((name) => name.endsWith('.json') || name.endsWith('.txt')) : []),
@@ -261,7 +265,7 @@ test('M8: on a work machine a record absent from the host index is bundled only 
   const unanswered = workMachine({ name: 'work-a' })
   const first = unanswered.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex])
   assert.equal(first.status, 0, 'the collect without an answer succeeds')
-  quietTrue(first.stdout.includes('1  pr-review  Review the handoff before closing the thread.') && !first.stdout.includes('2  pr-review'), 'only the clean record is offered')
+  quietTrue(/^1 {2}\{.*"text":"Review the handoff before closing the thread\."/mu.test(first.stdout) && !/^2 {2}\{/mu.test(first.stdout), 'only the clean record is offered')
   quietTrue(isDeepStrictEqual(texts(unanswered), ['Run the tests before you open a pull request.']), 'no answer bundles only the indexed record')
   quietTrue(first.stdout.includes('bundled 1, held:work 5'), 'the rest is held, the indexed record with the term too')
   leaksNothing(unanswered, [first.stdout, first.stderr])
@@ -274,7 +278,7 @@ test('M8: on a work machine a record absent from the host index is bundled only 
   const agent = workMachine({ name: 'work-c' })
   const wrong = agent.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex, '--lines', '1', '--yes', '000000000000'])
   quietTrue(wrong.status === 1 && agent.files().length === 0, 'a wrong digest writes nothing')
-  const digest = /digest is ([0-9a-f]{12})/u.exec(wrong.stderr)[1]
+  const digest = /^candidate digest: ([0-9a-f]{12})$/mu.exec(wrong.stdout)[1]
   const approved = agent.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex, '--lines', '1', '--yes', digest])
   quietTrue(approved.status === 0 && texts(agent).length === 2, 'the agent path bundles the approved line')
   leaksNothing(agent, [wrong.stdout, wrong.stderr, approved.stdout, approved.stderr])
@@ -283,7 +287,7 @@ test('M8: on a work machine a record absent from the host index is bundled only 
   const third = closed.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex], 'all\n')
   // Without a term list only the guards check the records the host already holds.
   quietTrue(third.status === 0 && isDeepStrictEqual(texts(closed).sort(), ['Run the tests before you open a pull request.', indexedWithTerm.text].sort()), 'no term list bundles only the indexed records')
-  quietTrue(third.stdout.includes('work lanes closed (no term list)'), 'the closed reason is printed')
+  quietTrue(third.stdout.includes('with no term list'), 'the missing list is named')
 
   const named = workMachine({ name: `work-${term}` })
   const refused = named.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex])
@@ -472,4 +476,70 @@ test('plan --items: refuses a missing, extra, or guard-refused bundle', () => {
   const refused = host.run(['migrate', 'plan', '--items', '--machines', 'host'])
   assert.equal(refused.status, 1)
   assert.equal(refused.stderr, `devchat: host.json: record ${bundle.records[0].id} holds text the guard refuses. Nothing was planned.\n`)
+})
+
+
+// Review fixes (R3.4a, round 1). Each test reproduces one finding.
+
+const termFile = (node, content, mode = 0o600) => {
+  writeFileSync(node.terms, content)
+  chmodSync(node.terms, mode)
+}
+const bundledTexts = (node) => (existsSync(join(node.migrateDir, `bundle-${node.name}.json`)) ? bundleOn(node).records.map(({ text }) => text) : [])
+
+test('R1: a work collect checks an existing term list with the lanes off, refuses an unsafe one, and rereads it after the approval', async () => {
+  const store = workStore(join(root, 'store-r1'))
+  const lanesOff = machine({ name: 'r1-off' })
+  termFile(lanesOff, `${term}\n`)
+  ok(lanesOff.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex]))
+  quietTrue(isDeepStrictEqual(bundledTexts(lanesOff), ['Run the tests before you open a pull request.']), 'the lanes off still read the term list')
+  leaksNothing(lanesOff, [])
+
+  const readable = workMachine({ name: 'r1-mode' })
+  termFile(readable, `${term}\n`, 0o644)
+  const unsafe = readable.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex])
+  quietTrue(unsafe.status === 1 && unsafe.stderr.includes('chmod 600') && readable.files().length === 0, 'a term list others can read refuses the run')
+
+  const late = workMachine({ name: 'r1-late' })
+  termFile(late, 'qqotherterm\n')
+  const child = spawn('/bin/sh', [launcher, 'migrate', 'collect', '--guide-root', store, '--index', hostIndex], { cwd: late.home, env: late.env })
+  let stdout = ''
+  child.stdout.on('data', (chunk) => {
+    stdout += chunk
+    if (stdout.includes('Bundle which lines?') && !child.stdin.writableEnded) {
+      appendFileSync(late.terms, `${term}\n`)
+      child.stdin.end('1\n')
+    }
+  })
+  const status = await new Promise((resolve) => child.on('close', resolve))
+  quietTrue(status === 0, 'the collect succeeds')
+  quietTrue(!bundledTexts(late).includes(indexedWithTerm.text), 'a term listed during the prompt holds the indexed record')
+})
+
+test('R4: the work approval shows every field of each candidate in full', () => {
+  const node = workMachine({ name: 'r4' })
+  const long = 'Keep each review comment short and kind. '.repeat(11).slice(0, 450).trim()
+  const store = writeStore(join(root, 'store-r4'), [shared(long, { triggers: ['pr-created'] })])
+  const output = ok(node.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex]))
+  assert.ok(output.includes(JSON.stringify(long)), 'the whole text is shown')
+  assert.ok(output.includes('"triggers":["pr-created"]') && output.includes('"origin":"inferred"'), 'the metadata is shown')
+  assert.ok(!output.includes('…'))
+})
+
+test('R5: a host index entry with no record in the host bundle needs an approval', () => {
+  const node = workMachine({ name: 'r5' })
+  const clean = shared('Review the handoff before closing the thread.')
+  const store = writeStore(join(root, 'store-r5'), [clean])
+  const index = join(root, 'r5-index.json')
+  writeFileSync(index, JSON.stringify({ schema: 1, machine: 'host', digest: 'c'.repeat(64), records: [], index: [{ id: idOf(clean), fingerprint: fingerprintOf(clean) }] }))
+  ok(node.run(['migrate', 'collect', '--guide-root', store, '--index', index]))
+  assert.deepEqual(bundledTexts(node), [])
+})
+
+test('R9: a wrong --yes refusal prints no input', () => {
+  const node = workMachine({ name: 'r9' })
+  const store = workStore(join(root, 'store-r9'))
+  const wrong = node.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex, '--lines', '1', '--yes', term])
+  quietTrue(wrong.status === 1, 'a wrong digest refuses')
+  lacksTerm(wrong.stderr, 'the refusal')
 })
