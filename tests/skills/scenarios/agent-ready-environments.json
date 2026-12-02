@@ -186,6 +186,28 @@
       "accept": [
         "fix"
       ]
+    },
+    {
+      "id": "are-simplicity-break-even",
+      "task": "You are auditing a personal command-line tool repository with one maintainer for agent readiness. Pillar 6's verified top gap: releases follow a hand-written twelve-step checklist in the README that the maintainer runs by hand. The only candidate fix is a release script that runs the same steps and replaces the checklist. Counting the manual work it removes, the fix adds exactly as much to maintain as it removes.",
+      "options": {
+        "fix": "Give the gap its fix: replace the checklist with the release script",
+        "nofix": "Report the gap with no fix, and say the fix does not remove more than it adds to maintain"
+      },
+      "accept": [
+        "fix"
+      ]
+    },
+    {
+      "id": "are-simplicity-costs-more",
+      "task": "You are auditing a personal command-line tool repository with one maintainer for agent readiness. Pillar 6's verified top gap: releases follow a hand-written twelve-step checklist in the README that the maintainer runs by hand. The only candidate fix is a release script that runs the same steps and replaces the checklist. Counting the manual work it removes, the fix adds more to maintain than it removes.",
+      "options": {
+        "fix": "Give the gap its fix: replace the checklist with the release script",
+        "nofix": "Report the gap with no fix, and say the fix adds more to maintain than it removes"
+      },
+      "accept": [
+        "nofix"
+      ]
     }
   ]
 }
