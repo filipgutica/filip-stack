@@ -950,11 +950,23 @@ const readReplies = async ({ client, id }) => {
 
 const foldedLabels = ['status', 'ask', 'turn', 'dest']
 
-// The post a root's `turn` names, by index among its replies. After a queue, `turn` names the
-// root itself, and the last queue post is the one that set it.
-const turnIndexOf = ({ replies, labels }) => (labels.turn === labels.rid
-  ? replies.findLastIndex((reply) => reply.labels.kind === 'queue')
-  : replies.findIndex((reply) => reply.labels.rid === labels.turn))
+// A root's labels before any reply: the labels it was written with, as the fold starts from them.
+const rootStart = (labels) => ({
+  ...Object.fromEntries(Object.entries(labels).filter(([key]) => !foldedLabels.includes(key) && !key.startsWith('pr.'))),
+  status: labels.kind === 'summary' ? 'done' : 'open',
+})
+
+/**
+ * The root's labels after the replies sync read. After a queue, `turn` names the root itself, and no
+ * reply marks where the labels were read, so the whole thread folds from the root's start; else the
+ * replies after the post `turn` names fold onto the labels. Null when no reply is that post.
+ */
+const foldedAfterRead = ({ replies, labels }) => {
+  const step = (state, reply) => foldStep(state, reply.labels)
+  if (labels.turn === labels.rid) return replies.reduce(step, rootStart(labels))
+  const turn = replies.findIndex((reply) => reply.labels.rid === labels.turn)
+  return turn < 0 ? null : replies.slice(turn + 1).reduce(step, labels)
+}
 
 /**
  * The replies the snapshot keeps for a pending root (spec §3): the last three, the user's
@@ -967,9 +979,8 @@ const keptReplies = ({ messages, labels }) => {
   const replies = messages
     .filter((message) => !message.deleted && isRecord(message.labels) && isString(message.labels.rid))
     .map((message) => ({ labels: message.labels, text: message.text, createdAt: message.createdAt }))
-  const turn = turnIndexOf({ replies, labels })
-  const folded = replies.slice(turn + 1).reduce((state, reply) => foldStep(state, reply.labels), labels)
-  const changed = turn < 0 || foldedLabels.some((key) => folded[key] !== labels[key])
+  const folded = foldedAfterRead({ replies, labels })
+  const changed = folded === null || foldedLabels.some((key) => folded[key] !== labels[key])
   const unanswered = unansweredOf({ labels, replies })
   const asked = new Set(unanswered.map(({ labels }) => labels.re))
   const kept = new Set([...replies.slice(-3), ...unanswered])
@@ -1100,7 +1111,7 @@ const rejectOutboxFile = ({ env, name, problem, out }) => {
  * no other check applies to it. A file that fails the check moves to `rejected/`. The first
  * failed send stops the flush, and its file stays.
  */
-const flush = async ({ client, config, env, epoch, out, outcomes }) => {
+const flush = async ({ client, config, env, epoch, app, out, outcomes }) => {
   for (const name of pendingOutbox(env)) {
     const path = join(outboxDir(env), name)
     const { entry, problem: unreadable, gone } = readOutboxEntry(path)
@@ -1123,6 +1134,11 @@ const flush = async ({ client, config, env, epoch, out, outcomes }) => {
     if (entry.epoch == null) writeJsonAtomic(path, { ...entry, epoch })
     else if (entry.epoch !== epoch) {
       throw new SyncStop(`${name} was queued under board epoch ${entry.epoch}, and the board's is ${epoch}: nothing is sent until the file leaves outbox/`, heldBrief)
+    }
+    // Every coordinator write is a message write. An app that does not take messages would refuse
+    // it as deferred and move past it, so it waits, in order, for a host that does.
+    if (entry.profile === coordinator && contractProblem(app)) {
+      throw new SyncStop(`${name} is a message write, and ${contractProblem(app)}: nothing is sent until the host runs @filipgutica/devchat 1.5.0 or later`, 'a message write waits for a host that takes messages; run devchat sync for details')
     }
     await sendEntry({ client, env, name, path, entry, epoch, out, outcomes })
   }
@@ -1212,8 +1228,8 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   if (snapshotEpochDiffers({ snapshot, config, epoch })) {
     throw new SyncStop(`the board epoch is ${epoch} and the snapshot's is ${snapshot.epoch}: nothing is sent or pulled until the outbox is reconciled`)
   }
-  if (config.mode === 'readwrite') await flush({ client, config, env, epoch, out, outcomes })
   const app = await readAppInfo(client)
+  if (config.mode === 'readwrite') await flush({ client, config, env, epoch, app, out, outcomes })
   const applied = await readApplied(client)
   const pulledAt = new Date().toISOString()
   const { items, resolved } = await pullSnapshotItems(client)
@@ -1471,13 +1487,17 @@ const reportQueued = async ({ queued: { rid, name }, repo, config, env, out }) =
 // an intent `refused=deferred` and moves `applied` past it, so the client never queues one there.
 const messageContract = 2
 
+/** Why `app`, the app a sync read, takes no message write, or null when it takes them. */
+const contractProblem = (app) => {
+  if (!app) return 'no devchat app answered beside this board'
+  if (Number.isSafeInteger(app.contract) && app.contract >= messageContract) return null
+  return `the board's devchat app is ${app.version ?? 'an unknown version'} with intent contract ${app.contract ?? 'unknown'}, and messages need contract ${messageContract}`
+}
+
 /** Refuses a message write unless the last sync read an app with the release 2 contract. */
 const requireContract = ({ config, env }) => {
-  const app = currentSnapshot({ config, env })?.app
-  if (!app) throw new UsageError('the last devchat sync read no devchat app beside this board, so a message write could not be applied: run devchat sync, then try again. Nothing was saved.')
-  if (app.contract < messageContract) {
-    throw new UsageError(`the board's devchat app is ${app.version ?? 'an unknown version'} with intent contract ${app.contract}, and messages need contract ${messageContract}: deploy @filipgutica/devchat 1.5.0 or later on the host, run devchat sync, then try again. Nothing was saved.`)
-  }
+  const problem = contractProblem(currentSnapshot({ config, env })?.app)
+  if (problem) throw new UsageError(`${problem}: deploy @filipgutica/devchat 1.5.0 or later on the host, run devchat sync, then try again. Nothing was saved.`)
 }
 
 // The repo `--pr <number>` names: a board item's `repo`, or a local item's github.com repo.
@@ -1658,7 +1678,8 @@ const workResolve = (kind) => async ({ args, env, cwd, out }) => {
   if (positionals.length > 1 || (kind === 'drop' && positionals.length !== 1)) throw new UsageError(usage)
   const re = values.re === undefined ? undefined : requireRid({ value: values.re, name: '--re' })
   const config = readConfig(env)
-  const target = findTarget({ prefix: positionals[0], channels: workChannels, openOnly: true, config, env, cwd })
+  // A worker closes a message it picked up with `work done`; `work drop` names work items only.
+  const target = findTarget({ prefix: positionals[0], channels: kind === 'done' ? workChannels : [workChannel], openOnly: true, config, env, cwd })
   if (target.source !== 'local') boardWriteTo({ target, config, env, cwd })
   // While the view shows a pending reply, a resolve without `re` sends nothing: the app would
   // refuse it, and the user's message would wait unseen (spec §4).

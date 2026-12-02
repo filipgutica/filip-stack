@@ -2896,8 +2896,14 @@ test('contract gate: a message write needs an app with contract 2 at the last sy
   assert.equal(readJson(join(stateDir(), 'snapshot.json')).app, null, 'no app answer, and sync still succeeds')
   const none = await msgCli(['msg', 'post', 'Hello.', ...coordinatorFlag])
   assert.equal(none.status, 1)
-  assert.match(none.stderr, /the last devchat sync read no devchat app beside this board/u)
+  assert.match(none.stderr, /no devchat app answered beside this board: deploy @filipgutica\/devchat 1\.5\.0/u)
   assert.deepEqual(filesIn('outbox'), [])
+  // Only a whole number of at least 2 passes: a snapshot whose app has no contract does not.
+  const snapshotFile = join(stateDir(), 'snapshot.json')
+  writeFileSync(snapshotFile, JSON.stringify({ ...readJson(snapshotFile), app: {} }))
+  const blank = await msgCli(['msg', 'post', 'Hello.', ...coordinatorFlag], { preload: true })
+  assert.equal(blank.status, 1)
+  assert.match(blank.stderr, /intent contract unknown, and messages need contract 2/u)
   msgProxy.app = releaseApp
   await msgSync()
   assert.deepEqual(readJson(join(stateDir(), 'snapshot.json')).app, { version: '1.5.0', contract: 2 })
@@ -2974,4 +2980,59 @@ test('pickup round trip: repo A, dest B, two pending posts; a stale --re changes
   const labels = (await msgRoot(message)).labels
   assert.equal(labels.ask, undefined, 'the answer clears ask')
   assert.equal(labels.dest, `${fixtureOwner}/other`, 'dest stays')
+})
+
+test('contract gate: a message queued for a release 2 app waits while the host runs an older one', async () => {
+  joinMsg()
+  await msgSync()
+  msgProxy.fault = (req) => (req.method === 'POST' ? 503 : null)
+  const post = await msgCli(['msg', 'post', 'The deploy is green.', ...coordinatorFlag])
+  assert.equal(post.status, 0, post.stderr)
+  assert.match(post.stdout, /not sent yet \(POST \/api\/board\/messages answered 503\)/u)
+  // The host rolls back to release 1 before the next sync.
+  msgProxy.fault = () => null
+  msgProxy.app = { ...releaseApp, version: '1.4.0', contract: undefined }
+  msgProxy.requests = []
+  const held = await msgCli(['sync'])
+  assert.equal(held.status, 1)
+  assert.match(held.stderr, /is a message write, and the board's devchat app is 1\.4\.0 with intent contract 1, and messages need contract 2: nothing is sent until the host runs @filipgutica\/devchat 1\.5\.0 or later/u)
+  assert.deepEqual(msgSent(), [], 'nothing reaches the old app')
+  assert.equal(filesIn('outbox').length, 1, 'the message stays queued')
+  msgProxy.app = releaseApp
+  await msgSync()
+  assert.deepEqual(msgSent().map(({ kind }) => kind), ['msg'])
+  assert.deepEqual(filesIn('outbox'), [])
+})
+
+test('pickup: a message requeued to another repo while sync reads it shows no call in the old repo', async () => {
+  const message = seedMessage({ text: 'Fix the export.', queue: true })
+  joinMsg()
+  const { id } = await msgRoot(message)
+  // Between the read of the root's labels and the read of its replies, a worker answers it and the
+  // coordinator queues it again, for another repo.
+  let moved = false
+  msgProxy.fault = (req) => {
+    if (moved || !req.url.startsWith(`/api/board/messages/${encodeURIComponent(id)}?`)) return null
+    moved = true
+    return { until: Promise.resolve().then(() => {
+      replyAsHost({ on: msgBoard, rootId: id, id: `app:note-${randomUUID()}`, text: 'Done here.', labels: { rid: `note-${randomUUID()}`, by: profile, kind: 'note', re: message } })
+      replyAsHost({ on: msgBoard, rootId: id, id: `app:queue-${randomUUID()}`, text: 'Queued.', labels: { rid: `queue-${randomUUID()}`, by: 'coordinator', kind: 'queue', dest: `${fixtureOwner}/other` } })
+    }) }
+  }
+  await msgSync()
+  assert.ok(moved, 'the replies were read after the move')
+  assert.equal(readJson(join(stateDir(), 'snapshot.json')).items.find((item) => item.rid === message).changed, true)
+  const start = await msgCli(['work', 'start', 'Pick up messages.'], { cwd: msgRepos.project, preload: true })
+  assert.ok(start.stdout.includes(`${message}  Fix the export.  changed since the last sync: run devchat sync, then answer it`), start.stdout)
+  assert.ok(!start.stdout.includes(`devchat work note ${message}`), 'no call from the labels it read')
+})
+
+test('pickup: work drop names work items only, so a worker cannot drop a message', async () => {
+  const message = seedMessage({ queue: true, dest: `${fixtureOwner}/other` })
+  joinMsg()
+  await msgSync()
+  const drop = await msgCli(['work', 'drop', message, '--re', message], { cwd: msgRepos.other })
+  assert.equal(drop.status, 1)
+  assert.equal(drop.stderr, 'devchat: no work item on this machine has that rid: run devchat sync, or find it with devchat work list\n')
+  assert.deepEqual(filesIn('outbox'), [])
 })
