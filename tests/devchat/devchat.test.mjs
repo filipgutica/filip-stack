@@ -1114,6 +1114,7 @@ test('the check at flush sends only what the router queued, byte for byte', asyn
     'a credential-shaped ID': [{ ...entry, target: 'AKIAABCDEFGHIJKLMNOP', body: JSON.stringify({ channel: 'inbox', id: 'AKIAABCDEFGHIJKLMNOP', text: JSON.stringify({ ...intent, rid: 'AKIAABCDEFGHIJKLMNOP' }) }) }, 'the guard refused an outbound field'],
     'a profile the board refuses': [{ ...withIntent({ ...intent, by: 'box.local' }), profile: 'box.local' }, 'the profile is not a board profile name'],
     'a board that is not a string': [{ ...entry, board: 1 }, 'not a devchat outbox post'],
+    'a contract other than the message one': [{ ...entry, contract: 1 }, 'not a devchat outbox post'],
     'an empty board': [{ ...entry, board: '' }, 'the board is not a normalized board URL'],
     'a board URL not in normal form': [{ ...entry, board: `${entry.board}/` }, 'the board is not a normalized board URL'],
     // JSON.parse keeps the last of two keys, so these parse to a valid todo, but not from the queued bytes.
@@ -3022,6 +3023,10 @@ test("contract gate: a worker's reply on a message waits while the host runs an 
   const note = await msgCli(['work', 'note', message, '--re', message, 'Finished the work.'], { cwd: msgRepos.other })
   assert.equal(note.status, 0, note.stderr)
   assert.match(note.stdout, /not sent yet/u)
+  // The queued reply carries what it needs, so it waits even once its message leaves the snapshot.
+  const snapshotFile = join(stateDir(), 'snapshot.json')
+  const snapshot = readJson(snapshotFile)
+  writeFileSync(snapshotFile, JSON.stringify({ ...snapshot, items: snapshot.items.filter((item) => item.channel !== 'msg'), resolved: snapshot.resolved.filter((item) => item.channel !== 'msg') }))
   await rollBackHostAndSync()
   msgProxy.app = releaseApp
   await msgSync()

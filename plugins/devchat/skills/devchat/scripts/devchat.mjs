@@ -612,7 +612,11 @@ const profileOf = (machine) => {
 
 // The fields of the outbox record that carries an intent. `target` is the intent's own rid, `repo`
 // the source repo the router allowlisted, and `board` the normalized board URL the file was queued for.
-const outboxFields = ['schema', 'op', 'target', 'profile', 'repo', 'lane', 'board', 'epoch', 'body', 'queuedAt']
+// `contract`, on a message write only, is the intent contract the app must take before sync sends it.
+const outboxFields = ['schema', 'op', 'target', 'profile', 'repo', 'lane', 'board', 'epoch', 'contract', 'body', 'queuedAt']
+// The contract a message write needs from the app (the release 2 intents). An older app labels such
+// an intent `refused=deferred` and moves `applied` past it, so the client never sends one there.
+const messageContract = 2
 // Board refuses a post whose text is longer than this, in UTF-16 code units. An intent's post text
 // is the serialized intent.
 const boardTextLimit = 10_000
@@ -667,7 +671,7 @@ const intentSize = ({ fields, rid, profile }) => JSON.stringify(canonicalIntent(
  * when the board's has changed since. Returns the rid and the outbox file name, which sorts by
  * queue time.
  */
-const queueIntent = ({ fields, repo, config, env, epoch = intendedEpoch({ config, env }), rid = newRid(fields.kind), profile = profileOf(config.machine) }) => {
+const queueIntent = ({ fields, repo, config, env, epoch = intendedEpoch({ config, env }), rid = newRid(fields.kind), profile = profileOf(config.machine), contract }) => {
   const intent = canonicalIntent({ ...fields, v: 1, rid, by: profile })
   const size = intentSize({ fields, rid, profile })
   if (size > boardTextLimit) {
@@ -675,7 +679,7 @@ const queueIntent = ({ fields, repo, config, env, epoch = intendedEpoch({ config
   }
   const queuedAt = new Date().toISOString()
   const name = nextOutboxName({ env, rid })
-  writeJsonAtomic(join(outboxDir(env), name), { schema: 1, op: 'post', target: rid, profile, repo, lane: 'repo', board: config.boardUrl, epoch, body: requestBodyOf(intent), queuedAt })
+  writeJsonAtomic(join(outboxDir(env), name), { schema: 1, op: 'post', target: rid, profile, repo, lane: 'repo', board: config.boardUrl, epoch, contract, body: requestBodyOf(intent), queuedAt })
   return { rid, name }
 }
 
@@ -790,10 +794,16 @@ const referencedRepos = (intent) => [
  */
 const isBoardUrl = (value) => isString(value) && checkBoardUrl(value).url === value
 
-const outboxProblem = ({ entry, config }) => {
+// Whether `entry` has exactly the outbox record's fields, of their types. A file without an epoch
+// was queued with the epoch unknown; only a message write has a contract.
+const isOutboxPost = (entry) => {
   const recordFields = [entry?.target, entry?.profile, entry?.repo, entry?.board, entry?.body, entry?.queuedAt]
-  // A file without an epoch was queued with the epoch unknown.
-  if (!hasExactly({ epoch: null, ...entry }, outboxFields) || !(entry.epoch == null || isString(entry.epoch)) || entry.schema !== 1 || entry.op !== 'post' || entry.lane !== 'repo' || !recordFields.every(isString)) return 'not a devchat outbox post'
+  return hasExactly({ epoch: null, contract: undefined, ...entry }, outboxFields) && (entry.epoch == null || isString(entry.epoch))
+    && [undefined, messageContract].includes(entry.contract) && entry.schema === 1 && entry.op === 'post' && entry.lane === 'repo' && recordFields.every(isString)
+}
+
+const outboxProblem = ({ entry, config }) => {
+  if (!isOutboxPost(entry)) return 'not a devchat outbox post'
   if (!isBoardUrl(entry.board)) return 'the board is not a normalized board URL'
   const body = parseJson(entry.body)
   if (!hasExactly(body, ['channel', 'id', 'text']) || body.channel !== 'inbox' || !isString(body.text)) return 'the request is not an inbox post'
@@ -1106,14 +1116,6 @@ const rejectOutboxFile = ({ env, name, problem, out }) => {
   })
 }
 
-// The rids of the message roots a snapshot of the configured board holds, open or resolved.
-const messageRootsOf = ({ snapshot, config }) => new Set(snapshot?.board === config.boardUrl
-  ? [...snapshot.items, ...(snapshot.resolved ?? [])].filter((item) => item.channel === msgChannel).map((item) => item.rid)
-  : [])
-
-// A message write: every coordinator write, and a worker's reply on a message root.
-const isMessageWrite = ({ entry, messageRoots }) => entry.profile === coordinator || messageRoots.has(intentOfEntry(entry)?.root)
-
 const heldMessageBrief = 'a message write waits for a host that takes messages; run devchat sync for details'
 
 /**
@@ -1122,7 +1124,7 @@ const heldMessageBrief = 'a message write waits for a host that takes messages; 
  * failed send stops the flush, and its file stays. A message write while the app takes no
  * messages also stops it, and the flush returns why, so sync still saves what it reads; else null.
  */
-const flush = async ({ client, config, env, epoch, app, messageRoots, out, outcomes }) => {
+const flush = async ({ client, config, env, epoch, app, out, outcomes }) => {
   for (const name of pendingOutbox(env)) {
     const path = join(outboxDir(env), name)
     const { entry, problem: unreadable, gone } = readOutboxEntry(path)
@@ -1148,7 +1150,7 @@ const flush = async ({ client, config, env, epoch, app, messageRoots, out, outco
     }
     // An app that does not take messages would refuse a message write and move past it, so it
     // waits, in order, for a host that does.
-    if (isMessageWrite({ entry, messageRoots }) && contractProblem(app)) {
+    if (entry.contract !== undefined && contractProblem(app)) {
       return `${name} is a message write, and ${contractProblem(app)}: nothing is sent until the host runs @filipgutica/devchat 1.5.0 or later`
     }
     await sendEntry({ client, env, name, path, entry, epoch, out, outcomes })
@@ -1242,7 +1244,7 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   }
   const app = await readAppInfo(client)
   const held = config.mode === 'readwrite'
-    ? await flush({ client, config, env, epoch, app, messageRoots: messageRootsOf({ snapshot, config }), out, outcomes })
+    ? await flush({ client, config, env, epoch, app, out, outcomes })
     : null
   const applied = await readApplied(client)
   const pulledAt = new Date().toISOString()
@@ -1489,8 +1491,10 @@ const writeReply = async ({ target, fields, config, env, cwd, out, profile, rid 
     return
   }
   const decision = boardWriteTo({ target, config, env, cwd })
-  if (target.channel === msgChannel) requireContract({ config, env })
-  const queued = queueIntent({ fields: intent, repo: decision.repo, epoch: target.epoch, config, env, profile, rid })
+  // Every reply on a message root is a message write: the coordinator's and a worker's alike.
+  const contract = target.channel === msgChannel ? messageContract : undefined
+  if (contract) requireContract({ config, env })
+  const queued = queueIntent({ fields: intent, repo: decision.repo, epoch: target.epoch, config, env, profile, rid, contract })
   await reportQueued({ queued, repo: decision.repo, config, env, out })
 }
 
@@ -1499,10 +1503,6 @@ const reportQueued = async ({ queued: { rid, name }, repo, config, env, out }) =
   out(`${rid}: saved to the board (${repo}) through the outbox`)
   out(`${rid}: ${await syncAfterWrite({ config, env, name, repo, out })}`)
 }
-
-// The contract a message write needs from the app (the release 2 intents). An older app labels such
-// an intent `refused=deferred` and moves `applied` past it, so the client never queues one there.
-const messageContract = 2
 
 /** Why `app`, the app a sync read, takes no message write, or null when it takes them. */
 const contractProblem = (app) => {
@@ -1850,7 +1850,7 @@ const msgPost = async ({ args, env, cwd, out }) => {
   if (positionals.length !== 1) throw new UsageError(usage)
   const fields = { kind: 'msg', channel: msgChannel, text: requireText(positionals[0], 'message'), summary: values.summary ? 1 : undefined }
   requireContract({ config, env })
-  const queued = queueIntent({ fields, repo: decision.repo, config, env, profile: coordinator, rid: msgRid({ values, kind: 'msg' }) })
+  const queued = queueIntent({ fields, repo: decision.repo, config, env, profile: coordinator, rid: msgRid({ values, kind: 'msg' }), contract: messageContract })
   await reportQueued({ queued, repo: decision.repo, config, env, out })
 }
 
