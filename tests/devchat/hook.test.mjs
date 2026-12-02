@@ -369,6 +369,7 @@ test('T9: no board, local, or work text, and no label or command, yields an unes
     assert.ok(text.split('\n').every((line) => !line.startsWith('- [x]')), 'no forged line')
   }
   assert.match(contextOf(outputs[0]), /^- \\\[confirmed\] Keyboard focus moves into the dialog\.$/mu, 'the subject confirmed is escaped')
+  assert.match(contextOf(outputs[0]), /^- \[testing\] \\\[keyboard\] focus in the dialog first\.$/mu, 'text that starts with [ is escaped')
   assert.equal(outputs[3], null, 'an unknown event injects nothing and is never named')
 
   // The commands never print a marker, even for a record confirmed here.
