@@ -2982,14 +2982,8 @@ test('pickup round trip: repo A, dest B, two pending posts; a stale --re changes
   assert.equal(labels.dest, `${fixtureOwner}/other`, 'dest stays')
 })
 
-test('contract gate: a message queued for a release 2 app waits while the host runs an older one', async () => {
-  joinMsg()
-  await msgSync()
-  msgProxy.fault = (req) => (req.method === 'POST' ? 503 : null)
-  const post = await msgCli(['msg', 'post', 'The deploy is green.', ...coordinatorFlag])
-  assert.equal(post.status, 0, post.stderr)
-  assert.match(post.stdout, /not sent yet \(POST \/api\/board\/messages answered 503\)/u)
-  // The host rolls back to release 1 before the next sync.
+/** The host rolls back to release 1, then a sync holds the queued message write and sends nothing. */
+const rollBackHostAndSync = async () => {
   msgProxy.fault = () => null
   msgProxy.app = { ...releaseApp, version: '1.4.0', contract: undefined }
   msgProxy.requests = []
@@ -2997,11 +2991,41 @@ test('contract gate: a message queued for a release 2 app waits while the host r
   assert.equal(held.status, 1)
   assert.match(held.stderr, /is a message write, and the board's devchat app is 1\.4\.0 with intent contract 1, and messages need contract 2: nothing is sent until the host runs @filipgutica\/devchat 1\.5\.0 or later/u)
   assert.deepEqual(msgSent(), [], 'nothing reaches the old app')
+}
+
+test('contract gate: a message queued for a release 2 app waits while the host runs an older one', async () => {
+  joinMsg()
+  await msgSync()
+  msgProxy.fault = (req) => (req.method === 'POST' ? 503 : null)
+  const post = await msgCli(['msg', 'post', 'The deploy is green.', ...coordinatorFlag])
+  assert.equal(post.status, 0, post.stderr)
+  assert.match(post.stdout, /not sent yet \(POST \/api\/board\/messages answered 503\)/u)
+  await rollBackHostAndSync()
   assert.equal(filesIn('outbox').length, 1, 'the message stays queued')
+  // The held sync saved the app it read, so the next message write is refused at once.
+  assert.deepEqual(readJson(join(stateDir(), 'snapshot.json')).app, { version: '1.4.0', contract: 1 })
+  const refused = await msgCli(['msg', 'post', 'Another.', ...coordinatorFlag])
+  assert.equal(refused.status, 1)
+  assert.match(refused.stderr, /messages need contract 2/u)
+  assert.equal(filesIn('outbox').length, 1)
   msgProxy.app = releaseApp
   await msgSync()
   assert.deepEqual(msgSent().map(({ kind }) => kind), ['msg'])
   assert.deepEqual(filesIn('outbox'), [])
+})
+
+test("contract gate: a worker's reply on a message waits while the host runs an older one", async () => {
+  const message = seedMessage({ queue: true, dest: `${fixtureOwner}/other` })
+  joinMsg()
+  await msgSync()
+  msgProxy.fault = (req) => (req.method === 'POST' ? 503 : null)
+  const note = await msgCli(['work', 'note', message, '--re', message, 'Finished the work.'], { cwd: msgRepos.other })
+  assert.equal(note.status, 0, note.stderr)
+  assert.match(note.stdout, /not sent yet/u)
+  await rollBackHostAndSync()
+  msgProxy.app = releaseApp
+  await msgSync()
+  assert.deepEqual(msgSent().map(({ kind, root }) => [kind, root]), [['note', message]])
 })
 
 test('pickup: a message requeued to another repo while sync reads it shows no call in the old repo', async () => {

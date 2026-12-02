@@ -1106,12 +1106,23 @@ const rejectOutboxFile = ({ env, name, problem, out }) => {
   })
 }
 
+// The rids of the message roots a snapshot of the configured board holds, open or resolved.
+const messageRootsOf = ({ snapshot, config }) => new Set(snapshot?.board === config.boardUrl
+  ? [...snapshot.items, ...(snapshot.resolved ?? [])].filter((item) => item.channel === msgChannel).map((item) => item.rid)
+  : [])
+
+// A message write: every coordinator write, and a worker's reply on a message root.
+const isMessageWrite = ({ entry, messageRoots }) => entry.profile === coordinator || messageRoots.has(intentOfEntry(entry)?.root)
+
+const heldMessageBrief = 'a message write waits for a host that takes messages; run devchat sync for details'
+
 /**
  * Sends the outbox in time order. A file queued for another board stops the flush and stays, and
  * no other check applies to it. A file that fails the check moves to `rejected/`. The first
- * failed send stops the flush, and its file stays.
+ * failed send stops the flush, and its file stays. A message write while the app takes no
+ * messages also stops it, and the flush returns why, so sync still saves what it reads; else null.
  */
-const flush = async ({ client, config, env, epoch, app, out, outcomes }) => {
+const flush = async ({ client, config, env, epoch, app, messageRoots, out, outcomes }) => {
   for (const name of pendingOutbox(env)) {
     const path = join(outboxDir(env), name)
     const { entry, problem: unreadable, gone } = readOutboxEntry(path)
@@ -1135,13 +1146,14 @@ const flush = async ({ client, config, env, epoch, app, out, outcomes }) => {
     else if (entry.epoch !== epoch) {
       throw new SyncStop(`${name} was queued under board epoch ${entry.epoch}, and the board's is ${epoch}: nothing is sent until the file leaves outbox/`, heldBrief)
     }
-    // Every coordinator write is a message write. An app that does not take messages would refuse
-    // it as deferred and move past it, so it waits, in order, for a host that does.
-    if (entry.profile === coordinator && contractProblem(app)) {
-      throw new SyncStop(`${name} is a message write, and ${contractProblem(app)}: nothing is sent until the host runs @filipgutica/devchat 1.5.0 or later`, 'a message write waits for a host that takes messages; run devchat sync for details')
+    // An app that does not take messages would refuse a message write and move past it, so it
+    // waits, in order, for a host that does.
+    if (isMessageWrite({ entry, messageRoots }) && contractProblem(app)) {
+      return `${name} is a message write, and ${contractProblem(app)}: nothing is sent until the host runs @filipgutica/devchat 1.5.0 or later`
     }
     await sendEntry({ client, env, name, path, entry, epoch, out, outcomes })
   }
+  return null
 }
 
 // Posts one checked outbox file and records what the board did with it.
@@ -1229,7 +1241,9 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
     throw new SyncStop(`the board epoch is ${epoch} and the snapshot's is ${snapshot.epoch}: nothing is sent or pulled until the outbox is reconciled`)
   }
   const app = await readAppInfo(client)
-  if (config.mode === 'readwrite') await flush({ client, config, env, epoch, app, out, outcomes })
+  const held = config.mode === 'readwrite'
+    ? await flush({ client, config, env, epoch, app, messageRoots: messageRootsOf({ snapshot, config }), out, outcomes })
+    : null
   const applied = await readApplied(client)
   const pulledAt = new Date().toISOString()
   const { items, resolved } = await pullSnapshotItems(client)
@@ -1243,11 +1257,14 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   // retires receipts only by its own cursor and refusals, so no data is lost.
   if (newerSnapshotInPlace({ env, board: config.boardUrl, epoch, applied })) {
     out('a newer snapshot is already in place: this sync leaves it and its receipts')
-    return
+  } else {
+    writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved })
+    out(`snapshot: ${items.length} open item(s), epoch ${epoch}`)
+    retireDecided({ env, decided, items, out })
   }
-  writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved })
-  out(`snapshot: ${items.length} open item(s), epoch ${epoch}`)
-  retireDecided({ env, decided, items, out })
+  // A held message write stops the sync once the snapshot holds the app it read, so the next
+  // message write is refused at once.
+  if (held) throw new SyncStop(held, heldMessageBrief)
 }
 
 /**
