@@ -1,3 +1,11 @@
+# [6.47.0](https://github.com/filipgutica/filip-stack/compare/v6.46.0...v6.47.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** work lanes for todos and global captures from a work session ([#327](https://github.com/filipgutica/filip-stack/issues/327)) ([542baad](https://github.com/filipgutica/filip-stack/commit/542baad394c23f5563a91b6e1f5f03b5ed8e4e35))
+* **scroll-story:** let the story check open a served page by URL ([#319](https://github.com/filipgutica/filip-stack/issues/319)) ([6f97672](https://github.com/filipgutica/filip-stack/commit/6f97672d3aa64e144a8d3b1b73e760f578c9f2d9))
+
 # [6.46.0](https://github.com/filipgutica/filip-stack/compare/v6.45.0...v6.46.0) (2026-12-02)
 
 
