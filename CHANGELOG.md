@@ -1,3 +1,10 @@
+# [6.48.0](https://github.com/filipgutica/filip-stack/compare/v6.47.0...v6.48.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** migrate collect and plan for moving Field Guide guidance (R3.4a) ([#328](https://github.com/filipgutica/filip-stack/issues/328)) ([c5b9c22](https://github.com/filipgutica/filip-stack/commit/c5b9c22ec3283dbda1848c5a30046e61a2649d1f))
+
 # [6.47.0](https://github.com/filipgutica/filip-stack/compare/v6.46.0...v6.47.0) (2026-12-02)
 
 
