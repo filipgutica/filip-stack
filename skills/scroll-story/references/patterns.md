@@ -11,6 +11,7 @@ when the owning design system differs.
   padding-block:var(--space-16);
   padding-left:max(var(--space-6),env(safe-area-inset-left,0px));
   padding-right:max(var(--space-6),env(safe-area-inset-right,0px))}
+.slide.plain{min-height:auto}
 .col{width:100%;max-width:var(--measure);margin:0 auto}
 h2{font-size:clamp(1.75rem,4.5vw,var(--text-3xl))}
 blockquote{font-size:clamp(1.5rem,4vw,var(--text-2xl));line-height:1.3}
@@ -22,6 +23,8 @@ blockquote{font-size:clamp(1.5rem,4vw,var(--text-2xl));line-height:1.3}
 - The cover holds a small label, the title, the lede, a "Scroll to read" hint,
   and the opening figure. It may split into two columns above 800px and stacks
   with the figure first below that.
+- Give a body section with no figure the `plain` class, so it takes its
+  content's height at every width. The cover keeps a full screen.
 - A thin fixed bar at the top shows reading progress with
   `transform:scaleX(scrollTop / (scrollHeight - clientHeight))`.
 - Lists are plain: a bold term over a muted sentence, with no bullets or

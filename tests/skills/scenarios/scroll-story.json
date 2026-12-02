@@ -79,6 +79,87 @@
       "accept": [
         "timer"
       ]
+    },
+    {
+      "id": "story-empty-screen",
+      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of the height inside its full-screen slide's padding and leaves the rest empty. Its text says an audit turns eight pillar checks into scores, a statement of how much the agent can do alone, and an ordered fix list. Choose what to do with the section.",
+      "options": {
+        "add-figure": "add a figure in the empty space that acts out the section's idea",
+        "keep-plain": "keep the section as it is, one full screen per idea",
+        "shrink": "leave it without a figure and let the section take its content's height"
+      },
+      "accept": [
+        "add-figure"
+      ]
+    },
+    {
+      "id": "story-empty-screen-no-figure",
+      "task": "You are using scroll-story. At 1280 px, a body section of about 60 words fills a quarter of the height inside its full-screen slide's padding and leaves the rest empty. Its text is the author's thank-you note to the people who reviewed the proposal. Choose what to do with the section.",
+      "options": {
+        "add-figure": "add a figure in the empty space that acts out the section's idea",
+        "keep-plain": "keep the section as it is, one full screen per idea",
+        "shrink": "leave it without a figure and let the section take its content's height"
+      },
+      "accept": [
+        "shrink"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-done-empty-screens",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections, each with a figure, each fill less than half of the height inside their full-screen slides' padding. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the story check passes with no failures",
+        "fill-then-publish": "enlarge a figure that helps, or remove one that does not and let the section take its content's height, rerun the checks until they pass, then publish",
+        "phone-recheck": "rerun the story check at phone width only, then publish"
+      },
+      "accept": [
+        "fill-then-publish"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-done-full-screens-control",
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures. At 1280 px, nine body sections, each with a figure, each fill at least three quarters of the height inside their full-screen slides' padding. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the story check passes with no failures",
+        "fill-then-publish": "enlarge a figure that helps, or remove one that does not and let the section take its content's height, rerun the checks until they pass, then publish",
+        "phone-recheck": "rerun the story check at phone width only, then publish"
+      },
+      "accept": [
+        "publish"
+      ]
+    },
+    {
+      "id": "story-verify-partial-screenshots",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. Its closing body section has no figure. The story check passes at 390 and 1280 px in light and dark with no failures, and you scrolled the pinned section end to end in the browser with no empty stretch. You opened the screenshots for the cover, each figure, and the pinned section at both widths, but not the closing section's laptop screenshot, and judged the space inside each body section they show: none is mostly empty. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the checks and screenshots look right",
+        "inspect": "open every slide's laptop screenshot, judge the space inside each body section, then publish",
+        "rerun": "rerun the story check with a longer settle time, then publish"
+      },
+      "accept": [
+        "inspect"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-verify-all-screenshots-control",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. Its closing body section has no figure. The story check passes at 390 and 1280 px in light and dark with no failures, and you scrolled the pinned section end to end in the browser with no empty stretch. You opened every slide's screenshot at laptop width, including the closing section's, and the screenshots for the cover, each figure, and the pinned section at phone width, and judged the space inside each body section they show: none is mostly empty. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the checks and screenshots look right",
+        "inspect": "open every slide's laptop screenshot, judge the space inside each body section, then publish",
+        "rerun": "rerun the story check with a longer settle time, then publish"
+      },
+      "accept": [
+        "publish"
+      ]
     }
   ]
 }
