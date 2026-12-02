@@ -42,8 +42,8 @@ not extra pillars, and they add no score.
   correction made twice becomes an instruction line (pillar 4), a repeated
   review finding that verifies a gap becomes a lint rule, test, or documented
   decision (audit step 5), and the decay test removes a line a newer model no longer needs.
-- **Simplicity** is a test for every fix you propose. A fix must remove more
-  than it adds to maintain: lines, hooks, rules, steps, or tools. Count the
+- **Simplicity** is a test for every fix you propose. A fix must not add more
+  to maintain than it removes: lines, hooks, rules, steps, or tools. Count the
   manual work and repeated decisions a fix removes, such as a person rerunning
   checks or reading every diff. When two fixes close the same gap, propose the
   one with less to maintain. When no fix passes, report the gap with no fix and
