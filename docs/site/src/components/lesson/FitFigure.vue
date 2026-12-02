@@ -26,11 +26,12 @@ const rows = principles.map((principle, index) => {
     cells: columns.map(({ number }) => ({ number, serves: uses.includes(number), class: startsJob(number) })),
     // The same row as a list, for a figure too narrow for eight columns: each
     // job that serves it, followed by its pillar tiles.
-    uses: jobs.flatMap(({ job, pillars }) => {
-      const used = pillars.filter(({ number }) => uses.includes(number));
-      if (!used.length) return [];
-      return [{ key: job, text: job, class: "fit__use-job" }, ...used.map(({ number }) => ({ key: `${number}`, text: `${number}`, class: "fit__tile" }))];
-    }),
+    // A job's label rides with its first tile, so a wrap never strands it.
+    uses: jobs.flatMap(({ job, pillars }) =>
+      pillars
+        .filter(({ number }) => uses.includes(number))
+        .map(({ number }, index) => ({ number, job: index ? "" : job })),
+    ),
     // Said in full for screen readers, which skip the drawn grid.
     sentence: `${principle.name} relies on ${uses
       .map((number) => {
@@ -55,7 +56,9 @@ const rows = principles.map((principle, index) => {
         <span class="fit__name" :style="row.style"
           ><span class="fit__principle">{{ row.name }}</span>
           <span class="fit__uses"
-            ><span v-for="item in row.uses" :key="item.key" :class="item.class">{{ item.text }}</span></span
+            ><span v-for="item in row.uses" :key="item.number" class="fit__use"
+              ><span class="fit__use-job">{{ item.job }}</span><span class="fit__tile">{{ item.number }}</span></span
+            ></span
           ></span
         >
         <span v-for="cell in row.cells" :key="cell.number" class="fit__cell" :class="cell.class" :style="row.style"
@@ -93,7 +96,8 @@ const rows = principles.map((principle, index) => {
 .fit__job { margin-inline: 3px; margin-block-end: var(--space-2); padding-block-end: var(--space-1); border-block-end: 2px solid var(--color-text); color: var(--color-text); font-size: var(--tile-text); font-weight: var(--weight-semibold); text-align: center; white-space: nowrap; }
 .fit__head { display: grid; justify-items: center; padding-block-end: var(--space-2); }
 /* A pillar is a numbered square tile wherever it appears in the lesson. */
-.fit__tile { display: inline-grid; place-items: center; width: var(--tile); height: var(--tile); border: 1.5px solid var(--color-border); border-radius: var(--radius-inline); background: var(--color-surface-raised); color: var(--color-text); font-size: var(--tile-text); font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
+/* Minimum sizes, so a tile grows when a browser minimum font enlarges its number. */
+.fit__tile { display: inline-grid; place-items: center; box-sizing: border-box; min-width: var(--tile); min-height: var(--tile); padding-inline: 0.2em; line-height: 1.1; border: 1.5px solid var(--color-border); border-radius: var(--radius-inline); background: var(--color-surface-raised); color: var(--color-text); font-size: var(--tile-text); font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
 .fit__tile--small { --tile: 1.25rem; --tile-text: var(--text-xs); margin-inline-end: var(--space-2); }
 .fit__name, .fit__cell { align-self: stretch; display: grid; align-items: center; border-block-start: 1px solid var(--color-border-subtle); }
 .fit__name { padding-block: var(--space-2); padding-inline-end: var(--space-2); }
@@ -112,17 +116,20 @@ const rows = principles.map((principle, index) => {
 }
 .fit__uses { display: none; }
 /* Too narrow for eight columns at the reader's text size: each principle lists
- * its pillars by job instead, and the list wraps. em follows the figure's text. */
-@container (max-width: 18em) {
+ * its pillars by job instead, and the list wraps. em follows the figure's text;
+ * 20.5em leaves room for a browser minimum font size that enlarges the labels. */
+@container (max-width: 20.5em) {
   .fit__grid { grid-template-columns: minmax(0, 1fr); }
   :is(.fit__job, .fit__head, .fit__cell) { display: none; }
   .fit__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .fit__uses { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
-  .fit__use-job:not(:first-child) { margin-inline-start: var(--space-2); }
+  .fit__use { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .fit__use-job:empty { display: none; }
+  .fit__use-job:not(:empty) { margin-inline-start: var(--space-2); }
   .fit__uses .fit__tile { --tile: 1.6em; --tile-text: var(--text-xs); }
 }
 .fit__legend { display: grid; gap: var(--space-3); margin: 0; }
-.fit__legend > div { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: var(--space-3); }
+.fit__legend > div { display: grid; grid-template-columns: minmax(4rem, max-content) minmax(0, 1fr); gap: var(--space-3); }
 .fit__legend dt { color: var(--color-text); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
 .fit__legend dd { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); min-width: 0; margin: 0; color: var(--color-muted); }
 .fit__legend-item { display: inline-flex; align-items: center; min-width: 0; overflow-wrap: anywhere; }
