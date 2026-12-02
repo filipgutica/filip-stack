@@ -69,8 +69,11 @@ const rows = principles.map((principle, index) => {
 /* A job is a column: a heavy rule, its name, and the pillars that do it. */
 .fit__head { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-1); min-width: 0; padding-block: var(--space-2) var(--space-3); border-block-start: 2px solid var(--color-text); }
 .fit__job { color: var(--color-text); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
-.fit__key { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; color: var(--color-muted); font-size: var(--text-xs); line-height: 1.3; overflow-wrap: break-word; hyphens: auto; }
-.fit__key > :last-child { min-width: 0; }
+/* A name sits beside its tile and wraps between words. Only when its longest
+ * word does not fit there does it move under the tile, so no pillar name breaks
+ * inside a word. A zero basis makes the line break test use that longest word. */
+.fit__key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; color: var(--color-muted); font-size: var(--text-xs); line-height: 1.3; }
+.fit__key > :last-child { flex: 1 1 0; }
 /* A pillar is a numbered square tile wherever it appears in the lesson. */
 .fit__tile { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; min-width: 1.5rem; min-height: 1.5rem; padding-inline: 0.2em; line-height: 1.1; border: 1px solid var(--color-border); border-radius: var(--radius-inline); background: var(--color-surface-raised); color: var(--color-text); font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
 .fit__key .fit__tile { min-width: 1.25rem; min-height: 1.25rem; }
@@ -81,25 +84,20 @@ const rows = principles.map((principle, index) => {
  * one that spans jobs, so no label is indented. */
 .fit__principle { position: relative; color: var(--color-text); font-weight: var(--weight-medium); line-height: 1.3; }
 .fit__principle--spans::before { content: ""; position: absolute; inset-block: 0.1em; inset-inline-start: calc(-1 * var(--space-2)); width: 3px; border-radius: 2px; background: var(--color-accent); }
-@container (max-width: 30rem) {
-  .fit__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Too narrow for a principle column beside three job columns: each principle
+ * lists its pillars by job on the line under its name, and the heads follow as
+ * the key. Job columns without the name column left tiles under unlabeled
+ * columns, so the list takes over here. */
+@container (max-width: 34rem) {
+  .fit__grid { display: flex; flex-wrap: wrap; column-gap: var(--space-4); }
   .fit__corner { display: none; }
-  .fit__name { grid-column: 1 / -1; padding-block-end: var(--space-1); }
-  .fit__cell { border-block-start: 0; padding-block-start: 0; }
-}
-/* Too narrow for three columns at the reader's text size: each principle lists
- * its pillars by job, and the heads follow as the key. */
-@container (max-width: 21.5em) {
-  .fit__grid { grid-template-columns: minmax(0, 1fr); }
-  .fit__head { order: 1; }
+  .fit__head { flex: 1 0 100%; order: 1; }
   .fit__head:first-of-type { margin-block-start: var(--space-4); }
-  /* A name too long for the room beside its tile moves under it, whole. */
-  .fit__key { flex-wrap: wrap; row-gap: 0; }
-  .fit__key > :last-child { min-width: auto; }
-  .fit__name { flex-wrap: wrap; border-block-start: 1px solid var(--color-border-subtle); }
-  .fit__cell { padding-block: 0 var(--space-1); }
+  .fit__name { flex: 1 0 100%; flex-wrap: wrap; padding-block-end: var(--space-1); }
+  .fit__head + .fit__name { border-block-start: 0; padding-block-start: 0; }
+  .fit__cell { border-block-start: 0; padding-block: 0 var(--space-2); }
   .fit__cell:not(:has(.fit__tile)) { display: none; }
-  .fit__cell-job { display: inline; color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+  .fit__cell-job { display: inline; margin-inline-end: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
