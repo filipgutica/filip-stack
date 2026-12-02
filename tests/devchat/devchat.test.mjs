@@ -3183,11 +3183,19 @@ const startDeliveryBoard = async (posts) => {
 }
 /** Runs a coordinator's message command from the T3 thread `thread`, or outside T3 when it is null. */
 const coordinatorCli = (args, { thread = 'thread-coordinator' } = {}) => msgCli([...args, ...coordinatorFlag], { sessionEnv: { ...boardSession, ...(thread ? { T3CODE_THREAD_ID: thread } : {}) } })
-/** The `key: value` lines verify printed, with each JSON-quoted board text parsed. */
-const printedDelivery = (stdout) => Object.fromEntries(stdout.trim().split('\n').map((line) => {
-  const [, key, value] = /^([a-z]+): (.*)$/u.exec(line) ?? assert.fail(`not a key: value line: ${line}`)
-  return [key, ['ask', 'user'].includes(key) ? JSON.parse(value) : value]
-}))
+/**
+ * The `key: value` lines verify printed, with each JSON-quoted board text parsed. They end at the
+ * `data:` line; the lines after it are the board state, as `state`.
+ */
+const printedDelivery = (stdout) => {
+  const lines = stdout.replace(/\n$/u, '').split('\n')
+  const data = lines.findIndex((line) => line.startsWith('data: '))
+  const fields = Object.fromEntries((data === -1 ? lines : lines.slice(0, data + 1)).map((line) => {
+    const [, key, value] = /^([a-z]+): (.*)$/u.exec(line) ?? assert.fail(`not a key: value line: ${line}`)
+    return [key, ['ask', 'user'].includes(key) ? JSON.parse(value) : value]
+  }))
+  return data === -1 ? fields : { ...fields, state: lines.slice(data + 1).join('\n') }
+}
 const refusedReason = (stderr) => /^devchat: msg verify refused ([a-z-]+): /u.exec(stderr)?.[1]
 
 /** Puts this machine's ack for `delivery` in the state the case names, through the CLI and the real state writer. */
