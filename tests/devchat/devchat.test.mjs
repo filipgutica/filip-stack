@@ -3340,6 +3340,43 @@ for (const [held, matches] of Object.entries(acceptedMidRead)) {
   })
 }
 
+test('delivery verify: an ack queued while verify --resume reads the record stops it', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    await msgSync()
+    assert.equal((await coordinatorCli(['msg', 'verify', orderCase.delivery])).status, 0)
+    let queued = false
+    deliveryBoard.via.fault = (req) => {
+      if (req.method === 'POST') return 503
+      if (queued || !req.url.includes('channel=out')) return null
+      queued = true
+      // The ack stays queued: the board answers its post with 503.
+      return { until: coordinatorCli(['msg', 'ack', orderCase.delivery, orderCase.prints.nonce]).then((ack) => assert.equal(ack.status, 0, ack.stderr)) }
+    }
+    const resumed = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
+    assert.ok(queued, 'the ack was queued mid-read')
+    assert.equal(filesIn('outbox').length, 1)
+    assert.equal(resumed.status, 1, resumed.stdout)
+    assert.equal(refusedReason(resumed.stderr), 'ack-pending')
+  } finally {
+    await deliveryBoard.stop()
+  }
+})
+
+test('delivery verify: a failed cursor read does not hide a done record', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    await verifyThenAck({ outbox: 'sent', deliveryBoard })
+    deliveryBoard.writerPass()
+    deliveryBoard.via.fault = (req) => (req.url.includes('label=applied') ? 503 : null)
+    const resumed = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
+    assert.equal(resumed.status, 1, resumed.stdout)
+    assert.equal(refusedReason(resumed.stderr), 'done')
+  } finally {
+    await deliveryBoard.stop()
+  }
+})
+
 test('delivery verify: outside T3 and outside any session, the reason is no-thread', async () => {
   const deliveryBoard = await startDeliveryBoard(orderCase.posts)
   try {

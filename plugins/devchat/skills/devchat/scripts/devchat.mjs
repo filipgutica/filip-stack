@@ -1940,17 +1940,27 @@ const readDeliveryRecord = async ({ client, id }) => {
   return found.length === 1 && isRecordLabels({ labels: found[0].labels, id }) ? found[0] : null
 }
 
+/** This machine's acks for delivery `id` in `outbox/` and `sent/`. A refused ack moved to `rejected/` and suppresses nothing. */
+const localAcks = ({ id, config, env }) => outstandingIntents({ config, snapshot: currentSnapshot({ config, env }), env })
+  .filter(({ intent }) => intent.kind === 'ack' && intent.delivery === id)
+
 /**
  * Whether an ack for delivery `id` waits on this machine: queued, or sent and not yet decided by the
- * app's `applied` cursor. A refused ack moved to `rejected/` and suppresses nothing.
+ * app's `applied` cursor. Returns `{ pending, error, seen }`: a failed cursor read is `error`, which
+ * verify reports only after the record's own reasons, and `seen` the rids of the acks it found.
  */
 const ackPending = async ({ client, id, config, env }) => {
-  const acks = outstandingIntents({ config, snapshot: currentSnapshot({ config, env }), env })
-    .filter(({ intent }) => intent.kind === 'ack' && intent.delivery === id)
-  if (acks.some(({ source }) => source === 'queued')) return true
-  if (acks.length === 0) return false
-  const applied = await readApplied(client)
-  return acks.some(({ entry }) => !isCovered({ id: entry.inboxId, applied }))
+  const acks = localAcks({ id, config, env })
+  const seen = new Set(acks.map(({ intent }) => intent.rid))
+  if (acks.some(({ source }) => source === 'queued')) return { pending: true, seen }
+  if (acks.length === 0) return { pending: false, seen }
+  try {
+    const applied = await readApplied(client)
+    return { pending: acks.some(({ entry }) => !isCovered({ id: entry.inboxId, applied })), seen }
+  } catch (error) {
+    if (!(error instanceof SyncStop)) throw error
+    return { error, seen }
+  }
 }
 
 // The channels a record's root may be in: an order is always a message the user wrote.
@@ -1990,13 +2000,16 @@ const checkDelivery = async ({ client, id, thread, resume, config, env }) => {
   // This machine's acks, and the `applied` cursor, are read before the record: the app sets `done`
   // before it moves `applied` past an ack, so the record then shows every ack the cursor covers, and a
   // sync that retires a receipt meanwhile hides nothing. The reasons still report in their order.
-  const pending = await ackPending({ client, id, config, env })
+  const acks = await ackPending({ client, id, config, env })
   const record = await readDeliveryRecord({ client, id })
+  // An ack this machine queued while the record was read counts as pending too.
+  const ackedDuringRead = localAcks({ id, config, env }).some(({ intent }) => !acks.seen.has(intent.rid))
   if (!record) return { reason: 'unknown' }
   const { labels } = record
   if (labels.to !== thread) return { reason: 'other-thread' }
   if (labels.done !== undefined) return { reason: 'done' }
-  if (pending) return { reason: 'ack-pending' }
+  if (acks.error) throw acks.error
+  if (acks.pending || ackedDuringRead) return { reason: 'ack-pending' }
   if (!resume && existsSync(claimPath({ config, env, id }))) return { reason: 'claimed' }
   if (labels.kind === 'summary') return { record, source: {} }
   const source = await readDeliverySource({ client, labels })
