@@ -6,6 +6,7 @@ export const pageTypes = [
   { path: "cli/", title: "filip-stack CLI" },
   { path: "design-system/", title: "Design system" },
   { path: "field-guide/", title: "Field Guide" },
+  { path: "guides/", title: "Guides" },
   { path: "agent-ready-environments/", title: "Agent-ready environments" },
   { path: "skills/engineering/", title: "engineering" },
   { path: "skills/full-send/", title: "full-send" },
@@ -20,9 +21,13 @@ export const routes = [
   "cli/",
   "design-system/",
   "field-guide/",
+  "guides/",
   "agent-ready-environments/",
   ...skillNames.map((name) => `skills/${name}/`),
 ];
+/** Guides are listed on the Guides page, not in the sidebar. */
+export const guideRoutes = ["agent-ready-environments/"];
+export const sidebarRoutes = routes.filter((route) => !guideRoutes.includes(route));
 export const widths = [320, 390, 768, 801, 1280];
 export const themes = ["light", "dark"] as const;
 
