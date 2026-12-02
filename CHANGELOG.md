@@ -1,3 +1,10 @@
+# [6.45.0](https://github.com/filipgutica/filip-stack/compare/v6.44.0...v6.45.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** guidance lifecycle hook, authority.json, exposures, and msg verify for devchat 1.11.0 ([#325](https://github.com/filipgutica/filip-stack/issues/325)) ([72aa47e](https://github.com/filipgutica/filip-stack/commit/72aa47e5362672a64177284f03ed3e0244850e5d))
+
 # [6.44.0](https://github.com/filipgutica/filip-stack/compare/v6.43.0...v6.44.0) (2026-12-02)
 
 
