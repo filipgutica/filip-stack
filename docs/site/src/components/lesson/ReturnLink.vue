@@ -106,7 +106,7 @@ watch(
   },
   { flush: "post" },
 );
-// The first of these the reader can still see gets focus: the link itself, or
+// The first of these that can take focus gets it: the link itself, or
 // for a link in the page's contents, which can go away when the layout changes,
 // such as when a phone turns or a window resizes, the button that opened its
 // drawer, the contents button on a phone, the contents link to the same place
@@ -123,14 +123,15 @@ const focusOrigin = ({ link, fallback }: Origin) => {
         ...document.querySelectorAll<HTMLElement>('button[aria-haspopup="dialog"]'),
         ...sameLinks.flatMap((node) => [node, node.closest("details:not([open])")?.querySelector<HTMLElement>("summary")]),
       ];
-  // Without checkVisibility, an element with a box counts as visible.
-  const visible = (node: HTMLElement) => (node.checkVisibility ? node.checkVisibility() : node.getClientRects().length > 0);
-  [link, ...contents].find((node) => node?.isConnected && visible(node))?.focus({ preventScroll: true });
+  // A hidden element refuses focus, so the first that takes it wins.
+  for (const node of [link, ...contents]) {
+    node?.focus({ preventScroll: true });
+    if (node && document.activeElement === node) return;
+  }
 };
 const restore = (jump: Origin) => {
   // Instant, like the jump out: a smooth scroll back through the pinned
-  // timeline lands short of where the reader was. Scroll first, so the reader
-  // gets back even in a browser without checkVisibility.
+  // timeline lands short of where the reader was.
   window.scrollTo({ top: jump.y, behavior: "instant" });
   focusOrigin(jump);
 };
