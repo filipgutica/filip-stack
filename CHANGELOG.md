@@ -1,3 +1,10 @@
+# [6.41.0](https://github.com/filipgutica/filip-stack/compare/v6.40.0...v6.41.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** add msg post, reply, and queue, with message pickup at work start ([#322](https://github.com/filipgutica/filip-stack/issues/322)) ([8cbc26e](https://github.com/filipgutica/filip-stack/commit/8cbc26e0c779687db2f67d65ab2b035f6b538c24)), closes [filipgutica/apps-home#9](https://github.com/filipgutica/apps-home/issues/9)
+
 # [6.40.0](https://github.com/filipgutica/filip-stack/compare/v6.39.0...v6.40.0) (2026-12-02)
 
 
