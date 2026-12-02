@@ -12,7 +12,9 @@ export const termsPathFor = (configFile) => join(dirname(configFile), 'terms.txt
 
 const maxTermsBytes = 64 * 1024
 const minTermLength = 3
-const normalized = (text) => text.normalize('NFKC').toLowerCase()
+// Runs of whitespace match as one space: a page that renders the text collapses them, so a term
+// split by a tab or two spaces still reads whole there.
+const normalized = (text) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ')
 
 // One term per line, trimmed; a blank line or one that starts with `#` holds none. A term too
 // short to match safely closes the lanes rather than being skipped: the user meant to block it.

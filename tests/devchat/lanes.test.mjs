@@ -58,6 +58,15 @@ test('L1: a listed term is refused in any case and Unicode form, and only its cl
   quietEqual(refusal(['Read ABC-12 and zephyrcorp']), 'ticket key', 'the work guard runs before the term list')
 })
 
+test('L1: a two-word term split by a tab, a line break, or several spaces is still refused', () => {
+  const terms = openLanes({ lanes: 'on', path: termList('north   borealis\n') }).terms
+  const refusal = (text) => laneTextRefusal({ strings: [text], terms, guardReason })
+  for (const [text, label] of [['Ask North\tBorealis now.', 'a tab'], ['Ask north\nborealis now.', 'a line break'], ['Ask north    borealis now.', 'several spaces']]) {
+    quietEqual(refusal(text), "a term on this machine's private list", label)
+  }
+  quietEqual(refusal('Ask north and borealis now.'), null, 'the words apart')
+})
+
 test('L3: each unusable term list closes the lanes with a fixed reason that holds no byte of the file', () => {
   const secret = 'zephyrcorp'
   const good = termList(`${secret}\n`)
