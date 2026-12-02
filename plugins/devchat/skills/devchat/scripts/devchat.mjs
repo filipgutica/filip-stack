@@ -12,8 +12,9 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import {
-  captureRecord, captureTextRefusal, changeHeld, fitWholeRecords, globalChannel, guidanceSwitched, guideChannelFor, guideLifecycle, guideRepoRefusal,
-  isGuideChannel, isGuideRecordLabels, isObservationLabels, isSubject, observationId, observationPost, pinChange, promotedState, rankGuidance, recapture,
+  applyChange, captureRecord, captureTextRefusal, changeHeld, fitWholeRecords, globalChannel, guidanceSwitched, guideChannelFor, guideLifecycle,
+  guideRepoRefusal, isGuideChannel, isGuideRecordLabels, isObservationLabels, isSubject, localRidOf, observationId, observationPost, observationSource,
+  pinChange, promotedState, rankGuidance, recapture, recordLabels,
 } from './devchat-guide.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
@@ -3070,49 +3071,121 @@ const requireGuideWrites = ({ config, env }) => {
   requireContract({ config, env, need: guidanceWrites })
 }
 
-// The source an observation hashes: this Claude Code session, or else a manual source that never
-// counts toward promotion. A Codex session cannot yet prove where it started (see route()).
+// The source an observation hashes: this harness session, or, with no session key, a manual
+// source that never counts toward promotion. Only route() decides whether it leaves this machine.
 const captureSource = (env) => {
   const { key } = sessionKeyOf(env)
-  return key?.harness === 'claude' ? { kind: 'session', harness: key.harness, sessionId: key.id } : { kind: 'manual', label: 'cli' }
+  return key ? { kind: 'session', harness: key.harness, sessionId: key.id } : { kind: 'manual', label: 'cli' }
 }
+
+// The local guidance store (spec §3): `local/guide/<rid>.json`, one record each, for a capture
+// route() keeps on this machine. It never leaves by itself: the work lanes (R3.3) and migration
+// decide what may. A record keeps the board's shape: its labels, and its observations' labels.
+const localGuideDir = (env) => join(localDir(env), 'guide')
+
+const readLocalGuidance = (env) => {
+  const dir = localGuideDir(env)
+  return outboxNames(dir).map((name) => {
+    const path = join(dir, name)
+    let record
+    try {
+      record = readJson(path)
+    } catch (error) {
+      throw new UsageError(`${path} is not a readable devchat guidance record: ${error.message}`)
+    }
+    if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !isString(record.text)) {
+      throw new UsageError(`${path} is not a devchat guidance record`)
+    }
+    return record
+  })
+}
+
+const writeLocalGuidance = ({ env, record }) => writeJsonAtomic(join(localGuideDir(env), `${record.rid}.json`), { ...record, updatedAt: new Date().toISOString() })
+
+/**
+ * A capture route() keeps on this machine, decided as a board capture is: a new record, or the
+ * existing one by its state, its observation counted once per source, then its explicit
+ * activation or its promotion. Returns the rid.
+ */
+const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, triggers, source, ctx }) => {
+  const rid = localRidOf({ repo, subject, text })
+  const observation = { signal: 'support', ...observationSource(source), ctx }
+  const held = readLocalGuidance(env).find((record) => record.rid === rid)
+  if (!held) {
+    const labels = recordLabels({ rid, subject, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', generic, created: today(), linked, triggers })
+    writeLocalGuidance({ env, record: { schema: 1, rid, repo, text, labels, observations: [observation], createdAt: new Date().toISOString() } })
+    return rid
+  }
+  const decision = recapture({ labels: held.labels, explicit })
+  if (decision.outcome === 'refused') throw new UsageError(`${decision.message}. Nothing was saved.`)
+  if (decision.outcome === 'reactivate') {
+    writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, decision.change) } })
+    return rid
+  }
+  const observations = held.observations.some((seen) => seen.signal === 'support' && seen.src === observation.src) ? held.observations : [...held.observations, observation]
+  let labels = held.labels
+  if (decision.activate) labels = applyChange(labels, decision.activate)
+  else {
+    const state = promotedState({ current: labels.state, explicit: false, relationship: null, channel: repo === null ? globalChannel : 'local', generic: labels.generic === '1', observations })
+    if (state === 'active' && labels.state === 'candidate') labels = applyChange(labels, guideLifecycle.promote(labels))
+  }
+  writeLocalGuidance({ env, record: { ...held, labels, observations } })
+  return rid
+}
+
+/** This checkout's github.com repo, lowercase `<owner>/<repo>`, whatever its owner, or null. */
+const githubRepoHere = ({ env, cwd }) => /^github\.com\/([^/]+\/[^/]+)$/u.exec(repoIdentityOf({ cwd, env }) ?? '')?.[1].toLowerCase() ?? null
 
 const today = () => new Date().toISOString().slice(0, 10)
 
-const guideCapture = async ({ args, env, cwd, out }) => {
-  const usage = 'usage: devchat guide capture --subject <s> --text "<learning>" [--scope global|project] [--explicit] [--generic] [--linked <s,s>] [--trigger <event>]...'
+const captureUsage = 'usage: devchat guide capture --subject <s> --text "<learning>" [--scope global|project] [--explicit] [--generic] [--linked <s,s>] [--trigger <event>]...'
+
+/** Reads and checks a capture's arguments; it refuses only invalid input, before anything is read or saved. */
+const parseCapture = (args) => {
   const options = {
     subject: { type: 'string' }, text: { type: 'string' }, scope: { type: 'string' }, explicit: { type: 'boolean' },
     generic: { type: 'boolean' }, linked: { type: 'string' }, trigger: { type: 'string', multiple: true },
   }
-  const { values, positionals } = parseCommand({ args, options, usage })
-  if (positionals.length > 0 || values.subject === undefined || values.text === undefined || ![undefined, 'global', 'project'].includes(values.scope)) throw new UsageError(usage)
+  const { values, positionals } = parseCommand({ args, options, usage: captureUsage })
+  if (positionals.length > 0 || values.subject === undefined || values.text === undefined || ![undefined, 'global', 'project'].includes(values.scope)) throw new UsageError(captureUsage)
   if (!isSubject(values.subject)) throw new UsageError(`the subject must be ${subjectRule}. Nothing was saved.`)
   const refused = captureTextRefusal(values.text, guardReason)
   if (refused) throw new UsageError(`the guidance text is refused: ${refused}. Nothing was saved.`)
-  const linked = requireSubjects({ values: values.linked === undefined ? [] : values.linked.split(','), name: '--linked', max: 16 })
-  const triggers = requireSubjects({ values: values.trigger ?? [], name: '--trigger', max: 16, maxLength: 56 })
-  const config = readConfig(env)
-  requireGuideWrites({ config, env })
-  // Release 3 captures from an allowlisted checkout only: its repo is the observation's context.
-  const repo = allowlistedRepo({ identity: repoIdentityOf({ cwd, env }), allowlist: config.allowlist })
-  if (!repo) throw new UsageError('guidance capture needs the working directory to be a checkout of an allowlisted repo. Nothing was saved.')
-  const channel = values.scope === 'project' ? guideChannelFor(repo) : globalChannel
-  if (!channel) throw new UsageError(`${guideRepoRefusal(repo)}. Nothing was saved.`)
-  const explicit = values.explicit === true
-  const record = captureRecord({
-    channel, subject: values.subject, text: values.text, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred',
-    generic: values.generic === true, created: today(), linked, triggers,
-  })
+  const linked = requireSubjects({ values: values.linked?.split(',') ?? [], name: '--linked', max: 16 })
   if (linked.join(',').length > 256) throw new UsageError('--linked is longer than the board\'s 256-character label. Nothing was saved.')
+  const triggers = requireSubjects({ values: values.trigger ?? [], name: '--trigger', max: 16, maxLength: 56 })
+  return { project: values.scope === 'project', subject: values.subject, text: values.text, explicit: values.explicit === true, generic: values.generic === true, linked, triggers }
+}
+
+/** A board capture: refused at once when the last sync saw its record retired, else queued and synced. */
+const captureOnBoard = async ({ config, env, out, channel, repo, capture: { project, explicit, ...fields } }) => {
+  requireContract({ config, env, need: guidanceWrites })
+  const record = captureRecord({ channel, ...fields, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: today() })
   // What the last sync saw answers at once; flush decides again on the record as it is then.
   const known = guidanceRecords({ config, env })?.find((held) => held.channel === channel && held.rid === record.id)
   const seen = known ? recapture({ labels: known.labels, explicit }) : null
   if (seen?.outcome === 'refused') throw new UsageError(`${seen.message}. Nothing was saved.`)
   const observation = observationPost({ rid: record.id, signal: 'support', text: 'support', source: captureSource(env), ctx: repo.toLowerCase() })
-  const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text: values.text, explicit, labels: record.labels, observation } })
+  const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text: fields.text, explicit, labels: record.labels, observation } })
   out(`${queued.rid}: captured for ${channel} through the outbox`)
   out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo, out })}`)
+}
+
+const guideCapture = async ({ args, env, cwd, out }) => {
+  const capture = parseCapture(args)
+  const config = readConfig(env)
+  const here = githubRepoHere({ env, cwd })
+  if (capture.project && !here) throw new UsageError('--scope project needs a checkout of a github.com repo. Nothing was saved.')
+  // The router decides, as for every write: a capture with unknown provenance, or from a session
+  // that started outside an allowlisted repo, stays on this machine. So does one for a repo Board
+  // cannot name as a channel.
+  const decision = routeHere({ config, env, cwd })
+  const channel = decision.target !== 'board' ? null : capture.project ? guideChannelFor(decision.repo) : globalChannel
+  if (channel) return captureOnBoard({ config, env, out, channel, repo: decision.repo, capture })
+  const reason = decision.target !== 'board' ? decision.reason : guideRepoRefusal(decision.repo)
+  const { project, ...fields } = capture
+  const rid = captureLocally({ env, ...fields, repo: project ? here : null, source: captureSource(env), ctx: here ?? 'local' })
+  out(`${rid}: saved on this machine only (${reason})`)
 }
 
 /** The snapshot's guidance records for the configured board, or null before a sync after the switch pulled them. */
@@ -3121,9 +3194,27 @@ const guidanceRecords = ({ config, env }) => {
   return Array.isArray(snapshot?.guidance) ? snapshot.guidance : null
 }
 
-/** The one snapshot record whose rid starts with `prefix`. */
+/**
+ * The guidance `get`, `list`, and the lifecycle commands see: the snapshot's board records, then
+ * this machine's local ones (`local: true`) that the board does not hold. Null when there is neither.
+ */
+const visibleGuidance = ({ config, env }) => {
+  const board = config.mode === 'off' ? null : guidanceRecords({ config, env })
+  const onBoard = new Set((board ?? []).map(({ rid }) => rid))
+  const local = readLocalGuidance(env).filter(({ rid }) => !onBoard.has(rid)).map((record) => ({ ...record, local: true }))
+  return board === null && local.length === 0 ? null : [...(board ?? []), ...local]
+}
+
+/** The guidance `get` and `list` read here, and this checkout's github.com repo. */
+const guidanceHere = ({ env, cwd }) => {
+  const records = visibleGuidance({ config: readConfig(env), env })
+  if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again')
+  return { records, repo: githubRepoHere({ env, cwd }) }
+}
+
+/** The one visible record whose rid starts with `prefix`. */
 const findGuidance = ({ prefix, config, env }) => {
-  const records = guidanceRecords({ config, env })
+  const records = visibleGuidance({ config, env })
   if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again. Nothing was changed.')
   const found = records.filter(({ rid }) => rid.startsWith(prefix))
   if (found.length === 0) throw new UsageError(`no guidance record has a rid that starts with ${prefix}: find it with devchat guide list. Nothing was changed.`)
@@ -3138,11 +3229,17 @@ const guideLabelCommand = (transition) => async ({ args, env, out }) => {
   const { values, positionals } = parseCommand({ args, options: transition === 'pin' ? { off: { type: 'boolean' } } : {}, usage })
   if (positionals.length !== 1) throw new UsageError(usage)
   const config = readConfig(env)
-  requireGuideWrites({ config, env })
   const record = findGuidance({ prefix: positionals[0], config, env })
   const step = transition === 'pin' && values.off ? 'unpin' : transition
   const change = step === 'pin' || step === 'unpin' ? pinChange(step === 'pin') : guideLifecycle[step](record.labels)
   if (!change) throw new UsageError(`${record.rid} is ${record.labels.state}, and ${step} takes ${step === 'undo' ? 'a withdrawn, superseded, or archived' : 'an active or candidate'} record. Nothing was changed.`)
+  if (record.local) {
+    const { local, ...held } = record
+    writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, change) } })
+    out(`${record.rid}: ${step} saved on this machine`)
+    return
+  }
+  requireGuideWrites({ config, env })
   const queued = queueGuideWrite({ config, env, write: { op: 'label', channel: record.channel, rid: record.rid, transition: step, change } })
   out(`${queued.rid}: ${step} queued through the outbox`)
   out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo: null, out })}`)
@@ -3154,22 +3251,21 @@ const printable = (text, max) => lineSafe(oneLine(text, max).replace(/\p{Cc}/gu,
 
 const guideLine = ({ rid, labels, text }) => `${rid}  ${labels.state.padEnd(10)}  ${labels.subject}  ${printable(text, 400)}`
 
-/** This checkout's allowlisted repo, lowercase, or null. */
-const guideRepoHere = ({ config, env, cwd }) => allowlistedRepo({ identity: repoIdentityOf({ cwd, env }), allowlist: config.allowlist })?.toLowerCase() ?? null
-
 const guideList = ({ args, env, cwd, out }) => {
   const usage = 'usage: devchat guide list [--scope global|project]'
   const { values, positionals } = parseCommand({ args, options: { scope: { type: 'string' } }, usage })
   if (positionals.length > 0 || ![undefined, 'global', 'project'].includes(values.scope)) throw new UsageError(usage)
-  const config = readConfig(env)
-  const records = guidanceRecords({ config, env })
-  if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again')
-  const repo = guideRepoHere({ config, env, cwd })
+  const { records, repo } = guidanceHere({ env, cwd })
   const project = repo ? guideChannelFor(repo) : null
-  const channels = values.scope === 'global' ? [globalChannel] : values.scope === 'project' ? [project] : [globalChannel, project]
-  for (const channel of channels.filter(Boolean)) {
-    const here = records.filter((record) => record.channel === channel).sort((a, b) => a.labels.subject.localeCompare(b.labels.subject) || a.rid.localeCompare(b.rid))
-    out(`${channel}: ${here.length} record(s)`)
+  const bySubject = (a, b) => a.labels.subject.localeCompare(b.labels.subject) || a.rid.localeCompare(b.rid)
+  const groups = [
+    ...(values.scope === 'project' ? [] : [[globalChannel, (record) => !record.local && record.channel === globalChannel]]),
+    ...(values.scope === 'global' || !project ? [] : [[project, (record) => !record.local && record.channel === project]]),
+    ['this machine only', (record) => record.local && (values.scope === 'global' ? record.repo === null : values.scope === 'project' ? record.repo === repo : record.repo === null || record.repo === repo)],
+  ]
+  for (const [title, matches] of groups) {
+    const here = records.filter(matches).sort(bySubject)
+    out(`${title}: ${here.length} record(s)`)
     for (const record of here) out(guideLine(record))
   }
 }
@@ -3179,10 +3275,7 @@ const guideGet = ({ args, env, cwd, out }) => {
   const { values, positionals } = parseCommand({ args, options: { subject: { type: 'string' }, query: { type: 'string' }, event: { type: 'string' } }, usage })
   const given = ['subject', 'query', 'event'].filter((key) => values[key] !== undefined)
   if (positionals.length > 0 || given.length !== 1) throw new UsageError(usage)
-  const config = readConfig(env)
-  const records = guidanceRecords({ config, env })
-  if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again')
-  const repo = guideRepoHere({ config, env, cwd })
+  const { records, repo } = guidanceHere({ env, cwd })
   const ranked = values.event === undefined
     ? rankGuidance({ records, repo, subject: values.subject, query: values.query })
     : rankGuidance({ records, repo, subject: undefined, query: undefined, event: values.event })

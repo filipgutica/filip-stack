@@ -71,16 +71,25 @@ const sha256 = (value) => createHash('sha256').update(JSON.stringify(value)).dig
 const normalizeLearning = (learning) => learning.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim().replace(/[.!?]+$/u, '')
 
 /**
- * Field Guide's scope string for a guidance channel: `shared` for `guide/global`, and
- * `project:remote:github.com/<owner>/<repo>`, lowercase, for a project channel.
+ * Field Guide's scope string: `shared` with no repo (`guide/global`), else
+ * `project:remote:github.com/<owner>/<repo>`, lowercase, since a repo's identity compares without case.
  */
-const fingerprintScope = (channel) => (channel === globalChannel ? 'shared' : `project:remote:github.com/${projectRepoOf(channel)}`)
+const scopeString = (repo) => (repo === null ? 'shared' : `project:remote:github.com/${repo.toLowerCase()}`)
+
+/** The repo a record's scope names, lowercase, or null for shared guidance: a local record's `repo`, or its channel's. */
+const recordRepo = (record) => (record.repo !== undefined ? record.repo : projectRepoOf(record.channel))
 
 /** Field Guide's fingerprint, in hex: the SHA-256 of `[1, scope, subject, normalized learning]` as JSON. */
-export const fingerprintOf = ({ channel, subject, text }) => sha256([1, fingerprintScope(channel), subject, normalizeLearning(text)])
+export const fingerprintOf = ({ channel, subject, text }) => sha256([1, scopeString(channel === globalChannel ? null : projectRepoOf(channel)), subject, normalizeLearning(text)])
 
 /** A record's `rid` and client ID: `g-` and the first 32 hex characters of its fingerprint. */
 export const ridOf = (record) => `g-${fingerprintOf(record).slice(0, 32)}`
+
+/**
+ * The rid of a record this machine keeps (`repo` lowercase `<owner>/<repo>`, or null for shared
+ * guidance): the rid a capture in the repo's channel gets, also for a repo Board cannot name.
+ */
+export const localRidOf = ({ repo, subject, text }) => `g-${sha256([1, scopeString(repo), subject, normalizeLearning(text)]).slice(0, 32)}`
 
 /**
  * An observation's `src` and `counts`. `src` hashes the source, so no session ID reaches the
@@ -161,6 +170,13 @@ export const guideLifecycle = {
     : null),
 }
 
+/** `labels` after `change`: its `set` written, its `unset` removed. */
+export const applyChange = (labels, change) => {
+  const after = { ...labels, ...change.set }
+  for (const key of change.unset ?? []) delete after[key]
+  return after
+}
+
 /** Whether `labels` already hold what `change` writes: a 409 on such a write means it landed before. */
 export const changeHeld = (labels, change) => Object.entries(change.set ?? {}).every(([key, value]) => labels[key] === value)
   && (change.unset ?? []).every((key) => !Object.hasOwn(labels, key))
@@ -190,21 +206,23 @@ export const recapture = ({ labels, explicit }) => {
 }
 
 /** The root a capture posts, with client ID equal to its `rid`. `state` comes from `promotedState`. */
-export const captureRecord = ({ channel, subject, text, state, origin, generic, created, linked = [], triggers = [] }) => {
+export const captureRecord = ({ channel, subject, text, ...rest }) => {
   const rid = ridOf({ channel, subject, text })
-  const labels = {
-    rid,
-    state,
-    ...(state === 'active' ? { act: '1' } : {}),
-    subject,
-    origin,
-    ...(generic ? { generic: '1' } : {}),
-    created,
-    ...(linked.length > 0 ? { linked: linked.join(',') } : {}),
-    ...Object.fromEntries(triggers.map((event) => [`trigger.${event}`, '1'])),
-  }
-  return { channel, id: rid, text, labels }
+  return { channel, id: rid, text, labels: recordLabels({ rid, subject, ...rest }) }
 }
+
+/** A new record's labels: an active one starts at `act=1`, a candidate with none. */
+export const recordLabels = ({ rid, subject, state, origin, generic, created, linked = [], triggers = [] }) => ({
+  rid,
+  state,
+  ...(state === 'active' ? { act: '1' } : {}),
+  subject,
+  origin,
+  ...(generic ? { generic: '1' } : {}),
+  created,
+  ...(linked.length > 0 ? { linked: linked.join(',') } : {}),
+  ...Object.fromEntries(triggers.map((event) => [`trigger.${event}`, '1'])),
+})
 
 // A guidance record's labels, as devchat's `guideRecordLabels` takes them (§2), within Board
 // 0.56.1's limits: a key is 1 to 64 of a-z, 0-9, `.`, `_`, and `-`, outside `board.`, and a value
@@ -290,7 +308,7 @@ const applicabilityScore = ({ record, query }) => {
   return overlap >= (requested.size === 1 ? 1 : 2) ? overlap : 0
 }
 
-const isProject = (record) => projectRepoOf(record.channel) !== null
+const isProject = (record) => recordRepo(record) !== null
 
 /**
  * The active records `get` returns for `repo` (null outside an allowlisted repo), in Field Guide's
@@ -299,7 +317,7 @@ const isProject = (record) => projectRepoOf(record.channel) !== null
  * shared record whose text a project record repeats is left out.
  */
 export const rankGuidance = ({ records, repo, subject, query, event }) => {
-  const applicable = records.filter((record) => record.labels.state === 'active' && (record.channel === globalChannel || projectRepoOf(record.channel) === repo))
+  const applicable = records.filter((record) => record.labels.state === 'active' && (recordRepo(record) === null || recordRepo(record) === repo))
   const repeated = new Set(applicable.filter(isProject).map(({ text }) => normalizeLearning(text)))
   const visible = applicable.filter((record) => isProject(record) || !repeated.has(normalizeLearning(record.text)))
   const linked = new Set(visible.filter(({ labels }) => labels.subject === subject).flatMap(linkedOf))

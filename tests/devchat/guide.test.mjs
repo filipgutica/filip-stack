@@ -12,8 +12,8 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { guardReason } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
 import {
-  captureRecord, captureTextRefusal, changeHeld, fingerprintOf, globalChannel, guidanceSwitched, guideChannelFor, guideLifecycle, guideRepoRefusal,
-  isObservationLabels, isGuideRecordLabels, observationId, observationPost, observationSource, pinChange, promotedState, rankGuidance, recapture, ridOf,
+  applyChange, captureRecord, captureTextRefusal, changeHeld, fingerprintOf, globalChannel, guidanceSwitched, guideChannelFor, guideLifecycle, guideRepoRefusal,
+  isObservationLabels, isGuideRecordLabels, localRidOf, observationId, observationPost, observationSource, pinChange, promotedState, rankGuidance, recapture, ridOf,
 } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 
 const guide = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('@filipgutica/devchat/fixtures/guide.json')), 'utf8'))
@@ -189,7 +189,9 @@ test('guide.json fingerprints and rids', () => {
   for (const { name, subject, text, channel, fingerprint, rid } of guide.fingerprints) {
     assert.equal(fingerprintOf({ channel, subject, text }), fingerprint, name)
     assert.equal(ridOf({ channel, subject, text }), rid, name)
+    assert.equal(localRidOf({ repo: channel === globalChannel ? null : channel.slice('guide/gh/'.length), subject, text }), rid, `${name}: a local record gets the same rid`)
   }
+  assert.equal(localRidOf({ repo: 'Example/Project.Docs', subject: 'testing', text: 'Keep it.' }), localRidOf({ repo: 'example/project.docs', subject: 'testing', text: 'Keep it.' }), 'case never splits a scope')
 })
 
 test('guide.json sources and observation IDs', () => {
@@ -225,11 +227,6 @@ test('guide.json promotion', () => {
 const transitionChange = ({ transition, before, replacement }) => {
   if (transition === 'pin' || transition === 'unpin') return pinChange(transition === 'pin')
   return guideLifecycle[transition](before, replacement)
-}
-const applyChange = (labels, change) => {
-  const after = { ...labels, ...change.set }
-  for (const key of change.unset ?? []) delete after[key]
-  return after
 }
 const holds = (labels, condition = {}) => Object.entries(condition).every(([key, value]) => (labels[key] ?? null) === value)
 
