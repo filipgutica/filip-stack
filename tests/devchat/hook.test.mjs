@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
@@ -431,6 +431,20 @@ test('T10: each injection appends one exposure line per record, with the trusted
   assert.deepEqual(exposureLines().map(({ repo }) => repo), ['-', '-', '-', '-'], 'codex, conflicting, no record, not allowlisted')
   const log = files('exposures').map((name) => readFileSync(statePath('exposures', name), 'utf8')).join('')
   for (const secret of ['run one test file', here, 'session-1', 'codex', 'conflicting', 'no-record']) assert.ok(!log.includes(secret), secret)
+})
+
+test('T10: pruning never follows a symbolic link for exposures/, and deletes only files', () => {
+  switchedMachine({ guidance: [projectRecord] })
+  const old = `${new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}.jsonl`
+  const elsewhereDir = join(state.home, 'elsewhere')
+  writeFile(join(elsewhereDir, old), 'kept')
+  symlinkSync(elsewhereDir, statePath('exposures'))
+  start({ key: 'linked' })
+  assert.equal(readFileSync(join(elsewhereDir, old), 'utf8'), 'kept', 'the linked directory keeps its old file')
+  rmSync(statePath('exposures'))
+  mkdirSync(statePath('exposures', old), { recursive: true })
+  start({ key: 'directory' })
+  assert.ok(existsSync(statePath('exposures', old)), 'an old name that is a directory stays')
 })
 
 test('T10: two records that render the same line count once when only one of them fits', () => {

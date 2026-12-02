@@ -190,6 +190,14 @@ export const confirmFromPrompt = ({ prompt, mainThread, records, repo, stateDir 
 const exposuresDir = (stateDir) => join(stateDir, 'exposures')
 const exposureName = /^(\d{4}-\d{2}-\d{2})\.jsonl$/u
 const dayOf = (time) => time.toISOString().slice(0, 10)
+// A symbolic link would send the log, or its pruning, elsewhere.
+const isLocalDirectory = (dir) => {
+  try {
+    return lstatSync(dir).isDirectory()
+  } catch {
+    return false
+  }
+}
 
 /**
  * Appends `{v, s, at, rid, repo}` for each injected rid to today's `exposures/<UTC date>.jsonl`
@@ -200,8 +208,7 @@ export const appendExposures = ({ stateDir, digest, rids, repo, now = new Date()
   if (rids.length === 0) return
   const dir = exposuresDir(stateDir)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  // A symbolic link would send the log elsewhere.
-  if (!lstatSync(dir).isDirectory()) throw new Error('exposures must be a local directory')
+  if (!isLocalDirectory(dir)) throw new Error('exposures must be a local directory')
   const at = now.toISOString()
   const lines = rids.map((rid) => `${JSON.stringify({ v: 1, s: digest, at, rid, repo: repo ?? '-' })}\n`).join('')
   const descriptor = openSync(join(dir, `${dayOf(now)}.jsonl`), constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600)
@@ -212,21 +219,19 @@ export const appendExposures = ({ stateDir, digest, rids, repo, now = new Date()
   }
 }
 
-/** Deletes each `YYYY-MM-DD.jsonl` dated more than 7 days before today (UTC); other names stay. */
+/**
+ * Deletes each `YYYY-MM-DD.jsonl` file dated more than 7 days before today (UTC); other names stay.
+ * An `exposures` that is missing, a symbolic link, or not a directory prunes nothing.
+ */
 export const pruneExposures = ({ stateDir, now = new Date() }) => {
+  const dir = exposuresDir(stateDir)
+  if (!isLocalDirectory(dir)) return
   const cutoff = dayOf(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000))
-  let names
-  try {
-    names = readdirSync(exposuresDir(stateDir))
-  } catch {
-    // No exposures yet.
-    return
-  }
-  for (const name of names) {
+  for (const name of readdirSync(dir)) {
     const day = exposureName.exec(name)?.[1]
     if (day === undefined || day >= cutoff) continue
     try {
-      unlinkSync(join(exposuresDir(stateDir), name))
+      if (lstatSync(join(dir, name)).isFile()) unlinkSync(join(dir, name))
     } catch {
       // Another session may remove it first; pruning is best effort.
     }
