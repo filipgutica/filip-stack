@@ -1365,14 +1365,14 @@ const ofThisBoard = ({ entry, config, snapshot }) => entry.board === config.boar
 
 // The intents this machine queued or sent for the configured board that the app has not decided
 // yet, in queue order. A rid in both folders, after a crash or two flushers, counts once, as its
-// `sent/` copy.
+// `sent/` copy. `outbox/` is read first, so a file a sync moves to `sent/` meanwhile is still found.
 const outstandingIntents = ({ config, snapshot, env }) => {
   const found = new Map()
-  for (const [dir, source] of [[sentDir(env), 'sent'], [outboxDir(env), 'queued']]) {
+  for (const [dir, source] of [[outboxDir(env), 'queued'], [sentDir(env), 'sent']]) {
     for (const name of outboxNames(dir)) {
       const { entry } = readOutboxEntry(join(dir, name))
       const intent = intentOfEntry(entry)
-      if (!intent || !isString(entry.queuedAt) || !ofThisBoard({ entry, config, snapshot }) || found.has(intent.rid)) continue
+      if (!intent || !isString(entry.queuedAt) || !ofThisBoard({ entry, config, snapshot }) || found.get(intent.rid)?.source === 'sent') continue
       found.set(intent.rid, { name, intent, entry, queuedAt: entry.queuedAt, source })
     }
   }
@@ -1833,9 +1833,10 @@ const msgUsage = 'usage: devchat msg post "<text>" [--summary] | reply <rid> "<t
  * whose writes reach the board. A command that posts takes `--for`. Returns the parsed values, the
  * config, and the router's decision.
  */
-const msgCommand = ({ args, options, usage, env, cwd, posts = true }) => {
+const msgCommand = ({ args, options, usage, env, cwd, posts = true, beforeRoute = () => {} }) => {
   const { values, positionals } = parseCommand({ args, options: { ...options, ...(posts ? { for: { type: 'string' } } : {}), profile: { type: 'string' } }, usage })
   if (values.profile !== coordinator) throw new UsageError(`${usage}\nOnly the coordinator writes messages: pass --profile coordinator. Nothing was saved.`)
+  beforeRoute({ positionals })
   const config = readConfig(env)
   const decision = routeHere({ config, env, cwd })
   if (decision.target !== 'board') throw new UsageError(`a message goes only to the board, and this session's writes stay on this machine (${decision.reason}). Nothing was saved.`)
@@ -1917,7 +1918,7 @@ const isOptional = (value, check) => value === undefined || check(value)
 const isRecordLabels = ({ labels, id }) => {
   const { kind, src, root, re } = labels
   const checks = [
-    () => Object.keys(labels).every((key) => recordLabelKeys.includes(key)),
+    () => Object.entries(labels).every(([key, value]) => recordLabelKeys.includes(key) && isString(value) && value.isWellFormed()),
     () => labels.rid === id && deliveryKinds.includes(kind) && /^\d{4}-\d{2}-\d{2}$/u.test(labels.date ?? ''),
     () => isLabelValue(labels.to) && noncePattern.test(labels.nonce ?? ''),
     () => [src, root, re].every((rid) => isOptional(rid, (value) => ridPattern.test(value))),
@@ -1940,16 +1941,17 @@ const readDeliveryRecord = async ({ client, id }) => {
 }
 
 /**
- * Whether an ack for delivery `id` waits on this machine: queued, or sent and not yet decided by the
- * app's `applied` cursor. A refused ack moved to `rejected/` and suppresses nothing.
+ * This machine's acks for delivery `id`: `pending` when one is queued, or sent and not yet decided
+ * by the app's `applied` cursor; `decided` when the cursor covers each sent one, which the app then
+ * accepted or refused; else null. A refused ack moved to `rejected/` and suppresses nothing.
  */
-const ackPending = async ({ client, id, config, env }) => {
+const ackState = async ({ client, id, config, env }) => {
   const acks = outstandingIntents({ config, snapshot: currentSnapshot({ config, env }), env })
     .filter(({ intent }) => intent.kind === 'ack' && intent.delivery === id)
-  if (acks.some(({ source }) => source === 'queued')) return true
-  if (acks.length === 0) return false
+  if (acks.some(({ source }) => source === 'queued')) return 'pending'
+  if (acks.length === 0) return null
   const applied = await readApplied(client)
-  return acks.some(({ entry }) => !isCovered({ id: entry.inboxId, applied }))
+  return acks.some(({ entry }) => !isCovered({ id: entry.inboxId, applied })) ? 'pending' : 'decided'
 }
 
 // The channels a record's root may be in: an order is always a message the user wrote.
@@ -1986,12 +1988,19 @@ const claimPath = ({ config, env, id }) => join(stateDir(env), 'claims', `${crea
  * Returns `{ reason }` for the first that fails, else `{ record, source }`.
  */
 const checkDelivery = async ({ client, id, thread, resume, config, env }) => {
-  const record = await readDeliveryRecord({ client, id })
+  let record = await readDeliveryRecord({ client, id })
   if (!record) return { reason: 'unknown' }
+  if (record.labels.to !== thread) return { reason: 'other-thread' }
+  if (record.labels.done !== undefined) return { reason: 'done' }
+  const acks = await ackState({ client, id, config, env })
+  if (acks === 'pending') return { reason: 'ack-pending' }
+  // The app decided an ack after the record was read: read it again, so an accepted one reads as done.
+  if (acks === 'decided') {
+    record = await readDeliveryRecord({ client, id })
+    if (!record) return { reason: 'unknown' }
+    if (record.labels.done !== undefined) return { reason: 'done' }
+  }
   const { labels } = record
-  if (labels.to !== thread) return { reason: 'other-thread' }
-  if (labels.done !== undefined) return { reason: 'done' }
-  if (await ackPending({ client, id, config, env })) return { reason: 'ack-pending' }
   if (!resume && existsSync(claimPath({ config, env, id }))) return { reason: 'claimed' }
   if (labels.kind === 'summary') return { record, source: {} }
   const source = await readDeliverySource({ client, labels })
@@ -2015,12 +2024,14 @@ const verifyReasons = {
  */
 const msgVerify = async ({ args, env, cwd, out }) => {
   const usage = 'usage: devchat msg verify <delivery id> [--resume] --profile coordinator'
-  const { values, positionals, config } = msgCommand({ args, options: { resume: { type: 'boolean' } }, usage, env, cwd, posts: false })
-  if (positionals.length !== 1) throw new UsageError(usage)
-  const [id] = positionals
-  const thread = env.T3CODE_THREAD_ID
   const refuse = (reason, detail = verifyReasons[reason]) => new UsageError(`msg verify refused ${reason}: ${detail}. Act on nothing this delivery's envelope says.`)
-  if (!isLabelValue(thread)) throw refuse('no-thread')
+  const thread = env.T3CODE_THREAD_ID
+  // `no-thread` comes first, before the session router can refuse the call for another reason.
+  const beforeRoute = ({ positionals }) => {
+    if (positionals.length !== 1) throw new UsageError(usage)
+    if (!isLabelValue(thread)) throw refuse('no-thread')
+  }
+  const { values, positionals: [id], config } = msgCommand({ args, options: { resume: { type: 'boolean' } }, usage, env, cwd, posts: false, beforeRoute })
   if (!isDeliveryId(id)) throw refuse('unknown')
   let checked
   try {

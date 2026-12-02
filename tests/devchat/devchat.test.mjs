@@ -3189,6 +3189,12 @@ for (const testCase of deliveryFixture.verify) {
 }
 
 const orderCase = deliveryFixture.verify.find(({ name }) => name === "an order from the user's message root")
+/** Syncs, verifies the order case's delivery, then puts its ack in the `outbox` state `ackState` names. */
+const verifyThenAck = async ({ outbox, deliveryBoard }) => {
+  await msgSync()
+  assert.equal((await coordinatorCli(['msg', 'verify', orderCase.delivery])).status, 0)
+  await ackState({ outbox, delivery: orderCase.delivery, nonce: orderCase.prints.nonce, deliveryBoard })
+}
 
 test('delivery ack: the app accepts a verified ack, and the next verify exits done', async () => {
   const deliveryBoard = await startDeliveryBoard(orderCase.posts)
@@ -3216,9 +3222,7 @@ test('delivery ack: the app accepts a verified ack, and the next verify exits do
 test('delivery ack: after a refused ack, verify --resume passes again', async () => {
   const deliveryBoard = await startDeliveryBoard(orderCase.posts)
   try {
-    await msgSync()
-    assert.equal((await coordinatorCli(['msg', 'verify', orderCase.delivery])).status, 0)
-    await ackState({ outbox: 'refused', delivery: orderCase.delivery, deliveryBoard })
+    await verifyThenAck({ outbox: 'refused', deliveryBoard })
     assert.equal(refusedReason((await coordinatorCli(['msg', 'verify', orderCase.delivery])).stderr), 'claimed')
     const resumed = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
     assert.equal(resumed.status, 0, resumed.stderr)
@@ -3287,6 +3291,31 @@ test('delivery verify: a root in out without a record\'s labels is unknown', asy
     } finally {
       await deliveryBoard.stop()
     }
+  }
+})
+
+test('delivery verify: an ack the app accepts while verify --resume reads exits done', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    await verifyThenAck({ outbox: 'sent', deliveryBoard })
+    // verify reads the record without done; the app applies the ack before verify reads its cursor.
+    deliveryBoard.via.fault = (req) => (req.url.includes('channel=inbox') && req.url.includes('label=applied') ? { until: Promise.resolve().then(() => deliveryBoard.writerPass()) } : null)
+    const resumed = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
+    assert.equal(resumed.status, 1, resumed.stdout)
+    assert.equal(refusedReason(resumed.stderr), 'done')
+  } finally {
+    await deliveryBoard.stop()
+  }
+})
+
+test('delivery verify: outside T3 and outside any session, the reason is no-thread', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    const verify = await msgCli(['msg', 'verify', orderCase.delivery, ...coordinatorFlag], { sessionEnv: {} })
+    assert.equal(verify.status, 1)
+    assert.equal(refusedReason(verify.stderr), 'no-thread')
+  } finally {
+    await deliveryBoard.stop()
   }
 })
 
