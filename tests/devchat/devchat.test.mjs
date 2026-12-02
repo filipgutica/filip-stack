@@ -4038,13 +4038,13 @@ test('work lane: a URL, a file path, a code span, a ticket key, or a listed term
     const add = await laneCli(['todo', 'add', text])
     assert.equal(add.status, 0, add.stderr)
     const [rid, reason] = keptRid(add.stdout) ?? []
-    assert.equal(reason, `the work lane refused the text: ${classes[index]}`, text)
-    assert.equal(readJson(join(localDir(), `${rid}.json`)).text, text)
+    assert.equal(reason, `the work lane refused the text: ${classes[index]}`, classes[index])
+    assert.ok(readJson(join(localDir(), `${rid}.json`)).text === text, `the ${classes[index]} todo is kept in local/`)
   }
   for (const [index, text] of [...refused, 'Ask ZEPHYRCORP about the plan.'].entries()) {
     const kept = await laneCapture({ text })
     assert.equal(kept.status, 0, kept.stderr)
-    assert.equal(keptRid(kept.stdout)?.[1], `the work lane refused the text: ${classes[index]}`, text)
+    assert.equal(keptRid(kept.stdout)?.[1], `the work lane refused the text: ${classes[index]}`, classes[index])
   }
   // A term in the subject, a linked subject, or a trigger keeps the capture local too.
   for (const extra of [['--linked', 'quillon-plans'], ['--trigger', 'zephyrcorp']]) {
@@ -4295,6 +4295,9 @@ const rollbackText = async () => {
   const { header, lines } = await rollbackOf()
   return [...header, ...lines].join('\n')
 }
+// The header line that counts the todos the lane left out; the list itself may hold a term on failure, so no assertion prints it.
+const hiddenLine = (text) => /^# \d+ todo\(s\) left out.*$/mu.exec(text)?.[0] ?? 'no such line'
+const hiddenCount = (text) => Number(/^# (\d+) todo\(s\) left out/mu.exec(text)?.[1] ?? 0)
 
 test('work lane: no term reaches a request, a printed line, the outbox, doctor, or the rollback list', async () => {
   await workMachine()
@@ -4312,12 +4315,12 @@ test('work lane: no term reaches a request, a printed line, the outbox, doctor, 
   guideProxy.fault = () => null
   writeTerms([...laneTerms, 'borealis'].join('\n'))
   const before = await rollbackText()
-  assert.match(before, /^# 3 todo\(s\) left out: work lanes are on here, and the work lane refuses their text, or the term list is closed\.$/mu)
-  assert.match(before, new RegExp(`^create ${plain} local `, 'mu'))
+  assert.equal(hiddenLine(before), '# 3 todo(s) left out: work lanes are on here, and the work lane refuses their text, or the term list is closed.')
+  assert.ok(before.split('\n').some((line) => line.startsWith(`create ${plain} local `)), 'the plain todo is listed')
   const sync = await laneCli(['sync'])
   assert.equal(sync.status, 0, sync.stderr)
   const after = await rollbackText()
-  assert.match(after, /^# 3 todo\(s\) left out/mu)
+  assert.equal(hiddenCount(after), 3)
   const doctor = await laneCli(['doctor'])
   assert.match(doctor.stdout, /^ok {3}work lanes: on \(3 term\(s\)\)$/mu)
   assert.deepEqual(lanePosts(), [], 'no post')
@@ -4326,8 +4329,8 @@ test('work lane: no term reaches a request, a printed line, the outbox, doctor, 
   // hold a term. The board may hold earlier tests' work-lane todos too.
   chmodSync(termsPath(), 0o644)
   const closed = await rollbackText()
-  assert.ok(Number(/^# (\d+) todo\(s\) left out/mu.exec(closed)?.[1]) >= 4, 'the plain todo is left out too')
-  assert.doesNotMatch(closed, new RegExp(`^create ${plain} `, 'mu'))
+  assert.ok(hiddenCount(closed) >= 4, 'the plain todo is left out too')
+  assert.ok(!closed.split('\n').some((line) => line.startsWith(`create ${plain} `)), 'the plain todo is not listed')
 })
 
 test('work lane: a machine name that holds a term keeps every lane write local, and doctor and export never print it', async () => {
@@ -4339,7 +4342,7 @@ test('work lane: a machine name that holds a term keeps every lane write local, 
   assert.match(doctor.stdout, /^FAIL work lanes: on \(2 term\(s\)\), but the work lane refuses this machine's profile \(a term on this machine's private list\): set machine in the config$/mu)
   // Every work-lane todo's line would name this machine, so each is left out.
   const exported = await rollbackText()
-  assert.match(exported, /^# \d+ todo\(s\) left out/mu)
+  assert.ok(hiddenCount(exported) >= 1, 'the kept todo is left out')
   assert.deepEqual(lanePosts(), [], 'no post')
   leaks('quillon', [['the rollback list', exported]])
 })
