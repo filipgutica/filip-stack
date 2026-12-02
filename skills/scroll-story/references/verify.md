@@ -50,8 +50,9 @@ cover, each figure, and the pinned section at phone width. Check that:
   figure: not the padding itself, and not the blank screen around a short
   section that takes its content's height. A screenshot crops a section
   taller than the screen, so check that section's full height in the
-  browser; in the pinned section, the pinned figure counts on every screen
-  it stays on, so check its step screenshots for empty stretches instead. A
+  browser. For the pinned section, scroll it in the browser from its start
+  to its end, counting the pinned figure wherever it stays visible, and look
+  for empty stretches. A
   body section whose text and figure fill less than about half of that
   height is mostly empty: give it a figure that helps explain its idea, or
   a larger one, or remove a figure that does not help and let the section
