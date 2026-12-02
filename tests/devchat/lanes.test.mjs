@@ -6,12 +6,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { laneTextRefusal, openLanes, termsPathFor, workGuardReason } from '../../plugins/devchat/skills/devchat/scripts/devchat-lanes.mjs'
 import { guardReason } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
 
 const guardFixture = JSON.parse(readFileSync(fileURLToPath(new URL('../../node_modules/@filipgutica/devchat/fixtures/guard.json', import.meta.url)), 'utf8'))
 const scratch = mkdtempSync(join(tmpdir(), 'devchat-lanes-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
+
+// Assertions on term-bearing values print only their label on failure.
+const quietEqual = (actual, expected, label) => assert.ok(isDeepStrictEqual(actual, expected), label)
 
 let files = 0
 /** Writes a term list with `content` (a string or bytes) at `mode`, set after the write so umask cannot change it. */
@@ -40,13 +44,13 @@ test('L1: the file-path rule refuses paths and passes slashed words', () => {
 
 test('L1: a listed term is refused in any case and Unicode form, and only its class is named', () => {
   const terms = openLanes({ lanes: 'on', path: termList('# employer names\nZephyrCorp\n\n  quillon  \n') }).terms
-  assert.deepEqual(terms, ['zephyrcorp', 'quillon'])
+  quietEqual(terms, ['zephyrcorp', 'quillon'], 'the terms, trimmed and lowercased, without comments or blanks')
   const refusal = (strings) => laneTextRefusal({ strings, terms, guardReason })
-  assert.equal(refusal(['Ask ZEPHYRCORP about it.']), "a term on this machine's private list")
-  assert.equal(refusal(['Review the plan.', 'Ｑｕｉｌｌｏｎ']), "a term on this machine's private list", 'full-width letters normalize under NFKC')
-  assert.equal(refusal(['Review the plan.', 'test-box-claude']), null)
-  assert.equal(refusal(['api_key=abc', 'zephyrcorp']), 'credential assignment', 'the general guard runs first')
-  assert.equal(refusal(['Read ABC-12 and zephyrcorp']), 'ticket key', 'the work guard runs before the term list')
+  quietEqual(refusal(['Ask ZEPHYRCORP about it.']), "a term on this machine's private list", 'a term in another case')
+  quietEqual(refusal(['Review the plan.', 'Ｑｕｉｌｌｏｎ']), "a term on this machine's private list", 'full-width letters normalize under NFKC')
+  quietEqual(refusal(['Review the plan.', 'test-box-claude']), null, 'no term')
+  quietEqual(refusal(['api_key=abc', 'zephyrcorp']), 'credential assignment', 'the general guard runs first')
+  quietEqual(refusal(['Read ABC-12 and zephyrcorp']), 'ticket key', 'the work guard runs before the term list')
 })
 
 test('L3: each unusable term list closes the lanes with a fixed reason that holds no byte of the file', () => {
@@ -72,10 +76,9 @@ test('L3: each unusable term list closes the lanes with a fixed reason that hold
   ]
   for (const [options, reason] of rows) {
     const lane = openLanes(options)
-    assert.deepEqual(lane, { closed: reason }, reason)
-    assert.ok(!lane.closed.includes(secret), reason)
+    quietEqual(lane, { closed: reason }, reason)
   }
-  assert.deepEqual(openLanes({ lanes: 'on', path: good }), { terms: [secret] })
+  quietEqual(openLanes({ lanes: 'on', path: good }), { terms: [secret] }, 'a good list opens the lanes')
 })
 
 test('L3: the term list sits beside the config file', () => {

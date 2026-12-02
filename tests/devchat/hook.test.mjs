@@ -466,7 +466,7 @@ test('T10: a work session writes work as its exposure repo only while the work l
   session({ key: 'conflicting', source: 'clear' })
   assert.deepEqual(exposureLines().map(({ repo }) => repo), ['work', hereRepo, '-', '-', '-', '-'])
   const log = files('exposures').map((name) => readFileSync(statePath('exposures', name), 'utf8')).join('')
-  for (const secret of ['zephyrcorp', 'other-owner', 'service']) assert.ok(!log.includes(secret), secret)
+  for (const [what, secret] of Object.entries({ 'a term': 'zephyrcorp', 'the owner': 'other-owner', 'the repo': 'service' })) assert.ok(!log.includes(secret), `the exposure log holds ${what}`)
 })
 
 test('T10: pruning never follows a symbolic link for exposures/, and deletes only files', () => {
