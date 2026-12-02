@@ -3257,9 +3257,14 @@ const queuedGuideLabels = ({ config, env, snapshot }) => outboxNames(guideOutbox
   .map((name) => readOutboxEntry(join(guideOutboxDir(env), name)).entry)
   .filter((entry) => entry?.op === 'label' && guideEntryProblem({ entry, config }) === null && ofThisBoard({ entry, config, snapshot }))
 
+// A change folds only where the board would take it: a pin holds on nothing, and a lifecycle step
+// only on the state and act it read. So a write the record moved past, or one the snapshot already
+// shows, changes nothing in the view.
+const holdsOn = (labels, change) => change.if === undefined || (labels.state === change.if.state && (labels.act ?? null) === change.if.act)
+
 const foldQueuedLabels = ({ records, queued }) => records.map((record) => queued
   .filter(({ channel, rid }) => channel === record.channel && rid === record.rid)
-  .reduce((held, { change }) => ({ ...held, labels: applyChange(held.labels, change) }), record))
+  .reduce((held, { change }) => (holdsOn(held.labels, change) ? { ...held, labels: applyChange(held.labels, change) } : held), record))
 
 /**
  * The guidance `get`, `list`, the lifecycle commands, and the hook see: the snapshot's board

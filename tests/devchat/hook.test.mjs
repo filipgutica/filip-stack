@@ -294,6 +294,12 @@ test('T7: a near miss, a subagent, a delegate, a candidate, a withdrawn record, 
   assert.equal(readFileSync(statePath('authority.json'), 'utf8'), '{"schema":1,"entries":[],"extra":true}', 'a malformed file is never overwritten')
 })
 
+/** A label write queued in outbox/guide/ for `record`, built from the labels the command read (by default the record's own). */
+const queueLabelWrite = ({ record, transition, read = record.labels, folder = [] }) => writeFile(statePath('outbox', 'guide', ...folder, `g000000000001-label-${transition}.json`), {
+  schema: 1, op: 'label', board: boardUrl, epoch: '1', profile: 'laptop', queuedAt: '2026-12-02T00:00:00Z',
+  channel: record.channel, rid: record.rid, transition, change: guideLifecycle[transition](read),
+})
+
 test('T8: a raised act, changed text, unconfirm, a queued retire, and a subagent all drop the marker', () => {
   const marked = boardRecord({ repo: hereRepo, subject: 'pr-merge', text: 'Delete the branch after a merge.' })
   const confirmedStart = (key, guidance = [marked], extra = {}) => {
@@ -309,10 +315,7 @@ test('T8: a raised act, changed text, unconfirm, a queued retire, and a subagent
 
   // A retire queued offline on this machine folds into the view before any sync.
   switchedMachine({ guidance: [marked] })
-  writeFile(statePath('outbox', 'guide', 'g000000000001-label-retire.json'), {
-    schema: 1, op: 'label', board: boardUrl, epoch: '1', profile: 'laptop', queuedAt: '2026-12-02T00:00:00Z',
-    channel: marked.channel, rid: marked.rid, transition: 'retire', change: guideLifecycle.retire(marked.labels),
-  })
+  queueLabelWrite({ record: marked, transition: 'retire' })
   assert.equal(start({ key: 'retired' }), null, 'the retired record is not injected')
   const listed = devchat(['guide', 'list'])
   assert.match(listed.stdout, new RegExp(`${marked.rid} {2}withdrawn`, 'u'), 'guide list shows it retired too')
@@ -322,6 +325,16 @@ test('T8: a raised act, changed text, unconfirm, a queued retire, and a subagent
   assert.equal(unconfirmed.status, 0, unconfirmed.stderr)
   assert.deepEqual(readState('authority.json').entries, [])
   assert.deepEqual(linesOf(start({ key: 'unconfirmed' })), ['- [pr-merge] Delete the branch after a merge.'])
+})
+
+test('T8: a queued write folds only onto the state and act it read', () => {
+  // The undo was queued when the record was withdrawn at act 2; another device moved it to act 4 since.
+  const record = boardRecord({ repo: hereRepo, subject: 'pr-merge', text: 'Delete the branch after a merge.', labels: { state: 'withdrawn', act: '4' } })
+  switchedMachine({ guidance: [record] })
+  queueLabelWrite({ record, transition: 'undo', read: { ...record.labels, act: '2' } })
+  writeFile(statePath('authority.json'), { schema: 1, entries: [{ ...authorityEntry(record), act: '3' }] })
+  assert.equal(start({}), null, 'the record stays withdrawn: not injected, and no [confirmed]')
+  assert.match(devchat(['guide', 'list']).stdout, new RegExp(`${record.rid} {2}withdrawn`, 'u'))
 })
 
 test('T8: isConfirmed holds only for an active record whose rid, act, and exact text all match an entry', () => {
