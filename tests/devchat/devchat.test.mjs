@@ -4084,6 +4084,7 @@ test('work lane: lanes off, or a term list that is missing, empty, open to other
   rmSync(termsPath())
   symlinkSync(join(home, 'good-terms.txt'), termsPath())
   assert.match((await laneCli(['todo', 'add', 'Update the release checklist.'])).stdout, /the work lane is closed: the term list is not a regular file\)$/mu)
+  assert.match((await laneCapture()).stdout, /the work lane is closed: the term list is not a regular file\)$/mu)
   rmSync(termsPath())
   writeFileSync(termsPath(), Buffer.from([0x7a, 0x65, 0x70, 0xff, 0x0a]))
   chmodSync(termsPath(), 0o600)
@@ -4197,8 +4198,9 @@ test('work lane: a queued lane todo or capture that a later term, an open list, 
     assert.deepEqual([local?.text, local?.observations.map(({ ctx }) => ctx)], ['Plan the Borealis review.', ['work']], label)
     assert.match((await devchatAsync({ args: ['guide', 'list'], cwd: repos.other, sessionEnv: workSession })).stdout, new RegExp(`^${local.rid}  candidate   ${subject}  Plan the Borealis review\\.$`, 'mu'), label)
     assert.deepEqual([filesIn('outbox'), filesIn('outbox', 'guide'), filesIn('outbox', 'rejected')], [[], [], []], label)
+    // workMachine() resets what leaks() scans, so each round is scanned on its own.
+    leaks('borealis')
   }
-  leaks('borealis')
 })
 
 test("work lane: the write's own sync reports a todo the check at flush keeps local", async () => {
@@ -4250,12 +4252,14 @@ test('work lane: the check at flush holds a lane todo to its shape, its lane, an
   assert.match(sync.stdout, new RegExp(`^sent ${capture.labels.rid}$`, 'mu'), 'the queued capture is sent')
 })
 
-test('work lane: an app below contract 3 keeps a lane todo local, and holds one queued under 3', async () => {
+test('work lane: an app below contract 3 keeps a lane todo or capture local, and holds one queued under 3', async () => {
   await workMachine()
   guideProxy.app = { ...releaseApp, version: '1.8.0', contract: 2 }
   await laneCli(['sync'])
+  const waits = "the work lane waits for the host: the board's devchat app is 1.8.0 with intent contract 2, and work-lane writes need contract 3"
   const add = await laneCli(['todo', 'add', 'Update the release checklist.'])
-  assert.match(add.stdout, /^todo-[a-z0-9-]+: saved on this machine only \(the work lane waits for the host: the board's devchat app is 1\.8\.0 with intent contract 2, and work-lane writes need contract 3\)$/mu)
+  assert.equal(keptRid(add.stdout)?.[1], waits)
+  assert.equal(keptRid((await laneCapture()).stdout)?.[1], waits)
   // Queued while the last sync read contract 3; the host rolled back before the flush.
   await workMachine()
   guideProxy.app = { ...releaseApp, version: '1.8.0', contract: 2 }
@@ -4266,6 +4270,17 @@ test('work lane: an app below contract 3 keeps a lane todo local, and holds one 
   assert.match(held.stderr, /is a work-lane write, and the board's devchat app is 1\.8\.0 with intent contract 2, and work-lane writes need contract 3: nothing is sent until the host runs @filipgutica\/devchat 1\.9\.0 or later/u)
   assert.deepEqual(lanePosts(), [])
   assert.equal(filesIn('outbox').length, 1)
+  // A queued lane capture, on its own: a held todo would stop the flush before the guidance writes.
+  rmSync(join(stateDir(), 'outbox'), { recursive: true })
+  await workMachine()
+  guideProxy.app = { ...releaseApp, version: '1.8.0', contract: 2 }
+  const captured = await laneCapture()
+  assert.match(captured.stdout, /not sent yet \(a guidance write waits for a host that takes guidance; run devchat sync for details\)/u)
+  const heldCapture = await laneCli(['sync'])
+  assert.equal(heldCapture.status, 1)
+  assert.match(heldCapture.stderr, /is a guidance write, and the board's devchat app is 1\.8\.0 with intent contract 2, and guidance writes need contract 3/u)
+  assert.deepEqual(lanePosts(), [])
+  assert.equal(filesIn('outbox', 'guide').length, 1)
 })
 
 test('work lane: no other write leaves a work session with open lanes', async () => {
