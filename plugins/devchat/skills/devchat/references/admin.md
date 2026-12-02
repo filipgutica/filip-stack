@@ -36,8 +36,8 @@ devchat msg verify <delivery id> [--resume] --profile coordinator
 devchat msg ack <delivery id> <nonce> --profile coordinator
 ```
 
-- Only the coordinator runs these. Each sends one intent, only to the board: a session whose writes stay on this machine saves nothing.
-- Each needs the app beside the board to take the release 2 intents (`contract` 2 in its `/devchat.json`, `@filipgutica/devchat` 1.5.0 or later). `devchat sync` reads it; until a sync has read contract 2, a message write saves nothing and names the version to deploy.
+- Only the coordinator runs these, in a session whose writes reach the board. Each write sends one intent, only to the board: a session whose writes stay on this machine saves nothing.
+- Each write needs the app beside the board to take the release 2 intents (`contract` 2 in its `/devchat.json`, `@filipgutica/devchat` 1.5.0 or later). `devchat sync` reads it; until a sync has read contract 2, a message write saves nothing and names the version to deploy.
 - `msg reply` and `msg queue` name a message this machine has seen, by its exact rid, in any repo: run `devchat sync` first when it is new. `msg queue` takes only a message the user wrote.
 - `--re <id>` names the user's post the reply answers. Without it, a reply on a waiting message is stored and clears nothing, and `--done` sends nothing.
 - `--repo` queues the message for another repo; without it, the message waits in its own repo. The owner must be on the allowlist.

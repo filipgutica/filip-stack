@@ -2058,9 +2058,10 @@ const msgVerify = async ({ args, env, cwd, out }) => {
   return 0
 }
 
-// Escapes what JSON leaves raw and a reader may still take as a line break (NEL, U+2028, U+2029)
-// or a reordering of the line (bidirectional controls), so no board value prints a forged line.
-const lineSafe = (text) => text.replace(/[\u0085\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`)
+// Escapes what JSON leaves raw and a reader may still take as a line break (NEL, U+2028, U+2029), a
+// terminal control (DEL and the C1 controls), or a reordering of the line (bidirectional controls),
+// so no board value prints a forged line.
+const lineSafe = (text) => text.replace(/[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`)
 
 // One `key: value` line each. A label value holds no control character, so it prints as is, with
 // lineSafe's escapes; a board text prints JSON-quoted with them.
@@ -2089,6 +2090,7 @@ const msgAck = async ({ args, env, cwd, out }) => {
   if (positionals.length !== 2) throw new UsageError(usage)
   const [delivery, nonce] = positionals
   if (!isDeliveryId(delivery)) throw new UsageError('msg ack takes the delivery ID msg verify printed. Nothing was saved.')
+  requireLabel({ value: delivery, name: 'the delivery ID' })
   if (!noncePattern.test(nonce)) throw new UsageError('msg ack takes the nonce msg verify printed: 32 hex characters. Nothing was saved.')
   if (!isLabelValue(env.T3CODE_THREAD_ID)) throw new UsageError('msg ack runs only in the coordinator\'s T3 thread, which T3CODE_THREAD_ID names. Nothing was saved.')
   const thread = requireLabel({ value: env.T3CODE_THREAD_ID, name: 'T3CODE_THREAD_ID' })
