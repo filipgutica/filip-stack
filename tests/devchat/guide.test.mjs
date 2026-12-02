@@ -21,7 +21,11 @@ const makeRepo = (name, remote) => {
   execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', remote])
   return repo
 }
-const repos = { one: makeRepo('one', 'git@github.com:example/one.git'), two: makeRepo('two', 'git@github.com:example/two.git') }
+const repos = {
+  one: makeRepo('one', 'git@github.com:example/one.git'),
+  two: makeRepo('two', 'git@github.com:example/two.git'),
+  mixed: makeRepo('mixed', 'git@github.com:Example/Mixed.git'),
+}
 
 /** Runs Field Guide's CLI against a scratch store, outside any T3 thread. */
 const runFieldGuide = ({ guideRoot, repo, args }) => {
@@ -58,21 +62,14 @@ const fieldGuideRun = (steps) => {
   const guideRoot = mkdtempSync(join(root, 'store-'))
   for (const repo of Object.keys(repos)) runFieldGuide({ guideRoot, repo, args: ['init'] })
   const ids = []
-  const recordIndex = firstSeen()
   return steps.map(({ repo = 'one', target, ...step }, index) => {
     const input = join(guideRoot, `submit-${index}.json`)
     const relationship = target === undefined ? undefined : { kind: step.relationship, targetId: ids[target] }
     writeFileSync(input, JSON.stringify(submission({ ...step, relationship })))
     const { result } = runFieldGuide({ guideRoot, repo, args: ['submit', '--input', input] })
     ids.push(result.targetId)
-    return { record: recordIndex(result.targetId), state: result.status, reason: result.promotionReason }
+    return { id: result.targetId.replace(/^guidance:v1:/u, ''), state: result.status, reason: result.promotionReason }
   })
-}
-
-// Numbers each record by the capture that first made it, so two runs compare without sharing IDs.
-const firstSeen = () => {
-  const seen = []
-  return (id) => (seen.includes(id) ? seen.indexOf(id) : seen.push(id) - 1)
 }
 
 const channelOf = ({ scope = 'project', repo }) => (scope === 'shared' ? globalChannel : `guide/gh/example/${repo}`)
@@ -85,19 +82,18 @@ const channelOf = ({ scope = 'project', repo }) => (scope === 'shared' ? globalC
  */
 const devchatRun = (steps) => {
   const records = new Map()
-  const recordIndex = firstSeen()
   return steps.map(({ repo = 'one', learning, source, manual = false, explicit, generic, relationship, scope }) => {
     const channel = channelOf({ scope, repo })
     const rid = fingerprintOf({ channel, subject: 'testing', text: learning })
     const entry = records.get(rid) ?? { record: { rid, channel, text: learning, labels: { state: 'candidate', subject: 'testing' } }, observations: [], sources: new Set() }
     records.set(rid, entry)
     if (generic) entry.record.labels.generic = '1'
-    if (entry.sources.has(source)) return { record: recordIndex(rid), state: entry.record.labels.state, reason: undefined }
+    if (entry.sources.has(source)) return { id: rid, state: entry.record.labels.state, reason: undefined }
     entry.sources.add(source)
     entry.observations.push({ labels: { signal: 'support', counts: manual ? '0' : '1', ctx: `example/${repo}` } })
     const decided = desiredState({ record: entry.record, observations: entry.observations, explicit, relationship })
     entry.record.labels.state = decided.state
-    return { record: recordIndex(rid), ...decided }
+    return { id: rid, ...decided }
   })
 }
 
@@ -165,11 +161,14 @@ test('ranking matches Field Guide: subject, linked subject, then query overlap',
   }
 })
 
-test('a fingerprint hashes the board channel, the subject, and the normalized text, as Field Guide hashes its scope', () => {
+test('a mixed-case origin hashes its lowercased identity, so its rid differs from its Field Guide ID', () => {
+  const [{ id }] = fieldGuideRun([{ learning: 'Verify keyboard behavior.', source: 'turn-1', repo: 'mixed' }])
   const hash = (values) => createHash('sha256').update(JSON.stringify(values)).digest('hex')
-  assert.equal(fingerprintOf({ channel: 'guide/gh/example/one', subject: 'testing', text: ' Verify   keyboard behavior! ' }), hash([1, 'guide/gh/example/one', 'testing', 'verify keyboard behavior']))
-  assert.equal(fingerprintOf({ channel: globalChannel, subject: 'testing', text: 'Keep it.' }), hash([1, 'guide/global', 'testing', 'keep it']))
-  assert.notEqual(fingerprintOf({ channel: globalChannel, subject: 'testing', text: 'Keep it.' }), fingerprintOf({ channel: 'guide/gh/example/one', subject: 'testing', text: 'Keep it.' }))
+  assert.equal(id, hash([1, 'project:remote:github.com/Example/Mixed', 'testing', 'verify keyboard behavior']), 'Field Guide keeps the case')
+  const lowercased = hash([1, 'project:remote:github.com/example/mixed', 'testing', 'verify keyboard behavior'])
+  for (const channel of ['guide/gh/Example/Mixed', 'guide/gh/example/mixed']) {
+    assert.equal(fingerprintOf({ channel, subject: 'testing', text: ' Verify   keyboard behavior! ' }), lowercased, channel)
+  }
 })
 
 test('a capture never revives a withdrawn record: it names guide undo', () => {

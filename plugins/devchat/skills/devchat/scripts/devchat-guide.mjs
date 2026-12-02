@@ -43,13 +43,18 @@ export const guidanceSwitched = (stateDir) => {
 // without trailing sentence punctuation.
 const normalizeLearning = (learning) => learning.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim().replace(/[.!?]+$/u, '')
 
+// Field Guide's scope string for a channel: `shared`, or `project:remote:github.com/<owner>/<repo>`
+// lowercased, since repo identity compares without case. Migration lowercases Field Guide's stored
+// identity the same way, so a mixed-case origin's rid differs from its Field Guide ID, but every
+// machine derives the same rid.
+const scopeOfChannel = (channel) => (channel === globalChannel ? 'shared' : `project:remote:github.com/${projectRepoOf(channel).toLowerCase()}`)
+
 /**
- * A record's fingerprint: Field Guide's, with the board channel as the scope, the SHA-256 of
- * `[1, channel, subject, normalized learning]` as JSON, hex. Migration maps each Field Guide scope
- * to its channel before it hashes, so a migrated record and a fresh capture dedupe.
+ * A record's fingerprint: Field Guide's formula, the SHA-256 of `[1, scope, subject, normalized
+ * learning]` as JSON, hex, over the channel's scope string.
  */
 export const fingerprintOf = ({ channel, subject, text }) => createHash('sha256')
-  .update(JSON.stringify([1, channel, subject, normalizeLearning(text)]))
+  .update(JSON.stringify([1, scopeOfChannel(channel), subject, normalizeLearning(text)]))
   .digest('hex')
 
 /**
