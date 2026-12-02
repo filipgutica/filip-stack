@@ -17,7 +17,7 @@ const fixes = [0, 1, 2];
     role="img"
     aria-label="An audit turns the eight pillar checks into scores, a statement of how much the agent can do alone, and an ordered fix list. The scores shown are the worked example's: every pillar at 1 of 3."
   >
-    <text class="label label--muted" x="0" y="14">Eight pillar checks</text>
+    <text class="label label--muted" x="0" y="18">Eight pillar checks</text>
     <rect
       v-for="check in checks"
       :key="check"

@@ -14,7 +14,7 @@ const zero = 160;
     role="img"
     aria-label="Drift: a vendor source changes, so a cited claim no longer matches. Decay: once a newer model follows an instruction by default, the instruction adds no value or hurts results."
   >
-    <text class="label" x="0" y="14">Drift</text>
+    <text class="label" x="0" y="18">Drift</text>
     <rect class="card" x="0" y="26" width="132" height="44" rx="6" />
     <text class="card-text" x="66" y="53" text-anchor="middle">Guidance</text>
     <path class="link" d="M138 48 H256" />
