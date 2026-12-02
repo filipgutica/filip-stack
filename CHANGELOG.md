@@ -1,3 +1,10 @@
+# [6.42.0](https://github.com/filipgutica/filip-stack/compare/v6.41.0...v6.42.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** verify and ack message deliveries, and report the app in doctor ([#323](https://github.com/filipgutica/filip-stack/issues/323)) ([7b12bf4](https://github.com/filipgutica/filip-stack/commit/7b12bf462e1cc12ab6aff9f1d1a177b7dcb9d8fb))
+
 # [6.41.0](https://github.com/filipgutica/filip-stack/compare/v6.40.0...v6.41.0) (2026-12-02)
 
 
