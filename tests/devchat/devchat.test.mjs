@@ -4490,3 +4490,13 @@ test('work lane: an explicit recapture that would set origin stays local; a lane
   const local = readJson(join(localDir(), 'guide', `${localRidOf({ repo: null, subject, text })}.json`))
   quietEqual([local.labels.state, local.labels.origin], ['active', 'explicit'], 'the local record takes the explicit capture')
 })
+
+test('work lane: the rollback list screens a todo as it prints it, with its whitespace collapsed', async () => {
+  await workMachine({ terms: [...laneTerms, 'zephyr corp'] })
+  for (const text of ['Ask zephyr  corp about the plan.', 'Ask zephyr\tcorp about the plan.']) {
+    quietMatch((await laneCli(['todo', 'add', text], { sessionEnv: {} })).stdout, /saved on this machine only \(no session key\)/u, 'a local todo')
+  }
+  const exported = await rollbackText()
+  assert.ok(!exported.toLowerCase().includes('zephyr corp'), 'a term leaked into the rollback list')
+  quietEqual(hiddenCount(exported), 2, 'both todos are left out')
+})

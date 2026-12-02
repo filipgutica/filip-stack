@@ -3255,7 +3255,9 @@ const entriesIn = (dir) => outboxNames(dir).map((name) => readOutboxEntry(join(d
 const laneHidden = (config) => {
   if (config.lanes !== 'on') return () => false
   const lane = openLanes({ lanes: config.lanes, path: termsPathFor(config.path) })
-  return (strings) => lane.closed !== undefined || laneTextRefusal({ strings, terms: lane.terms, guardReason }) !== null
+  // The text as a create line prints it: control characters as spaces, whitespace runs as one.
+  const printed = (text) => oneLine(flat(text), Infinity)
+  return (strings) => lane.closed !== undefined || laneTextRefusal({ strings: strings.map(printed), terms: lane.terms, guardReason }) !== null
 }
 
 /** Every rollback line this machine knows, from each source, without a todo a queued resolve cancels. */
