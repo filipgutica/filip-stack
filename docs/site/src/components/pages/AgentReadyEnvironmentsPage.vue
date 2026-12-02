@@ -17,6 +17,7 @@ import WeakestFigure from "../lesson/WeakestFigure.vue";
 import PillarSection from "../lesson/PillarSection.vue";
 import PillarTags from "../lesson/PillarTags.vue";
 import PrinciplesFigure from "../lesson/PrinciplesFigure.vue";
+import ReturnLink from "../lesson/ReturnLink.vue";
 import ProofFigure from "../lesson/ProofFigure.vue";
 import TimelineFigure from "../lesson/TimelineFigure.vue";
 import { sources } from "../lesson/sources";
@@ -128,6 +129,7 @@ useScrollStory(story, progress);
 <template>
   <div ref="story" class="story">
     <div class="story__progress" aria-hidden="true"><span ref="progress" /></div>
+    <ReturnLink :within="story" />
 
     <section class="slide cover reveal" aria-labelledby="agent-ready-environments">
       <UiBreadcrumbs
@@ -191,7 +193,7 @@ useScrollStory(story, progress);
         <ul>
           <li><strong>Pillars</strong> are eight areas of setup, shown as numbered tiles. An audit scores each one from 0 to 3.</li>
           <li><strong>Jobs</strong> group the pillars. Each pillar does one job: tell the agent, check its work, or bound what it can touch.</li>
-          <li><strong>Principles</strong> are six qualities the pillars serve, shown as pills. They are a lens on the pillars and add no score.</li>
+          <li><strong>Principles</strong> are six qualities the pillars serve, shown as the rows of the map. They are a lens on the pillars and add no score.</li>
         </ul>
       </div>
       <UiFigure class="lesson-figure">
@@ -349,8 +351,8 @@ useScrollStory(story, progress);
         <div>
           <dt>Simplicity</dt>
           <dd>
-            A test for every fix the audit proposes. A fix must remove more than
-            it adds to maintain: lines, hooks, rules, steps, or tools. The
+            A test for every fix the audit proposes. A fix must not add more to
+            maintain than it removes: lines, hooks, rules, steps, or tools. The
             manual work it removes, such as a person rerunning checks, counts.
             When two fixes close the same gap, the audit proposes the one with
             less to maintain. The test never drops the fix for an unenforced
@@ -1255,7 +1257,7 @@ useScrollStory(story, progress);
 
 /* Figure 5: each level is one step higher than the one before, and a marker hops up to the top. */
 .ladder { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: var(--space-2); margin: 0; padding: var(--space-4) 0 0; list-style: none; font-size: var(--text-sm); }
-.ladder > li { position: relative; display: grid; gap: var(--space-1); align-content: start; padding: var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-panel); background: var(--color-surface-raised); }
+.ladder > li { position: relative; display: grid; gap: var(--space-1); align-content: start; padding: var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-panel); background: var(--color-surface-raised); overflow-wrap: anywhere; }
 .ladder > li:nth-child(1) { min-height: 7rem; }
 .ladder > li:nth-child(2) { min-height: 9rem; }
 .ladder > li:nth-child(3) { min-height: 11rem; }
@@ -1273,20 +1275,25 @@ useScrollStory(story, progress);
 .pillar-map { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .pillar-map > li { display: grid; gap: var(--space-2); align-content: start; }
 .pillar-map ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.pillar-map a { display: grid; align-content: center; min-height: var(--control-touch); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-inline); background: var(--color-surface-raised); color: var(--color-text); font-size: var(--text-md); text-decoration: none; }
+.pillar-map a { display: grid; align-content: center; min-height: var(--control-touch); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-inline); background: var(--color-surface-raised); color: var(--color-text); font-size: var(--text-md); text-decoration: none; overflow-wrap: anywhere; }
 @media (hover: hover) { .pillar-map a:hover { border-color: var(--color-border); text-decoration: none; } }
 /* Figures 4 and 6: the pillar number is a tag, not a position. */
 .pillar-tag { display: block; width: fit-content; margin-top: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); }
 @media (hover: hover) { a.pillar-tag:hover { color: var(--color-text); } }
 
 /* Figure 6: the fix order. */
-.order { display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+.order { display: grid; gap: var(--space-2); font-size: var(--text-sm); container-type: inline-size; }
 .order > div { display: grid; gap: var(--space-2); }
 .order > div + div { margin-top: var(--space-3); }
 .order__chips { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .order__chip { display: block; padding: var(--space-2); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-panel); background: var(--color-surface-raised); line-height: var(--leading-tight); }
 .order__step { display: block; font-size: var(--text-lg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .order__scale { display: flex; justify-content: space-between; margin-top: var(--space-4); padding-top: var(--space-1); border-top: 1px solid var(--color-border-subtle); color: var(--color-muted); font-size: var(--text-xs); }
+/* Seven steps share one row only when each has room for its longest word. */
+@container (max-width: 44rem) {
+  .order__chips { grid-template-columns: minmax(0, 1fr); }
+  .order__scale { display: none; }
+}
 
 .lesson-table { min-width: 0; max-width: 100%; overflow-x: auto; font-size: var(--text-md); }
 .lesson-table table { width: 100%; border-collapse: collapse; }
@@ -1304,7 +1311,8 @@ useScrollStory(story, progress);
 .further-reading { display: grid; gap: var(--space-2); max-width: var(--measure); font-size: var(--text-md); }
 .further-reading__note { display: block; color: var(--color-muted); font-size: var(--text-sm); }
 
-@media (max-width: 800px) {
+/* rem follows the reader's text size, so large text stacks these layouts on wider screens too. */
+@media (max-width: 50rem) {
   .channels { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
   .channels > li + li::before { content: '↓'; top: calc(-1 * var(--space-5)); left: 50%; width: auto; height: var(--space-5); line-height: var(--space-5); translate: -50% 0; }
   .ladder { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
@@ -1312,8 +1320,6 @@ useScrollStory(story, progress);
   .ladder > li:nth-child(2) { margin-left: var(--space-4); }
   .ladder > li:nth-child(3) { margin-left: var(--space-8); }
   .ladder > li:nth-child(4) { margin-left: var(--space-12); }
-  .order__chips { grid-template-columns: minmax(0, 1fr); }
-  .order__scale { display: none; }
   .pillar-map { grid-template-columns: minmax(0, 1fr); }
   .scorecard tbody th { width: 9rem; }
 }

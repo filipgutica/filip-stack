@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Where each piece sits, top to bottom along one change: instruction files
-// feed the host, the sandbox surrounds the agent, a deny rule keeps it out
-// of .env, the Stop hook guards its exit, and required CI guards the main
-// branch. Motion builds the stack in that order; the base styles are the
+// Where each piece sits, top to bottom along one change: AGENTS.md, loaded
+// every session, and skills and docs, loaded when a task needs them, feed the
+// host; the sandbox surrounds the agent, a deny rule keeps it out of .env, the
+// Stop hook guards its exit, and required CI guards the main branch. Motion builds the stack in that order; the base styles are the
 // final state. HTML rather than SVG, so labels wrap at any text size.
 </script>
 
@@ -10,10 +10,11 @@
   <div
     class="host-map"
     role="img"
-    aria-label="Instruction files such as AGENTS.md feed the host. Inside the host, a sandbox surrounds the agent, and a deny rule blocks .env. The Stop hook sends failing checks back before the agent finishes. Required CI then blocks a failing merge into the main branch."
+    aria-label="AGENTS.md, loaded every session, and skills and docs, loaded when a task needs them, feed the host. Inside the host, a sandbox surrounds the agent, and a deny rule blocks .env. The Stop hook sends failing checks back before the agent finishes. Required CI then blocks a failing merge into the main branch."
   >
-    <div class="host-map__item host-map__file" style="--n: 0">
-      <code>AGENTS.md</code><small>instruction files</small>
+    <div class="host-map__sources" style="--n: 0">
+      <div class="host-map__item"><code>AGENTS.md</code><small>loaded every session</small></div>
+      <div class="host-map__item"><span>Skills, <code>docs/</code></span><small>loaded when a task needs them</small></div>
     </div>
     <span class="host-map__arrow" style="--n: 1" aria-hidden="true" />
     <div class="host-map__host" style="--n: 1">
@@ -46,6 +47,8 @@
 .host-map small, .host-map__label { color: var(--color-muted); font-size: var(--text-xs); line-height: 1.3; }
 .host-map__label { justify-self: start; max-width: 100%; font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .host-map__item { display: grid; justify-items: center; gap: 2px; padding: var(--space-2) var(--space-3); border: 1.5px solid var(--color-border-subtle); border-radius: var(--radius-inline); background: var(--color-surface-raised); text-align: center; overflow-wrap: anywhere; }
+.host-map__sources { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); }
+.host-map__sources > * { flex: 0 1 auto; min-width: 0; }
 .host-map__arrow { width: 0; height: var(--space-6); border-inline-start: 1.5px solid var(--color-border); position: relative; }
 .host-map__arrow::after { content: ""; position: absolute; bottom: 0; left: -5px; border: 4.5px solid transparent; border-top: 6px solid var(--color-border); border-bottom: 0; }
 .host-map__host { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; padding: var(--space-3); border: 1.5px solid var(--color-border); border-radius: var(--radius-panel); }
