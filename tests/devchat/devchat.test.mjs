@@ -9,7 +9,7 @@ import { after, before, beforeEach, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { foldState, startBoardServer } from '@filipgutica/devchat/testing'
-import { captureRecord, globalChannel, guideChannelFor, observationId } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
+import { captureRecord, globalChannel, guideChannelFor, localRidOf, observationId } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 import { agentCommands, foldStep, isDeliveryId, route } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
@@ -4396,4 +4396,43 @@ test('work lane: a term that only the joined linked label or a trigger key holds
   quietMatch(sync.stdout, new RegExp(`^kept ${rid} on this machine: the work lane refused it$`, 'mu'), 'the flush keeps it')
   quietEqual(lanePosts().length, 0, 'no post at flush')
   leaks('notes,beta')
+})
+
+/** Queues a lane capture while the guide board answers 503, then lets it answer again. Returns its board rid. */
+const queueLaneCapture = async (options) => {
+  guideProxy.fault = () => 503
+  const rid = laneCaptureRid((await laneCapture(options)).stdout)
+  guideProxy.fault = () => null
+  return rid
+}
+
+test('work lane: a capture kept local at flush reads only its own local record, and one it cannot read stays queued without stopping sync', async () => {
+  await workMachine()
+  const pulledAt = () => readJson(join(stateDir(), 'snapshot.json')).pulledAt
+  // Another local record that is not JSON: its text must never print, and it must not stop the flush.
+  mkdirSync(join(localDir(), 'guide'), { recursive: true })
+  writeFileSync(join(localDir(), 'guide', `g-${'a'.repeat(32)}.json`), 'zephyrcorp notes')
+  const kept = await queueLaneCapture({ text: 'Plan the Borealis review.' })
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const before = pulledAt()
+  const sync = await laneCli(['sync'])
+  quietEqual(sync.status, 0, 'sync exits 0')
+  quietMatch(sync.stdout, new RegExp(`^kept ${kept} on this machine: the work lane refused it$`, 'mu'), 'the capture is kept local')
+  assert.ok(pulledAt() !== before, 'the snapshot is written')
+  // This capture's own local record is not JSON: it stays queued, and sync still writes the snapshot.
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Plan the Borealis launch.'
+  writeTerms(laneTerms.join('\n'))
+  const held = await queueLaneCapture({ subject, text })
+  writeFileSync(join(localDir(), 'guide', `${localRidOf({ repo: null, subject, text })}.json`), 'quillon notes')
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const again = pulledAt()
+  const second = await laneCli(['sync'])
+  quietEqual(second.status, 0, 'the second sync exits 0')
+  quietMatch(second.stdout, new RegExp(`^held ${held}: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued$`, 'mu'), 'the capture is held')
+  quietEqual(filesIn('outbox', 'guide').length, 1, 'the capture stays queued')
+  assert.ok(pulledAt() !== again, 'the snapshot is written again')
+  quietEqual(lanePosts().length, 0, 'no post')
+  leaks('zephyrcorp')
+  leaks('quillon')
 })

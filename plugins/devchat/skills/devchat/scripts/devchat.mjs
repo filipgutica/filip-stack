@@ -1487,9 +1487,16 @@ const keptLaneCapture = ({ env, dir, name, entry, config, out, outcomes }) => {
   if (entry.op !== 'capture' || entry.observation.labels.ctx !== 'work') return false
   const { closed, refused } = laneCheck({ strings: [...captureStrings(entry), entry.profile], config })
   if (!closed && !refused) return false
-  const fields = captureFieldsOf(entry)
   // A record the user retired here takes no capture, so this one is dropped, as a local capture would be.
-  captureLocally({ env, repo: null, ...fields, observation: entry.observation.labels })
+  try {
+    captureLocally({ env, repo: null, ...captureFieldsOf(entry), observation: entry.observation.labels })
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error
+    // This machine's copy cannot be read or written: the capture stays queued, and the flush goes on.
+    outcomes.set(name, { held: true })
+    out(`held ${entry.labels.rid}: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued`)
+    return true
+  }
   ignoreMissing(() => unlinkSync(join(dir, name)))
   outcomes.set(name, { local: true })
   out(`kept ${entry.labels.rid} on this machine: the work lane refused it`)
@@ -1671,6 +1678,7 @@ const outcomeText = ({ outcome, reason }) => {
   if (outcome?.rejected) return `not sent: the check at flush rejected it (${outcome.rejected}) and moved it to outbox/rejected/`
   if (outcome?.refused) return `not applied: ${outcome.refused}; moved to outbox/rejected/`
   if (outcome?.local) return 'not sent: the work lane refused it; saved on this machine only'
+  if (outcome?.held) return "not sent: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued"
   return `not sent yet (${reason ?? 'it is still queued'}): the next devchat sync sends it`
 }
 
@@ -3305,24 +3313,29 @@ const localGuideDir = (env) => join(localDir(env), 'guide')
 // A local observation's labels: a board observation's, or one with `ctx=local`, from outside any github.com checkout.
 const isLocalObservation = (labels) => isObservationLabels(labels) || (labels?.ctx === 'local' && isObservationLabels({ ...labels, ctx: 'work' }))
 
-const readLocalGuidance = (env) => {
-  const dir = localGuideDir(env)
-  return outboxNames(dir).map((name) => {
-    const path = join(dir, name)
-    let record
-    try {
-      record = readJson(path)
-    } catch (error) {
-      throw new UsageError(`${path} is not a readable devchat guidance record: ${error.message}`)
-    }
-    const repoOk = record?.repo === null || (isGithubRepoName(record?.repo) && record.repo === record.repo.toLowerCase())
-    if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !repoOk
-      || !isString(record.text) || captureTextRefusal(record.text, guardReason) !== null || !Array.isArray(record.observations) || !record.observations.every(isLocalObservation)) {
-      throw new UsageError(`${path} is not a devchat guidance record`)
-    }
-    return record
-  })
+// One local guidance file, checked. A refusal names the file and never quotes it: the parser's
+// message can hold the file's text.
+const readLocalGuideFile = ({ dir, name }) => {
+  const path = join(dir, name)
+  let record
+  try {
+    record = readJson(path)
+  } catch {
+    throw new UsageError(`${path} is not a readable devchat guidance record`)
+  }
+  const repoOk = record?.repo === null || (isGithubRepoName(record?.repo) && record.repo === record.repo.toLowerCase())
+  if (record?.schema !== 1 || name !== `${record.rid}.json` || !isGuideRecordLabels(record.labels) || record.labels.rid !== record.rid || !repoOk
+    || !isString(record.text) || captureTextRefusal(record.text, guardReason) !== null || !Array.isArray(record.observations) || !record.observations.every(isLocalObservation)) {
+    throw new UsageError(`${path} is not a devchat guidance record`)
+  }
+  return record
 }
+
+const readLocalGuidance = (env) => outboxNames(localGuideDir(env)).map((name) => readLocalGuideFile({ dir: localGuideDir(env), name }))
+
+// This machine's record `rid`, or null. Only that file is read, so another file this machine
+// cannot read never stops a capture.
+const localGuideRecord = ({ env, rid }) => (existsSync(join(localGuideDir(env), `${rid}.json`)) ? readLocalGuideFile({ dir: localGuideDir(env), name: `${rid}.json` }) : null)
 
 const writeLocalGuidance = ({ env, record }) => {
   if (!isGuideRecordLabels(record.labels)) throw new UsageError(`${record.rid} would hold labels no guidance record takes after this change. Nothing was changed.`)
@@ -3337,7 +3350,7 @@ const writeLocalGuidance = ({ env, record }) => {
  */
 const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, triggers, observation }) => {
   const rid = localRidOf({ repo, subject, text })
-  const held = readLocalGuidance(env).find((record) => record.rid === rid)
+  const held = localGuideRecord({ env, rid })
   if (!held) {
     const labels = recordLabels({ rid, subject, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', generic, created: today(), linked, triggers })
     writeLocalGuidance({ env, record: { schema: 1, rid, repo, text, labels, observations: [observation], createdAt: new Date().toISOString() } })
