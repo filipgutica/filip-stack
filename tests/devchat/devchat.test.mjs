@@ -500,6 +500,8 @@ const startTailnetProxy = async (upstreamUrl) => {
     if (fault === 'drop') return req.socket.destroy()
     if (typeof fault === 'number') return res.writeHead(fault).end('{"error":{}}')
     if (fault?.status) return res.writeHead(fault.status, { 'content-type': 'application/json' }).end(fault.body)
+    // An answer the test makes itself, such as one the board gave before a change it then makes.
+    if (fault?.answer) return fault.answer.then(({ status, body }) => res.writeHead(status, { 'content-type': 'application/json' }).end(body))
     if (req.url === '/devchat.json') return state.app ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state.app)) : res.writeHead(404).end()
     // A held request reaches the board only once the test resolves `until`.
     Promise.resolve(fault?.until).then(() => forward({ req, res, body }))
@@ -3294,19 +3296,49 @@ test('delivery verify: a root in out without a record\'s labels is unknown', asy
   }
 })
 
-test('delivery verify: an ack the app accepts while verify --resume reads exits done', async () => {
-  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
-  try {
-    await verifyThenAck({ outbox: 'sent', deliveryBoard })
-    // verify reads the record without done; the app applies the ack before verify reads its cursor.
-    deliveryBoard.via.fault = (req) => (req.url.includes('channel=inbox') && req.url.includes('label=applied') ? { until: Promise.resolve().then(() => deliveryBoard.writerPass()) } : null)
-    const resumed = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
-    assert.equal(resumed.status, 1, resumed.stdout)
-    assert.equal(refusedReason(resumed.stderr), 'done')
-  } finally {
-    await deliveryBoard.stop()
-  }
-})
+// While verify --resume reads, the app applies this machine's sent ack: before verify reads the
+// `applied` cursor, or after the board answered the record read and before verify gets that answer,
+// with a sync that then retires the ack's receipt.
+const ownerAnswer = async ({ on, url }) => {
+  const response = await fetch(new URL(url, on.url), { headers: { authorization: `Bearer ${on.ownerToken}` } })
+  return { status: response.status, body: await response.text() }
+}
+const acceptedMidRead = {
+  'the applied read': (url) => url.includes('channel=inbox') && url.includes('label=applied'),
+  'the record read': (url) => url.includes('channel=out'),
+}
+for (const [held, matches] of Object.entries(acceptedMidRead)) {
+  test(`delivery verify: an ack the app accepts during ${held} of verify --resume stops it`, async () => {
+    const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+    try {
+      await verifyThenAck({ outbox: 'sent', deliveryBoard })
+      let applied = false
+      deliveryBoard.via.fault = (req) => {
+        if (applied || !matches(req.url)) return null
+        applied = true
+        if (held === 'the applied read') return { until: Promise.resolve().then(() => deliveryBoard.writerPass()) }
+        return { answer: (async () => {
+          const stale = await ownerAnswer({ on: deliveryBoard.on, url: req.url })
+          deliveryBoard.writerPass()
+          await msgSync()
+          return stale
+        })() }
+      }
+      const resumed = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
+      assert.ok(applied, 'the app applied the ack mid-read')
+      assert.equal(resumed.status, 1, resumed.stdout)
+      if (held === 'the applied read') {
+        assert.equal(refusedReason(resumed.stderr), 'done')
+      } else {
+        // verify read the ack's receipt and the cursor before the record, so the stale record cannot pass.
+        assert.deepEqual(filesIn('outbox', 'sent'), [], 'the sync retired the receipt')
+        assert.equal(refusedReason(resumed.stderr), 'ack-pending')
+      }
+    } finally {
+      await deliveryBoard.stop()
+    }
+  })
+}
 
 test('delivery verify: outside T3 and outside any session, the reason is no-thread', async () => {
   const deliveryBoard = await startDeliveryBoard(orderCase.posts)

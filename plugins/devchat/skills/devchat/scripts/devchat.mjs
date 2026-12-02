@@ -1941,17 +1941,16 @@ const readDeliveryRecord = async ({ client, id }) => {
 }
 
 /**
- * This machine's acks for delivery `id`: `pending` when one is queued, or sent and not yet decided
- * by the app's `applied` cursor; `decided` when the cursor covers each sent one, which the app then
- * accepted or refused; else null. A refused ack moved to `rejected/` and suppresses nothing.
+ * Whether an ack for delivery `id` waits on this machine: queued, or sent and not yet decided by the
+ * app's `applied` cursor. A refused ack moved to `rejected/` and suppresses nothing.
  */
-const ackState = async ({ client, id, config, env }) => {
+const ackPending = async ({ client, id, config, env }) => {
   const acks = outstandingIntents({ config, snapshot: currentSnapshot({ config, env }), env })
     .filter(({ intent }) => intent.kind === 'ack' && intent.delivery === id)
-  if (acks.some(({ source }) => source === 'queued')) return 'pending'
-  if (acks.length === 0) return null
+  if (acks.some(({ source }) => source === 'queued')) return true
+  if (acks.length === 0) return false
   const applied = await readApplied(client)
-  return acks.some(({ entry }) => !isCovered({ id: entry.inboxId, applied })) ? 'pending' : 'decided'
+  return acks.some(({ entry }) => !isCovered({ id: entry.inboxId, applied }))
 }
 
 // The channels a record's root may be in: an order is always a message the user wrote.
@@ -1988,19 +1987,16 @@ const claimPath = ({ config, env, id }) => join(stateDir(env), 'claims', `${crea
  * Returns `{ reason }` for the first that fails, else `{ record, source }`.
  */
 const checkDelivery = async ({ client, id, thread, resume, config, env }) => {
-  let record = await readDeliveryRecord({ client, id })
+  // This machine's acks, and the `applied` cursor, are read before the record: the app sets `done`
+  // before it moves `applied` past an ack, so the record then shows every ack the cursor covers, and a
+  // sync that retires a receipt meanwhile hides nothing. The reasons still report in their order.
+  const pending = await ackPending({ client, id, config, env })
+  const record = await readDeliveryRecord({ client, id })
   if (!record) return { reason: 'unknown' }
-  if (record.labels.to !== thread) return { reason: 'other-thread' }
-  if (record.labels.done !== undefined) return { reason: 'done' }
-  const acks = await ackState({ client, id, config, env })
-  if (acks === 'pending') return { reason: 'ack-pending' }
-  // The app decided an ack after the record was read: read it again, so an accepted one reads as done.
-  if (acks === 'decided') {
-    record = await readDeliveryRecord({ client, id })
-    if (!record) return { reason: 'unknown' }
-    if (record.labels.done !== undefined) return { reason: 'done' }
-  }
   const { labels } = record
+  if (labels.to !== thread) return { reason: 'other-thread' }
+  if (labels.done !== undefined) return { reason: 'done' }
+  if (pending) return { reason: 'ack-pending' }
   if (!resume && existsSync(claimPath({ config, env, id }))) return { reason: 'claimed' }
   if (labels.kind === 'summary') return { record, source: {} }
   const source = await readDeliverySource({ client, labels })
