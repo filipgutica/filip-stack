@@ -3226,13 +3226,26 @@ const guidanceRecords = ({ config, env }) => {
   return Array.isArray(snapshot?.guidance) ? snapshot.guidance : null
 }
 
+// The label writes this machine queued for the configured board and has not sent (spec §3, the
+// offline view): each one that passes the flush check folds into its board copy, so a record
+// retired offline leaves the view at once. Sync decides it on the board's record later.
+const queuedGuideLabels = ({ config, env, snapshot }) => outboxNames(guideOutboxDir(env))
+  .map((name) => readOutboxEntry(join(guideOutboxDir(env), name)).entry)
+  .filter((entry) => entry?.op === 'label' && guideEntryProblem({ entry, config }) === null && ofThisBoard({ entry, config, snapshot }))
+
+const foldQueuedLabels = ({ records, queued }) => records.map((record) => queued
+  .filter(({ channel, rid }) => channel === record.channel && rid === record.rid)
+  .reduce((held, { change }) => ({ ...held, labels: applyChange(held.labels, change) }), record))
+
 /**
- * The guidance `get`, `list`, and the lifecycle commands see: the snapshot's board records, then
- * every local one (`local: true`). A local record may share its rid with a board one: both stay
- * visible, and `get` shows one of them. Null when there is neither.
+ * The guidance `get`, `list`, the lifecycle commands, and the hook see: the snapshot's board
+ * records with this machine's queued label writes folded in, then every local one (`local: true`).
+ * A local record may share its rid with a board one: both stay visible, and `get` shows one of
+ * them. Null when there is neither.
  */
 const visibleGuidance = ({ config, env }) => {
-  const board = config.mode === 'off' ? null : guidanceRecords({ config, env })
+  const snapshot = config.mode === 'off' ? null : currentSnapshot({ config, env })
+  const board = Array.isArray(snapshot?.guidance) ? foldQueuedLabels({ records: snapshot.guidance, queued: queuedGuideLabels({ config, env, snapshot }) }) : null
   const local = readLocalGuidance(env).map((record) => ({ ...record, local: true }))
   return board === null && local.length === 0 ? null : [...(board ?? []), ...local]
 }
