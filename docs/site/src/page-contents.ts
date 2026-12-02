@@ -56,6 +56,7 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
     {
       label: "The idea",
       items: [
+        { href: "#how-it-fits-together", label: "How it fits together" },
         { href: "#who-does-what", label: "Who does what" },
         { href: "#when-each-piece-runs", label: "When each piece runs" },
         { href: "#why-agents-stop-early", label: "See it in action" },

@@ -5,9 +5,9 @@
 // styles are the final state; the page's `motion` class plays the journey.
 const { small = false } = defineProps<{ small?: boolean }>();
 const gates = [
-  { x: 166, label: "Tell" },
+  { x: 162, label: "Tell" },
   { x: 220, label: "Check" },
-  { x: 274, label: "Bound" },
+  { x: 278, label: "Bound" },
 ];
 </script>
 
@@ -38,7 +38,7 @@ const gates = [
 <style scoped>
 .cover-figure { display: block; width: 100%; max-width: 34rem; height: auto; overflow: visible; }
 .cover-figure--small { max-width: 20rem; }
-.label { fill: var(--color-text); font-family: var(--font-ui); font-size: 14px; font-weight: 600; }
+.label { fill: var(--color-text); font-family: var(--font-ui); font-size: var(--figure-text, var(--text-xs)); font-weight: 600; }
 .label--muted { fill: var(--color-muted); font-weight: 500; }
 .draw { fill: none; stroke: var(--color-border); stroke-width: 2.5; stroke-linecap: round; }
 .mark { fill: var(--color-bg); stroke: var(--color-border); stroke-width: 2.5; }

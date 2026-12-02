@@ -3,9 +3,12 @@ import { onMounted, ref } from "vue";
 import { UiAlert, UiBadge, UiBreadcrumbs, UiCodeBlock, UiFigure, UiScore } from "@filipgutica/ui";
 import type { Catalog } from "../../catalog";
 import AuditFigure from "../lesson/AuditFigure.vue";
+import CastFigure from "../lesson/CastFigure.vue";
 import CatchFigure from "../lesson/CatchFigure.vue";
 import CoverFigure from "../lesson/CoverFigure.vue";
 import DecayTestFigure from "../lesson/DecayTestFigure.vue";
+import FitFigure from "../lesson/FitFigure.vue";
+import HostFigure from "../lesson/HostFigure.vue";
 import LevelStairsFigure from "../lesson/LevelStairsFigure.vue";
 import NewProjectFigure from "../lesson/NewProjectFigure.vue";
 import StaleFigure from "../lesson/StaleFigure.vue";
@@ -181,9 +184,32 @@ useScrollStory(story, progress);
       </dl>
     </section>
 
+    <section class="slide reveal" aria-labelledby="how-it-fits-together">
+      <h2 id="how-it-fits-together">How it fits together</h2>
+      <div class="prose">
+        <p>The guide sorts the setup into three groups. Each has its own mark below.</p>
+        <ul>
+          <li><strong>Pillars</strong> are eight areas of setup, shown as numbered tiles. An audit scores each one from 0 to 3.</li>
+          <li><strong>Jobs</strong> group the pillars. Each pillar does one job: tell the agent, check its work, or bound what it can touch.</li>
+          <li><strong>Principles</strong> are six qualities the pillars serve, shown as pills. They are a lens on the pillars and add no score.</li>
+        </ul>
+      </div>
+      <UiFigure class="lesson-figure">
+        <FitFigure />
+        <template #caption>
+          Each pillar sits under one job. A dot marks each pillar a principle
+          relies on, so one principle can draw on pillars from several jobs.
+        </template>
+      </UiFigure>
+    </section>
+
     <section class="slide reveal" aria-labelledby="who-does-what">
       <h2 id="who-does-what">Who does what</h2>
       <p class="prose">Six parties share the work, so no single person has to catch every mistake.</p>
+      <UiFigure class="lesson-figure">
+        <CastFigure />
+        <template #caption>One change, six parties, each with its own part.</template>
+      </UiFigure>
       <dl class="terms stagger">
         <div v-for="member in cast" :key="member.who">
           <dt>{{ member.who }}</dt>
@@ -211,14 +237,21 @@ useScrollStory(story, progress);
           <li>A <strong>review angle</strong> is a focused review for one risk, such as security.</li>
         </ul>
       </div>
+      <UiFigure class="lesson-figure">
+        <HostFigure />
+        <template #caption>
+          Where each piece sits. Instructions only advise; the sandbox, deny
+          rule, <code>Stop</code> hook, and required CI enforce.
+        </template>
+      </UiFigure>
     </section>
 
     <div class="slide reveal">
       <p class="prose">
         Figure 1 follows the path one code change takes, from the agent's
         first step to merge, and what checks it at each point. Each point
-        tags its pillars, the eight areas this guide covers later. Scroll
-        through it: the stage you are reading stays marked.
+        tags the pillars it uses, with the same numbered tiles as the map
+        above. Scroll through it: the stage you are reading stays marked.
       </p>
       <UiFigure class="lesson-figure path-figure" :number="1">
         <TimelineFigure />
@@ -264,17 +297,19 @@ useScrollStory(story, progress);
         </template>
       </UiFigure>
       <p class="prose">
-        Each safeguard in Figure 2 serves the same few principles, and belongs
-        to one of eight areas, called pillars, that make up an agent-ready
-        environment.
+        Each safeguard in Figure 2 belongs to a pillar: the check command and
+        tests to static and test gates, the seeded app to a reproducible
+        environment, and the deny rule to bounded autonomy. Next come the
+        principles those pillars serve, then the pillars themselves.
       </p>
     </div>
 
     <section class="slide reveal" aria-labelledby="principles">
       <h2 id="principles">Six principles</h2>
       <p class="prose">
-        Six principles say what the pillars are for. They are a lens on the
-        pillars, not extra pillars, and they add no score.
+        Six principles say what the pillars are for: the rows of the map in
+        <a href="#how-it-fits-together">How it fits together</a>. They are a
+        lens on the pillars, not extra pillars, and they add no score.
       </p>
       <UiFigure class="lesson-figure">
         <PrinciplesFigure />
@@ -336,7 +371,8 @@ useScrollStory(story, progress);
     <section class="slide reveal" aria-labelledby="the-pillars">
       <h2 id="the-pillars">The eight pillars</h2>
       <p class="prose">
-        Every pillar does one of three jobs: tell, check, or bound. Each rule
+        The pillars are the map's columns, and every pillar does one of three
+        jobs: tell, check, or bound. Each rule
         also travels on one of two channels: advisory text the agent can
         weigh, or an enforced gate that runs regardless.
       </p>
@@ -1252,12 +1288,12 @@ useScrollStory(story, progress);
 .order__step { display: block; font-size: var(--text-lg); font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .order__scale { display: flex; justify-content: space-between; margin-top: var(--space-4); padding-top: var(--space-1); border-top: 1px solid var(--color-border-subtle); color: var(--color-muted); font-size: var(--text-xs); }
 
-.lesson-table { max-width: 100%; overflow-x: auto; font-size: var(--text-md); }
+.lesson-table { min-width: 0; max-width: 100%; overflow-x: auto; font-size: var(--text-md); }
 .lesson-table table { width: 100%; border-collapse: collapse; }
 .lesson-table th { padding: 0 var(--space-4) var(--space-2) 0; color: var(--color-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); text-align: start; vertical-align: top; }
 .lesson-table td, .lesson-table tbody th, .lesson-table tfoot th { padding: var(--space-3) var(--space-4) var(--space-3) 0; border-top: 1px solid var(--color-border-subtle); color: var(--color-text); font-size: var(--text-md); vertical-align: top; }
 .lesson-table tbody tr:last-child > * { border-bottom: 1px solid var(--color-border-subtle); }
-.scorecard tbody th { width: 13rem; font-weight: var(--weight-medium); }
+.scorecard tbody th { width: min(13rem, 40%); font-weight: var(--weight-medium); }
 .scorecard tbody th > span:first-child { display: block; }
 .scorecard .pillar-tag { margin-bottom: var(--space-1); font-weight: var(--weight-regular); }
 .scorecard td p + p { margin-top: var(--space-1); }

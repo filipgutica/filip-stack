@@ -12,46 +12,46 @@ const chips = principles.map(({ name }, index) => ({ name, y: 10 + index * 40 })
 <template>
   <svg
     class="principles-figure"
-    viewBox="0 0 390 250"
+    viewBox="0 0 460 250"
     role="img"
     aria-label="Six principles, from discoverability to simplicity, each add one segment to a single ring: an agent-ready environment."
   >
     <g v-for="(chip, index) in chips" :key="chip.name" class="chip" :style="{ '--n': index }">
-      <rect x="2" :y="chip.y" width="190" height="30" rx="15" />
-      <text x="16" :y="chip.y + 20">{{ chip.name }}</text>
+      <rect x="2" :y="chip.y" width="250" height="30" rx="15" />
+      <text x="14" :y="chip.y + 20">{{ chip.name }}</text>
       <path
         class="wire"
-        :d="`M192 ${chip.y + 15} C 232 ${chip.y + 15}, 232 125, 262 125`"
+        :d="`M252 ${chip.y + 15} C 284 ${chip.y + 15}, 284 125, 318 125`"
         pathLength="1"
       />
     </g>
-    <circle class="track" cx="320" cy="125" r="54" />
+    <circle class="track" cx="388" cy="125" r="64" />
     <circle
       v-for="(chip, index) in chips"
       :key="`segment-${chip.name}`"
       class="segment"
-      cx="320"
+      cx="388"
       cy="125"
-      r="54"
+      r="64"
       pathLength="1"
       :stroke-dasharray="`${share - gap} 1`"
       :stroke-dashoffset="-index * share"
       :style="{ '--n': index }"
     />
-    <text class="centre" x="320" y="121" text-anchor="middle">Agent-ready</text>
-    <text class="centre centre--muted" x="320" y="139" text-anchor="middle">environment</text>
+    <text class="centre" x="388" y="118" text-anchor="middle">Agent-ready</text>
+    <text class="centre centre--muted" x="388" y="142" text-anchor="middle">environment</text>
   </svg>
 </template>
 
 <style scoped>
 .principles-figure { display: block; width: 100%; max-width: 34rem; height: auto; }
 .chip rect { fill: var(--color-surface-raised); stroke: var(--color-border-subtle); stroke-width: 1.5; }
-.chip text, .centre { fill: var(--color-text); font-family: var(--font-ui); font-size: 13px; font-weight: 500; }
+.chip text, .centre { fill: var(--color-text); font-family: var(--font-ui); font-size: var(--figure-text, var(--text-xs)); font-weight: 500; }
 .centre { font-weight: 600; }
 .centre--muted { fill: var(--color-muted); font-weight: 500; }
 .wire { fill: none; stroke: var(--color-border); stroke-width: 1.5; }
 .track { fill: none; stroke: var(--color-border-subtle); stroke-width: 12; }
-.segment { fill: none; stroke: var(--color-accent); stroke-width: 12; transform: rotate(-90deg); transform-origin: 320px 125px; }
+.segment { fill: none; stroke: var(--color-accent); stroke-width: 12; transform: rotate(-90deg); transform-origin: 388px 125px; }
 
 .motion .in .chip { animation: principles-slide 0.5s both; animation-delay: calc(0.3s + var(--n) * 0.35s); }
 .motion .in .wire { stroke-dasharray: 1; stroke-dashoffset: 1; animation: principles-draw 0.5s forwards; animation-delay: calc(0.6s + var(--n) * 0.35s); }

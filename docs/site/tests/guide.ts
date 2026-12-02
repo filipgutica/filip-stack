@@ -37,7 +37,7 @@ export const openMaintenanceFromContents = async (page: Page) => {
     exact: true,
   });
   const parts = [
-    ["The idea", "#who-does-what", "#when-each-piece-runs", "#why-agents-stop-early"],
+    ["The idea", "#how-it-fits-together", "#who-does-what", "#when-each-piece-runs", "#why-agents-stop-early"],
     ["The pillars", "#principles", "#the-pillars", "#tell-check-bound", "#placement-advisory-or-enforced", "#review-the-proof"],
     ["Put it to work", "#where-to-start", "#audit-procedure", "#worked-example"],
     ["Keep it current", "#maintenance"],
