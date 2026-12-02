@@ -10,7 +10,7 @@ devchat work list            # open work items, oldest first, each with its rid,
 devchat work show <rid>      # a work item, the replies this machine keeps in full, and the call that answers a waiting reply
 devchat work drop <rid> [--re <id>]   # drop a work item
 devchat sync                 # send the outbox, then pull the board into the snapshot
-devchat doctor               # config, mode, state, session record, route here; with the board on: board, epoch, outbox, snapshot, timer
+devchat doctor               # config, mode, state, session record, route here; with the board on: board, epoch, outbox, snapshot, the app's version, contract, and T3 state, timer
 devchat setup --host <tailnet host> [--port 8443] --github-login <login> --mode read|readwrite [--allowlist <owner,...>] [--dry-run]
 devchat guard < <file>       # exit 0 when the text passes the guard, 1 with the reason
 devchat admin import [--yes <digest>]   # preview the todos skill's open issues, then import each as todo:gh:<n>
@@ -32,6 +32,8 @@ The user writes messages in the devchat UI. The coordinator answers them, or que
 devchat msg post "<text>" [--summary] [--for <delivery id>] --profile coordinator
 devchat msg reply <rid> "<text>" [--re <id>] [--done] [--for <delivery id>] --profile coordinator
 devchat msg queue <rid> [--repo <owner>/<repo>] [--for <delivery id>] --profile coordinator
+devchat msg verify <delivery id> [--resume] --profile coordinator
+devchat msg ack <delivery id> <nonce> --profile coordinator
 ```
 
 - Only the coordinator runs these. Each sends one intent, only to the board: a session whose writes stay on this machine saves nothing.
@@ -40,6 +42,9 @@ devchat msg queue <rid> [--repo <owner>/<repo>] [--for <delivery id>] --profile 
 - `--re <id>` names the user's post the reply answers. Without it, a reply on a waiting message is stored and clears nothing, and `--done` sends nothing.
 - `--repo` queues the message for another repo; without it, the message waits in its own repo. The owner must be on the allowlist.
 - `--for <delivery id>` makes the post's rid from the delivery ID, so running the same call again posts nothing new.
+- `msg verify` checks a delivery the app forwarded, by reading its record live from the board, and runs only in the coordinator's T3 thread (`T3CODE_THREAD_ID`). On exit 0 it prints one `key: value` line each: `delivery`, `kind`, `nonce`, the record's `root` and routing labels, `re`, the question (`ask`) and the user's text (`user`), each text JSON-quoted, then the `ack` call. For a morning summary it prints the one `line` the coordinator may run. On exit 1 it prints one reason and nothing from the delivery: `no-thread`, `unknown`, `other-thread`, `done`, `ack-pending` (an ack for it is queued, or sent and not yet decided), `claimed` (this machine verified it before), `src` (the record's message is not the user's post it names), or `unreachable`.
+- Exit 0 claims the delivery, so a second `msg verify` exits `claimed`. `--resume` verifies it again, after the coordinator found no trace of its earlier act.
+- `msg ack` sends the ack `verify` printed, from the same thread. The app sets the record's `done` only when the nonce and the thread match it; a refused ack suppresses nothing.
 - A worker sees a message at `work start` when it is queued for the worker's repo, and answers it with the call printed there: `devchat work note <rid> --re <id> "<text>"`. `work show` and `work done` take that rid too.
 
 ## Moving todos from the todos skill
@@ -88,7 +93,7 @@ devchat msg queue <rid> [--repo <owner>/<repo>] [--for <delivery id>] --profile 
 ## Where devchat keeps its files
 
 - Config: `$XDG_CONFIG_HOME/devchat/config.json`, by default `~/.config/devchat/config.json`. It holds `mode` (`off`, `read`, or `readwrite`; `off` without a config), `githubLogin`, `allowlist` (GitHub owners; defaults to `githubLogin`), `boardUrl` (required unless the mode is `off`), and `machine` (a name without control characters; defaults to the host name).
-- State: `$XDG_STATE_HOME/devchat`, by default `~/.local/state/devchat`. `local/` holds this machine's todos and work items, `outbox/` the board writes not sent yet (`sent/` the sent ones, `rejected/` the ones the check at flush or the app refused, or whose id another post already holds on the board), `snapshot.json` the board state the last sync pulled (open todos, work items, and messages, and for one with a waiting reply, its last three replies and every unanswered one; and the app's version and intent contract), `sessions/` one record per session, `import-source.json` the todos repo the first import claimed, and `plugin-path` the plugin root and version for the `devchat` shim.
+- State: `$XDG_STATE_HOME/devchat`, by default `~/.local/state/devchat`. `local/` holds this machine's todos and work items, `outbox/` the board writes not sent yet (`sent/` the sent ones, `rejected/` the ones the check at flush or the app refused, or whose id another post already holds on the board), `snapshot.json` the board state the last sync pulled (open todos, work items, and messages, and for one with a waiting reply, its last three replies and every unanswered one; and the app's version and intent contract), `claims/` one file per delivery `msg verify` passed, `sessions/` one record per session, `import-source.json` the todos repo the first import claimed, and `plugin-path` the plugin root and version for the `devchat` shim.
 
 ## Where a write goes
 

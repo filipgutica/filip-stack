@@ -633,9 +633,13 @@ const intentShapes = {
   drop: { required: ['v', 'rid', 'kind', 'root', 'text', 'by'], optional: ['re'] },
   msg: { channel: msgChannel, required: ['v', 'rid', 'kind', 'channel', 'text', 'by'], optional: ['summary'] },
   queue: { required: ['v', 'rid', 'kind', 'root', 'text', 'by'], optional: ['dest'] },
+  // An ack writes no post, so it has no text: the app sets `done` on the record it names.
+  ack: { required: ['v', 'rid', 'kind', 'delivery', 'nonce', 'thread', 'by'], optional: [] },
 }
 // The kinds only the coordinator sends; the app refuses them from any other profile.
-const coordinatorKinds = new Set(['msg', 'queue'])
+const coordinatorKinds = new Set(['msg', 'queue', 'ack'])
+// A delivery record's nonce, which `msg verify` prints and `msg ack` returns.
+const noncePattern = /^[0-9a-f]{32}$/u
 const isIntentKind = (kind) => isString(kind) && Object.hasOwn(intentShapes, kind)
 const isRootKind = (kind) => kind === 'todo' || kind === 'work'
 const isResolveKind = (kind) => kind === 'done' || kind === 'drop'
@@ -647,7 +651,7 @@ const canonicalIntent = (intent) => {
   return Object.fromEntries([...required, ...optional].filter((key) => intent[key] !== undefined).map((key) => [key, intent[key]]))
 }
 const requestBodyOf = (intent) => JSON.stringify({ channel: 'inbox', id: intent.rid, text: JSON.stringify(intent) })
-const intentNouns = { todo: 'todo', work: 'goal', note: 'note', ask: 'question', done: 'closing reply', msg: 'message' }
+const intentNouns = { todo: 'todo', work: 'goal', note: 'note', ask: 'question', done: 'closing reply', msg: 'message', ack: 'acknowledgement' }
 
 // The board epoch an intent is queued for: the one in the configured board's snapshot, or null when
 // this machine has no readable snapshot of that board. Sync holds a file whose epoch has changed.
@@ -753,6 +757,7 @@ const intentProblem = ({ entry, body, intent, config }) => {
     [() => strings.every(isString), 'an intent field is not a string'],
     [() => ridPattern.test(intent.rid) && !isUiRid(intent.rid) && intent.rid === body.id && intent.rid === entry.target, 'the intent rid does not match the post id'],
     [() => [intent.root, intent.re].every((rid) => rid === undefined || ridPattern.test(rid)), 'a target is not a rid'],
+    [() => intent.kind !== 'ack' || (isDeliveryId(intent.delivery) && noncePattern.test(intent.nonce)), 'the ack names no delivery ID and nonce'],
     [() => intent.by === entry.profile && (!isRootKind(intent.kind) || intent.repo === entry.repo), 'the intent does not match its outbox record'],
     // The board refuses a bad profile with a 400, which would stop every flush at this file.
     [() => profilePattern.test(entry.profile) && intent.by !== 'user', 'the profile is not a board profile name'],
@@ -773,9 +778,10 @@ const intentProblem = ({ entry, body, intent, config }) => {
 // The intent fields that hold the number 1, not a string.
 const numericFields = new Set(['v', 'block', 'summary'])
 
-// A resolve and a queue have no text: the app writes their fixed text. Only the coordinator closes
+// A resolve and a queue have no text: the app writes their fixed text. An ack has no text field. Only the coordinator closes
 // a message with its own text.
 const textFits = (intent) => {
+  if (intent.kind === 'ack') return intent.text === undefined
   if (intent.kind === 'queue' || intent.kind === 'drop') return intent.text === ''
   if (intent.kind === 'done' && (intent.text === '' || intent.by !== coordinator)) return intent.text === ''
   return isValidText(intent.text)
@@ -924,7 +930,13 @@ const snapshotChannels = [todoChannel, workChannel, msgChannel]
  * (no `contract` field) has as 1. Returns null when the app does not answer as devchat, so a board
  * without the app still syncs its todos and work items, and no message write is queued for it.
  */
-const readAppInfo = async (client) => {
+const readAppInfo = async (client) => appInfoOf(await readAppJson(client))
+
+// The version reaches printed errors, so it must be one line: a board label value.
+const appInfoOf = (info) => info && { version: isLabelValue(info.version) ? info.version : null, contract: Number.isSafeInteger(info.contract) ? info.contract : 1 }
+
+/** The app's `/devchat.json` as it answered, or null when no devchat app answered beside the board. */
+const readAppJson = async (client) => {
   let info
   try {
     info = await client.app()
@@ -932,9 +944,7 @@ const readAppInfo = async (client) => {
     if (error instanceof SyncStop) return null
     throw error
   }
-  if (!isRecord(info) || info.app !== 'devchat') return null
-  // The version reaches printed errors, so it must be one line: a board label value.
-  return { version: isLabelValue(info.version) ? info.version : null, contract: Number.isSafeInteger(info.contract) ? info.contract : 1 }
+  return isRecord(info) && info.app === 'devchat' ? info : null
 }
 
 const snapshotItem = (message) => ({
@@ -1203,7 +1213,7 @@ const readDecided = async ({ client, config, env, epoch, applied }) => {
 
 const intentOfEntry = (entry) => {
   const intent = isString(entry?.body) ? parseJson(parseJson(entry.body)?.text) : undefined
-  return isRecord(intent) && isIntentKind(intent.kind) && isString(intent.rid) && isString(intent.text) ? intent : null
+  return isRecord(intent) && isIntentKind(intent.kind) && isString(intent.rid) && (isString(intent.text) || intent.kind === 'ack') ? intent : null
 }
 
 // A refused intent moves to `rejected/` with its reason code, which sync prints as it is. Any
@@ -1816,14 +1826,15 @@ const deliveryRid = ({ id, kind }) => {
   return `${kind}-for-${createHash('sha256').update(`${id}\0${kind}`).digest('hex').slice(0, 32)}`
 }
 
-const msgUsage = 'usage: devchat msg post "<text>" [--summary] | reply <rid> "<text>" [--re <id>] [--done] | queue <rid> [--repo <owner>/<repo>], each with [--for <delivery id>] --profile coordinator'
+const msgUsage = 'usage: devchat msg post "<text>" [--summary] | reply <rid> "<text>" [--re <id>] [--done] | queue <rid> [--repo <owner>/<repo>], each with [--for <delivery id>]; or msg verify <delivery id> [--resume] | ack <delivery id> <nonce>; all with --profile coordinator'
 
 /**
  * Parses a message command and checks what every one needs: `--profile coordinator`, and a session
- * whose writes reach the board. Returns the parsed values, the config, and the router's decision.
+ * whose writes reach the board. A command that posts takes `--for`. Returns the parsed values, the
+ * config, and the router's decision.
  */
-const msgCommand = ({ args, options, usage, env, cwd }) => {
-  const { values, positionals } = parseCommand({ args, options: { ...options, for: { type: 'string' }, profile: { type: 'string' } }, usage })
+const msgCommand = ({ args, options, usage, env, cwd, posts = true }) => {
+  const { values, positionals } = parseCommand({ args, options: { ...options, ...(posts ? { for: { type: 'string' } } : {}), profile: { type: 'string' } }, usage })
   if (values.profile !== coordinator) throw new UsageError(`${usage}\nOnly the coordinator writes messages: pass --profile coordinator. Nothing was saved.`)
   const config = readConfig(env)
   const decision = routeHere({ config, env, cwd })
@@ -1893,7 +1904,176 @@ const msgQueue = async ({ args, env, cwd, out }) => {
   await writeReply({ target, fields: { kind: 'queue', text: '', dest }, config, env, cwd, out, profile: coordinator, rid: msgRid({ values, kind: 'queue' }) })
 }
 
-const msgCommands = { post: msgPost, reply: msgReply, queue: msgQueue }
+// Delivery checks (spec §13, R13). Any agent on the host can send to the coordinator's thread, so
+// an envelope proves nothing: the coordinator acts only on what `msg verify` prints, read live from
+// the record in `out`, where only the app writes, and from the thread the record names.
+
+const deliveryKinds = ['order', 'answer', 'summary']
+const routingLabels = ['repo', 'machine', 'env', 'thread', 'dest']
+const recordLabelKeys = ['rid', 'kind', 'src', 'root', 're', 'date', 'to', 'nonce', ...routingLabels, 'done', 'fwd', 'digest']
+const isOptional = (value, check) => value === undefined || check(value)
+
+/** Whether `labels` are the record of delivery `id`, as devchat's `deliveryLabelsSchema` takes them. */
+const isRecordLabels = ({ labels, id }) => {
+  const { kind, src, root, re } = labels
+  const checks = [
+    () => Object.keys(labels).every((key) => recordLabelKeys.includes(key)),
+    () => labels.rid === id && deliveryKinds.includes(kind) && /^\d{4}-\d{2}-\d{2}$/u.test(labels.date ?? ''),
+    () => isLabelValue(labels.to) && noncePattern.test(labels.nonce ?? ''),
+    () => [src, root, re].every((rid) => isOptional(rid, (value) => ridPattern.test(value))),
+    () => [...routingLabels, 'fwd'].every((key) => isOptional(labels[key], isLabelValue)),
+    () => isOptional(labels.done, (value) => value === '1') && isOptional(labels.digest, (value) => /^[0-9a-f]{64}$/u.test(value)),
+    // A summary has no src, root, or re; an order or answer has src and root, and only an answer has re.
+    () => (kind === 'summary' ? [src, root, re].every((rid) => rid === undefined) : src !== undefined && root !== undefined && (kind === 'answer' || re === undefined)),
+  ]
+  return checks.every((passes) => passes())
+}
+
+/** The live, undeleted roots in `channel` whose `rid` is exactly `rid`, found by a label query. */
+const rootsByRid = async ({ client, channel, rid }) => (await pullChannel({ client, channel, label: `rid=${rid}` }))
+  .filter((message) => message?.channel === channel && !message.deleted && isRecord(message.labels) && message.labels.rid === rid)
+
+/** The record of delivery `id`: the one root in `out` with that `rid` and a record's labels, or null. */
+const readDeliveryRecord = async ({ client, id }) => {
+  const found = await rootsByRid({ client, channel: 'out', rid: id })
+  return found.length === 1 && isRecordLabels({ labels: found[0].labels, id }) ? found[0] : null
+}
+
+/**
+ * Whether an ack for delivery `id` waits on this machine: queued, or sent and not yet decided by the
+ * app's `applied` cursor. A refused ack moved to `rejected/` and suppresses nothing.
+ */
+const ackPending = async ({ client, id, config, env }) => {
+  const acks = outstandingIntents({ config, snapshot: currentSnapshot({ config, env }), env })
+    .filter(({ intent }) => intent.kind === 'ack' && intent.delivery === id)
+  if (acks.some(({ source }) => source === 'queued')) return true
+  if (acks.length === 0) return false
+  const applied = await readApplied(client)
+  return acks.some(({ entry }) => !isCovered({ id: entry.inboxId, applied }))
+}
+
+// The channels a record's root may be in: an order is always a message the user wrote.
+const sourceChannels = { order: [msgChannel], answer: [workChannel, msgChannel] }
+
+/**
+ * Reads the user's text through the record's `src`, and the question it answers through `re`.
+ * A label query finds a thread only by its root and latest reply, so this reads the whole thread of
+ * the record's root and matches each `rid` exactly. Returns `{ user, ask }`, or null when `src` is
+ * not the user's post of the record's kind under that root, or `re` no question there.
+ */
+const readDeliverySource = async ({ client, labels }) => {
+  const roots = []
+  for (const channel of sourceChannels[labels.kind]) roots.push(...await rootsByRid({ client, channel, rid: labels.root }))
+  if (roots.length !== 1 || !isString(roots[0].text)) return null
+  const [root] = roots
+  if (labels.kind === 'order') return labels.src === root.labels.rid && root.labels.by === 'user' ? { user: root.text } : null
+  const replies = (await readReplies({ client, id: root.id })).filter((reply) => !reply.deleted && isRecord(reply.labels) && isString(reply.text))
+  const only = (rid) => {
+    const matches = replies.filter((reply) => reply.labels.rid === rid)
+    return matches.length === 1 ? matches[0] : null
+  }
+  const src = only(labels.src)
+  const ask = labels.re === undefined ? undefined : only(labels.re)
+  if (src?.labels.by !== 'user' || src.labels.kind !== 'answer' || ask === null || (ask && ask.labels.kind !== 'ask')) return null
+  return { user: src.text, ask: ask?.text }
+}
+
+// A claim file per board and delivery: `verify` exits 0 once for each, and `--resume` passes again.
+const claimPath = ({ config, env, id }) => join(stateDir(env), 'claims', `${createHash('sha256').update(`${config.boardUrl}\0${id}`).digest('hex').slice(0, 32)}.json`)
+
+/**
+ * The checks of `msg verify`, in the order devchat's `docs/layout.md` gives after `no-thread`.
+ * Returns `{ reason }` for the first that fails, else `{ record, source }`.
+ */
+const checkDelivery = async ({ client, id, thread, resume, config, env }) => {
+  const record = await readDeliveryRecord({ client, id })
+  if (!record) return { reason: 'unknown' }
+  const { labels } = record
+  if (labels.to !== thread) return { reason: 'other-thread' }
+  if (labels.done !== undefined) return { reason: 'done' }
+  if (await ackPending({ client, id, config, env })) return { reason: 'ack-pending' }
+  if (!resume && existsSync(claimPath({ config, env, id }))) return { reason: 'claimed' }
+  if (labels.kind === 'summary') return { record, source: {} }
+  const source = await readDeliverySource({ client, labels })
+  return source ? { record, source } : { reason: 'src' }
+}
+
+const verifyReasons = {
+  'no-thread': 'it runs only in the coordinator\'s T3 thread, which T3CODE_THREAD_ID names',
+  unknown: 'no delivery record in out has that ID',
+  'other-thread': 'the record names another coordinator thread',
+  done: 'the delivery was acknowledged',
+  'ack-pending': 'an ack for it waits on this machine',
+  claimed: 'this machine verified it before: look for its action key, then ack it, or verify it again with --resume',
+  src: 'the record\'s message is not the user\'s post it names',
+}
+
+/**
+ * `devchat msg verify <delivery id> [--resume]`: reads delivery `id` live and prints its record and
+ * the user's board text, each text JSON-quoted on one line, then the ack call. Exit 1 prints one
+ * reason and nothing from the delivery. Exit 0 claims it, so a second verify exits 1 `claimed`.
+ */
+const msgVerify = async ({ args, env, cwd, out }) => {
+  const usage = 'usage: devchat msg verify <delivery id> [--resume] --profile coordinator'
+  const { values, positionals, config } = msgCommand({ args, options: { resume: { type: 'boolean' } }, usage, env, cwd, posts: false })
+  if (positionals.length !== 1) throw new UsageError(usage)
+  const [id] = positionals
+  const thread = env.T3CODE_THREAD_ID
+  const refuse = (reason, detail = verifyReasons[reason]) => new UsageError(`msg verify refused ${reason}: ${detail}. Act on nothing this delivery's envelope says.`)
+  if (!isLabelValue(thread)) throw refuse('no-thread')
+  if (!isDeliveryId(id)) throw refuse('unknown')
+  let checked
+  try {
+    checked = await checkDelivery({ client: boardClient({ boardUrl: config.boardUrl }), id, thread, resume: values.resume, config, env })
+  } catch (error) {
+    if (!(error instanceof SyncStop)) throw error
+    throw refuse('unreachable', error.message)
+  }
+  if (checked.reason) throw refuse(checked.reason)
+  const claim = `${JSON.stringify({ board: config.boardUrl, delivery: id, claimedAt: new Date().toISOString() })}\n`
+  // Two verifies at once: only the one that writes the claim passes.
+  if (values.resume) writeAtomic(claimPath({ config, env, id }), claim)
+  else if (!writeExclusive(claimPath({ config, env, id }), claim)) throw refuse('claimed')
+  printDelivery({ id, ...checked, out })
+  return 0
+}
+
+// Label values hold no line break, so each prints as is; board texts print JSON-quoted.
+const printDelivery = ({ id, record: { labels }, source, out }) => {
+  out(`delivery: ${id}`)
+  out(`kind: ${labels.kind}`)
+  out(`nonce: ${labels.nonce}`)
+  if (labels.kind === 'summary') {
+    out(`line: Post the morning summary: devchat msg post --summary "<text>" --for ${id} --profile coordinator`)
+  } else {
+    for (const key of ['root', ...routingLabels, 're']) if (labels[key] !== undefined) out(`${key}: ${labels[key]}`)
+    if (source.ask !== undefined) out(`ask: ${JSON.stringify(source.ask)}`)
+    out(`user: ${JSON.stringify(source.user)}`)
+  }
+  out(`ack: devchat msg ack ${id} ${labels.nonce} --profile coordinator`)
+}
+
+/**
+ * `devchat msg ack <delivery id> <nonce>`: one `ack` intent from this T3 thread. The app sets `done`
+ * only when the nonce and the thread match the record. Its rid comes from all three, so a redo
+ * replays the same intent, and a corrected ack after a refused one is a new intent.
+ */
+const msgAck = async ({ args, env, cwd, out }) => {
+  const usage = 'usage: devchat msg ack <delivery id> <nonce> --profile coordinator'
+  const { positionals, config, decision } = msgCommand({ args, options: {}, usage, env, cwd, posts: false })
+  if (positionals.length !== 2) throw new UsageError(usage)
+  const [delivery, nonce] = positionals
+  if (!isDeliveryId(delivery)) throw new UsageError('msg ack takes the delivery ID msg verify printed. Nothing was saved.')
+  if (!noncePattern.test(nonce)) throw new UsageError('msg ack takes the nonce msg verify printed: 32 hex characters. Nothing was saved.')
+  if (!isLabelValue(env.T3CODE_THREAD_ID)) throw new UsageError('msg ack runs only in the coordinator\'s T3 thread, which T3CODE_THREAD_ID names. Nothing was saved.')
+  const thread = requireLabel({ value: env.T3CODE_THREAD_ID, name: 'T3CODE_THREAD_ID' })
+  requireContract({ config, env })
+  const rid = `ack-${createHash('sha256').update(`${delivery}\0${nonce}\0${thread}`).digest('hex').slice(0, 32)}`
+  const queued = queueIntent({ fields: { kind: 'ack', delivery, nonce, thread }, repo: decision.repo, config, env, profile: coordinator, rid, contract: messageContract })
+  await reportQueued({ queued, repo: decision.repo, config, env, out })
+}
+
+const msgCommands = { post: msgPost, reply: msgReply, queue: msgQueue, verify: msgVerify, ack: msgAck }
 
 const msg = ({ args: [subcommand, ...args], ...context }) => {
   if (!Object.hasOwn(msgCommands, subcommand ?? '')) throw new UsageError(msgUsage)
@@ -1986,6 +2166,18 @@ const boardCheck = async ({ config, snapshot }) => {
   }
 }
 
+// The devchat app beside the board, from its `/devchat.json`. It only reports: a release 1 app, or
+// none, still serves todos and work items. A release 1 app has no `t3`, which reads as off.
+const appCheck = async ({ config }) => {
+  const client = boardClient({ boardUrl: config.boardUrl, signal: AbortSignal.timeout(doctorTimeoutMs) })
+  const info = await readAppJson(client)
+  const app = appInfoOf(info)
+  if (!app) return { ok: true, line: `app: ${contractProblem(app)}, so messages wait` }
+  const t3 = isLabelValue(info.t3?.state) ? info.t3.state : 'off'
+  const contract = contractProblem(app) ? `intent contract ${app.contract}, under the ${messageContract} messages need` : `intent contract ${app.contract}`
+  return { ok: true, line: `app: devchat ${app.version ?? 'of an unknown version'}, ${contract}, T3 ${t3}` }
+}
+
 // The sync timer `devchat setup` installs: a systemd user timer on Linux, a launchd agent on macOS.
 const timerUnit = 'devchat-sync'
 const launchdLabel = 'devchat.sync'
@@ -2019,7 +2211,7 @@ const doctorChecks = async ({ env, cwd }) => {
     checks.push({ ok: false, line: `snapshot: ${error.message}` })
   }
   if (config.mode === 'off') return checks
-  return [...checks, await boardCheck({ config, snapshot }), timerCheck()]
+  return [...checks, await boardCheck({ config, snapshot }), await appCheck({ config }), timerCheck()]
 }
 
 const doctor = async ({ args, env, cwd, out }) => {

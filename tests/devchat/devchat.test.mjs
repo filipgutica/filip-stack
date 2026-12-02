@@ -1117,6 +1117,9 @@ test('the check at flush sends only what the router queued, byte for byte', asyn
     'a contract other than the message one': [{ ...entry, contract: 1 }, 'not a devchat outbox post'],
     'a todo carrying the message contract': [{ ...entry, contract: 2 }, 'the contract does not match the write'],
     'a coordinator message without the contract': [{ ...withIntent({ v: 1, rid, kind: 'msg', channel: 'msg', text: 'Hello.', by: 'coordinator' }), profile: 'coordinator' }, 'the contract does not match the write'],
+    'an ack with a nonce that is not 32 hex characters': [{ ...withIntent({ v: 1, rid, kind: 'ack', delivery: 'summary@2026-12-01', nonce: 'F'.repeat(32), thread: 't3-coordinator', by: 'coordinator' }), profile: 'coordinator', contract: 2 }, 'the ack names no delivery ID and nonce'],
+    'an ack for no delivery ID': [{ ...withIntent({ v: 1, rid, kind: 'ack', delivery: 'summary@2026-13-01', nonce: '0'.repeat(32), thread: 't3-coordinator', by: 'coordinator' }), profile: 'coordinator', contract: 2 }, 'the ack names no delivery ID and nonce'],
+    'an ack with text': [{ ...withIntent({ v: 1, rid, kind: 'ack', delivery: 'summary@2026-12-01', nonce: '0'.repeat(32), thread: 't3-coordinator', by: 'coordinator', text: 'Done.' }), profile: 'coordinator', contract: 2 }, 'the intent is not a devchat intent'],
     'an empty board': [{ ...entry, board: '' }, 'the board is not a normalized board URL'],
     'a board URL not in normal form': [{ ...entry, board: `${entry.board}/` }, 'the board is not a normalized board URL'],
     // JSON.parse keeps the last of two keys, so these parse to a valid todo, but not from the queued bytes.
@@ -1185,6 +1188,16 @@ test('doctor reports the board, the outbox, the snapshot, and the timer', async 
   assert.match(doctor.stdout, /ok {3}snapshot: pulled 0 min ago, epoch 1/u)
   assert.doesNotMatch(doctor.stdout, new RegExp(boardLogin, 'u'), 'doctor never prints the tailnet login')
   if (process.platform === 'linux') assert.match(doctor.stdout, /FAIL sync timer: devchat-sync\.timer inactive/u)
+  assert.match(doctor.stdout, /ok {3}app: devchat 1\.5\.0, intent contract 2, T3 off\n/u)
+  // The app line only reports: a release 1 app has no contract or t3, and a board may have no app.
+  const appLine = async (app) => {
+    proxy.app = app
+    return (await devchatAsync({ args: ['doctor'] })).stdout.match(/^(?:ok {3}|FAIL )app: .*$/mu)?.[0]
+  }
+  assert.equal(await appLine({ ...releaseApp, t3: { state: 'connected', expiresAt: '2026-12-31T00:00:00Z' } }), 'ok   app: devchat 1.5.0, intent contract 2, T3 connected')
+  assert.equal(await appLine({ ...releaseApp, version: '1.4.0', contract: undefined, t3: undefined }), 'ok   app: devchat 1.4.0, intent contract 1, under the 2 messages need, T3 off')
+  assert.equal(await appLine(null), 'ok   app: no devchat app answered beside this board, so messages wait')
+  proxy.app = releaseApp
 
   writeConfig({ ...readwrite, machine, boardUrl: offlineBoardUrl })
   const offline = await devchatAsync({ args: ['doctor'] })
@@ -3079,4 +3092,174 @@ test('pickup: work drop names work items only, so a worker cannot drop a message
   assert.equal(drop.status, 1)
   assert.equal(drop.stderr, 'devchat: no work item on this machine has that rid: run devchat sync, or find it with devchat work list\n')
   assert.deepEqual(filesIn('outbox'), [])
+})
+
+// Delivery checks (release 2): `msg verify` and `msg ack` on a board seeded with each case of
+// devchat's `delivery.json`, read through the tailnet proxy as the tailnet login. Each case gets a
+// board of its own, since the cases reuse client IDs. Run them alone with
+// `node --test --test-name-pattern='^delivery' tests/devchat/devchat.test.mjs`.
+const deliveryFixture = devchatFixture('delivery.json')
+const wrongNonce = 'f'.repeat(32)
+
+/** Posts the host's markers and `posts` (the fixture's shape) on `on`, as the host and the app write them, in one run. */
+const seedDeliveryBoard = ({ on, posts }) => hostRun({ on, script: `const posts = ${JSON.stringify(posts)}
+    const ids = new Map()
+    await board().post('sys', { id: 'board', text: 'devchat board marker', labels: { epoch: '1' } })
+    await board().post('inbox', { id: 'app', text: 'devchat app marker' })
+    for (const { channel, id, text, labels } of posts.filter((post) => post.channel)) {
+      const posted = await board().post(channel, { id, text, labels })
+      ids.set(id, (posted.message ?? posted).id)
+    }
+    for (const { parent, id, text, labels } of posts.filter((post) => post.parent)) await board().reply(ids.get(parent), { id, text, labels })
+    process.stdout.write('{}')` })
+
+/** A board with the host's markers and `posts` (the fixture's shape), as the app wrote them, behind a tailnet proxy. */
+const startDeliveryBoard = async (posts) => {
+  const directory = mkdtempSync(join(root, 'delivery-'))
+  const on = await startBoardServer({ directory })
+  try {
+    seedDeliveryBoard({ on, posts })
+  } catch (error) {
+    await on.stop()
+    throw error
+  }
+  const via = await startTailnetProxy(on.url)
+  writeConfig({ mode: 'readwrite', githubLogin: fixtureOwner, allowlist: intentsFixture.allowlist, machine, boardUrl: via.url })
+  startSession({ key: boardSession.CLAUDE_CODE_SESSION_ID, cwd: msgRepos.project })
+  return {
+    on,
+    via,
+    /** One pass of devchat's state writer on this board. */
+    writerPass: () => runWriter('await writer.pass()', { on, allowlist: intentsFixture.allowlist, stateFile: join(directory, 'writer-state.json') }),
+    stop: async () => {
+      via.close()
+      await on.stop()
+    },
+  }
+}
+/** Runs a coordinator's message command from the T3 thread `thread`, or outside T3 when it is null. */
+const coordinatorCli = (args, { thread = 'thread-coordinator' } = {}) => msgCli([...args, ...coordinatorFlag], { sessionEnv: { ...boardSession, ...(thread ? { T3CODE_THREAD_ID: thread } : {}) } })
+/** The `key: value` lines verify printed, with each JSON-quoted board text parsed. */
+const printedDelivery = (stdout) => Object.fromEntries(stdout.trim().split('\n').map((line) => {
+  const [, key, value] = /^([a-z]+): (.*)$/u.exec(line) ?? assert.fail(`not a key: value line: ${line}`)
+  return [key, ['ask', 'user'].includes(key) ? JSON.parse(value) : value]
+}))
+const refusedReason = (stderr) => /^devchat: msg verify refused ([a-z-]+): /u.exec(stderr)?.[1]
+
+/** Puts this machine's ack for `delivery` in the state the case names, through the CLI and the real state writer. */
+const ackState = async ({ outbox, delivery, nonce, deliveryBoard }) => {
+  if (outbox === 'none') return
+  const sending = outbox === 'queued' ? deliveryBoard.via.fault : () => null
+  // A queued ack: the board answers the post with 503, so the ack's own sync leaves it in outbox/.
+  if (outbox === 'queued') deliveryBoard.via.fault = (req) => (req.method === 'POST' ? 503 : null)
+  const ack = await coordinatorCli(['msg', 'ack', delivery, outbox === 'refused' ? wrongNonce : nonce])
+  deliveryBoard.via.fault = sending
+  assert.equal(ack.status, 0, ack.stderr)
+  assert.deepEqual([filesIn('outbox').length, filesIn('outbox', 'sent').length], outbox === 'queued' ? [1, 0] : [0, 1])
+  if (outbox !== 'refused') return
+  // The app refuses the ack with the wrong nonce; the next sync moves it to rejected/.
+  deliveryBoard.writerPass()
+  await msgSync()
+  assert.deepEqual([filesIn('outbox', 'sent').length, filesIn('outbox', 'rejected').length], [0, 1])
+}
+
+for (const testCase of deliveryFixture.verify) {
+  test(`delivery: ${testCase.name}`, async () => {
+    const deliveryBoard = await startDeliveryBoard(testCase.posts)
+    try {
+      await msgSync()
+      const nonce = testCase.posts.find((post) => post.channel === 'out')?.labels.nonce ?? wrongNonce
+      await ackState({ outbox: testCase.outbox, delivery: testCase.delivery, nonce, deliveryBoard })
+      if (testCase.claimed) assert.equal((await coordinatorCli(['msg', 'verify', testCase.delivery])).status, 0, 'the earlier verify')
+      const verify = await coordinatorCli(['msg', 'verify', testCase.delivery, ...(testCase.resume ? ['--resume'] : [])], { thread: testCase.thread })
+      assert.equal(verify.status, testCase.exit, verify.stderr)
+      if (testCase.exit === 0) {
+        const { ack, ...printed } = printedDelivery(verify.stdout)
+        assert.deepEqual(printed, testCase.prints)
+        assert.equal(ack, `devchat msg ack ${testCase.delivery} ${testCase.prints.nonce} --profile coordinator`)
+      } else {
+        assert.equal(refusedReason(verify.stderr), testCase.reason, verify.stderr)
+        assert.equal(verify.stdout, '', 'a refused verify prints nothing from the delivery')
+      }
+      assert.ok(deliveryBoard.via.requests.every(({ method, path }) => method === 'GET' || path === '/api/board/messages'), 'the tailnet login reads; it posts only intents')
+    } finally {
+      await deliveryBoard.stop()
+    }
+  })
+}
+
+const orderCase = deliveryFixture.verify.find(({ name }) => name === "an order from the user's message root")
+
+test('delivery ack: the app accepts a verified ack, and the next verify exits done', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    await msgSync()
+    const verify = await coordinatorCli(['msg', 'verify', orderCase.delivery])
+    assert.equal(verify.status, 0, verify.stderr)
+    const { ack } = printedDelivery(verify.stdout)
+    const sent = await coordinatorCli(ack.replace(/^devchat /u, '').replace(/ --profile coordinator$/u, '').split(' '))
+    assert.equal(sent.status, 0, sent.stderr)
+    assert.match(sent.stdout, /: sent\n/u)
+    const [posted] = deliveryBoard.via.requests.filter(({ method }) => method === 'POST').map(({ body }) => JSON.parse(JSON.parse(body).text))
+    assert.deepEqual(withoutRid(posted), withoutRid({ ...fixtureCase('msg ack: done=1 on the record, no post').intent }))
+    deliveryBoard.writerPass()
+    await msgSync()
+    assert.deepEqual([filesIn('outbox', 'sent'), filesIn('outbox', 'rejected')], [[], []], 'the app applied it')
+    const again = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
+    assert.equal(again.status, 1)
+    assert.equal(refusedReason(again.stderr), 'done')
+  } finally {
+    await deliveryBoard.stop()
+  }
+})
+
+test('delivery ack: after a refused ack, verify --resume passes again', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    await msgSync()
+    assert.equal((await coordinatorCli(['msg', 'verify', orderCase.delivery])).status, 0)
+    await ackState({ outbox: 'refused', delivery: orderCase.delivery, deliveryBoard })
+    assert.equal(refusedReason((await coordinatorCli(['msg', 'verify', orderCase.delivery])).stderr), 'claimed')
+    const resumed = await coordinatorCli(['msg', 'verify', orderCase.delivery, '--resume'])
+    assert.equal(resumed.status, 0, resumed.stderr)
+    assert.deepEqual(printedDelivery(resumed.stdout).user, orderCase.prints.user)
+  } finally {
+    await deliveryBoard.stop()
+  }
+})
+
+test('delivery verify: of two verifies at once, one passes and one is claimed', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    await msgSync()
+    const both = await Promise.all([1, 2].map(() => coordinatorCli(['msg', 'verify', orderCase.delivery])))
+    assert.deepEqual(both.map(({ status }) => status).sort(), [0, 1])
+    assert.equal(refusedReason(both.find(({ status }) => status === 1).stderr), 'claimed')
+  } finally {
+    await deliveryBoard.stop()
+  }
+})
+
+test('delivery ack: refuses what the app would, before it queues anything', async () => {
+  const deliveryBoard = await startDeliveryBoard(orderCase.posts)
+  try {
+    await msgSync()
+    const nonce = orderCase.prints.nonce
+    const refusals = [
+      [['msg', 'ack', orderCase.delivery, nonce], { thread: null }, /runs only in the coordinator's T3 thread/u],
+      [['msg', 'ack', 'summary@2026-13-01', nonce], {}, /takes the delivery ID msg verify printed/u],
+      [['msg', 'ack', orderCase.delivery, nonce.toUpperCase()], {}, /takes the nonce msg verify printed/u],
+    ]
+    assert.equal(fixtureCase('ack with an ID that is not a delivery ID').refused, 'invalid')
+    for (const [args, options, message] of refusals) {
+      const result = await coordinatorCli(args, options)
+      assert.equal(result.status, 1, args.join(' '))
+      assert.match(result.stderr, message)
+    }
+    const otherProfile = await msgCli(['msg', 'ack', orderCase.delivery, nonce, '--profile', 'agent'], { sessionEnv: { ...boardSession, T3CODE_THREAD_ID: 'thread-coordinator' } })
+    assert.match(otherProfile.stderr, /Only the coordinator writes messages/u)
+    assert.deepEqual([filesIn('outbox'), filesIn('outbox', 'sent')], [[], []])
+  } finally {
+    await deliveryBoard.stop()
+  }
 })
