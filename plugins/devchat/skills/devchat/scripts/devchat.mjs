@@ -1873,7 +1873,9 @@ const msgReply = async ({ args, env, cwd, out }) => {
   }
   await writeReply({ target, fields, config, env, cwd, out, profile: coordinator, rid: msgRid({ values, kind }) })
   if (isPending(target) && fields.re !== target.labels.turn) {
-    out(`${target.rid} waits on the user's message, so this reply changes nothing there ${target.changed ? `yet: it ${changedNote}` : `until one names it with --re ${target.labels.turn}`}.`)
+    out(target.changed
+      ? `${target.rid} changed since the last sync: run devchat sync to see whether this reply answered the user's message.`
+      : `${target.rid} waits on the user's message, so this reply changes nothing there until one names it with --re ${target.labels.turn}.`)
   }
   return 0
 }
