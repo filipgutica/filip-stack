@@ -294,15 +294,17 @@ const isProject = (record) => projectRepoOf(record.channel) !== null
 
 /**
  * The active records `get` returns for `repo` (null outside an allowlisted repo), in Field Guide's
- * order: this subject in the project, then shared; a linked subject; then by query overlap. A
+ * order: this subject in the project, then shared; a linked subject; then by query overlap. With
+ * `event`, the records that carry its `trigger.<event>` label instead, project before shared. A
  * shared record whose text a project record repeats is left out.
  */
-export const rankGuidance = ({ records, repo, subject, query }) => {
+export const rankGuidance = ({ records, repo, subject, query, event }) => {
   const applicable = records.filter((record) => record.labels.state === 'active' && (record.channel === globalChannel || projectRepoOf(record.channel) === repo))
   const repeated = new Set(applicable.filter(isProject).map(({ text }) => normalizeLearning(text)))
   const visible = applicable.filter((record) => isProject(record) || !repeated.has(normalizeLearning(record.text)))
   const linked = new Set(visible.filter(({ labels }) => labels.subject === subject).flatMap(linkedOf))
   const ranked = visible.flatMap((record) => {
+    if (event !== undefined) return record.labels[`trigger.${event}`] === '1' ? [{ record, rank: isProject(record) ? 0 : 1, score: 0 }] : []
     if (record.labels.subject === subject) return [{ record, rank: isProject(record) ? 0 : 1, score: 0 }]
     if (linked.has(record.labels.subject)) return [{ record, rank: 2, score: 0 }]
     const score = applicabilityScore({ record, query })
@@ -317,7 +319,7 @@ export const rankGuidance = ({ records, repo, subject, query }) => {
 }
 
 /** Field Guide's `fitWholeRecords`: whole records, in order, while the count and the JSON size fit. */
-const fitWholeRecords = ({ records, maxRecords, maxBytes }) => {
+export const fitWholeRecords = ({ records, maxRecords, maxBytes }) => {
   const included = []
   for (const record of records) {
     if (included.length >= maxRecords || Buffer.byteLength(JSON.stringify([...included, record])) > maxBytes) continue
