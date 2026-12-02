@@ -64,13 +64,17 @@ const restore = ({ y, link, fallback }: Origin) => {
   // when the layout changes, such as when a phone turns or a window resizes:
   // focus then goes to the first of these the reader can still see: the button
   // that opened its drawer, the contents button on a phone, or the contents
-  // link to the same place on a wider screen.
+  // link to the same place on a wider screen, or the summary of the closed
+  // disclosure that holds it on a medium one.
+  const sameLinks = [...document.querySelectorAll<HTMLElement>(`a[href="${link.getAttribute("href")}"]`)].filter(
+    (node) => !within!.contains(node),
+  );
   const contents = within!.contains(link)
     ? []
     : [
         fallback,
         ...document.querySelectorAll<HTMLElement>('button[aria-haspopup="dialog"]'),
-        ...[...document.querySelectorAll<HTMLElement>(`a[href="${link.getAttribute("href")}"]`)].filter((node) => !within!.contains(node)),
+        ...sameLinks.flatMap((node) => [node, node.closest("details:not([open])")?.querySelector<HTMLElement>("summary")]),
       ];
   [link, ...contents].find((node) => node?.isConnected && node.checkVisibility())?.focus({ preventScroll: true });
   // Instant, like the jump out: a smooth scroll back through the pinned
