@@ -374,11 +374,14 @@ export const matchRid = ({ prefix, records }) => {
   return { found }
 }
 
-/** Field Guide's `fitWholeRecords`: whole records, in order, while the count and the JSON size fit. */
-export const fitWholeRecords = ({ records, maxRecords, maxBytes }) => {
+/**
+ * Field Guide's `fitWholeRecords`: whole records, in order, while the count and the JSON size fit.
+ * `measure` picks what of each record counts toward the size (by default the whole record).
+ */
+export const fitWholeRecords = ({ records, maxRecords, maxBytes, measure = (record) => record }) => {
   const included = []
   for (const record of records) {
-    if (included.length >= maxRecords || Buffer.byteLength(JSON.stringify([...included, record])) > maxBytes) continue
+    if (included.length >= maxRecords || Buffer.byteLength(JSON.stringify([...included, record].map(measure))) > maxBytes) continue
     included.push(record)
   }
   return { records: included, omittedCount: records.length - included.length }

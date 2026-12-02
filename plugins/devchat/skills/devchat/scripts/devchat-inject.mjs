@@ -56,12 +56,14 @@ export const lineRenderer = ({ mainThread, stateDir }) => {
  * text, which is null when no line fits.
  */
 const fitLines = ({ header, candidates, lineFor, maxRecords, maxBytes }) => {
-  const { records: lines } = fitWholeRecords({ records: candidates.map(lineFor), maxRecords, maxBytes: maxBytes - byteLength(header) })
-  const injected = candidates.filter((record) => lines.includes(lineFor(record)))
+  // Each record keeps its own line through fitting: two records can render the same line.
+  const { records: fitted } = fitWholeRecords({
+    records: candidates.map((record) => ({ record, line: lineFor(record) })), measure: ({ line }) => line, maxRecords, maxBytes: maxBytes - byteLength(header),
+  })
   return {
-    rids: injected.map(({ rid }) => rid),
-    sharedRids: injected.filter((record) => !isProject(record)).map(({ rid }) => rid),
-    text: lines.length > 0 ? [header, ...lines].join('\n') : null,
+    rids: fitted.map(({ record }) => record.rid),
+    sharedRids: fitted.filter(({ record }) => !isProject(record)).map(({ record }) => record.rid),
+    text: fitted.length > 0 ? [header, ...fitted.map(({ line }) => line)].join('\n') : null,
   }
 }
 

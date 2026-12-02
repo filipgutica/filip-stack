@@ -429,6 +429,19 @@ test('T10: each injection appends one exposure line per record, with the trusted
   for (const secret of ['run one test file', here, 'session-1', 'codex', 'conflicting', 'no-record']) assert.ok(!log.includes(secret), secret)
 })
 
+test('T10: two records that render the same line count once when only one of them fits', () => {
+  const long = (index) => `Rule ${index}: ${'keep the keyboard focus order stable in each dialog. '.repeat(8)}`.slice(0, 380)
+  const newer = [0, 1].map((index) => boardRecord({ repo: hereRepo, text: long(index), labels: { created: '2026-12-02' } }))
+  // Same subject and text under two rids: the same line. Three such lines fit in 1.5 KB, four do not.
+  const twins = ['g-0000aaaa000000000000000000000000', 'g-0000bbbb000000000000000000000000'].map((rid) => boardRecord({ rid, repo: hereRepo, text: long(9) }))
+  switchedMachine({ guidance: [...newer, ...twins] })
+  assert.equal(linesOf(start({})).length, 3)
+  const injected = exposureLines().map(({ rid }) => rid)
+  assert.equal(injected.filter((rid) => rid.startsWith('g-0000')).length, 1, 'one twin was injected and logged')
+  const [stateFile] = files('sessions').filter((name) => name.endsWith('.hook.json'))
+  assert.deepEqual(readState('sessions', stateFile).injectedRids, injected)
+})
+
 test('T11: prompt guidance once per start, compaction restores what the session received, and resume injects nothing', () => {
   switchedMachine({ guidance: [projectRecord, globalRecord] })
   assert.deepEqual(linesOf(start({})), ['- [testing] Run one test file before the whole suite.'])
