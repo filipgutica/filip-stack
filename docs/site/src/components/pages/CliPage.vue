@@ -40,11 +40,6 @@ const tables = {
         "On <code>main</code> only: runs <code>git pull --ff-only</code>, <code>apply</code>, then <code>field-guide-sync</code> if your preferences file exists.",
     },
     {
-      command: "filip-stack sync",
-      description:
-        "Installs missing baseline skills and plugins and refreshes existing guidance, skills, and plugins. Add <code>--dry-run --json</code> to preview.",
-    },
-    {
       command: "filip-stack field-guide-sync",
       description:
         "Imports your shared Field Guide preferences if present, then exports this machine's shared preferences.",
@@ -83,7 +78,7 @@ const tables = {
     <h1 id="title">filip-stack CLI</h1>
     <p class="lede">
       Apply shared global guidance, agent profiles, and output styles from a
-      local checkout, and keep skills and plugins synced across machines.
+      local checkout.
       Optional.
     </p>
     <dl class="fg-site-facts">
@@ -193,13 +188,8 @@ const tables = {
   <section aria-labelledby="update">
     <h2 id="update">Keep up to date</h2>
     <p>
-      Run <code>filip-stack sync</code> to install missing baseline skills and
-      plugins and refresh existing guidance, skills, and plugins (or update for
-      guidance and preferences only). Sync requires a clean <code>main</code>
-      checkout with an upstream matching HEAD after a fast-forward pull. Local
-      edits to managed home files block the guidance step, while local guidance
-      and extra installs stay intact. For multiple machines, use
-      <a href="/filip-stack/skills/fleet-sync/">Fleet Sync</a>.
+      Run <code>filip-stack update</code> to pull the latest host config, apply
+      it, and sync your shared Field Guide preferences if configured.
     </p>
     <p>Upgrade the CLI launcher with Homebrew:</p>
     <UiCodeBlock
@@ -325,9 +315,8 @@ const tables = {
     </UiCommandList>
     <p class="hint">
       <code>--force</code> (apply, update) backs up and replaces or removes
-      edited managed files. <code>--home &lt;dir&gt;</code> (non-sync) targets
-      another home directory. Sync flags: --dry-run, --json, --config
-      &lt;file&gt;, --environment-id &lt;id&gt;.
+      edited managed files. <code>--home &lt;dir&gt;</code> targets another home
+      directory.
     </p>
   </section>
 

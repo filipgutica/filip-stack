@@ -57,7 +57,7 @@ test('apply renders both hosts into an empty home and is idempotent', () => {
   assert.equal(read(join(home, '.agents/.filip-stack-host-config.json')), before)
 })
 
-// sync.mjs reads the target states after exactly two header lines.
+// An external fleet updater reads the target states after exactly two header lines.
 test('status prints a two-line header, then one state line per target', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-status-'))
   run({ home, command: 'apply' })

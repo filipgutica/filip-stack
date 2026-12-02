@@ -1,5 +1,5 @@
 ---
-related: [fleet-sync]
+related: []
 ---
 
 ## What it does

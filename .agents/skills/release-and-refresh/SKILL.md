@@ -35,11 +35,10 @@ Verify the published CLI tag contains the requested CLI change and that its `cli
 
 ## Choose the refresh route
 
-Refresh the launcher with the CLI section below. When the request includes the fleet, use the installed `fleet-sync` standalone skill once; it includes the current machine. Its shared policy owns installation selection, per-machine exceptions, and source-checkout selection. Account for every enrolled machine, including offline and unlinked environments. Reuse valid T3 grants. Keep missing permissions, unfinished setup phases, and local conflicts visible. A local-only release request does not expand to the fleet.
+Refresh the launcher with the CLI section below.
 
-For a local-only refresh, run `filip-stack --repo <clean-main-checkout> sync --json`, selecting its environment ID when needed. With no declared baseline, first install standalone skills newly added by the merged PR as below. With a baseline, install only its selected names; report newly published skills outside that selection. Change the baseline when the user requests adoption. Preserve existing extras.
-
-Require a successful result and inspect every component, including pinned, excluded, and skipped entries. The per-machine JSON report records the effective policy, versions, payload checks, and local conflicts. The remaining manual sections are recovery guidance for a blocked or older installation; preserve the policy and do not repeat a successful component's writes.
+- **Fleet refresh:** Hand off the machine refresh to the caller's fleet updater, the `fleet-sync` skill in their home repo. It owns the current machine as well as the rest of the fleet. Use its per-machine results to report completion.
+- **Local refresh:** Follow the manual sections below for standalone skills, host config, and installed plugins.
 
 ## Refresh the filip-stack CLI
 
@@ -61,7 +60,7 @@ Verify `command -v filip-stack` resolves to the Homebrew command. A legacy `~/.l
 
 Standalone skills in `skills/` ship from `main` when they merge; semantic-release does not version them. Find the installed ones in `~/.agents/.skill-lock.json` entries whose `source` is `filipgutica/filip-stack`, and note each skill's current hosts: Codex reads `~/.agents/skills/<name>`, and Claude reads a `~/.claude/skills/<name>` link.
 
-For a configured baseline, its agent targets and exclusions take precedence over the manual installation defaults below.
+Refresh installed skills that still exist in `skills/` on `main`.
 
 Also find the standalone skills the merged PR added: `git diff --diff-filter=A --name-only <merge commit>^1 <merge commit> -- 'skills/*/SKILL.md'`. Install each new skill for Claude and Codex. A skill that existed before this PR and is not installed was left out on purpose; leave it out.
 

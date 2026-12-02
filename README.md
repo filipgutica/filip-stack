@@ -102,7 +102,6 @@ Install only the standalone skills you need with the
 | `catch-up` | Recaps a thread's goal, progress, and next step in four lines when you return to it. |
 | `checkpoint` | Records current work, evidence, and next actions for a pause or handoff. |
 | `council` | Asks several models separately to answer a question, review a plan, or gate a PR. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
-| `fleet-sync` | Keeps the same filip-stack skills, plugins, and guidance on every machine linked in T3 Code, with per-machine exceptions. |
 | `full-send` | Takes a change or PR through review and CI, then merges it or returns a verdict. Needs `sol-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `full-stop` | Takes a change or PR through review and CI and leaves the merge to you. Needs `full-send`, `sol-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `grill-me` | Questions a proposal one decision at a time to expose assumptions and settle consequential choices. Adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills). |
@@ -239,10 +238,9 @@ files from older `~/design-system` and `~/design-language` installs.
 
 **Design system:** For UX and visual work, guidance points to the repository's
 design system first, then to the separate
-[design-system plugin](https://github.com/filipgutica/design-system). Host
-config does not install it; install it manually below or add it to your fleet
-baseline. Without it, agents apply no house style and mention once that it is
-missing.
+[design-system plugin](https://github.com/filipgutica/design-system). Install
+the plugin with the commands below. Without it, agents apply no house style
+and mention once that it is missing.
 
 **Model usage (`model-usage.mjs`):** Threads run `model-usage.mjs` before
 delegating and shift work to the other provider when one runs low. It needs
@@ -275,8 +273,6 @@ a value, printing names only.
 filip-stack status                 # applied commit and each target's state
 filip-stack apply [--force]        # write targets and import shared Field Guide preferences
 filip-stack update [--force]       # on main only: git pull --ff-only, apply, then field-guide-sync if configured
-filip-stack sync                   # apply the fleet baseline and refresh this machine
-filip-stack sync --dry-run --json  # preview sync without fetching or changing installations
 filip-stack field-guide-sync       # import, then export local shared Field Guide guidance
 ```
 
@@ -285,48 +281,7 @@ edited managed text locally, `apply` prints the diff and stops. See the
 [CLI page](https://filipgutica.github.io/filip-stack/cli/) for `--force`
 recovery and CLI upgrades.
 
-### Sync this machine or the fleet
-
-`filip-stack sync` installs missing baseline skills and plugins and refreshes
-installed ones, including `design-system`. It requires a clean checkout tracking
-published `main`, preserves local guidance, pins, and plugin states, and writes
-its report to `~/.local/state/filip-stack/last-sync.json` (or under
-`$XDG_STATE_HOME`). A blocked source or configuration stops the refresh before
-any installation changes; once those pass, one blocked component does not stop
-the others, though `sync` exits nonzero. When a machine has skill agents,
-the JSON skills component can include `unselected`: published standalone
-skills that are not installed, not in the baseline, and not excluded, so a
-new skill shows up before you add it to the baseline. Guidance writes to
-`~/.agents/AGENTS.md`, `~/.claude`, and `~/.codex`; custom `CODEX_HOME` or
-`CLAUDE_CONFIG_DIR` blocks that step.
-
-To sync multiple machines, install `fleet-sync`, define your policy in
-`~/.config/filip-stack/fleet.json` (or under `$XDG_CONFIG_HOME`), and ask your
-agent to sync the fleet:
-
-```json
-{
-  "version": 1,
-  "baseline": {
-    "skills": ["fleet-sync"],
-    "plugins": ["workflow", "field-guide", "guardrails"]
-  },
-  "environments": [{
-    "environmentId": "your-t3-environment-id",
-    "label": "your-hostname",
-    "agents": ["codex"],
-    "exclude": { "skills": [], "plugins": ["guardrails"] }
-  }]
-}
-```
-
-- `baseline` sets what every machine gets; extras stay installed. Without a
-  baseline, `sync` refreshes existing selections.
-- `agents` defaults to `codex` and `claude-code`.
-- `exclude` keeps per-machine exceptions without uninstalling anything.
-
-To install the optional `design-system` plugin manually (or list `design-system`
-under `baseline.plugins`):
+### Install the design-system plugin
 
 ```sh
 claude plugin marketplace add filipgutica/design-system
@@ -334,12 +289,6 @@ claude plugin install design-system@design-system --scope user
 codex plugin marketplace add filipgutica/design-system
 codex plugin add design-system@design-system
 ```
-
-Pass `--environment-id <id>` when the roster label differs from the hostname, or
-`--config <file>` to apply another policy file. A real run saves that file as
-the default policy (backing up a differing copy and leaving a symlinked default
-alone); `--dry-run` previews without saving. See
-[Fleet Sync](https://filipgutica.github.io/filip-stack/skills/fleet-sync/).
 
 ### Share Field Guide preferences
 
