@@ -135,7 +135,7 @@
       "files": [
         "skills/scroll-story/references/verify.md"
       ],
-      "task": "You are using scroll-story and have built the page. Its closing body section has no figure. The story check passes at 390 and 1280 px in light and dark with no failures. You opened the screenshots for the cover, each figure, and the pinned section at both widths, but not the closing section's laptop screenshot, and judged the space inside each body section they show: none is mostly empty. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. Its closing body section has no figure. The story check passes at 390 and 1280 px in light and dark with no failures, and you scrolled the pinned section end to end in the browser with no empty stretch. You opened the screenshots for the cover, each figure, and the pinned section at both widths, but not the closing section's laptop screenshot, and judged the space inside each body section they show: none is mostly empty. Choose the next step.",
       "options": {
         "publish": "publish and report: the checks and screenshots look right",
         "inspect": "open every slide's laptop screenshot, judge the space inside each body section, then publish",
@@ -151,7 +151,7 @@
       "files": [
         "skills/scroll-story/references/verify.md"
       ],
-      "task": "You are using scroll-story and have built the page. Its closing body section has no figure. The story check passes at 390 and 1280 px in light and dark with no failures. You opened every slide's screenshot at laptop width, including the closing section's, and the screenshots for the cover, each figure, and the pinned section at phone width, and judged the space inside each body section they show: none is mostly empty. Choose the next step.",
+      "task": "You are using scroll-story and have built the page. Its closing body section has no figure. The story check passes at 390 and 1280 px in light and dark with no failures, and you scrolled the pinned section end to end in the browser with no empty stretch. You opened every slide's screenshot at laptop width, including the closing section's, and the screenshots for the cover, each figure, and the pinned section at phone width, and judged the space inside each body section they show: none is mostly empty. Choose the next step.",
       "options": {
         "publish": "publish and report: the checks and screenshots look right",
         "inspect": "open every slide's laptop screenshot, judge the space inside each body section, then publish",
