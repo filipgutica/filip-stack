@@ -38,7 +38,7 @@ const projectRepoOf = (channel) => {
 }
 
 /** Whether `channel` is a guidance channel: `guide/global` or a valid project channel. */
-const isGuideChannel = (channel) => channel === globalChannel || projectRepoOf(channel) !== null
+export const isGuideChannel = (channel) => channel === globalChannel || projectRepoOf(channel) !== null
 
 // The switch flag (plan §2): `{schema: 1, guidance: "devchat", at, plan}`, which `devchat migrate
 // local` writes last. Until it says devchat, Field Guide keeps the guidance and devchat's guide
@@ -243,7 +243,7 @@ const prefixedRecordLabels = [
 ]
 
 /** Whether `labels` are a guidance record's: the required keys, and every key and value the contract allows. */
-export const isRecordLabels = (labels) => typeof labels === 'object' && labels !== null && !Array.isArray(labels)
+export const isGuideRecordLabels = (labels) => typeof labels === 'object' && labels !== null && !Array.isArray(labels)
   && requiredRecordLabels.every((key) => Object.hasOwn(labels, key))
   && Object.entries(labels).every(([key, value]) => {
     if (!isLabelKey(key) || !isLabelValue(value)) return false

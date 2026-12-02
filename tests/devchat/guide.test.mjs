@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { guardReason } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
 import {
   captureRecord, captureTextRefusal, changeHeld, fingerprintOf, globalChannel, guidanceSwitched, guideChannelFor, guideLifecycle, guideRepoRefusal,
-  isObservationLabels, isRecordLabels, observationId, observationPost, observationSource, pinChange, promotedState, rankGuidance, recapture, ridOf,
+  isObservationLabels, isGuideRecordLabels, observationId, observationPost, observationSource, pinChange, promotedState, rankGuidance, recapture, ridOf,
 } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 
 const guide = JSON.parse(readFileSync(fileURLToPath(import.meta.resolve('@filipgutica/devchat/fixtures/guide.json')), 'utf8'))
@@ -200,7 +200,7 @@ test('guide.json sources and observation IDs', () => {
 test('guide.json capture record: the root and its first observation', () => {
   const { record } = guide.capture
   assert.deepEqual(captureRecord(record.input), record.post)
-  assert.equal(isRecordLabels(record.post.labels), true)
+  assert.equal(isGuideRecordLabels(record.post.labels), true)
   assert.deepEqual(observationPost(record.observation.input), record.observation.post)
   assert.equal(isObservationLabels(record.observation.post.labels), true)
   assert.equal(isObservationLabels({ ...record.observation.post.labels, ctx: 'Example/Project' }), false, 'ctx is lowercase')
@@ -241,7 +241,7 @@ test("guide.json lifecycle: each step's write, its result, and the races and ref
       assert.equal(holds(step.before, change.if), true, `${name}: ${step.name} holds on what it read`)
       assert.deepEqual(applyChange(step.before, change), step.after, `${name}: ${step.name}`)
       assert.equal(changeHeld(step.after, change), true, `${name}: ${step.name} is held after it lands`)
-      assert.equal(isRecordLabels(step.after), true, `${name}: ${step.name}`)
+      assert.equal(isGuideRecordLabels(step.after), true, `${name}: ${step.name}`)
     }
   }
   for (const { name, record, first, stale, after } of guide.lifecycle.races) {
@@ -256,8 +256,8 @@ test("guide.json lifecycle: each step's write, its result, and the races and ref
 })
 
 test('guide.json record labels', () => {
-  for (const { name, labels } of guide.recordLabels.valid) assert.equal(isRecordLabels(labels), true, name)
-  for (const { name, labels } of guide.recordLabels.invalid) assert.equal(isRecordLabels(labels), false, name)
+  for (const { name, labels } of guide.recordLabels.valid) assert.equal(isGuideRecordLabels(labels), true, name)
+  for (const { name, labels } of guide.recordLabels.invalid) assert.equal(isGuideRecordLabels(labels), false, name)
 })
 
 test('the switch flag reads as switched only when it is exactly the flag migrate local writes', () => {

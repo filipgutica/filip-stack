@@ -11,7 +11,7 @@ import { homedir, hostname } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { captureTextRefusal, guidanceSwitched, isSubject } from './devchat-guide.mjs'
+import { captureTextRefusal, globalChannel, guidanceSwitched, isGuideChannel, isGuideRecordLabels, isSubject } from './devchat-guide.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
 export const agentCommands = ['work start', 'work note', 'work done', 'todo add']
@@ -1038,6 +1038,39 @@ const pullSnapshotItems = async (client) => {
   return { items, resolved }
 }
 
+// Guidance (release 3): the record roots in `guide/global` and in each project channel of an
+// allowlisted owner, pulled once the switch flag moved this machine's guidance to devchat. Any
+// tailnet client can write there, so a root whose labels or text break the contract is left out,
+// and of two roots in one channel that carry one rid, the oldest stands.
+const listGuideChannels = async ({ client, allowlist }) => {
+  const owners = new Set(allowlist.map((owner) => owner.toLowerCase()))
+  const channels = []
+  let after = null
+  do {
+    const query = new URLSearchParams({ prefix: 'guide/gh/', limit: '500' })
+    if (after) query.set('after', after)
+    const page = await client.get(`/channels?${query}`)
+    if (!Array.isArray(page?.channels)) throw new SyncStop('GET /channels sent an unexpected answer')
+    channels.push(...page.channels.map(({ path }) => path).filter((path) => isGuideChannel(path) && owners.has(path.split('/')[2])))
+    after = page.next ?? null
+  } while (after)
+  return [globalChannel, ...[...new Set(channels)].sort()]
+}
+
+const pullGuidance = async ({ client, allowlist }) => {
+  const records = new Map()
+  for (const channel of await listGuideChannels({ client, allowlist })) {
+    for (const message of await pullChannel({ client, channel })) {
+      const { id, labels, text } = message
+      if (message.deleted || message.channel !== channel || !isMessageId(id) || !isGuideRecordLabels(labels) || !isString(text) || captureTextRefusal(text, () => null) !== null) continue
+      const key = `${channel}\0${labels.rid}`
+      const held = records.get(key)
+      if (!held || BigInt(id) < BigInt(held.id)) records.set(key, { id, channel, rid: labels.rid, text, labels, createdAt: message.createdAt })
+    }
+  }
+  return [...records.values()]
+}
+
 // Sync (spec §3). One flusher per device: sync takes a lock file in `outbox/`, and a second sync
 // exits. A lock the OS frees on exit, such as an abstract Unix socket, is scoped to a network
 // namespace, and Claude Code's sandbox runs each command in its own; so a sandboxed post-write
@@ -1265,6 +1298,7 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   const applied = await readApplied(client)
   const pulledAt = new Date().toISOString()
   const { items, resolved } = await pullSnapshotItems(client)
+  const guidance = guidanceSwitched(stateDir(env)) ? await pullGuidance({ client, allowlist: config.allowlist }) : null
   const decided = await readDecided({ client, config, env, epoch, applied })
   // A restore during this sync would make every read above an old board's. Read the epoch again
   // before anything local changes.
@@ -1276,8 +1310,8 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
   if (newerSnapshotInPlace({ env, board: config.boardUrl, epoch, applied })) {
     out('a newer snapshot is already in place: this sync leaves it and its receipts')
   } else {
-    writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved })
-    out(`snapshot: ${items.length} open item(s), epoch ${epoch}`)
+    writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved, ...(guidance ? { guidance } : {}) })
+    out(`snapshot: ${items.length} open item(s)${guidance ? `, ${guidance.length} guidance record(s)` : ''}, epoch ${epoch}`)
     retireDecided({ env, decided, items, out })
   }
   // A held message write stops the sync once the snapshot holds the app it read, so the next

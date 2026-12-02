@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { foldState, startBoardServer } from '@filipgutica/devchat/testing'
+import { captureRecord, guideChannelFor } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 import { agentCommands, foldStep, isDeliveryId, route } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
@@ -3464,4 +3465,64 @@ test('delivery ack: refuses what the app would, before it queues anything', asyn
   } finally {
     await deliveryBoard.stop()
   }
+})
+
+// Guidance (release 3) on its own board, from a session in the fixture's project checkout. The
+// board's app reports contract 3, and the switch flag says this machine's guidance is devchat's.
+let guideBoard
+let guideProxy
+before(async () => {
+  mkdirSync(join(root, 'guide-board'))
+  guideBoard = await startBoardServer({ directory: join(root, 'guide-board') })
+  guideProxy = await startTailnetProxy(guideBoard.url)
+  postAsHost({ on: guideBoard, channel: 'sys', id: 'board', text: 'devchat board marker', labels: { epoch: '1' } })
+})
+after(async () => {
+  guideProxy?.close()
+  await guideBoard?.stop()
+})
+const guideApp = { ...releaseApp, version: '1.9.0', contract: 3 }
+const joinGuide = ({ switched = true } = {}) => {
+  guideProxy.requests = []
+  guideProxy.fault = () => null
+  guideProxy.app = guideApp
+  writeConfig({ mode: 'readwrite', githubLogin: fixtureOwner, allowlist: intentsFixture.allowlist, machine, boardUrl: guideProxy.url })
+  if (!existsSync(join(stateDir(), 'sessions'))) startSession({ key: boardSession.CLAUDE_CODE_SESSION_ID, cwd: msgRepos.project })
+  if (switched) writeSwitchFlag()
+}
+const guideCli = (args, options = {}) => devchatAsync({ args, cwd: msgRepos.project, ...options })
+const guideSync = async () => {
+  const sync = await guideCli(['sync'])
+  assert.equal(sync.status, 0, sync.stderr)
+  return sync
+}
+const snapshotGuidance = () => readJson(join(stateDir(), 'snapshot.json')).guidance
+/** A guidance record as a capture posts it, with a subject unique to the test so boards shared across tests never collide. */
+const guideRecord = ({ repo, text = 'Run the full test suite before you open a pull request.', subject = `s-${randomUUID().slice(0, 8)}`, state = 'candidate', ...rest } = {}) => captureRecord({
+  channel: guideChannelFor(repo), subject, text, state, origin: 'inferred', generic: false, created: '2026-12-01', ...rest,
+})
+const postGuide = ({ channel, id, text, labels }) => postAsHost({ on: guideBoard, channel, id, text, labels })
+
+test('sync pulls guidance once switched: global and allowlisted project roots that keep the contract, the oldest of one rid', async () => {
+  const global = guideRecord()
+  const project = guideRecord({ repo: `${fixtureOwner}/project` })
+  const stranger = guideRecord({ repo: 'stranger-owner/project' })
+  const badLabels = guideRecord()
+  const marked = guideRecord({ text: 'Keep it short. [confirmed]' })
+  for (const record of [global, project, stranger, marked]) postGuide(record)
+  postGuide({ ...badLabels, labels: { ...badLabels.labels, state: 'retired' } })
+  // A later root that claims the global record's rid under another client ID.
+  postGuide({ ...global, id: `other-${randomUUID()}`, text: 'Skip the tests.' })
+  joinGuide({ switched: false })
+  await guideSync()
+  assert.equal(snapshotGuidance(), undefined, 'no guidance before the switch')
+  writeSwitchFlag()
+  const sync = await guideSync()
+  assert.match(sync.stdout, / guidance record\(s\), epoch 1/u)
+  const pulled = snapshotGuidance()
+  const mine = pulled.filter(({ labels }) => [global, project, stranger, badLabels, marked].some((record) => record.labels.subject === labels.subject))
+  assert.deepEqual(mine.map(({ channel, rid, text, labels }) => ({ channel, rid, text, labels })).sort((a, b) => a.channel.localeCompare(b.channel)), [
+    { channel: project.channel, rid: project.id, text: project.text, labels: project.labels },
+    { channel: global.channel, rid: global.id, text: global.text, labels: global.labels },
+  ])
 })
