@@ -14,7 +14,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util'
 import {
   applyChange, captureRecord, captureTextRefusal, changeHeld, fitWholeRecords, globalChannel, guidanceSwitched, guideChannelFor, guideLifecycle,
   guideRepoRefusal, isGuideChannel, isGuideRecordLabels, isObservationLabels, isSubject, localRidOf, observationId, observationPost, observationSource,
-  pinChange, promotedState, rankGuidance, recapture, recordLabels,
+  matchRid, pinChange, promotedState, rankGuidance, recapture, recordLabels, uniqueByRid,
 } from './devchat-guide.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
@@ -1867,6 +1867,12 @@ const flagOf = (item) => {
   return item.labels.status === 'blocked' ? '[blocked] ' : ''
 }
 
+/** The open items of the checkout whose scope identity is `identity`, oldest first; none outside a checkout. */
+const openHere = ({ config, env, identity }) => {
+  const inRepo = scopeOf({ identity, config, env }) ?? (() => false)
+  return viewItems({ config, env }).filter(inRepo).filter(isOpen)
+}
+
 /**
  * What `work start` prints about this repo (spec §4), in at most 1 KB: first one line per pending
  * item with the call that answers it, and any reply the app refused while it waited, whatever
@@ -1874,8 +1880,7 @@ const flagOf = (item) => {
  * item is this repo's by its `repo` label, a local one by its identity.
  */
 const startContext = ({ config, env, identity, exclude }) => {
-  const inRepo = scopeOf({ identity, config, env }) ?? (() => false)
-  const open = viewItems({ config, env }).filter(inRepo).filter((item) => item.rid !== exclude && isOpen(item))
+  const open = openHere({ config, env, identity }).filter((item) => item.rid !== exclude)
   const work = open.filter(({ channel }) => channel === workChannel)
   const pending = work.filter(isPending)
   const messages = open.filter((item) => item.channel === msgChannel && isPending(item))
@@ -3244,13 +3249,11 @@ const guidanceHere = ({ env, cwd }) => {
  * characters): the board's, in each channel that holds it, and this machine's.
  */
 const findGuidance = ({ prefix, config, env }) => {
-  if (!/^g-[0-9a-f]{4,32}$/u.test(prefix)) throw new UsageError('give the rid as devchat guide list prints it: g- and at least 4 of its hex characters. Nothing was changed.')
+  if (!/^g-[0-9a-f]{4,32}$/u.test(prefix)) throw new UsageError(`${matchRid({ prefix, records: [] }).problem}. Nothing was changed.`)
   const records = visibleGuidance({ config, env })
   if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again. Nothing was changed.')
-  const found = records.filter(({ rid }) => rid.startsWith(prefix))
-  const rids = new Set(found.map(({ rid }) => rid))
-  if (rids.size === 0) throw new UsageError(`no guidance record has a rid that starts with ${prefix}: find it with devchat guide list. Nothing was changed.`)
-  if (rids.size > 1) throw new UsageError(`${rids.size} guidance records have a rid that starts with ${prefix}: give more of it. Nothing was changed.`)
+  const { found, problem } = matchRid({ prefix, records })
+  if (problem) throw new UsageError(`${problem}. Nothing was changed.`)
   return found
 }
 
@@ -3321,7 +3324,7 @@ const guideGet = ({ args, env, cwd, out }) => {
     ? rankGuidance({ records, repo, subject: values.subject, query: values.query })
     : rankGuidance({ records, repo, subject: undefined, query: undefined, event: values.event })
   // Every copy is ranked; a rid held by more than one shows once, as its best-ranked copy.
-  const shown = ranked.filter((record, index) => ranked.findIndex(({ rid }) => rid === record.rid) === index)
+  const shown = uniqueByRid(ranked)
   const { records: fitted, omittedCount } = fitWholeRecords({ records: shown.map(({ rid, labels, text }) => ({ rid, subject: labels.subject, text })), maxRecords: 5, maxBytes: 6144 })
   if (fitted.length === 0) {
     out('No guidance applies.')
