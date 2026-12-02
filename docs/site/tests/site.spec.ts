@@ -72,7 +72,7 @@ test("the lesson's figures and links work after hydration", async ({
   // Figure 1 answers when each piece runs: the path of one change to merge, with
   // each stage linking the pillars at work there.
   const timeline = page.getByRole("list", { name: "The path of one change, from first step to merge" });
-  await expect(timeline.getByRole("listitem")).toHaveCount(6);
+  await expect(timeline.getByRole("listitem")).toHaveCount(7);
   await timeline
     .getByRole("listitem")
     .filter({ hasText: /^Merge/ })
@@ -91,6 +91,47 @@ test("the lesson's figures and links work after hydration", async ({
   const maintenance = await openMaintenanceFromContents(page);
   await expect(maintenance).toHaveAttribute("aria-current", "location");
   await expectSkillLinks(page);
+});
+
+// Slides stay hidden until they scroll into view, so printing and keyboard
+// focus must show them without scrolling first.
+test("the lesson's unrevealed slides show for print and keyboard focus", async ({ page }) => {
+  const lesson = "/filip-stack/agent-ready-environments/";
+  await page.goto(lesson);
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+  const hiddenCount = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".reveal > *")]
+        .filter((child) => getComputedStyle(child).opacity !== "1").length,
+    );
+  // Without this, the test could pass before any slide has faded out.
+  await expect.poll(hiddenCount).toBeGreaterThan(0);
+  await page.evaluate(() =>
+    addEventListener("beforeprint", () => {
+      const hidden = [...document.querySelectorAll(".reveal > *")]
+        .filter((child) => getComputedStyle(child).opacity !== "1")
+        .map((child) => `${child.parentElement?.getAttribute("aria-labelledby")} > ${child.tagName} ${getComputedStyle(child).opacity}`);
+      document.body.dataset.hiddenWhenPrinting = hidden.join(", ");
+    }),
+  );
+  await page.pdf();
+  await expect(page.locator("body")).toHaveAttribute("data-hidden-when-printing", "");
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+
+  // A fresh page, so printing cannot have revealed the slide already.
+  await page.goto(lesson);
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+  const link = page.locator("#principles-and-pillars ~ dl a").first();
+  const rowAndListOpacity = (focus: boolean) =>
+    link.evaluate((anchor: HTMLElement, focus) => {
+      if (focus) anchor.focus({ preventScroll: true });
+      const row = anchor.closest("dl > div")!;
+      const list = anchor.closest("dl")!;
+      return [getComputedStyle(row).opacity, getComputedStyle(list).opacity].join();
+    }, focus);
+  await expect.poll(() => rowAndListOpacity(false)).toBe("0,0");
+  // Read in the same task as the focus: a scroll reveal would only fade it in later.
+  expect(await rowAndListOpacity(true)).toBe("1,1");
 });
 
 test("the page and section navigation follow their reading orders", async ({ page }) => {
