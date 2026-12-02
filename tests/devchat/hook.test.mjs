@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
@@ -482,6 +482,18 @@ test('T11: prompt guidance once per start, compaction restores what the session 
   assert.deepEqual(linesOf(prompt({ text: 'run one test file before the suite' })), [], 'injected records are not repeated')
   assert.ok(linesOf(start({ source: 'clear' })).length > 0)
   assert.deepEqual(linesOf(prompt({ text: query })), ['- [git-branching] Delete the branch after each merge.'], 'a clear starts prompt guidance again')
+})
+
+test('T11: retention runs on every start after the switch, a resume included', () => {
+  switchedMachine({ guidance: [projectRecord] })
+  const old = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000)
+  const staleState = statePath('sessions', `${'a'.repeat(32)}.hook.json`)
+  writeFile(staleState, '{}')
+  utimesSync(staleState, old, old)
+  writeFile(statePath('exposures', `${old.toISOString().slice(0, 10)}.jsonl`), '')
+  assert.equal(start({ source: 'resume' }), null)
+  assert.equal(existsSync(staleState), false, 'a hook state 9 days old is pruned')
+  assert.deepEqual(files('exposures'), [], 'an exposure file 9 days old is pruned')
 })
 
 test('T11: a state write that fails suppresses the injection', () => {

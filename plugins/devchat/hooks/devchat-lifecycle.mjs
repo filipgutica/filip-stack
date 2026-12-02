@@ -68,6 +68,8 @@ const writeState = (path, state) => {
 // State files, and the temporary files of an interrupted write, older than 7 days.
 const hookStateName = /^[0-9a-f]{32}\.hook\.json(?:\.\d+\.[0-9a-f]{8}\.tmp)?$/u
 const pruneStates = (dir) => {
+  // A missing `sessions/`, or one that is a symbolic link, prunes nothing.
+  if (!existsSync(dir) || !lstatSync(dir).isDirectory()) return
   const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000
   for (const name of readdirSync(dir).filter((entry) => hookStateName.test(entry))) {
     try {
@@ -109,10 +111,14 @@ const recordStart = (input) => {
  * parent's session ID.
  */
 const guidanceAtStart = (input) => {
+  if (typeof input.cwd !== 'string') return null
   const key = sessionKeyOf(input)
-  if (!key || typeof input.cwd !== 'string' || !['startup', 'clear', 'compact'].includes(input.source)) return null
   const view = devchat.hookGuidance({ cwd: input.cwd, key })
   if (!view) return null
+  // Retention runs on every start after the switch, a resume included.
+  pruneStates(join(view.stateDir, 'sessions'))
+  devchat.pruneExposures({ stateDir: view.stateDir })
+  if (!key || !['startup', 'clear', 'compact'].includes(input.source)) return null
   const { path, digest } = devchat.hookSession({ key })
   if (input.source === 'startup' && existsSync(path)) return null
   const kept = input.source === 'compact' ? readState(path) : newState()
@@ -122,8 +128,6 @@ const guidanceAtStart = (input) => {
     records: view.records, repo: view.repo, lineFor: linesFor({ view, mainThread }), restoreRids: kept.sharedRids, workLine: work && devchat.workLine(work),
   })
   writeState(path, { injectedRids: injection?.rids ?? [], promptPending: true, eventKeys: kept.eventKeys, sharedRids: kept.sharedRids })
-  pruneStates(dirname(path))
-  devchat.pruneExposures({ stateDir: view.stateDir })
   if (!injection) return null
   logExposures({ view, digest, rids: injection.rids })
   return output('SessionStart', injection.text)
