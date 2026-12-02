@@ -1487,9 +1487,9 @@ const keptLaneCapture = ({ env, dir, name, entry, config, out, outcomes }) => {
   if (entry.op !== 'capture' || entry.observation.labels.ctx !== 'work') return false
   const { closed, refused } = laneCheck({ strings: [...captureStrings(entry), entry.profile], config })
   if (!closed && !refused) return false
-  // A record the user retired here takes no capture, so this one is dropped, as a local capture would be.
+  let refusedHere
   try {
-    captureLocally({ env, repo: null, ...captureFieldsOf(entry), observation: entry.observation.labels })
+    refusedHere = captureLocally({ env, repo: null, ...captureFieldsOf(entry), observation: entry.observation.labels }).refused
   } catch (error) {
     if (!(error instanceof UsageError)) throw error
     // This machine's copy cannot be read or written: the capture stays queued, and the flush goes on.
@@ -1498,6 +1498,12 @@ const keptLaneCapture = ({ env, dir, name, entry, config, out, outcomes }) => {
     return true
   }
   ignoreMissing(() => unlinkSync(join(dir, name)))
+  // A record the user retired here keeps its state and takes nothing, as a local capture would.
+  if (refusedHere) {
+    outcomes.set(name, { dropped: refusedHere })
+    out(`dropped ${entry.labels.rid}: the work lane refused it, and ${refusedHere}`)
+    return true
+  }
   outcomes.set(name, { local: true })
   out(`kept ${entry.labels.rid} on this machine: the work lane refused it`)
   return true
@@ -1678,6 +1684,7 @@ const outcomeText = ({ outcome, reason }) => {
   if (outcome?.rejected) return `not sent: the check at flush rejected it (${outcome.rejected}) and moved it to outbox/rejected/`
   if (outcome?.refused) return `not applied: ${outcome.refused}; moved to outbox/rejected/`
   if (outcome?.local) return 'not sent: the work lane refused it; saved on this machine only'
+  if (outcome?.dropped) return `not sent: the work lane refused it, and ${outcome.dropped}; nothing was saved`
   if (outcome?.held) return "not sent: the work lane refused it, and this machine's copy of its record cannot be read; it stays queued"
   return `not sent yet (${reason ?? 'it is still queued'}): the next devchat sync sends it`
 }

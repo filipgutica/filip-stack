@@ -4436,3 +4436,20 @@ test('work lane: a capture kept local at flush reads only its own local record, 
   leaks('zephyrcorp')
   leaks('quillon')
 })
+
+test('work lane: a capture the flush keeps local that this machine retired stays retired, and sync says so', async () => {
+  await workMachine()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = 'Plan the Borealis review.'
+  // The same learning, captured and retired here first.
+  const local = keptRid((await laneCli(['guide', 'capture', '--subject', subject, '--text', text], { sessionEnv: {} })).stdout)[0]
+  quietEqual((await laneCli(['guide', 'retire', local], { sessionEnv: {} })).status, 0, 'the local retire exits 0')
+  const rid = await queueLaneCapture({ subject, text })
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const sync = await laneCli(['sync'])
+  quietMatch(sync.stdout, new RegExp(`^dropped ${rid}: the work lane refused it, and ${local} was retired by the user; ask the user whether to restore it$`, 'mu'), 'sync reports the refused recapture')
+  quietNoMatch(sync.stdout, new RegExp(`^kept ${rid} `, 'mu'), 'sync does not report it as kept')
+  const record = readJson(join(localDir(), 'guide', `${local}.json`))
+  quietEqual([record.labels.state, record.observations.length], ['withdrawn', 1], 'the local record stays retired, with its one observation')
+  quietEqual([filesIn('outbox', 'guide').length, lanePosts().length], [0, 0], 'nothing queued or posted')
+})
