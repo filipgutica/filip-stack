@@ -24,7 +24,6 @@ const rows = principles.map((principle, index) => {
     name: principle.name,
     style: { "--i": index },
     cells,
-    spans: cells.filter(({ numbers }) => numbers.length).length > 1,
     // Said in full for screen readers, which skip the drawn grid.
     sentence: `${principle.name} relies on ${uses
       .map((number) => {
@@ -48,7 +47,7 @@ const rows = principles.map((principle, index) => {
       </div>
       <template v-for="row in rows" :key="row.name">
         <span class="fit__name" :style="row.style"
-          ><span class="fit__principle" :class="{ 'fit__principle--spans': row.spans }">{{ row.name }}</span></span
+          ><span class="fit__principle">{{ row.name }}</span></span
         >
         <span v-for="cell in row.cells" :key="cell.job" class="fit__cell" :style="row.style"
           ><span class="fit__cell-job">{{ cell.numbers.length ? cell.job : "" }}</span
@@ -83,10 +82,8 @@ const rows = principles.map((principle, index) => {
 .fit__name, .fit__cell { display: flex; align-items: center; padding-block: var(--space-2); border-block-start: 1px solid var(--color-border-subtle); }
 .fit__cell { flex-wrap: wrap; gap: var(--space-1); }
 .fit__cell-job { display: none; }
-/* A principle is a plain row label. A bar in the gutter beside it marks the
- * one that spans jobs, so no label is indented. */
-.fit__principle { position: relative; color: var(--color-text); font-weight: var(--weight-medium); line-height: 1.3; }
-.fit__principle--spans::before { content: ""; position: absolute; inset-block: 0.1em; inset-inline-start: calc(-1 * var(--space-2)); width: 3px; border-radius: 2px; background: var(--color-accent); }
+/* A principle is a plain row label. */
+.fit__principle { color: var(--color-text); font-weight: var(--weight-medium); line-height: 1.3; }
 /* Too narrow for a principle column beside three job columns: each principle
  * lists its pillars by job on the line under its name, and the heads follow as
  * the key. Job columns without the name column left tiles under unlabeled

@@ -94,7 +94,8 @@ const schedule = {
   .pin { top: 0; z-index: 5; display: flex; justify-content: space-between; padding-block: var(--space-2); background: var(--color-bg); }
   .pin { gap: var(--space-1); }
   .pin [data-stage] { flex: 1 1 0; justify-content: center; min-width: 0; padding-inline: 0; }
-  .pin span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Outranks the relative position above, so the hidden name leaves the flow and the number centers. */
+  .pin [data-stage] > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .timeline { padding-bottom: 0; }
   .timeline__stage:last-child { min-height: auto; padding-block: var(--space-12) var(--space-8); }
 }
