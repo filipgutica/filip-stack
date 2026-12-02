@@ -61,11 +61,11 @@ const readTerms = (path) => {
  */
 export const openLanes = ({ lanes, path }) => (lanes === 'on' ? readTerms(path) : { closed: 'work lanes are off' })
 
-// A token that names a file: one that starts at a root, a home, the current or parent directory, or
-// a drive; one with two or more separators; or one that ends in an extension after a separator. So
-// `and/or`, `input/output`, and `24/7` pass. A leading `(` or quote and trailing punctuation are not
-// part of the token.
-const pathToken = /^(?:\/|\.{1,2}\/|~\/|[A-Za-z]:[\\/])\S|[\\/].*[\\/]|[\\/][^\\/]*\.[A-Za-z0-9]{1,8}$/u
+// A token that names a file: one that starts at a root, a home, the current or parent directory,
+// or a drive, with either separator; one with two or more separators; or one that ends in an
+// extension after a separator. So `and/or`, `input/output`, and `24/7` pass. A leading `(` or
+// quote and trailing punctuation are not part of the token.
+const pathToken = /^(?:\/|\.{1,2}[\\/]|~[\\/]|[A-Za-z]:[\\/])\S|[\\/].*[\\/]|[\\/][^\\/]*\.[A-Za-z0-9]{1,8}$/u
 const isPathToken = (token) => pathToken.test(token.replace(/^[("'[]+|[)"'\].,;:!?]+$/gu, ''))
 
 const workPatterns = [

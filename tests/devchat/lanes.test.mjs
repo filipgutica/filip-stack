@@ -42,6 +42,11 @@ test('L1: the file-path rule refuses paths and passes slashed words', () => {
   for (const text of ['Use and/or here.', 'Map input/output once.', 'Support runs 24/7.', 'Split it 50 / 50.']) assert.equal(workGuardReason(text), null, text)
 })
 
+test('L1: a Windows path relative to the current or parent directory is a file path', () => {
+  for (const text of ['Read .\\docs first.', 'Look in ..\\shared.', 'Open ~\\notes first.']) assert.equal(workGuardReason(text), 'file path', text)
+  for (const text of ['Use and/or here.', 'Map input/output once.']) assert.equal(workGuardReason(text), null, text)
+})
+
 test('L1: a listed term is refused in any case and Unicode form, and only its class is named', () => {
   const terms = openLanes({ lanes: 'on', path: termList('# employer names\nZephyrCorp\n\n  quillon  \n') }).terms
   quietEqual(terms, ['zephyrcorp', 'quillon'], 'the terms, trimmed and lowercased, without comments or blanks')
