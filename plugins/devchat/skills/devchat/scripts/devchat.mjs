@@ -1271,6 +1271,8 @@ const sendEntry = async ({ client, env, name, path, entry, epoch, out, outcomes 
 // decide them. Each is checked again at flush, then decided on the record as the board holds it
 // then: what the command read only named the write. Every label write holds on what it read.
 const guideOutboxDir = (env) => join(outboxDir(env), 'guide')
+// A label write the board took, kept until a snapshot pulled after it shows the change.
+const guideSentDir = (env) => join(guideOutboxDir(env), 'sent')
 const heldGuidanceBrief = 'a guidance write waits for a host that takes guidance; run devchat sync for details'
 
 // Guide names sort in queue order by their own sequence: `g` and 12 digits.
@@ -1431,9 +1433,23 @@ const sendGuideEntry = async ({ client, env, dir, name, entry, out, outcomes }) 
     outcomes.set(name, { refused })
     return
   }
+  // Until a snapshot pulled after this send holds the change, the view folds it from sent/: a pull
+  // that fails after the write must not show the old labels.
+  if (entry.op === 'label') writeJsonAtomic(join(guideSentDir(env), name), { ...entry, sentAt: new Date().toISOString() })
   ignoreMissing(() => unlinkSync(join(dir, name)))
   outcomes.set(name, { sent: true })
   out(`sent ${entry.op === 'capture' ? entry.labels.rid : entry.rid}`)
+}
+
+// A snapshot whose guidance was pulled after a label write was sent shows that write's outcome,
+// so the sent copy goes. One without a send time never folds, so it goes too. A snapshot without
+// guidance (before the switch) shows nothing about them.
+const retireSentGuideLabels = ({ env, guidance, pulledAt }) => {
+  if (!guidance) return
+  for (const name of outboxNames(guideSentDir(env))) {
+    const sentAt = readOutboxEntry(join(guideSentDir(env), name)).entry?.sentAt
+    if (!isString(sentAt) || sentAt < pulledAt) ignoreMissing(() => unlinkSync(join(guideSentDir(env), name)))
+  }
 }
 
 // Board message IDs are log indexes: compare them as integers, never as strings ('9' < '10').
@@ -1525,6 +1541,7 @@ const syncSteps = async ({ config, env, out, client, outcomes }) => {
     writeJsonAtomic(snapshotPath(env), { schema: 1, pulledAt, board: config.boardUrl, epoch, applied, app, items, resolved, ...(guidance ? { guidance } : {}) })
     out(`snapshot: ${items.length} open item(s)${guidance ? `, ${guidance.length} guidance record(s)` : ''}, epoch ${epoch}`)
     retireDecided({ env, decided, items, out })
+    retireSentGuideLabels({ env, guidance, pulledAt })
   }
   // A held message write stops the sync once the snapshot holds the app it read, so the next
   // message write is refused at once.
@@ -3250,11 +3267,14 @@ const guidanceRecords = ({ config, env }) => {
   return Array.isArray(snapshot?.guidance) ? snapshot.guidance : null
 }
 
-// The label writes this machine queued for the configured board and has not sent (spec §3, the
-// offline view): each one that passes the flush check folds into its board copy, so a record
-// retired offline leaves the view at once. Sync decides it on the board's record later.
-const queuedGuideLabels = ({ config, env, snapshot }) => outboxNames(guideOutboxDir(env))
-  .map((name) => readOutboxEntry(join(guideOutboxDir(env), name)).entry)
+// The label writes this machine sent since the snapshot was pulled, then those it queued, for the
+// configured board (spec §3, the offline view): each one that passes the flush check folds into
+// its board copy, so a record retired offline leaves the view at once. Sync decides it later.
+const labelEntriesIn = (dir) => outboxNames(dir).map((name) => {
+  const { sentAt, ...entry } = readOutboxEntry(join(dir, name)).entry ?? {}
+  return entry
+})
+const queuedGuideLabels = ({ config, env, snapshot }) => [...labelEntriesIn(guideSentDir(env)), ...labelEntriesIn(guideOutboxDir(env))]
   .filter((entry) => entry?.op === 'label' && guideEntryProblem({ entry, config }) === null && ofThisBoard({ entry, config, snapshot }))
 
 // A change folds only where the board would take it: a pin holds on nothing, and a lifecycle step

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -3664,6 +3664,40 @@ test('guide retire, undo, and pin: each write raises act as guide.json pins, and
   assert.equal(moved.status, 0, moved.stderr)
   assert.match(moved.stdout, new RegExp(`^${rid}: not applied: ${rid} changed on the board before this write landed \\(it is archived now\\), so nothing changed: run devchat sync, then try again; moved to outbox/rejected/$`, 'mu'))
   assert.deepEqual([(await guideOnBoard({ channel: globalChannel, rid })).labels.act], ['5'])
+})
+
+test('guide retire: a write the board took stays in the view until a snapshot pulled after it, so a failed pull never shows the old record', async () => {
+  joinGuide()
+  await guideSync()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const text = `Prefer narrow fixtures for ${subject}.`
+  const rid = ridOfCapture((await capture({ subject, text, extra: ['--explicit'] })).stdout)
+  await guideSync()
+  const entry = { rid, textHash: createHash('sha256').update(text, 'utf8').digest('hex'), act: '1', at: '2026-12-02T00:00:00.000Z' }
+  writeFileSync(join(stateDir(), 'authority.json'), JSON.stringify({ schema: 1, entries: [entry] }))
+  const promptGuidance = (key) => {
+    const result = runHook({ input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: key, cwd: msgRepos.project, prompt: `narrow fixtures for ${subject}` }) })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout).hookSpecificOutput.additionalContext
+  }
+  assert.match(promptGuidance('before'), new RegExp(`^- \\[confirmed\\] \\[${subject}\\] `, 'mu'))
+  // The board takes the retire, then every request fails: the post-write sync installs no snapshot.
+  let labelled = false
+  guideProxy.fault = (req) => {
+    if (req.method === 'POST' && req.url.endsWith('/labels')) labelled = true
+    return labelled && !req.url.endsWith('/labels') ? 503 : null
+  }
+  const retired = await guideCli(['guide', 'retire', rid])
+  assert.equal(retired.status, 0, retired.stderr)
+  assert.equal((await guideOnBoard({ channel: globalChannel, rid })).labels.state, 'withdrawn')
+  assert.equal(snapshotGuidance().find((record) => record.rid === rid).labels.state, 'active', 'the snapshot is the old one')
+  assert.doesNotMatch(promptGuidance('after'), new RegExp(subject, 'u'), 'the retired record is not injected, nor marked confirmed')
+  assert.equal(filesIn('outbox', 'guide', 'sent').length, 1)
+  guideProxy.fault = () => null
+  await guideSync()
+  assert.deepEqual(filesIn('outbox', 'guide', 'sent'), [], 'a snapshot pulled after the send retires the sent copy')
+  assert.equal(snapshotGuidance().find((record) => record.rid === rid).labels.state, 'withdrawn')
+  assert.deepEqual(guideFiles(), [])
 })
 
 test('guide writes: an app below contract 3 holds them, and the flush check rejects a tampered one', async () => {
