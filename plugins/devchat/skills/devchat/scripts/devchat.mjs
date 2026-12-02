@@ -3542,13 +3542,15 @@ const hookLocalGuidance = (env) => {
 // The session's starting repo, lowercase, when route()'s provenance rules trust its record: a
 // Claude Code session, a record that is not conflicting, an owner on the allowlist. Mode and the
 // working directory decide where a write goes, not where a session started, so they pass here.
-// A trusted session that started off the allowlist is `work` while the work lanes are open
+// A trusted session that started off the allowlist is `work` in mode readwrite while the lanes are open
 // (R3.3), so the marks release 4 sends route by the lane; else null.
 const trustedSessionRepo = ({ config, env, key }) => {
   const record = key ? readSessionRecord({ key, env }) : null
   const decision = route({ mode: 'readwrite', sessionKey: key, record, cwdIdentity: record?.repo, allowlist: config.allowlist })
   if (decision.target === 'board') return decision.repo.toLowerCase()
-  return decision.laneEligible && openLanes({ lanes: config.lanes, path: termsPathFor(config.path) }).closed === undefined ? 'work' : null
+  // A lane write needs mode readwrite, so only then is a work session's exposure the lane's.
+  const laneOpen = config.mode === 'readwrite' && openLanes({ lanes: config.lanes, path: termsPathFor(config.path) }).closed === undefined
+  return decision.laneEligible && laneOpen ? 'work' : null
 }
 
 /**

@@ -469,6 +469,20 @@ test('T10: a work session writes work as its exposure repo only while the work l
   for (const [what, secret] of Object.entries({ 'a term': 'zephyrcorp', 'the owner': 'other-owner', 'the repo': 'service' })) assert.ok(!log.includes(secret), `the exposure log holds ${what}`)
 })
 
+test('T10: a work session in mode read writes - as its exposure repo, whatever the lanes', () => {
+  switchedMachine({ guidance: [globalRecord] })
+  const configPath = join(state.env.XDG_CONFIG_HOME, 'devchat', 'config.json')
+  const termsPath = join(state.env.XDG_CONFIG_HOME, 'devchat', 'terms.txt')
+  writeFile(termsPath, 'zephyrcorp\n')
+  chmodSync(termsPath, 0o600)
+  for (const [key, mode] of [['work-readwrite', 'readwrite'], ['work-read', 'read']]) {
+    writeFile(configPath, { mode, githubLogin: owner, boardUrl, lanes: 'on' })
+    start({ key, cwd: workCheckout })
+    prompt({ key, cwd: workCheckout, text: 'delete the branch after a merge' })
+  }
+  assert.deepEqual(exposureLines().map(({ repo }) => repo), ['work', '-'])
+})
+
 test('T10: pruning never follows a symbolic link for exposures/, and deletes only files', () => {
   switchedMachine({ guidance: [projectRecord] })
   const old = `${new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}.jsonl`
