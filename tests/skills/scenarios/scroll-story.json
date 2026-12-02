@@ -93,8 +93,7 @@
       },
       "accept": [
         "serve-url"
-      ],
-      "needsNewGuidance": true
+      ]
     },
     {
       "id": "story-check-single-file-control",
