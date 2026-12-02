@@ -2161,7 +2161,7 @@ const msgQueue = async ({ args, env, cwd, out }) => {
 
 const deliveryKinds = ['order', 'answer', 'summary']
 const routingLabels = ['repo', 'machine', 'env', 'thread', 'dest']
-const recordLabelKeys = ['rid', 'kind', 'src', 'root', 're', 'date', 'to', 'nonce', ...routingLabels, 'done', 'fwd', 'digest']
+const recordLabelKeys = ['rid', 'kind', 'src', 'root', 're', 'date', 'to', 'nonce', ...routingLabels, 'done', 'fwd', 'digest', 'undeliverable', 'unconfirmed']
 const isOptional = (value, check) => value === undefined || check(value)
 
 /** Whether `labels` are the record of delivery `id`, as devchat's `deliveryLabelsSchema` takes them. */
@@ -2174,6 +2174,8 @@ const isRecordLabels = ({ labels, id }) => {
     () => [src, root, re].every((rid) => isOptional(rid, (value) => ridPattern.test(value))),
     () => [...routingLabels, 'fwd'].every((key) => isOptional(labels[key], isLabelValue)),
     () => isOptional(labels.done, (value) => value === '1') && isOptional(labels.digest, (value) => /^[0-9a-f]{64}$/u.test(value)),
+    // The bridge marks a record it could not deliver; `unconfirmed` comes only with that mark.
+    () => isOptional(labels.undeliverable, (value) => ['to-missing', 'given-up'].includes(value)) && isOptional(labels.unconfirmed, (value) => value === '1' && labels.undeliverable !== undefined),
     // A summary has no src, root, or re; an order or answer has src and root, and only an answer has re.
     () => (kind === 'summary' ? [src, root, re].every((rid) => rid === undefined) : src !== undefined && root !== undefined && (kind === 'answer' || re === undefined)),
   ]

@@ -15,8 +15,8 @@ importers:
         specifier: 19.8.1
         version: 19.8.1
       '@filipgutica/devchat':
-        specifier: 1.9.0
-        version: 1.9.0
+        specifier: 1.10.0
+        version: 1.10.0
       '@semantic-release/changelog':
         specifier: 6.0.3
         version: 6.0.3(semantic-release@24.2.9(typescript@7.0.2))
@@ -584,8 +584,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@filipgutica/devchat@1.9.0':
-    resolution: {integrity: sha512-cGCJmgqdtbM3iUWMglOtPcp4Z0H4fiU2ev8uUHPZLDJzAEV/JaZFsptrSdqLrj0Vb562DVaQpxBQWSnbtwZvBw==}
+  '@filipgutica/devchat@1.10.0':
+    resolution: {integrity: sha512-j3vIOTCo0gZD7iFqYiOsmL6B2m7TodcIZEJSiUppljBilTSP/fdlj0A0j7htY3hpQCH5GkbBwCcxnoDipBB5Qg==}
     engines: {node: '>=22.20'}
     hasBin: true
 
@@ -2760,8 +2760,8 @@ packages:
   jose@6.2.17:
     resolution: {integrity: sha512-wOuK9V1yujQFH5S0ZWmLcDZN7+IKh9bUCC2ZPCf2HDlol3WWHy+PPyNjEI75FXRLMp3vDKQcupP59xhVU95hcg==}
 
-  jose@6.2.18:
-    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   js-base64@3.9.6:
     resolution: {integrity: sha512-LjkzbLtU6Lx6fjXMYGEACEB7rdtqZtxkBe9aS1ZpDNUyWgUivw3yBEIhQ37OVygJYRt+C+9e9fVT8PpFzH2Hww==}
@@ -5185,7 +5185,7 @@ snapshots:
   '@fallow-cli/win32-x64-msvc@3.18.0':
     optional: true
 
-  '@filipgutica/devchat@1.9.0':
+  '@filipgutica/devchat@1.10.0':
     dependencies:
       '@vercel/board': 0.56.1
       zod: 4.6.7
@@ -6069,7 +6069,7 @@ snapshots:
   '@vercel/board@0.56.1':
     dependencies:
       '@vercel/oidc': 3.8.10
-      jose: 6.2.18
+      jose: 6.2.19
       zod: 4.6.7
 
   '@vercel/cli-config@0.3.1':
@@ -7257,7 +7257,7 @@ snapshots:
   jose@6.2.17:
     optional: true
 
-  jose@6.2.18: {}
+  jose@6.2.19: {}
 
   js-base64@3.9.6: {}
 
