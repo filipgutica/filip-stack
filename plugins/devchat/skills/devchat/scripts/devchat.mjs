@@ -272,13 +272,18 @@ const sessionKeyOf = (env = process.env) => {
   return { key: { harness, id: env[name] }, source: name }
 }
 
-/** Reads a session record. An unreadable record counts as conflicting, so it routes to local. */
+/**
+ * Reads a session record. An unreadable or malformed record counts as conflicting, so it routes
+ * to local and never reaches a work lane: only `recordSession`'s shape, a string `repo` ('' outside
+ * a repo) and a boolean `conflicting`, is a record.
+ */
 const readSessionRecord = ({ key, env = process.env }) => {
   const path = sessionPath({ key, env })
   if (!existsSync(path)) return null
   try {
     const record = readJson(path)
-    return { repo: typeof record.repo === 'string' ? record.repo : '', conflicting: record.conflicting !== false }
+    if (!isString(record?.repo) || typeof record.conflicting !== 'boolean') return { repo: '', conflicting: true }
+    return { repo: record.repo, conflicting: record.conflicting }
   } catch {
     return { repo: '', conflicting: true }
   }

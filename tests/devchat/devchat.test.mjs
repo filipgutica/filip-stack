@@ -4367,3 +4367,14 @@ test('work lane: a machine name that holds a term keeps every lane write local, 
   quietEqual(lanePosts(), [], 'no post')
   leaks('quillon', [['the rollback list', exported]])
 })
+
+test('work lane: a malformed session record is never lane-eligible; a record with an empty repo is', async () => {
+  await workMachine()
+  const recordPath = (id) => join(stateDir(), 'sessions', `${createHash('sha256').update(`claude\0${id}`).digest('hex').slice(0, 32)}.json`)
+  writeFileSync(recordPath('no-repo'), JSON.stringify({ conflicting: false }))
+  const malformed = await laneCli(['todo', 'add', 'Update the release checklist.'], { sessionEnv: { CLAUDE_CODE_SESSION_ID: 'no-repo' } })
+  quietEqual(keptRid(malformed.stdout)?.[1], 'conflicting session record', 'a record without a repo reads as conflicting')
+  writeFileSync(recordPath('empty-repo'), JSON.stringify({ schema: 1, repo: '', conflicting: false, recordedAt: '2026-12-02T00:00:00.000Z' }))
+  const outside = await laneCli(['todo', 'add', 'Update the release checklist.'], { sessionEnv: { CLAUDE_CODE_SESSION_ID: 'empty-repo' } })
+  assert.ok(laneRid(outside.stdout), 'a session that started outside any repo may use the lane')
+})
