@@ -1,3 +1,10 @@
+# [6.43.0](https://github.com/filipgutica/filip-stack/compare/v6.42.0...v6.43.0) (2026-12-02)
+
+
+### Features
+
+* **devchat:** guidance on the board: guide commands, guidance writes, and a local store ([#324](https://github.com/filipgutica/filip-stack/issues/324)) ([400a6eb](https://github.com/filipgutica/filip-stack/commit/400a6eb220110b04385b943c220f03676fc67b72))
+
 # [6.42.0](https://github.com/filipgutica/filip-stack/compare/v6.41.0...v6.42.0) (2026-12-02)
 
 
