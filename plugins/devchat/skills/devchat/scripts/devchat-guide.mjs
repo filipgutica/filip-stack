@@ -14,7 +14,7 @@ const projectPrefix = 'guide/gh/'
 // GitHub's names, as devchat's `src/shared/github.ts`: an owner of 1 to 39 letters, digits, and
 // single inner hyphens, and a repo of 1 to 100 letters, digits, `.`, `_`, and `-`, other than `.` and `..`.
 const githubRepoPattern = /^(?=[^/]{1,39}\/)[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9._-]{1,100}$/u
-const isGithubRepo = (repo) => typeof repo === 'string' && githubRepoPattern.test(repo) && !/\/\.{1,2}$/u.test(repo)
+export const isGithubRepo = (repo) => typeof repo === 'string' && githubRepoPattern.test(repo) && !/\/\.{1,2}$/u.test(repo)
 // A Board 0.56.1 channel segment: `a-z`, `0-9`, `_`, and `-`, starting with a letter or digit.
 const channelSegment = /^[a-z0-9][a-z0-9_-]*$/u
 /** Whether a repo, already lowercase, has a project guidance channel. */
@@ -89,6 +89,19 @@ export const fingerprintOf = ({ channel, subject, text }) => {
 export const ridOf = (record) => `g-${fingerprintOf(record).slice(0, 32)}`
 
 /**
+ * A migrated record's channel and `rid` (the contract's `migratedRid`): the rid a fresh capture of
+ * its planned text gets in its channel, so a later capture dedupes to it. `planned` is
+ * `{scope: 'shared' | 'project', repo?, subject, text}`. A line edited in the migration preview
+ * keeps this rid; only its text changes. A project record for a repo Board cannot name returns
+ * `{ refused }` and stays local.
+ */
+export const migratedRid = ({ scope, repo, subject, text }) => {
+  const channel = guideChannelFor(scope === 'shared' ? undefined : repo)
+  if (channel === null) return { refused: guideRepoRefusal(repo) }
+  return { channel, rid: ridOf({ channel, subject, text }) }
+}
+
+/**
  * The rid of a record this machine keeps (`repo` lowercase `<owner>/<repo>`, or null for shared
  * guidance): the rid a capture in the repo's channel gets, also for a repo Board cannot name.
  */
@@ -127,7 +140,7 @@ export const promotedState = ({ current, explicit, relationship, channel, generi
   return generic && new Set(counted.map(({ ctx }) => ctx)).size >= 2 ? 'active' : 'candidate'
 }
 
-const maxGuideText = 400
+export const maxGuideText = 400
 
 /** Whether Board 0.56.1 stores `value` in a text or label: no NUL and no lone surrogate. */
 const isStorable = (value) => !value.includes('\0') && value.isWellFormed()
@@ -235,7 +248,7 @@ const isLabelValue = (value) => typeof value === 'string' && value.length >= 1 &
 /** A subject key: Field Guide's portable slug, at most 128 characters. */
 export const isSubject = (value) => typeof value === 'string' && value.length <= 128 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(value)
 const isRecordRid = (value) => /^g-[0-9a-f]{32}$/u.test(value)
-const isDay = (value) => {
+export const isDay = (value) => {
   const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value) ?? []
   return year !== undefined && new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).toISOString().startsWith(value)
 }
