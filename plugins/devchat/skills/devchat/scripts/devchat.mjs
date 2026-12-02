@@ -3806,14 +3806,17 @@ const readIndex = (path) => {
 const collectRefusal = ({ values, manifest, config }) => {
   if (manifest !== null && !values.late) return 'this machine already collected its store: run devchat migrate collect --late for what changed since'
   if (manifest === null && values.late) return 'this machine has not collected its store yet: run devchat migrate collect first'
-  if (values.index === undefined && isWorkMachine(config)) return 'this machine has a term list or the work lanes on: pass the host\'s bundle as --index <file>'
-  // On a work machine a late collect's index is the board itself, which `migrate apply` reads.
-  return values.late && values.index !== undefined ? 'collect --late on a work machine comes with migrate apply' : null
+  // On a work machine a late collect's index is the board itself, which `migrate apply` reads. A
+  // machine that collected on the work path stays a work machine, whatever its config says now.
+  const work = values.index !== undefined || isWorkMachine(config) || manifest?.collection !== 'personal'
+  if (values.late && work) return 'collect --late on a work machine comes with migrate apply'
+  return values.index === undefined && isWorkMachine(config) ? 'this machine has a term list or the work lanes on: pass the host\'s bundle as --index <file>' : null
 }
 
+const personalLine = 'Bundling as a personal machine: shared records the guard passes, and project records of allowlisted github.com repos, leave this machine.'
+
 // The personal path (plan §4): every record through the guard, the allowlist, and the channel rules.
-const personalBundle = ({ records, config, out }) => {
-  out('Bundling as a personal machine: shared records the guard passes, and project records of allowlisted github.com repos, leave this machine.')
+const personalBundle = ({ records, config }) => {
   const allowlisted = (identity) => allowlistedRepo({ identity, allowlist: config.allowlist })
   return records.map((record) => ({ record, ...personalPlace({ record, allowlisted, guardReason }) }))
 }
@@ -3860,23 +3863,34 @@ const workBundle = ({ records, index, config, values, out, ask }) => {
 
 const manifestEntry = ({ record: { id, fingerprint, state }, held }) => ({ id, fingerprint, state, disposition: held ? `held:${held}` : 'bundled' })
 
-// The manifest after a late collect: changed states updated, vanished records gone, the new ones
-// added as late, each change in `replay`, and the store's current digest.
+const byId = (left, right) => (left.id < right.id ? -1 : Number(left.id > right.id))
+const lateEntries = (placed) => placed.map((entry) => ({ ...manifestEntry(entry), late: true })).sort(byId)
+
+// The manifest after a late collect: the first collect's records with changed states updated and
+// vanished ones gone, every late record as placed now, each change in `replay`, and the store's
+// current digest.
 const lateManifest = ({ manifest, changed, placed, digest }) => {
   const now = new Map(changed.map(({ id, to }) => [id, to]))
-  const kept = manifest.records.filter(({ id }) => now.get(id) !== null).map((entry) => (now.has(entry.id) ? { ...entry, state: now.get(entry.id) } : entry))
-  return { ...manifest, at: new Date().toISOString(), digest, records: [...kept, ...placed.map((entry) => ({ ...manifestEntry(entry), late: true }))], replay: [...manifest.replay, ...changed] }
+  const first = manifest.records.filter(({ id, late }) => !late && now.get(id) !== null).map((entry) => (now.has(entry.id) ? { ...entry, state: now.get(entry.id) } : entry))
+  return { ...manifest, at: new Date().toISOString(), digest, records: [...first, ...lateEntries(placed)], replay: [...manifest.replay, ...changed] }
 }
 
-// The records of this machine's earlier late bundle, which the host may not have applied yet, with
-// their states as the store holds them now; a record gone from the store is left out. The host
-// skips a record an earlier plan already posted, so keeping it is safe.
-const earlierLate = ({ path, records }) => {
-  if (!existsSync(path)) return []
-  const bundle = readJson(path)
-  if (bundleProblem(bundle) !== null) throw new UsageError(`${path} is not a migration bundle: move it away, then collect --late again. Nothing was written.`)
-  const current = new Map(records.map((record) => [record.id, record.state]))
-  return bundle.records.filter(({ id }) => current.has(id)).map(({ repo, ...record }) => ({ record: { ...record, state: current.get(record.id) }, repo }))
+// A late collect places every late record again, the earlier ones too, from the store and the
+// config as they are now: the host skips a record an earlier plan already posted, and a record the
+// allowlist or the guard now refuses leaves the bundle. Returns null when nothing changed.
+const placeLate = ({ manifest, records, config }) => {
+  const { added, changed } = storeChanges({ manifest, records })
+  const late = new Set([...manifest.records.filter((entry) => entry.late).map(({ id }) => id), ...added.map(({ id }) => id)])
+  const placed = personalBundle({ records: records.filter(({ id }) => late.has(id)), config })
+  const same = changed.length === 0 && isDeepStrictEqual(lateEntries(placed), manifest.records.filter((entry) => entry.late).sort(byId))
+  return same ? null : { placed, changed }
+}
+
+// Writes the bundle, or removes a late bundle that no record is left in.
+const writeBundle = ({ path, bundle, late }) => {
+  if (bundle.records.length > 0 || !late) writeJsonAtomic(path, bundle)
+  else rmSync(path, { force: true })
+  return bundle.records.length > 0 || !late ? path : null
 }
 
 const printCollect = ({ placed, records, written, out }) => {
@@ -3903,22 +3917,27 @@ const migrateCollect = ({ args, env, cwd, out, ask }) => {
   const manifest = existsSync(manifestPath(env)) ? readJson(manifestPath(env)) : null
   const refusal = collectRefusal({ values, manifest, config })
   if (refusal) throw new UsageError(`${refusal}. Nothing was written.`)
-  const { added, changed } = values.late ? storeChanges({ manifest, records: store.records }) : { added: store.records, changed: [] }
-  if (added.length === 0 && changed.length === 0 && values.late) {
-    out('The store has not changed since the last collect. Nothing was written.')
+  const late = values.late ? placeLate({ manifest, records: store.records, config }) : null
+  if (values.late && late === null) {
+    out('The store and its placement have not changed since the last collect. Nothing was written.')
     return 0
   }
-  const placed = values.index === undefined
-    ? personalBundle({ records: added, config, out })
-    : workBundle({ records: added, index: readIndex(pathFrom({ cwd, path: values.index })), config, values, out, ask })
-  const path = join(migrateDir(env), bundleName({ machine: config.machine, late: values.late }))
-  const bundled = [...(values.late ? earlierLate({ path, records: store.records }) : []), ...placed.filter(({ held }) => !held)]
+  if (values.index === undefined) out(personalLine)
+  const placed = late?.placed ?? (values.index === undefined
+    ? personalBundle({ records: store.records, config })
+    : workBundle({ records: store.records, index: readIndex(pathFrom({ cwd, path: values.index })), config, values, out, ask }))
   const digest = storeDigest(store.records)
-  const written = values.late && bundled.length === 0 ? null : path
-  if (written) writeJsonAtomic(written, bundleOf({ machine: config.machine, digest, records: bundled }))
+  const written = writeBundle({
+    path: join(migrateDir(env), bundleName({ machine: config.machine, late: values.late })),
+    bundle: bundleOf({ machine: config.machine, digest, records: placed.filter(({ held }) => !held) }),
+    late: values.late,
+  })
   writeJsonAtomic(manifestPath(env), values.late
-    ? lateManifest({ manifest, changed, placed, digest })
-    : { schema: 1, machine: config.machine, at: new Date().toISOString(), digest, bundle: bundleName({ machine: config.machine, late: false }), records: placed.map(manifestEntry), replay: [] })
+    ? lateManifest({ manifest, changed: late.changed, placed, digest })
+    : {
+      schema: 1, machine: config.machine, at: new Date().toISOString(), digest, bundle: bundleName({ machine: config.machine, late: false }),
+      collection: values.index === undefined ? 'personal' : 'work', records: placed.map(manifestEntry), replay: [],
+    })
   printCollect({ placed, records: store.records, written, out })
   return 0
 }
