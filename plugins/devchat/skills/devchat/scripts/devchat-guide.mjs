@@ -1,21 +1,44 @@
-// devchat guidance (release 3): the parts of Field Guide that stay as policy once the board is the
-// store (spec §11, "Keep"): learning normalization and the fingerprint, the promotion rule, and
-// retrieval ranking. Each is ported from plugins/field-guide/skills/field-guide/scripts/field-guide.mjs
-// and keeps its behavior; tests/devchat/guide.test.mjs compares them with Field Guide itself.
+// devchat guidance (release 3): the guidance contract of @filipgutica/devchat's `src/shared/guide.ts`
+// (channels, the fingerprint and rid, observations, promotion, capture, the lifecycle writes, and
+// a record's labels), and Field Guide's retrieval ranking. The plugin installs on its own, so this
+// is a copy; tests/devchat/guide.test.mjs checks it against the package's `fixtures/guide.json` and
+// against Field Guide itself.
 
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// Provisional until @filipgutica/devchat publishes fixtures/guide.json (D3.1): the channel names,
-// and the labels a record and an observation carry.
 export const globalChannel = 'guide/global'
-// Board channels cannot hold a dot, so a repo whose name has one has no project channel, and its
-// guidance stays on this machine (D3.1).
-const projectChannelPattern = /^guide\/gh\/([A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9_-]{1,100})$/u
+const projectPrefix = 'guide/gh/'
 
-/** The repo a project guidance channel names, `<owner>/<repo>`, or null for any other channel. */
-const projectRepoOf = (channel) => projectChannelPattern.exec(channel)?.[1] ?? null
+// GitHub's names, as devchat's `src/shared/github.ts`: an owner of 1 to 39 letters, digits, and
+// single inner hyphens, and a repo of 1 to 100 letters, digits, `.`, `_`, and `-`, other than `.` and `..`.
+const githubRepoPattern = /^(?=[^/]{1,39}\/)[A-Za-z0-9](?:-?[A-Za-z0-9])*\/[A-Za-z0-9._-]{1,100}$/u
+const isGithubRepo = (repo) => typeof repo === 'string' && githubRepoPattern.test(repo) && !/\/\.{1,2}$/u.test(repo)
+// A Board 0.56.1 channel segment: `a-z`, `0-9`, `_`, and `-`, starting with a letter or digit.
+const channelSegment = /^[a-z0-9][a-z0-9_-]*$/u
+/** Whether a repo, already lowercase, has a project guidance channel. */
+const isChannelRepo = (repo) => isGithubRepo(repo) && repo === repo.toLowerCase() && repo.split('/').every((part) => channelSegment.test(part))
+
+/** Why `repo` has no project guidance channel, or null: its guidance stays on this machine. */
+export const guideRepoRefusal = (repo) => (isChannelRepo(repo.toLowerCase())
+  ? null
+  : 'Board 0.56.1 channel segments hold only a-z, 0-9, _, and -, starting with a letter or digit: guidance for this repo stays local')
+
+/** The channel of a capture: `guide/global` with no repo, the repo's lowercased project channel, or null when it has none. */
+export const guideChannelFor = (repo) => {
+  if (repo === undefined) return globalChannel
+  return guideRepoRefusal(repo) === null ? `${projectPrefix}${repo.toLowerCase()}` : null
+}
+
+/** The repo a project guidance channel names, lowercase `<owner>/<repo>`, or null for any other channel. */
+const projectRepoOf = (channel) => {
+  const repo = typeof channel === 'string' && channel.startsWith(projectPrefix) ? channel.slice(projectPrefix.length) : null
+  return repo !== null && isChannelRepo(repo) ? repo : null
+}
+
+/** Whether `channel` is a guidance channel: `guide/global` or a valid project channel. */
+const isGuideChannel = (channel) => channel === globalChannel || projectRepoOf(channel) !== null
 
 // The switch flag (plan §2): `{schema: 1, guidance: "devchat", at, plan}`, which `devchat migrate
 // local` writes last. Until it says devchat, Field Guide keeps the guidance and devchat's guide
@@ -41,57 +64,200 @@ export const guidanceSwitched = (stateDir) => {
   }
 }
 
+const sha256 = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+
 // Field Guide's `normalizeLearning`: NFC, lowercase, one space for each whitespace run, trimmed,
 // without trailing sentence punctuation.
 const normalizeLearning = (learning) => learning.normalize('NFC').toLowerCase().replace(/\s+/gu, ' ').trim().replace(/[.!?]+$/u, '')
 
-// Field Guide's scope string for a channel: `shared`, or `project:remote:github.com/<owner>/<repo>`
-// lowercased, since repo identity compares without case. Migration lowercases Field Guide's stored
-// identity the same way, so a mixed-case origin's rid differs from its Field Guide ID, but every
-// machine derives the same rid.
-const scopeOfChannel = (channel) => (channel === globalChannel ? 'shared' : `project:remote:github.com/${projectRepoOf(channel).toLowerCase()}`)
+/**
+ * Field Guide's scope string for a guidance channel: `shared` for `guide/global`, and
+ * `project:remote:github.com/<owner>/<repo>`, lowercase, for a project channel.
+ */
+const fingerprintScope = (channel) => (channel === globalChannel ? 'shared' : `project:remote:github.com/${projectRepoOf(channel)}`)
+
+/** Field Guide's fingerprint, in hex: the SHA-256 of `[1, scope, subject, normalized learning]` as JSON. */
+export const fingerprintOf = ({ channel, subject, text }) => sha256([1, fingerprintScope(channel), subject, normalizeLearning(text)])
+
+/** A record's `rid` and client ID: `g-` and the first 32 hex characters of its fingerprint. */
+export const ridOf = (record) => `g-${fingerprintOf(record).slice(0, 32)}`
 
 /**
- * A record's fingerprint: Field Guide's formula, the SHA-256 of `[1, scope, subject, normalized
- * learning]` as JSON, hex, over the channel's scope string.
+ * An observation's `src` and `counts`. `src` hashes the source, so no session ID reaches the
+ * board: a harness session (`{kind: 'session', harness, sessionId}`) counts, and a manual source
+ * (`{kind: 'manual', label}`, compared after NFC, trim, and lowercase) never does.
  */
-export const fingerprintOf = ({ channel, subject, text }) => createHash('sha256')
-  .update(JSON.stringify([1, scopeOfChannel(channel), subject, normalizeLearning(text)]))
-  .digest('hex')
-
-/**
- * Why a capture may not reach `record`, the record its fingerprint names, or null, as Field Guide's
- * lifecycle allows. A user's retire outranks an agent's capture, so a withdrawn record comes back
- * only when the user undoes the retire; a superseded one stays behind its replacement; an archived one comes
- * back only through an explicit capture, which reactivates it.
- */
-export const recaptureRefusal = ({ record, explicit = false }) => {
-  const state = record?.labels.state
-  if (state === 'withdrawn') return `${record.rid} was retired by the user: ask the user whether to restore it. Nothing was saved.`
-  if (state === 'superseded') return `${record.rid} was replaced by ${record.labels['superseded-by']}: capture against that record instead. Nothing was saved.`
-  if (state === 'archived' && !explicit) return `${record.rid} is archived: only an explicit capture reactivates it. Nothing was saved.`
-  return null
+export const observationSource = (source) => {
+  const identity = source.kind === 'session' ? [source.harness, source.sessionId] : [source.label.normalize('NFC').trim().toLowerCase()]
+  return { src: sha256([1, 'devchat-src', source.kind, ...identity]).slice(0, 32), counts: source.kind === 'session' ? '1' : '0' }
 }
 
-// Promotion (spec §4, F18): Field Guide's `desiredStatus`, over a board record and its
-// observations. An explicit capture wins over a refining or contradicting one, as in Field Guide.
-const isCounted = (observation) => observation.labels.signal === 'support' && observation.labels.counts === '1'
+/** An observation's client ID: one per record, signal, and source, so a source counts once and a rerun replays. */
+export const observationId = ({ rid, signal, src }) => `obs-${sha256([1, rid, signal, src]).slice(0, 32)}`
+
+/** An observation reply under the record `rid`; a miss has the fixed text `miss`. */
+export const observationPost = ({ rid, signal, text, source, ctx }) => {
+  const { src, counts } = observationSource(source)
+  return { id: observationId({ rid, signal, src }), text: signal === 'miss' ? 'miss' : text, labels: { signal, src, ctx, counts } }
+}
 
 /**
- * The state a capture leaves a record in, with Field Guide's reason. `record` is a guidance root
- * (`channel`, `labels`), `observations` its replies, and the capture's `explicit` and
- * `relationship` (`reinforces`, `refines`, or `contradicts`) come from the call.
+ * The state a capture gives its record, in Field Guide's order: an active record stays active; an
+ * explicit capture is active at once, a refine or contradict among them; any other refine or
+ * contradict stays a candidate. Otherwise an inferred project record needs 2 counted observations
+ * from distinct sources, and an inferred global one `generic` and counted observations from 2 `ctx`.
  */
-export const desiredState = ({ record, observations, explicit = false, relationship }) => {
-  if (record.labels.state === 'active') return { state: 'active', reason: 'already-active' }
-  if (explicit) return { state: 'active', reason: 'explicit-preference' }
-  if (relationship === 'refines' || relationship === 'contradicts') return { state: 'candidate', reason: 'semantic-change-requires-confirmation' }
-  const counted = observations.filter(isCounted)
-  if (projectRepoOf(record.channel) !== null && counted.length >= 2) return { state: 'active', reason: 'independent-evidence-threshold' }
-  const contexts = new Set(counted.map(({ labels }) => labels.ctx).filter(Boolean))
-  if (record.channel === globalChannel && record.labels.generic === '1' && contexts.size >= 2) return { state: 'active', reason: 'multi-project-evidence-threshold' }
-  return { state: 'candidate', reason: 'inferred-observation' }
+export const promotedState = ({ current, explicit, relationship, channel, generic, observations }) => {
+  if (current === 'active' || explicit) return 'active'
+  if (relationship === 'refines' || relationship === 'contradicts') return 'candidate'
+  const counted = observations.filter(({ signal, counts }) => signal === 'support' && counts === '1')
+  if (channel !== globalChannel) return new Set(counted.map(({ src }) => src)).size >= 2 ? 'active' : 'candidate'
+  return generic && new Set(counted.map(({ ctx }) => ctx)).size >= 2 ? 'active' : 'candidate'
 }
+
+const maxGuideText = 400
+
+/** Whether Board 0.56.1 stores `value` in a text or label: no NUL and no lone surrogate. */
+const isStorable = (value) => !value.includes('\0') && value.isWellFormed()
+
+/**
+ * Why a capture's text is refused, or null: over 400 UTF-16 code units, a NUL or lone surrogate,
+ * the reserved marker `[confirmed]` (only a confirmation on this device grants it, §6), nothing
+ * left after normalization, or the strict `general` guard (`guard` returns its reason or null).
+ */
+export const captureTextRefusal = (text, guard) => {
+  if (text.length > maxGuideText) return `over ${maxGuideText} characters`
+  if (!isStorable(text)) return 'holds a NUL character or a lone surrogate'
+  if (text.includes('[confirmed]')) return 'holds the reserved marker [confirmed]'
+  if (normalizeLearning(text) === '') return 'no learning in the text'
+  return guard(text)
+}
+
+/** A lifecycle write: raises `act` by one from the value read, and holds on the `state` and `act` read. */
+const lifecycleWrite = (labels, set, unset = []) => ({
+  set: { ...set, act: String(Number(labels.act ?? '0') + 1) },
+  ...(unset.length > 0 ? { unset } : {}),
+  if: { state: labels.state, act: labels.act ?? null },
+})
+
+const unsetReplacement = (labels) => (labels['superseded-by'] === undefined ? [] : ['superseded-by'])
+
+/** When the user acts on an existing record: active and explicit, `act` raised, `superseded-by` cleared. */
+const explicitActivation = (labels) => lifecycleWrite(labels, { state: 'active', origin: 'explicit' }, unsetReplacement(labels))
+
+const retiredStates = new Set(['superseded', 'withdrawn', 'archived'])
+
+/**
+ * The label write of each lifecycle step, or null when the record's state does not allow it:
+ * promote (candidate to active), retire (active or candidate to withdrawn), undo (a retired record
+ * back to active, without `superseded-by`), and supersede (active or candidate to superseded).
+ */
+export const guideLifecycle = {
+  promote: (labels) => (labels.state === 'candidate' ? lifecycleWrite(labels, { state: 'active' }) : null),
+  retire: (labels) => (labels.state === 'active' || labels.state === 'candidate' ? lifecycleWrite(labels, { state: 'withdrawn' }) : null),
+  undo: (labels) => (retiredStates.has(labels.state) ? lifecycleWrite(labels, { state: 'active' }, unsetReplacement(labels)) : null),
+  supersede: (labels, replacement) => (labels.state === 'active' || labels.state === 'candidate'
+    ? lifecycleWrite(labels, { state: 'superseded', 'superseded-by': replacement })
+    : null),
+}
+
+/** Whether `labels` already hold what `change` writes: a 409 on such a write means it landed before. */
+export const changeHeld = (labels, change) => Object.entries(change.set ?? {}).every(([key, value]) => labels[key] === value)
+  && (change.unset ?? []).every((key) => !Object.hasOwn(labels, key))
+
+/** A pin or unpin: no `act` change and no condition, since a pin grants nothing (§6). */
+export const pinChange = (pin) => (pin ? { set: { pin: '1' } } : { unset: ['pin'] })
+
+/**
+ * What a capture does when a record already has its `rid`: a candidate or active record gains an
+ * observation, and an explicit capture of a candidate or of a record not yet explicit then
+ * `activate`s it; a retired record stays retired, except that an explicit capture reactivates an
+ * archived one. A user's retire outranks an agent's capture, so a withdrawn record sends the agent to the user.
+ */
+export const recapture = ({ labels, explicit }) => {
+  const { rid, state } = labels
+  if (state === 'candidate' || state === 'active') {
+    return { outcome: 'observe', activate: explicit && (state === 'candidate' || labels.origin !== 'explicit') ? explicitActivation(labels) : null }
+  }
+  if (state === 'withdrawn') return { outcome: 'refused', message: `${rid} was retired by the user; ask the user whether to restore it` }
+  if (state === 'superseded') return { outcome: 'refused', message: `${rid} is superseded by ${labels['superseded-by'] ?? 'another record'}, and a capture does not restore it` }
+  if (state === 'archived') {
+    return explicit
+      ? { outcome: 'reactivate', change: explicitActivation(labels) }
+      : { outcome: 'refused', message: `${rid} is archived, and only an explicit capture restores it` }
+  }
+  return { outcome: 'refused', message: `${rid} has state ${String(state)}, which is not a guidance state, so a capture leaves it as it is` }
+}
+
+/** The root a capture posts, with client ID equal to its `rid`. `state` comes from `promotedState`. */
+export const captureRecord = ({ channel, subject, text, state, origin, generic, created, linked = [], triggers = [] }) => {
+  const rid = ridOf({ channel, subject, text })
+  const labels = {
+    rid,
+    state,
+    ...(state === 'active' ? { act: '1' } : {}),
+    subject,
+    origin,
+    ...(generic ? { generic: '1' } : {}),
+    created,
+    ...(linked.length > 0 ? { linked: linked.join(',') } : {}),
+    ...Object.fromEntries(triggers.map((event) => [`trigger.${event}`, '1'])),
+  }
+  return { channel, id: rid, text, labels }
+}
+
+// A guidance record's labels, as devchat's `guideRecordLabels` takes them (§2), within Board
+// 0.56.1's limits: a key is 1 to 64 of a-z, 0-9, `.`, `_`, and `-`, outside `board.`, and a value
+// 1 to 256 UTF-16 code units with no control character or lone surrogate.
+const isLabelKey = (key) => key.length <= 64 && /^[a-z0-9][a-z0-9_.-]*$/u.test(key) && !key.startsWith('board.') && !Object.hasOwn(Object.prototype, key) && key !== 'prototype'
+const isLabelValue = (value) => typeof value === 'string' && value.length >= 1 && value.length <= 256 && !/\p{Cc}/u.test(value) && value.isWellFormed()
+/** A subject key: Field Guide's portable slug, at most 128 characters. */
+export const isSubject = (value) => typeof value === 'string' && value.length <= 128 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(value)
+const isRecordRid = (value) => /^g-[0-9a-f]{32}$/u.test(value)
+const isDay = (value) => {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value) ?? []
+  return year !== undefined && new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).toISOString().startsWith(value)
+}
+const isLinked = (value) => {
+  const subjects = value.split(',')
+  return subjects.length <= 16 && new Set(subjects).size === subjects.length && subjects.every(isSubject)
+}
+const fixedRecordLabels = {
+  rid: isRecordRid,
+  state: (value) => ['candidate', 'active', ...retiredStates].includes(value),
+  act: (value) => /^[1-9][0-9]{0,8}$/u.test(value),
+  subject: isSubject,
+  origin: (value) => value === 'explicit' || value === 'inferred',
+  generic: (value) => value === '1',
+  created: isDay,
+  linked: isLinked,
+  'superseded-by': isRecordRid,
+  pin: (value) => value === '1',
+  edit: (value) => /^ui-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value),
+}
+const requiredRecordLabels = ['rid', 'state', 'subject', 'origin', 'created']
+const prefixedRecordLabels = [
+  { prefix: 'trigger.', key: isSubject, value: (value) => value === '1' },
+  { prefix: 'used.', key: (key) => key.length > 0, value: isDay },
+  { prefix: 'mig.', key: (key) => /^[1-9][0-9]{0,3}$/u.test(key), value: (value) => /^guidance:v1:[0-9a-f]{64}$/u.test(value) },
+]
+
+/** Whether `labels` are a guidance record's: the required keys, and every key and value the contract allows. */
+export const isRecordLabels = (labels) => typeof labels === 'object' && labels !== null && !Array.isArray(labels)
+  && requiredRecordLabels.every((key) => Object.hasOwn(labels, key))
+  && Object.entries(labels).every(([key, value]) => {
+    if (!isLabelKey(key) || !isLabelValue(value)) return false
+    if (Object.hasOwn(fixedRecordLabels, key)) return fixedRecordLabels[key](value)
+    const prefixed = prefixedRecordLabels.find(({ prefix }) => key.startsWith(prefix))
+    return prefixed !== undefined && prefixed.key(key.slice(prefixed.prefix.length)) && prefixed.value(value)
+  })
+
+/** Whether `labels` are an observation's: `signal`, `src`, `ctx` (`work` or a lowercase repo), and `counts`, and no others. */
+export const isObservationLabels = (labels) => typeof labels === 'object' && labels !== null && !Array.isArray(labels)
+  && Object.keys(labels).length === 4
+  && ['support', 'miss'].includes(labels.signal) && /^[0-9a-f]{32}$/u.test(labels.src ?? '')
+  && (labels.ctx === 'work' || (isGithubRepo(labels.ctx) && labels.ctx === labels.ctx.toLowerCase()))
+  && ['0', '1'].includes(labels.counts)
 
 // Retrieval ranking (Field Guide's `rankGuidance` and `fitWholeRecords`), over snapshot records.
 // The stopword list repeats Field Guide's on purpose: the release 3 fleet switch deletes that plugin.

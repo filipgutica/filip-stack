@@ -3047,17 +3047,16 @@ test('guide capture refuses text over 400 characters, the confirmed mark, guarde
   await msgSync()
   writeSwitchFlag()
   const refusals = [
-    [captureArgs({ text: 'a'.repeat(401) }), 'devchat: guidance text exceeds 400 characters\n'],
-    [captureArgs({ text: 'Keep it. [confirmed]' }), 'devchat: guidance text must not contain [confirmed]: only a confirmation on this device marks guidance. Nothing was saved.\n'],
-    [captureArgs({ text: 'api_key=<secret>' }), /^devchat: the guard refused the text: /u],
-    [captureArgs({ subject: 'Code Review' }), 'devchat: the subject must be lowercase words of letters and digits joined by hyphens, such as code-review. Nothing was saved.\n'],
-    [captureArgs(), "devchat: the board's devchat app is 1.5.0 with intent contract 2, and guidance writes need contract 3: deploy the @filipgutica/devchat release with intent contract 3 on the host, run devchat sync, then try again. Nothing was saved.\n"],
+    [captureArgs({ text: 'a'.repeat(401) }), 'devchat: the guidance text is refused: over 400 characters. Nothing was saved.\n'],
+    [captureArgs({ text: 'Keep it. [confirmed]' }), 'devchat: the guidance text is refused: holds the reserved marker [confirmed]. Nothing was saved.\n'],
+    [captureArgs({ text: 'api_key=<secret>' }), 'devchat: the guidance text is refused: credential assignment. Nothing was saved.\n'],
+    [captureArgs({ subject: 'Code Review' }), 'devchat: the subject must be at most 128 characters of lowercase words of letters and digits joined by hyphens, such as code-review. Nothing was saved.\n'],
+    [captureArgs(), "devchat: the board's devchat app is 1.5.0 with intent contract 2, and guidance writes need contract 3: deploy @filipgutica/devchat 1.9.0 or later on the host, run devchat sync, then try again. Nothing was saved.\n"],
   ]
   for (const [args, stderr] of refusals) {
     const result = await msgCli(args)
     assert.equal(result.status, 1, args.join(' '))
-    if (typeof stderr === 'string') assert.equal(result.stderr, stderr)
-    else assert.match(result.stderr, stderr)
+    assert.equal(result.stderr, stderr)
   }
   assert.equal((await msgCli(captureArgs({ text: 'a'.repeat(400) }))).stderr.includes('contract 3'), true, '400 characters pass the length check')
   assert.deepEqual([...filesIn('outbox'), ...filesIn('local')], [])

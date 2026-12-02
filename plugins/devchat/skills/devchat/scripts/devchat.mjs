@@ -11,7 +11,7 @@ import { homedir, hostname } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { guidanceSwitched, recaptureRefusal } from './devchat-guide.mjs'
+import { captureTextRefusal, guidanceSwitched, isSubject } from './devchat-guide.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
 export const agentCommands = ['work start', 'work note', 'work done', 'todo add']
@@ -359,7 +359,7 @@ const guardPatterns = [
 ]
 
 /** Returns the reason the guard refuses `text`, or null when it passes. */
-const guardReason = (text) => guardPatterns.find(({ pattern }) => pattern.test(text))?.reason ?? null
+export const guardReason = (text) => guardPatterns.find(({ pattern }) => pattern.test(text))?.reason ?? null
 
 // Local todos and work items. Each is one file in `local/`, in the snapshot's item shape, with
 // `identity`, the scope identity (`scopeIdentityOf`) of the checkout it was saved in, so commands
@@ -618,10 +618,8 @@ const outboxFields = ['schema', 'op', 'target', 'profile', 'repo', 'lane', 'boar
 // The contract a message write needs from the app (the release 2 intents). An older app labels such
 // an intent `refused=deferred` and moves `applied` past it, so the client never sends one there.
 const messageContract = 2
-// The contract a guidance write needs (release 3), and, provisional until @filipgutica/devchat
-// publishes D3.1, the release that brings it.
+// The contract a guidance write needs (release 3).
 const guideContract = 3
-const guideRelease = 'the @filipgutica/devchat release with intent contract 3'
 // Board refuses a post whose text is longer than this, in UTF-16 code units. An intent's post text
 // is the serialized intent.
 const boardTextLimit = 10_000
@@ -1524,7 +1522,7 @@ const reportQueued = async ({ queued: { rid, name }, repo, config, env, out }) =
 
 // What a message write needs from the app, and what a guidance write needs (release 3).
 const messageWrites = { contract: messageContract, writes: 'messages', deploy: '@filipgutica/devchat 1.5.0 or later' }
-const guidanceWrites = { contract: guideContract, writes: 'guidance writes', deploy: guideRelease }
+const guidanceWrites = { contract: guideContract, writes: 'guidance writes', deploy: '@filipgutica/devchat 1.9.0 or later' }
 
 /** Why `app`, the app a sync read, takes none of `need`'s writes (messages by default), or null when it takes them. */
 const contractProblem = (app, need = messageWrites) => {
@@ -2833,26 +2831,17 @@ const admin = ({ args: [subcommand, ...args], ...context }) => {
 // Guidance (release 3, spec §4, §6). Field Guide keeps this machine's guidance until `devchat
 // migrate local` writes the switch flag. Until then every guide command refuses, so only one of
 // the two ever holds it.
-const maxGuidanceLength = 400
-// Only a confirmation made on this device marks guidance (R6), so no captured text may carry the mark.
-const confirmedMark = '[confirmed]'
-// Field Guide's portable subject key.
-const subjectPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
 const guideCapture = ({ args, env }) => {
   const usage = 'usage: devchat guide capture --subject <s> --text "<learning>" [--scope global|project] [--explicit]'
   const options = { subject: { type: 'string' }, text: { type: 'string' }, scope: { type: 'string' }, explicit: { type: 'boolean' } }
   const { values, positionals } = parseCommand({ args, options, usage })
   if (positionals.length > 0 || values.subject === undefined || values.text === undefined || ![undefined, 'global', 'project'].includes(values.scope)) throw new UsageError(usage)
-  if (!subjectPattern.test(values.subject) || !isLabelValue(values.subject)) throw new UsageError('the subject must be lowercase words of letters and digits joined by hyphens, such as code-review. Nothing was saved.')
-  if (values.text.includes(confirmedMark)) throw new UsageError(`guidance text must not contain ${confirmedMark}: only a confirmation on this device marks guidance. Nothing was saved.`)
-  requireText(values.text, 'guidance', maxGuidanceLength)
+  if (!isSubject(values.subject)) throw new UsageError('the subject must be at most 128 characters of lowercase words of letters and digits joined by hyphens, such as code-review. Nothing was saved.')
+  const refused = captureTextRefusal(values.text, guardReason)
+  if (refused) throw new UsageError(`the guidance text is refused: ${refused}. Nothing was saved.`)
   const config = readConfig(env)
   requireContract({ config, env, need: guidanceWrites })
-  // DRAFT (R3.1): find the record by fingerprint in the snapshot, refuse with recaptureRefusal,
-  // then queue the root or observation and the promotion label write once guide.json publishes.
-  const refusal = recaptureRefusal({ record: null, explicit: values.explicit })
-  if (refusal) throw new UsageError(refusal)
   throw new UsageError('guide capture does not write to the board yet')
 }
 
