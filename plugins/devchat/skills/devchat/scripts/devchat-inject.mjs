@@ -128,16 +128,17 @@ const counted = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
 /**
  * The devchat line, at most 200 bytes: this checkout's open work items and the messages waiting for
- * an answer, naming the oldest by its rid when `oldest` holds one (`hookWork` checks it) and it fits.
- * Null when nothing is open or waiting.
+ * an answer (on a work item or a message root), naming the oldest by its rid when `oldest` holds one
+ * (`hookWork` checks it) and it fits. `devchat work show` reads either kind; `devchat work start`
+ * lists every waiting one. Null when nothing is open or waiting.
  */
 export const workLine = ({ open, pending, oldest }) => {
   if (open === 0 && pending === 0) return null
   const head = `devchat: ${counted(open, 'open work item')} in this repo.`
   if (pending === 0) return head
-  const waiting = pending === 1 ? '1 message from devchat for a work item' : `${pending} messages from devchat for work items`
-  const named = `${head} ${waiting}: devchat work show ${oldest}${pending > 1 ? '; devchat work list shows the rest' : ''}`
-  return oldest !== null && byteLength(named) <= 200 ? named : `${head} ${waiting}: devchat work list shows ${pending === 1 ? 'it' : 'them'}`
+  const waiting = `${counted(pending, 'message')} from devchat for this repo`
+  const named = `${head} ${waiting}: devchat work show ${oldest}${pending > 1 ? '; devchat work start lists the rest' : ''}`
+  return oldest !== null && byteLength(named) <= 200 ? named : `${head} ${waiting}: devchat work start lists ${pending === 1 ? 'it' : 'them'}`
 }
 
 const confirmPromptPattern = /^confirm fg:(\S+)$/u

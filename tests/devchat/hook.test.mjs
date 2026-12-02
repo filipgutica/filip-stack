@@ -217,7 +217,7 @@ test('T5: each injection stays within its byte and record budget, the devchat li
   assert.ok(projectBlock.split('\n').length - 1 <= 8 && projectBlock.split('\n').length > 2)
   assert.ok(byteLength(indexBlock) <= 1024, `index section ${byteLength(indexBlock)} bytes`)
   const workLine = indexBlock.split('\n').at(-1)
-  assert.equal(workLine, 'devchat: 2 open work items in this repo. 1 message from devchat for a work item: devchat work show work-budget-1')
+  assert.equal(workLine, 'devchat: 2 open work items in this repo. 1 message from devchat for this repo: devchat work show work-budget-1')
   assert.ok(byteLength(workLine) <= 200)
   assert.match(indexBlock, /^Other stored Field Guide subjects: .+ and \d+ more\. Retrieve one with `devchat guide get --subject <subject>` when the task touches it\.\n/u)
 
@@ -237,14 +237,18 @@ test('T6: the devchat line counts this repo\'s open work items and the waiting m
     workItem({ rid: 'work-there-1', repo: `${owner}/notes`, answered: true }),
   ]
   switchedMachine({ items })
-  const line = 'devchat: 2 open work items in this repo. 1 message from devchat for a work item: devchat work show work-here-1'
+  const line = 'devchat: 2 open work items in this repo. 1 message from devchat for this repo: devchat work show work-here-1'
   assert.equal(contextOf(start({})), line, 'another repo\'s items are not counted')
+  // A message root waiting for this repo counts too; work start lists every waiting one.
+  const message = { ...workItem({ rid: 'msg-here-1', answered: true, createdAt: '2026-12-01T02:00:00Z' }), channel: 'msg' }
+  switchedMachine({ items: [...items, message] })
+  assert.equal(contextOf(start({ key: 'with-message' })), 'devchat: 2 open work items in this repo. 2 messages from devchat for this repo: devchat work show work-here-1; devchat work start lists the rest')
   assert.equal(start({ key: 'subagent', agentId: 'agent-1' }), null, 'a subagent start has no line')
 
   const longRid = `work-${'a'.repeat(191)}`
   switchedMachine({ items: [workItem({ rid: longRid, answered: true })] })
   const fallback = contextOf(start({ key: 'long' }))
-  assert.equal(fallback, 'devchat: 1 open work item in this repo. 1 message from devchat for a work item: devchat work list shows it')
+  assert.equal(fallback, 'devchat: 1 open work item in this repo. 1 message from devchat for this repo: devchat work start lists it')
   assert.ok(byteLength(fallback) <= 200)
 })
 
