@@ -4378,3 +4378,22 @@ test('work lane: a malformed session record is never lane-eligible; a record wit
   const outside = await laneCli(['todo', 'add', 'Update the release checklist.'], { sessionEnv: { CLAUDE_CODE_SESSION_ID: 'empty-repo' } })
   assert.ok(laneRid(outside.stdout), 'a session that started outside any repo may use the lane')
 })
+
+test('work lane: a term that only the joined linked label or a trigger key holds keeps the capture local, at queue time and at flush', async () => {
+  await workMachine({ terms: [...laneTerms, 'notes,beta', 'trigger.deploy'] })
+  const refusedClass = "the work lane refused the text: a term on this machine's private list"
+  quietEqual(keptRid((await laneCapture({ extra: ['--linked', 'alpha-notes,beta-plans'] })).stdout)?.[1], refusedClass, 'the joined linked label')
+  quietEqual(keptRid((await laneCapture({ extra: ['--trigger', 'deploy'] })).stdout)?.[1], refusedClass, 'the trigger key')
+  quietEqual(lanePosts().length, 0, 'no post at queue time')
+  // Queued before the user lists the joined value: the flush checks the label as it is sent.
+  writeTerms(laneTerms.join('\n'))
+  guideProxy.fault = () => 503
+  const rid = laneCaptureRid((await laneCapture({ extra: ['--linked', 'alpha-notes,beta-plans'] })).stdout)
+  guideProxy.fault = () => null
+  writeTerms([...laneTerms, 'notes,beta'].join('\n'))
+  guideProxy.requests = []
+  const sync = await laneCli(['sync'])
+  quietMatch(sync.stdout, new RegExp(`^kept ${rid} on this machine: the work lane refused it$`, 'mu'), 'the flush keeps it')
+  quietEqual(lanePosts().length, 0, 'no post at flush')
+  leaks('notes,beta')
+})

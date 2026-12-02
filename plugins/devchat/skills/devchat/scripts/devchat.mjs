@@ -1485,9 +1485,9 @@ const flushGuidance = async ({ client, config, env, epoch, app, out, outcomes })
  */
 const keptLaneCapture = ({ env, dir, name, entry, config, out, outcomes }) => {
   if (entry.op !== 'capture' || entry.observation.labels.ctx !== 'work') return false
-  const fields = captureFieldsOf(entry)
-  const { closed, refused } = laneCheck({ strings: [...captureStrings(fields), entry.profile], config })
+  const { closed, refused } = laneCheck({ strings: [...captureStrings(entry), entry.profile], config })
   if (!closed && !refused) return false
+  const fields = captureFieldsOf(entry)
   // A record the user retired here takes no capture, so this one is dropped, as a local capture would be.
   captureLocally({ env, repo: null, ...fields, observation: entry.observation.labels })
   ignoreMissing(() => unlinkSync(join(dir, name)))
@@ -3389,15 +3389,16 @@ const parseCapture = (args) => {
  * synced. `ctx` is its observation's: the lowercase repo, or `work` from the work lane. `repo`
  * picks the refusals its own sync prints.
  */
-const captureOnBoard = async ({ config, env, out, channel, repo, ctx, capture: { project, explicit, ...fields } }) => {
+const captureOnBoard = async ({ config, env, out, channel, repo, ctx, capture }) => {
   requireContract({ config, env, need: guidanceWrites })
-  const record = captureRecord({ channel, ...fields, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: today() })
+  const { explicit, text } = capture
+  const record = captureRecordOf({ channel, capture })
   // What the last sync saw answers at once; flush decides again on the record as it is then.
   const known = guidanceRecords({ config, env })?.find((held) => held.channel === channel && held.rid === record.id)
   const seen = known ? recapture({ labels: known.labels, explicit }) : null
   if (seen?.outcome === 'refused') throw new UsageError(`${seen.message}. Nothing was saved.`)
   const observation = observationPost({ rid: record.id, signal: 'support', text: 'support', source: captureSource(env), ctx })
-  const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text: fields.text, explicit, labels: record.labels, observation } })
+  const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text, explicit, labels: record.labels, observation } })
   out(`${queued.rid}: captured for ${channel} through the outbox`)
   out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo, out })}`)
 }
@@ -3422,14 +3423,22 @@ const guideCapture = async ({ args, env, cwd, out }) => {
   out(`${rid}: saved on this machine only (${reason})`)
 }
 
-// The strings of a capture the work lane checks: every one it would send but the profile.
-const captureStrings = ({ text, subject, linked, triggers }) => [text, subject, ...linked, ...triggers]
+// The record a capture posts in `channel` today.
+const captureRecordOf = ({ channel, capture: { project, explicit, ...fields } }) => captureRecord({
+  channel, ...fields, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: today(),
+})
+
+// The strings of a capture the work lane checks, exactly as they are sent, the profile aside: the
+// text, the subject, the `linked` label as one value, and each `trigger.<event>` key.
+const captureStrings = ({ text, labels }) => [
+  text, labels.subject, ...(labels.linked === undefined ? [] : [labels.linked]), ...Object.keys(labels).filter((key) => key.startsWith('trigger.')),
+]
 
 // Why a capture the board cannot take here stays on this machine, or null when the work lane takes
 // it: only a global capture from a session route() keeps here for being off the allowlist may go.
 const keptCaptureReason = ({ decision, capture, config, env }) => {
   if (decision.target === 'board') return guideRepoRefusal(decision.repo)
-  return capture.project ? decision.reason : laneRefusal({ decision, config, env, strings: captureStrings(capture) })
+  return capture.project ? decision.reason : laneRefusal({ decision, config, env, strings: captureStrings(captureRecordOf({ channel: globalChannel, capture })) })
 }
 
 /** The snapshot's guidance records for the configured board, or null before a sync after the switch pulled them. */
