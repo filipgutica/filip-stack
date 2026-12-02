@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { startBoardServer } from '@filipgutica/devchat/testing'
-import { agentCommands, foldStep, route } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
+import { foldState, startBoardServer } from '@filipgutica/devchat/testing'
+import { agentCommands, foldStep, isDeliveryId, route } from '../../plugins/devchat/skills/devchat/scripts/devchat.mjs'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
 const pluginRoot = join(repoRoot, 'plugins/devchat')
@@ -16,9 +16,10 @@ const launcher = join(pluginRoot, 'skills/devchat/scripts/devchat.sh')
 const preload = pathToFileURL(fileURLToPath(new URL('no-network.mjs', import.meta.url))).href
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const hookCommand = readJson(join(pluginRoot, 'hooks/hooks.json')).hooks.SessionStart[0].hooks[0].command
-// A copy of devchat's `fixtures/guard.json` (filipgutica/devchat, a0e9293), kept byte-identical
-// until `@filipgutica/devchat` publishes it. Refresh it from that repository; do not edit it here.
-const guardFixture = readJson(fileURLToPath(new URL('fixtures/guard.json', import.meta.url)))
+// devchat's shared fixtures, the cross-repo contract: the client implements each shape itself.
+const devchatPackage = realpathSync(fileURLToPath(new URL('../../node_modules/@filipgutica/devchat/', import.meta.url)))
+const devchatFixture = (name) => readJson(join(devchatPackage, 'fixtures', name))
+const guardFixture = devchatFixture('guard.json')
 
 const allowed = 'example-owner'
 // A board URL on a closed loopback port: a readwrite config needs one, and these tests never reach it.
@@ -478,9 +479,13 @@ let proxy
 let marker
 let appMarker
 
+// What the proxy answers for the app's `/devchat.json`, beside the board: a release 2 app, unless a
+// test sets `app` (null answers 404, as a board with no devchat app does).
+const releaseApp = { app: 'devchat', version: '1.5.0', board: { reachable: true }, epoch: 1, inboxSchedulesCanceled: 0, contract: 2, t3: { state: 'off' }, push: { enabled: false } }
+
 const startTailnetProxy = async (upstreamUrl) => {
   const upstream = new URL(upstreamUrl)
-  const state = { requests: [], fault: () => null, onRequest: () => {} }
+  const state = { requests: [], fault: () => null, onRequest: () => {}, app: releaseApp }
   const forward = ({ req, res, body }) => {
     const headers = { host: boardHost, 'tailscale-user-login': boardLogin }
     for (const name of ['content-type', 'x-board-profile']) if (req.headers[name]) headers[name] = req.headers[name]
@@ -495,6 +500,7 @@ const startTailnetProxy = async (upstreamUrl) => {
     if (fault === 'drop') return req.socket.destroy()
     if (typeof fault === 'number') return res.writeHead(fault).end('{"error":{}}')
     if (fault?.status) return res.writeHead(fault.status, { 'content-type': 'application/json' }).end(fault.body)
+    if (req.url === '/devchat.json') return state.app ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state.app)) : res.writeHead(404).end()
     // A held request reaches the board only once the test resolves `until`.
     Promise.resolve(fault?.until).then(() => forward({ req, res, body }))
   }
@@ -528,12 +534,15 @@ const asOwner = async ({ path, method = 'GET', body }) => {
 
 // Posts as host setup and the app do: through Board's Node handle, as the board's owner. Board
 // then keys the post's thread by a hash, so no other reader sees its client ID.
-const devchatPackage = realpathSync(fileURLToPath(new URL('../../node_modules/@filipgutica/devchat/', import.meta.url)))
-const postAsHost = ({ on = board, channel, ...post }) => {
+const postAsHost = ({ on = board, channel, ...post }) => hostRun({ on, script: `const posted = await board().post(${JSON.stringify(channel)}, ${JSON.stringify(post)})
+    process.stdout.write(JSON.stringify(posted.message ?? posted))` })
+/** A reply posted as the board's owner under the root whose board message ID is `rootId`. */
+const replyAsHost = ({ on, rootId, ...post }) => hostRun({ on, script: `const posted = await board().reply(${JSON.stringify(rootId)}, ${JSON.stringify(post)})
+    process.stdout.write(JSON.stringify(posted.message ?? posted))` })
+const hostRun = ({ on, script }) => {
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
     const { board } = await import('@vercel/board')
-    const posted = await board().post(${JSON.stringify(channel)}, ${JSON.stringify(post)})
-    process.stdout.write(JSON.stringify(posted.message ?? posted))
+    ${script}
   `], { cwd: devchatPackage, encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: on.configHome, BOARD_URL: on.url, BOARD_TOKEN: '', BOARD_PROFILE: '' } })
   assert.equal(result.status, 0, result.stderr)
   return JSON.parse(result.stdout)
@@ -586,6 +595,7 @@ const joinBoard = ({ via = proxy, mode = 'readwrite', boardUrl = via.url, machin
   via.requests = []
   via.fault = () => null
   via.onRequest = () => {}
+  via.app = releaseApp
   writeConfig({ ...readwrite, mode, machine: machineName, boardUrl })
   if (!existsSync(join(stateDir(), 'sessions'))) startSession({ key: boardSession.CLAUDE_CODE_SESSION_ID, cwd: repos.allowed })
 }
@@ -1097,8 +1107,8 @@ test('the check at flush sends only what the router queued, byte for byte', asyn
     'a direct todos post': [{ ...entry, body: JSON.stringify({ channel: 'todos', id: rid, text: 'x' }) }, 'the request is not an inbox post'],
     'a repo off the allowlist': [{ ...withIntent({ ...intent, repo: 'other-owner/service' }), repo: 'other-owner/service' }, 'the source repo is not on the allowlist'],
     'guarded text': [withIntent({ ...intent, text: 'password=hunter2' }), 'the guard refused an outbound field'],
-    'an extra intent field': [withIntent({ ...intent, status: 'done' }), 'the intent is not a release 1 intent'],
-    'a string version': [withIntent({ ...intent, v: '1' }), 'the intent is not a release 1 intent'],
+    'an extra intent field': [withIntent({ ...intent, status: 'done' }), 'the intent is not a devchat intent'],
+    'a string version': [withIntent({ ...intent, v: '1' }), 'the intent is not a devchat intent'],
     'a mismatched id': [{ ...entry, body: JSON.stringify({ channel: 'inbox', id: 'other', text: JSON.stringify(intent) }) }, 'the intent rid does not match the post id'],
     'labels on the post': [{ ...entry, body: JSON.stringify({ channel: 'inbox', id: rid, text: JSON.stringify(intent), labels: { status: 'done' } }) }, 'the request is not an inbox post'],
     'a credential-shaped ID': [{ ...entry, target: 'AKIAABCDEFGHIJKLMNOP', body: JSON.stringify({ channel: 'inbox', id: 'AKIAABCDEFGHIJKLMNOP', text: JSON.stringify({ ...intent, rid: 'AKIAABCDEFGHIJKLMNOP' }) }) }, 'the guard refused an outbound field'],
@@ -1326,10 +1336,11 @@ test('setup stops before enabling the timer when an earlier step fails', { skip:
 })
 
 test("the client fold gives devchat's fold fixture, row by row", () => {
-  const fixture = readJson(join(devchatPackage, 'fixtures/fold.json'))
+  const fixture = devchatFixture('fold.json')
   assert.ok(fixture.length > 0)
   for (const { name, steps: [root, ...replies] } of fixture) {
-    let labels = { ...root.post.labels, status: 'open' }
+    // A morning summary is written resolved; every other root starts open.
+    let labels = { ...root.post.labels, status: root.post.labels.kind === 'summary' ? 'done' : 'open' }
     assert.deepEqual(labels, root.rootLabels, `${name}: root`)
     for (const [index, { post, rootLabels }] of replies.entries()) {
       labels = foldStep(labels, post.labels)
@@ -1377,12 +1388,12 @@ after(async () => {
 
 // Runs `script` with the app's state writer (`createStateWriter`, from the package's built server
 // code: the package exports no app entry for tests) as the board's owner, as the host's app runs.
-const runWriter = (script) => {
+const runWriter = (script, { on = workBoard, allowlist = [allowed], stateFile = writerState } = {}) => {
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
     const { createStateWriter } = await import('./dist/server/writer.js')
-    const writer = createStateWriter({ settings: { allowlist: [${JSON.stringify(allowed)}], machines: {} }, stateFile: ${JSON.stringify(writerState)} })
+    const writer = createStateWriter({ settings: { allowlist: ${JSON.stringify(allowlist)}, machines: {} }, stateFile: ${JSON.stringify(stateFile)} })
     ${script}
-  `], { cwd: devchatPackage, encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: workBoard.configHome, BOARD_URL: workBoard.url, BOARD_TOKEN: '', BOARD_PROFILE: '' } })
+  `], { cwd: devchatPackage, encoding: 'utf8', env: { ...process.env, XDG_CONFIG_HOME: on.configHome, BOARD_URL: on.url, BOARD_TOKEN: '', BOARD_PROFILE: '' } })
   assert.equal(result.status, 0, result.stderr)
   return result.stdout
 }
@@ -1661,12 +1672,12 @@ test('the check at flush holds reply intents to their canonical shape', async ()
   const { entry: queuedNote, intent, withIntent } = queuedFile(1)
   assert.equal(queuedNote.epoch, '1', 'a reply is queued under its root\'s epoch')
   const planted = {
-    'a repo field on a reply': [withIntent({ ...intent, repo: `${allowed}/tools` }), 'the intent is not a release 1 intent'],
-    'a pr on a resolve': [withIntent({ ...intent, kind: 'done', text: '' }), 'the intent is not a release 1 intent'],
+    'a repo field on a reply': [withIntent({ ...intent, repo: `${allowed}/tools` }), 'the intent is not a devchat intent'],
+    'a pr on a resolve': [withIntent({ ...intent, kind: 'done', text: '' }), 'the intent is not a devchat intent'],
     'text on a resolve': [withIntent({ v: 1, rid: intent.rid, kind: 'done', root: item, text: 'x', by: profile }), 'the text is empty or too long'],
     'a pr that is not a pull request': [withIntent({ ...intent, pr: 'https://github.com/example-owner/tools/issues/3' }), 'the pr is not a pull request URL'],
     'a root that is not a rid': [withIntent({ ...intent, root: 'a|b' }), 'a target is not a rid'],
-    'a block that is not 1': [withIntent({ v: 1, rid: intent.rid, kind: 'ask', root: item, text: 'Q?', by: profile, block: true }), 'the intent is not a release 1 intent'],
+    'a block that is not 1': [withIntent({ v: 1, rid: intent.rid, kind: 'ask', root: item, text: 'Q?', by: profile, block: true }), 'the intent is not a devchat intent'],
     'a pr in a repo off the allowlist': [withIntent({ ...intent, pr: 'https://github.com/other-owner/service/pull/3' }), 'a reference names a repo off the allowlist'],
     'an issue in a repo off the allowlist': [(({ intent: root, withIntent: withRoot }) => withRoot({ ...root, issue: 'other-owner/service#3' }))(queuedFile(0)), 'a reference names a repo off the allowlist'],
   }
@@ -2691,4 +2702,276 @@ test('import --yes refuses a digest that does not match the preview, and shows t
   }
   assert.ok(!existsSync(localDir()), 'nothing was imported')
   assert.match((await devchatAsync({ args: ['admin', 'import', '--yes'], cwd: root, sessionEnv: {} })).stderr, /usage: devchat admin import \[--yes <digest>\]/u)
+})
+
+// Message commands (release 2) on a board seeded from devchat's `intents.json`: its allowlist, its
+// starting posts, and its commands. The coordinator works in a checkout of the fixture's repo; a
+// worker picks a queued message up in the checkout of the repo the queue names.
+const intentsFixture = devchatFixture('intents.json')
+const [fixtureOwner] = intentsFixture.allowlist
+const msgRepos = {
+  project: makeRepo('msg-project', `git@github.com:${fixtureOwner}/project.git`),
+  other: makeRepo('msg-other', `git@github.com:${fixtureOwner}/other.git`),
+}
+const coordinatorFlag = ['--profile', 'coordinator']
+let msgBoard
+let msgProxy
+let msgWriterRuns = 0
+before(async () => {
+  mkdirSync(join(root, 'msg-board'))
+  msgBoard = await startBoardServer({ directory: join(root, 'msg-board') })
+  msgProxy = await startTailnetProxy(msgBoard.url)
+  postAsHost({ on: msgBoard, channel: 'sys', id: 'board', text: 'devchat board marker', labels: { epoch: '1' } })
+  seedPosts(intentsFixture.board)
+})
+after(async () => {
+  msgProxy?.close()
+  await msgBoard?.stop()
+})
+
+/**
+ * Posts `posts` (the fixture's shape: `channel` for a root, `parent` for a reply) as the app wrote
+ * them, each root with the state labels devchat's own fold gives its thread. Returns each post's
+ * board message ID by client ID.
+ */
+const seedPosts = (posts) => {
+  const ids = new Map()
+  for (const { channel, parent, id, text, labels } of posts.filter((post) => post.channel)) {
+    const replies = posts.filter((post) => post.parent === id).map((post) => post.labels)
+    const state = channel === 'out' ? {} : foldState({ root: labels, replies })
+    ids.set(id, postAsHost({ on: msgBoard, channel, id, text, labels: { ...labels, ...state } }).id)
+  }
+  for (const { parent, id, text, labels } of posts.filter((post) => post.parent)) ids.set(id, replyAsHost({ on: msgBoard, rootId: ids.get(parent), id, text, labels }).id)
+  return ids
+}
+const msgOwner = async ({ path, method = 'GET', body }) => {
+  const response = await fetch(`${msgBoard.url}${path}`, { method, headers: { authorization: `Bearer ${msgBoard.ownerToken}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) })
+  assert.ok(response.ok, `${method} ${path} answered ${response.status}`)
+  return response.json()
+}
+const msgRootLabels = async (rid) => (await msgOwner({ path: `/threads?${new URLSearchParams({ channel: 'msg', label: `rid=${rid}` })}` })).threads[0]?.message.labels
+/** One pass of devchat's state writer with the fixture's allowlist. Returns each refused intent's rid and reason. */
+const msgWriterPass = async () => {
+  msgWriterRuns += 1
+  runWriter('await writer.pass()', { on: msgBoard, allowlist: intentsFixture.allowlist, stateFile: join(root, 'msg-writer-state.json') })
+  const inbox = (await msgOwner({ path: '/threads?channel=inbox&limit=500' })).threads.map(({ message }) => message)
+  return Object.fromEntries(inbox.filter(({ labels }) => labels.refused).map(({ text, labels }) => [JSON.parse(text).rid, labels.refused]))
+}
+/** Joins the message board in mode readwrite with the fixture's allowlist, from a session started in its project repo. */
+const joinMsg = ({ mode = 'readwrite' } = {}) => {
+  msgProxy.requests = []
+  msgProxy.fault = () => null
+  msgProxy.app = releaseApp
+  writeConfig({ mode, githubLogin: fixtureOwner, allowlist: intentsFixture.allowlist, machine, boardUrl: msgProxy.url })
+  if (!existsSync(join(stateDir(), 'sessions'))) startSession({ key: boardSession.CLAUDE_CODE_SESSION_ID, cwd: msgRepos.project })
+}
+const msgCli = (args, { cwd = msgRepos.project, ...options } = {}) => devchatAsync({ args, cwd, ...options })
+const msgSync = async () => {
+  const sync = await msgCli(['sync'])
+  assert.equal(sync.status, 0, sync.stderr)
+}
+const msgSent = () => msgProxy.requests.filter(({ method }) => method === 'POST').map(({ body }) => JSON.parse(JSON.parse(body).text))
+/** The board message ID and labels of the message root `rid`. */
+const msgRoot = async (rid) => (await msgOwner({ path: `/threads?${new URLSearchParams({ channel: 'msg', label: `rid=${rid}` })}` })).threads[0]?.message
+/**
+ * Seeds a message the user wrote in the fixture's project repo, as the app writes it; queued by the
+ * coordinator when `queue` is set, for `dest` when that is set too. Each test seeds its own, since
+ * the board keeps what earlier tests did. Returns its rid.
+ */
+const seedMessage = ({ text = 'Please fix the flaky test.', queue = false, dest } = {}) => {
+  const rid = `ui-${randomUUID()}`
+  const queuePost = { parent: `app:${rid}`, id: `app:queue-${randomUUID()}`, text: 'Queued.', labels: { rid: `queue-${randomUUID()}`, by: 'coordinator', kind: 'queue', ...(dest ? { dest } : {}) } }
+  seedPosts([{ channel: 'msg', id: `app:${rid}`, text, labels: { rid, by: 'user', repo: `${fixtureOwner}/project` } }, ...(queue ? [queuePost] : [])])
+  return rid
+}
+/** The user's reply under a message, as the app writes it, with the root's labels folded again. Returns its rid. */
+const seedUserReply = async ({ root, text }) => {
+  const rid = `ui-${randomUUID()}`
+  const { id } = await msgRoot(root)
+  replyAsHost({ on: msgBoard, rootId: id, id: `app:${rid}`, text, labels: { rid, by: 'user', kind: 'answer' } })
+  const { labels, replies } = { labels: (await msgRoot(root)).labels, replies: (await msgOwner({ path: `/messages/${id}?limit=500` })).replies }
+  const state = foldState({ root: labels, replies: replies.map((reply) => reply.labels) })
+  const unset = ['ask', 'turn', 'dest'].filter((key) => labels[key] !== undefined && state[key] === undefined)
+  await msgOwner({ path: `/messages/${id}/labels`, method: 'POST', body: { set: state, ...(unset.length > 0 ? { unset } : {}) } })
+  return rid
+}
+const fixtureCase = (name) => intentsFixture.cases.find((entry) => entry.name === name) ?? assert.fail(`no intents.json case ${name}`)
+const withoutRid = ({ rid, ...intent }) => intent
+
+test('msg intents: each command sends the intent intents.json pins, and the app applies every one', async () => {
+  joinMsg()
+  await msgSync()
+  const userMessage = 'ui-00000000-0000-4000-8000-000000000001'
+  const queuedMessage = 'ui-00000000-0000-4000-8000-000000000002'
+  // Each fixture command, run as the fixture case it pins. The client sends no message `repo`, so
+  // the summary case is compared without its optional one.
+  const runs = [
+    { name: "msg post: the coordinator's message root", args: ['msg', 'post', 'The deploy is green.'] },
+    { name: 'msg post --summary: the morning summary is resolved from the start', args: ['msg', 'post', 'Nothing waits on you.', '--summary'], omit: ['repo'] },
+    { name: "msg reply: the coordinator's note under a user's message", args: ['msg', 'reply', userMessage, 'On it.'] },
+    { name: 'msg reply --done: the closing text and the resolve in one post', args: ['msg', 'reply', userMessage, 'Deployed and checked.', '--done'] },
+    { name: 'msg queue --repo: dest is set, the root\'s repo stays', args: ['msg', 'queue', userMessage, '--repo', `${fixtureOwner}/other`] },
+    { name: 'msg queue without --repo: pickup uses the root\'s repo', args: ['msg', 'queue', userMessage] },
+    { name: 'work note --re on a queued message: any profile answers it and clears ask; dest stays', args: ['work', 'note', queuedMessage, '--re', queuedMessage, 'Fixed in the next PR.'], cwd: msgRepos.other, by: profile, coordinator: false },
+    { name: 'msg reply --re --done: closes a pending message with its text in one post', args: ['msg', 'reply', queuedMessage, 'Fixed and merged.', '--re', queuedMessage, '--done'] },
+  ]
+  for (const { name, args, cwd, omit = [], by = 'coordinator', coordinator = true } of runs) {
+    msgProxy.requests = []
+    const result = await msgCli(coordinator ? [...args, ...coordinatorFlag] : args, { cwd })
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`)
+    assert.match(result.stdout, /: sent\n/u, name)
+    const [sent, ...more] = msgSent()
+    assert.deepEqual(more, [], `${name}: one intent per call`)
+    const expected = Object.fromEntries(Object.entries({ ...fixtureCase(name).intent, by }).filter(([key]) => !omit.includes(key)))
+    assert.deepEqual(withoutRid(sent), withoutRid(expected), name)
+  }
+  assert.deepEqual(await msgWriterPass(), {}, 'the app refuses none of them')
+})
+
+test('msg refusals: the client refuses what intents.json refuses, before it queues anything', async () => {
+  joinMsg()
+  await msgSync()
+  const userMessage = 'ui-00000000-0000-4000-8000-000000000001'
+  const refusals = [
+    ['msg from another profile', ['msg', 'post', 'Hello.'], /Only the coordinator writes messages: pass --profile coordinator/u],
+    ['queue from another profile', ['msg', 'queue', userMessage, '--profile', 'agent'], /Only the coordinator writes messages/u],
+    ['queue on a work item', ['msg', 'queue', 'work-1', ...coordinatorFlag], /no message on this machine has that rid/u],
+    ["queue on the coordinator's own message", ['msg', 'queue', 'msg-1', ...coordinatorFlag], /msg-1 is not a message the user wrote/u],
+    ['queue with a dest off the allowlist', ['msg', 'queue', userMessage, '--repo', 'elsewhere/project', ...coordinatorFlag], /--repo must be <owner>\/<repo>/u],
+    ['queue with a dest that is no GitHub repo name: a pipe', ['msg', 'queue', userMessage, '--repo', `${fixtureOwner}/project|other`, ...coordinatorFlag], /--repo must be/u],
+    ['queue with a dest that is no GitHub repo name: a dot repo name', ['msg', 'queue', userMessage, '--repo', `${fixtureOwner}/..`, ...coordinatorFlag], /--repo must be/u],
+    ['queue with a dest that is no GitHub repo name: a space', ['msg', 'queue', userMessage, '--repo', `${fixtureOwner}/foo bar`, ...coordinatorFlag], /--repo must be/u],
+  ]
+  for (const [name, args, message] of refusals) {
+    assert.ok(fixtureCase(name).refused, name)
+    const result = await msgCli(args)
+    assert.equal(result.status, 1, name)
+    assert.match(result.stderr, message, name)
+    assert.match(result.stderr, /Nothing was saved|run devchat sync/u, name)
+  }
+  // A close of a pending message without `re` sends nothing, as the app would refuse it `pending`.
+  assert.equal(fixtureCase('resolve a queued message while it is pending, without re').refused, 'pending')
+  const queued = seedMessage({ queue: true })
+  await msgSync()
+  const pending = await msgCli(['msg', 'reply', queued, 'Closing.', '--done', ...coordinatorFlag])
+  assert.equal(pending.status, 1)
+  assert.equal(pending.stdout, `${queued} waits on the user's message ${queued}, so msg reply --done sent nothing. Close it: devchat msg reply ${queued} "<text>" --re ${queued} --done --profile coordinator\n`)
+  assert.deepEqual(msgSent(), [], 'no refusal queued an intent')
+  assert.deepEqual(filesIn('outbox'), [])
+})
+
+test('msg routing: a message goes only to the board, from a coordinator in any allowlisted checkout', async () => {
+  joinMsg({ mode: 'read' })
+  await msgSync()
+  const local = await msgCli(['msg', 'post', 'Hello.', ...coordinatorFlag])
+  assert.equal(local.status, 1)
+  assert.equal(local.stderr, "devchat: a message goes only to the board, and this session's writes stay on this machine (mode read). Nothing was saved.\n")
+  assert.deepEqual([...filesIn('outbox'), ...filesIn('local')], [], 'nothing saved anywhere')
+  // The coordinator names any message, whatever repo its checkout is; a worker there sees only its own.
+  const message = seedMessage()
+  joinMsg()
+  await msgSync()
+  const reply = await msgCli(['msg', 'reply', message, 'Seen.', ...coordinatorFlag], { cwd: msgRepos.other })
+  assert.equal(reply.status, 0, reply.stderr)
+  const show = await msgCli(['work', 'show', message], { cwd: msgRepos.other })
+  assert.equal(show.status, 1)
+  assert.equal(show.stderr, 'devchat: no work item on this machine has that rid: run devchat sync, or find it with devchat work list\n')
+})
+
+test('contract gate: a message write needs an app with contract 2 at the last sync', async () => {
+  const queued = seedMessage({ queue: true, dest: `${fixtureOwner}/other` })
+  joinMsg()
+  msgProxy.app = { ...releaseApp, version: '1.4.0', contract: undefined }
+  await msgSync()
+  assert.deepEqual(readJson(join(stateDir(), 'snapshot.json')).app, { version: '1.4.0', contract: 1 })
+  const old = await msgCli(['msg', 'post', 'Hello.', ...coordinatorFlag])
+  assert.equal(old.status, 1)
+  assert.equal(old.stderr, "devchat: the board's devchat app is 1.4.0 with intent contract 1, and messages need contract 2: deploy @filipgutica/devchat 1.5.0 or later on the host, run devchat sync, then try again. Nothing was saved.\n")
+  // A worker's note on a message is a release 2 write too.
+  const note = await msgCli(['work', 'note', queued, '--re', queued, 'Done.'], { cwd: msgRepos.other })
+  assert.equal(note.status, 1)
+  assert.match(note.stderr, /messages need contract 2/u)
+  msgProxy.app = null
+  await msgSync()
+  assert.equal(readJson(join(stateDir(), 'snapshot.json')).app, null, 'no app answer, and sync still succeeds')
+  const none = await msgCli(['msg', 'post', 'Hello.', ...coordinatorFlag])
+  assert.equal(none.status, 1)
+  assert.match(none.stderr, /the last devchat sync read no devchat app beside this board/u)
+  assert.deepEqual(filesIn('outbox'), [])
+  msgProxy.app = releaseApp
+  await msgSync()
+  assert.deepEqual(readJson(join(stateDir(), 'snapshot.json')).app, { version: '1.5.0', contract: 2 })
+})
+
+test('msg --for: a delivery ID gives the same rid on every redo; anything else is refused', async () => {
+  const { valid, invalid } = devchatFixture('delivery.json').ids
+  for (const id of valid) assert.ok(isDeliveryId(id), id)
+  for (const id of invalid) assert.ok(!isDeliveryId(id), id)
+  joinMsg()
+  await msgSync()
+  const delivery = 'ui-00000000-0000-4000-8000-000000000001'
+  const rids = []
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const reply = await msgCli(['msg', 'reply', delivery, 'On it.', '--for', delivery, ...coordinatorFlag])
+    assert.equal(reply.status, 0, reply.stderr)
+    rids.push(reply.stdout.match(/^(note-for-[0-9a-f]{32}): saved to the board/mu)?.[1])
+  }
+  assert.ok(rids[0])
+  assert.equal(rids[1], rids[0], 'a redo replays the same post')
+  const summary = await msgCli(['msg', 'post', 'Nothing waits.', '--summary', '--for', 'summary@2026-12-01', ...coordinatorFlag])
+  assert.match(summary.stdout, /^msg-for-[0-9a-f]{32}: saved to the board/mu)
+  const bad = await msgCli(['msg', 'post', 'Hello.', '--for', 'summary@2026-02-30', ...coordinatorFlag])
+  assert.equal(bad.status, 1)
+  assert.match(bad.stderr, /--for takes a delivery ID/u)
+  assert.deepEqual(await msgWriterPass(), {}, 'the replay is no conflict')
+  const { id } = await msgRoot(delivery)
+  const replies = (await msgOwner({ path: `/messages/${id}?limit=500` })).replies
+  assert.equal(replies.filter(({ labels }) => labels.rid === rids[0]).length, 1, 'one post for both calls')
+})
+
+test('pickup: with the network blocked, work start prints a message queued for this repo, the user\'s text included', async () => {
+  const forOther = seedMessage({ text: 'Rotate the staging certificate.', queue: true, dest: `${fixtureOwner}/other` })
+  const forProject = seedMessage({ text: 'Bump the lint rules.', queue: true })
+  const notQueued = seedMessage({ text: 'Just a thought.' })
+  joinMsg()
+  await msgSync()
+  const other = await msgCli(['work', 'start', 'Pick up messages.'], { cwd: msgRepos.other, preload: true })
+  assert.equal(other.status, 0, other.stderr)
+  // Earlier tests left messages queued for this repo too; this one's block is whole and in its section.
+  assert.match(other.stdout, /^Messages from the user for this repo; answer each with its call:$/mu)
+  assert.ok(other.stdout.includes([
+    `${forOther}  Rotate the staging certificate.  answer: devchat work note ${forOther} --re ${forOther} "<what you did, or the next question>"`,
+    '  the user wrote: Rotate the staging certificate.',
+  ].join('\n')), other.stdout)
+  assert.ok(![forProject, notQueued].some((rid) => other.stdout.includes(rid)), 'nothing queued for another repo')
+  assert.deepEqual(networkCalls(), ['fetch'], 'only the post-write sync tried the board')
+  const project = await msgCli(['work', 'start', 'Pick up messages.'], { cwd: msgRepos.project, preload: true })
+  assert.match(project.stdout, new RegExp(`^${forProject}  Bump the lint rules\\.  answer: `, 'mu'))
+  assert.ok(![forOther, notQueued].some((rid) => project.stdout.includes(rid)), 'a message queued elsewhere, or not at all, is not picked up')
+})
+
+test('pickup round trip: repo A, dest B, two pending posts; a stale --re changes nothing, the current one clears ask', async () => {
+  const message = seedMessage({ text: 'Fix the export in the other repo.' })
+  joinMsg()
+  await msgSync()
+  const queue = await msgCli(['msg', 'queue', message, '--repo', `${fixtureOwner}/other`, ...coordinatorFlag])
+  assert.equal(queue.status, 0, queue.stderr)
+  assert.deepEqual(await msgWriterPass(), {})
+  const reply = await seedUserReply({ root: message, text: 'Use the CSV path.' })
+  await msgSync()
+  const start = await msgCli(['work', 'start', 'Pick it up.'], { cwd: msgRepos.other })
+  assert.ok(start.stdout.includes(`${message}  Fix the export in the other repo.  answer: devchat work note ${message} --re ${reply} "<what you did, or the next question>"\n  the user replied: Use the CSV path.`), start.stdout)
+  const show = await msgCli(['work', 'show', message], { cwd: msgRepos.other })
+  assert.equal(show.status, 0, show.stderr)
+  assert.match(show.stdout, /^ {2}user \(answer\): Use the CSV path\.$/mu)
+  const stale = await msgCli(['work', 'note', message, '--re', message, 'Looking.'], { cwd: msgRepos.other })
+  assert.equal(stale.status, 0, stale.stderr)
+  assert.deepEqual(await msgWriterPass(), {})
+  assert.deepEqual((({ ask, turn, dest }) => ({ ask, turn, dest }))((await msgRoot(message)).labels), { ask: 'answered', turn: reply, dest: `${fixtureOwner}/other` }, 'a stale --re changes nothing')
+  const answer = await msgCli(['work', 'note', message, '--re', reply, 'Fixed with the CSV path.'], { cwd: msgRepos.other })
+  assert.equal(answer.status, 0, answer.stderr)
+  assert.deepEqual(await msgWriterPass(), {})
+  const labels = (await msgRoot(message)).labels
+  assert.equal(labels.ask, undefined, 'the answer clears ask')
+  assert.equal(labels.dest, `${fixtureOwner}/other`, 'dest stays')
 })
