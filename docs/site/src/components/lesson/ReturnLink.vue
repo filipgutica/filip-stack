@@ -60,7 +60,11 @@ const forget = () => {
   slot.value = undefined;
 };
 const restore = ({ y, link, fallback }: Origin) => {
-  (link.isConnected ? link : fallback)?.focus({ preventScroll: true });
+  // The first of these the reader can still see: the link, the button that
+  // opened its drawer, or a link to the same place in the current layout, such
+  // as the side contents after a phone turns or a window widens.
+  const same = document.querySelectorAll<HTMLElement>(`a[href="${link.getAttribute("href")}"]`);
+  [link, fallback, ...same].find((node) => node?.isConnected && node.checkVisibility())?.focus({ preventScroll: true });
   // Instant, like the jump out: a smooth scroll back through the pinned
   // timeline lands short of where the reader was.
   window.scrollTo({ top: y, behavior: "instant" });
