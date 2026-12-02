@@ -292,6 +292,25 @@ const finishItem = ({ records, variants, ...place }) => {
 const byPlace = (left, right) => left.channel.localeCompare(right.channel) || left.subject.localeCompare(right.subject) || left.rid.localeCompare(right.rid)
 
 /**
+ * The first source ID that two bundle records give different learnings (another channel, rid, or
+ * fingerprint), or null. Field Guide's ID hashes the learning, so only a damaged or forged bundle
+ * does this; variants of one learning share the rid and pass.
+ */
+export const sourceConflict = (bundles) => {
+  const seen = new Map()
+  for (const { machine, records } of bundles) {
+    for (const record of records) {
+      const { channel, rid } = migratedRid(record)
+      const learning = `${channel} ${rid} ${record.fingerprint}`
+      const earlier = seen.get(record.id) ?? { learning, machine }
+      if (earlier.learning !== learning) return `source ${record.id} plans different learnings in ${earlier.machine} and ${machine}`
+      seen.set(record.id, earlier)
+    }
+  }
+  return null
+}
+
+/**
  * The plan's items from `bundles` in the `--machines` order: each item holds its channel, rid,
  * scope, repo, subject, sources (Field Guide IDs), variants (each raw text with its machines), the
  * strongest state, origin (`explicit` if any source is), the earliest `created`, the triggers'
@@ -313,11 +332,12 @@ const outputShapes = {
   retire: { required: ['sources'], optional: [] },
   ask: { required: ['a', 'b', 'side'], optional: [] },
 }
-const isSourceList = (value) => Array.isArray(value) && value.length > 0 && value.every((id) => typeof id === 'string') && unique(value).length === value.length
+// A source is named by its Field Guide ID, so no refusal ever prints other text from the plan.
+const isSourceList = (value) => Array.isArray(value) && value.length > 0 && value.every((id) => matches(fieldGuideIdPattern, id)) && unique(value).length === value.length
 const valueChecks = {
-  sources: [isSourceList, 'a list of distinct source IDs'],
-  a: [isSourceList, 'a list of distinct source IDs'],
-  b: [isSourceList, 'a list of distinct source IDs'],
+  sources: [isSourceList, 'a list of distinct Field Guide IDs'],
+  a: [isSourceList, 'a list of distinct Field Guide IDs'],
+  b: [isSourceList, 'a list of distinct Field Guide IDs'],
   text: [(value) => typeof value === 'string', 'a string'],
   edit: [(value) => typeof value === 'string', 'a string'],
   subject: [isSubject, 'a subject key'],
@@ -329,8 +349,8 @@ const outputShapeProblem = (output, line) => {
   if (!isPlainObject(output) || !Object.hasOwn(outputShapes, output.action)) return `line ${line}: action must be one of ${Object.keys(outputShapes).join(', ')}`
   const { required, optional } = outputShapes[output.action]
   if (Object.hasOwn(output, 'state')) return `line ${line}: an output's state comes from its sources, so an active source stays active: remove state`
-  const extra = Object.keys(output).find((key) => key !== 'action' && !required.includes(key) && !optional.includes(key))
-  if (extra) return `line ${line}: a ${output.action} takes no ${extra}`
+  // An unknown key is not printed: it is text from the plan file.
+  if (Object.keys(output).some((key) => key !== 'action' && !required.includes(key) && !optional.includes(key))) return `line ${line}: a ${output.action} takes only ${['action', ...required, ...optional].join(', ')}`
   if (output.action === 'ask' && !Object.hasOwn(output, 'side')) return `line ${line}: the ask has no answer: set side to a or b`
   const missing = required.find((key) => !Object.hasOwn(output, key))
   if (missing) return `line ${line}: a ${output.action} needs ${missing}`
@@ -459,6 +479,18 @@ export const resolvePlan = ({ plan, items }) => {
   return { records: resolved.flatMap(({ records }) => records), listed: resolved.flatMap(({ listed: ids }) => ids) }
 }
 
+// The checks a capture makes, on what the plan would post: each record's final text, and its subject
+// against the guard. A refusal names the line and the rule, never the text.
+const resolvedProblem = ({ records, guardReason }) => {
+  for (const { line, text, labels } of records) {
+    const textReason = captureTextRefusal(text, guardReason)
+    if (textReason) return `line ${line}: the record is refused: ${textReason}`
+    const subjectReason = guardReason(labels.subject)
+    if (subjectReason) return `line ${line}: the subject is refused: ${subjectReason}`
+  }
+  return null
+}
+
 // guide.json `migration.collisions`: two outputs that plan the same rid.
 const collisionProblem = (records) => {
   const lines = new Map()
@@ -480,8 +512,10 @@ export const planProblem = ({ plan, items, guardReason }) => {
   const shape = planShapeProblem(plan)
   if (shape) return shape
   const itemOf = new Map(items.flatMap((item) => item.sources.map((id) => [id, item])))
-  const problem = plan.outputs.map((output, index) => outputProblem({ output, line: index + 1, itemOf, guardReason })).find(Boolean)
-  return problem ?? coverageProblem({ outputs: plan.outputs, items }) ?? collisionProblem(resolvePlan({ plan, items }).records)
+  const problem = plan.outputs.map((output, index) => outputProblem({ output, line: index + 1, itemOf, guardReason })).find(Boolean) ?? coverageProblem({ outputs: plan.outputs, items })
+  if (problem) return problem
+  const { records } = resolvePlan({ plan, items })
+  return resolvedProblem({ records, guardReason }) ?? collisionProblem(records)
 }
 
 // JSON with every object's keys sorted, so the hash does not depend on key order.
@@ -491,10 +525,11 @@ const canonical = (value) => {
 }
 
 /**
- * H, a frozen plan's hash: the SHA-256 of the canonical JSON of `[1, kind, bundles, records, list]`,
- * so it names exactly what `apply` posts and lists, and each edit, reject, or answer gives a new one.
+ * H, a frozen plan's hash: the SHA-256 of the canonical JSON of `[1, kind, bundles, outputs,
+ * records, list]`. It binds the user's decisions (`outputs`, the plan file's) and what `apply`
+ * posts and lists, so each edit, reject, or answer gives a new one, even one that posts the same.
  */
-export const planHash = ({ kind, bundles, records, list }) => hex(JSON.stringify(canonical([1, kind, bundles, records, list])))
+export const planHash = ({ kind, bundles, outputs, records, list }) => hex(JSON.stringify(canonical([1, kind, bundles, outputs, records, list])))
 
 /**
  * The count of each state against its cap, per channel: `guide/global` against `caps.global`, and

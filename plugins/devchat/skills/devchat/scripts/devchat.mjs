@@ -20,7 +20,7 @@ import { readAuthority, removeEntry } from './devchat-authority.mjs'
 import { laneTextRefusal, openLanes, termsPathFor } from './devchat-lanes.mjs'
 import {
   bundleOf, bundleProblem, bundleRecordOf, capCounts, capLines, chosenLines, hostBundleProblem, itemsOf, personalPlace, planHash, planProblem, previewLines,
-  readFieldGuideStore, resolvePlan, storeChanges, storeDigest, workCandidates, workFinal,
+  readFieldGuideStore, resolvePlan, sourceConflict, storeChanges, storeDigest, workCandidates, workFinal,
 } from './devchat-migrate.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
@@ -3970,11 +3970,14 @@ const readHostBundles = ({ env, machines }) => {
   const found = (existsSync(dir) ? readdirSync(dir) : []).filter((name) => name.endsWith('.json')).sort().map((name) => hostBundle({ dir, name }))
   const stray = found.find(({ bundle }) => !machines.includes(bundle.machine))
   if (stray) throw new UsageError(`${stray.name} is the bundle of a machine --machines does not name. Nothing was planned.`)
-  return machines.map((machine) => {
+  const bundles = machines.map((machine) => {
     const held = found.filter(({ bundle }) => bundle.machine === machine)
     if (held.length !== 1) throw new UsageError(`${hostBundlesDir(env)} holds ${held.length} bundles of ${machine}, not one. Nothing was planned.`)
     return held[0]
   })
+  const conflict = sourceConflict(bundles.map(({ bundle }) => bundle))
+  if (conflict) throw new UsageError(`${conflict}: a bundle was changed after collect. Nothing was planned.`)
+  return bundles
 }
 
 const bundleHashes = (bundles) => bundles.map(({ bundle, sha256 }) => ({ machine: bundle.machine, sha256 }))
@@ -4034,10 +4037,10 @@ const planFrom = ({ values, env, cwd, out }) => {
   const problem = planProblem({ plan, items, guardReason })
   if (problem) throw new UsageError(`${problem}. Nothing was planned.`)
   const resolved = resolvePlan({ plan, items })
-  const frozen = { schema: 1, kind: 'plan', bundles: bundleHashes(bundles), records: resolved.records, list: [...new Set(resolved.listed.map(({ id }) => id))].sort() }
+  const frozen = { kind: 'plan', bundles: bundleHashes(bundles), outputs: plan.outputs, records: resolved.records, list: [...new Set(resolved.listed.map(({ id }) => id))].sort() }
   const hash = planHash(frozen)
   const lines = previewLines({ plan, resolved, frozen: { ...frozen, hash }, caps: config.caps, show: (text) => printable(text, 400) })
-  writeJsonAtomic(join(plansDir(env), `${hash}.json`), { schema: 1, kind: 'plan', hash, bundles: frozen.bundles, records: frozen.records, list: frozen.list })
+  writeJsonAtomic(join(plansDir(env), `${hash}.json`), { schema: 1, kind: 'plan', hash, bundles: frozen.bundles, outputs: frozen.outputs, records: frozen.records, list: frozen.list })
   writeAtomic(join(plansDir(env), `${hash}.preview.txt`), `${lines.join('\n')}\n`)
   for (const line of lines) out(line)
   out('Show the user this preview. A reject, an edit, or an answer is a change to the plan file; run plan --from again, which gives a new plan hash.')

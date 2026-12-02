@@ -391,7 +391,7 @@ test('M2: plan checks refuse partial items, retired items outside retire, long k
     [[{ action: 'merge', sources: [fid(1), fid(2), fid(5)], subject: 'pr-review', text: 'Tag it.' }, ...rest.slice(0, 2)], 'more than one channel'],
     [[{ action: 'rewrite', sources: [fid(1), fid(2)], text: 'Read /home/someone/notes.' }, ...rest], 'the text is refused: absolute home-directory path'],
     [[{ action: 'ask', a: [fid(1), fid(2)], b: [fid(5)] }, ...rest.slice(0, 2)], 'the ask has no answer'],
-    [[{ action: 'keep', sources: [fid(1), fid(2)], reject: true }, ...rest], 'a keep takes no reject'],
+    [[{ action: 'keep', sources: [fid(1), fid(2)], reject: true }, ...rest], 'a keep takes only action, sources, edit'],
     [[{ action: 'keep', sources: [fid(1), fid(2), fid(9)] }, ...rest], `source ${fid(9)} is in no bundle`],
   ]
   for (const [outputs, message] of cases) {
@@ -455,6 +455,14 @@ test('plan --from: previews a plan over a cap with OVER, lists retired and rejec
   const edited = ok(host.run(['migrate', 'plan', '--from', writePlan(host, planOf(outputs))]))
   assert.notEqual(/^plan ([0-9a-f]{64})$/mu.exec(edited)[1], firstHash)
   assert.equal(frozenPlans(host).length, 4)
+  const hashOf = (decisions) => /^plan ([0-9a-f]{64})$/mu.exec(ok(host.run(['migrate', 'plan', '--from', writePlan(host, planOf(decisions))])))[1]
+  // A rewrite that keeps the item's wording posts what its reject posts: the decision still differs.
+  const rewrite = [{ action: 'rewrite', sources: [a], text: 'Merge after review.' }, ...outputs.slice(1)]
+  const rewritten = hashOf(rewrite)
+  rewrite[0].reject = true
+  assert.notEqual(hashOf(rewrite), rewritten, 'a reject is a new decision')
+  const asked = (side) => hashOf([{ action: 'ask', a: [a], b: [b], side }, ...outputs.slice(2)])
+  assert.notEqual(asked('a'), asked('b'), 'each answer to an ask is a new decision')
   writeFileSync(join(host.migrateDir, 'bundles', 'host.json'), JSON.stringify({ ...bundleOn(host), records: bundleOn(host).records.slice(1), index: bundleOn(host).index.slice(1) }))
   const stale = host.run(['migrate', 'plan', '--from', writePlan(host, planOf(outputs))])
   assert.equal(stale.status, 1)
@@ -586,4 +594,42 @@ test('R10: the bundle check and collect refuse a machine name the package refuse
   assert.equal(result.status, 1)
   assert.match(result.stderr, /machine name/u)
   assert.deepEqual(node.files(), [])
+})
+
+test('R6: plan checks refuse a resolved text a capture would refuse and a subject the guard refuses, by line', () => {
+  const items = itemsOf([{ machine: 'host', records: [
+    bundleRecord({ id: fid(1), text: 'Check the build [confirmed] first.' }),
+    bundleRecord({ id: fid(2), text: 'Run the linter.' }),
+    bundleRecord({ id: fid(3), text: 'Run the formatter.' }),
+  ] }])
+  const marker = check({ plan: planOf([{ action: 'keep', sources: [fid(1)] }, { action: 'keep', sources: [fid(2)] }, { action: 'keep', sources: [fid(3)] }]), items })
+  assert.equal(marker, 'line 1: the record is refused: holds the reserved marker [confirmed]')
+  const subject = 'sk-abcdefghijklmnopqrstuvwxyz0123'
+  const credential = check({ plan: planOf([{ action: 'retire', sources: [fid(1)] }, { action: 'merge', sources: [fid(2), fid(3)], subject, text: 'Run the linter and the formatter.' }]), items })
+  assert.equal(credential, 'line 2: the subject is refused: credential token')
+})
+
+test('R7: plan --items refuses one source ID that two bundles give different learnings', () => {
+  const host = machine({ name: 'host' })
+  const laptop = machine({ name: 'laptop' })
+  const same = shared('Run the tests before you open a pull request.')
+  collect({ node: host, store: writeStore(join(root, 'store-r7-host'), [same]) })
+  collect({ node: laptop, store: writeStore(join(root, 'store-r7-laptop'), [shared('Run the linter.')]) })
+  moveBundles(host, [host])
+  const forged = bundleOn(laptop)
+  forged.records[0] = { ...forged.records[0], id: idOf(same), fingerprint: fingerprintOf(same) }
+  forged.index[0] = { id: idOf(same), fingerprint: fingerprintOf(same) }
+  writeFileSync(join(host.migrateDir, 'bundles', 'laptop.json'), JSON.stringify(forged))
+  const result = host.run(['migrate', 'plan', '--items', '--machines', 'host,laptop'])
+  assert.equal(result.status, 1)
+  assert.ok(result.stderr.includes(`source ${idOf(same)} plans different learnings`), result.stderr)
+})
+
+test('R9: plan refusals print no input: a source that is no Field Guide ID, and an unknown key', () => {
+  const items = itemsOf([{ machine: 'host', records: [bundleRecord({ id: fid(1), text: 'Run the linter.' })] }])
+  for (const output of [{ action: 'keep', sources: [''] }, { action: 'keep', sources: [term] }, { action: 'keep', sources: [fid(1)], [term]: 1 }]) {
+    const problem = check({ plan: planOf([output]), items })
+    quietTrue(typeof problem === 'string' && problem.startsWith('line 1: '), 'a line refusal, not a crash')
+    lacksTerm(problem, 'the plan refusal')
+  }
 })
