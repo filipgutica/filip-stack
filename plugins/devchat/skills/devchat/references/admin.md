@@ -101,14 +101,17 @@ devchat guide list [--scope global|project]   # every record for guide/global an
 devchat guide retire <rid>    # active or candidate to withdrawn
 devchat guide undo <rid>      # a withdrawn, superseded, or archived record back to active
 devchat guide pin <rid> [--off]   # pin or unpin a record; a pin grants nothing
+devchat guide unconfirm <rid>   # drop this machine's confirmation of a record
 ```
 
 - `get` and `list` read the snapshot and this machine's guidance in `local/guide/`. Run `devchat sync` to see newer board guidance.
+- `unconfirm` is the user's command too. It drops the entry a `confirm fg:<rid>` prompt added to `authority.json` (see The guidance hook), so the hook stops marking that record `[confirmed]` on this machine. It names one rid, by a prefix unique among the confirmed and the visible records, prints `unconfirmed on this machine` or `was not confirmed on this machine`, exits 0, and sends nothing.
 - `retire`, `undo`, and `pin` are the user's commands. Run them only when the user asks. An agent that finds a retired record asks the user whether to restore it. Each acts on every copy of the record: a copy on this machine changes at once, and a board copy needs a session whose writes reach the board; from a terminal, change it in the devchat UI.
 - A capture goes where the router sends any write (see Where a write goes). One the router keeps on this machine, or a project capture for a repo whose lowercase name holds a `.` or starts with `_` or `-`, which has no board channel, saves to `local/guide/` and says why. Local guidance never leaves this machine by itself.
 - A board write needs the app beside the board at contract 3 (`@filipgutica/devchat` 1.9.0 or later) at the last sync. It saves nothing otherwise.
 - `capture` refuses text over 400 UTF-16 code units, text with a NUL or a lone surrogate, text with the literal `[confirmed]`, text with no learning in it, and text the guard refuses. `--scope project` needs a checkout of a github.com repo.
 - A capture records one observation per session. A capture with no session key counts for nothing toward promotion.
+- `get`, `list`, and the lifecycle commands show a retire, undo, or pin queued in `outbox/guide/` as if it applied.
 - Each write waits in `outbox/guide/`, and sync decides it on the record as the board holds it then. A capture of a retired record, or a lifecycle step on a record that changed since the last sync, changes nothing and moves to `outbox/rejected/` with the reason. A write whose change the board already holds counts as sent.
 
 ## Where devchat keeps its files

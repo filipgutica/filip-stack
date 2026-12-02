@@ -16,6 +16,7 @@ import {
   guideRepoRefusal, isGuideChannel, isGuideRecordLabels, isObservationLabels, isSubject, localRidOf, observationId, observationPost, observationSource,
   matchRid, pinChange, promotedState, rankGuidance, recapture, recordLabels, uniqueByRid,
 } from './devchat-guide.mjs'
+import { readAuthority, removeEntry } from './devchat-authority.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
 export const agentCommands = ['work start', 'work note', 'work done', 'todo add']
@@ -3347,6 +3348,25 @@ const guideGet = ({ args, env, cwd, out }) => {
   if (omittedCount > 0) out(`${omittedCount} more record(s) did not fit; narrow the query.`)
 }
 
+// The user's command that drops a confirmation from `authority.json` (spec §6). It names one rid,
+// by a prefix unique among the entries and the visible records, and touches no other file.
+const guideUnconfirm = ({ args, env, out }) => {
+  const usage = 'usage: devchat guide unconfirm <rid>'
+  const { positionals } = parseCommand({ args, usage })
+  if (positionals.length !== 1) throw new UsageError(usage)
+  const { entries, problem } = readAuthority(stateDir(env))
+  if (problem) throw new UsageError(`${problem}. Nothing was changed.`)
+  const match = matchRid({ prefix: positionals[0], records: [...entries, ...(visibleGuidance({ config: readConfig(env), env }) ?? [])] })
+  if (match.problem) throw new UsageError(`${match.problem}. Nothing was changed.`)
+  const [{ rid }] = match.found
+  if (!entries.some((entry) => entry.rid === rid)) {
+    out(`${rid}: was not confirmed on this machine`)
+    return
+  }
+  removeEntry({ stateDir: stateDir(env), entries, rid })
+  out(`${rid}: unconfirmed on this machine`)
+}
+
 const guideCommands = {
   get: guideGet,
   capture: guideCapture,
@@ -3354,11 +3374,12 @@ const guideCommands = {
   retire: guideLabelCommand('retire'),
   undo: guideLabelCommand('undo'),
   pin: guideLabelCommand('pin'),
+  unconfirm: guideUnconfirm,
 }
 
 const guide = ({ args: [subcommand, ...args], ...context }) => {
   if (!guidanceSwitched(stateDir(context.env))) throw new UsageError('guidance on this machine still lives in Field Guide: use the field-guide skill until devchat migrate local switches it. Nothing was changed.')
-  if (!Object.hasOwn(guideCommands, subcommand ?? '')) throw new UsageError('usage: devchat guide <get|capture|list|retire|undo|pin> ...')
+  if (!Object.hasOwn(guideCommands, subcommand ?? '')) throw new UsageError('usage: devchat guide <get|capture|list|retire|undo|pin|unconfirm> ...')
   return guideCommands[subcommand]({ args, ...context })
 }
 
