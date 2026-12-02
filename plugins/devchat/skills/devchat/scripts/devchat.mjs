@@ -1354,11 +1354,12 @@ const writeGuideLabels = async ({ client, channel, record, change, profile }) =>
 }
 
 /**
- * A capture at flush. It posts the record under its rid; Board replays an older record a profile
- * already posted there, and answers `duplicate_id` when another profile holds it. Either way it
- * reads the record as it is now and acts by its state: a refusal names why, an archived record an
- * explicit capture reactivates, and a candidate or active one gains the observation, then its
- * explicit activation or, when its counted sources now suffice, its promotion. Never both.
+ * A capture at flush. It reads the record by its rid and posts the root only when none stands;
+ * Board replays an older post a profile already made under that client ID, and answers
+ * `duplicate_id` when another profile holds it. Then it reads the record as it is now and acts by
+ * its state: a refusal names why, an archived record an explicit capture reactivates, and a
+ * candidate or active one gains the observation, then its explicit activation or, when its
+ * counted sources now suffice, its promotion. Never both.
  */
 const flushCapture = async ({ client, entry }) => {
   const { channel, text, labels, observation, explicit, profile } = entry
@@ -1387,6 +1388,13 @@ const flushCapture = async ({ client, entry }) => {
 const flushGuideLabel = async ({ client, entry }) => {
   const record = await readGuideRecord({ client, channel: entry.channel, rid: entry.rid })
   if (!record) return { refused: `no guidance record ${entry.rid} in ${entry.channel}` }
+  // While the record still holds the state and act the change was built on, the change must be the
+  // one its live labels build: the queued file alone cannot say which labels it must clear.
+  const { if: held } = entry.change
+  if (held && record.labels.state === held.state && (record.labels.act ?? null) === held.act
+    && !isDeepStrictEqual(entry.change, stepChange({ step: entry.transition, labels: record.labels }))) {
+    return { refused: `${entry.rid} on the board does not take this ${entry.transition} as queued, so nothing changed` }
+  }
   return writeGuideLabels({ client, channel: entry.channel, record, change: entry.change, profile: entry.profile })
 }
 
@@ -1720,9 +1728,9 @@ const findTarget = ({ prefix, channels, openOnly = false, config, env, cwd }) =>
  * item's repo and epoch need no check here: `findTarget` sees only this repo's items of the
  * configured board's current epoch. Nothing about the item prints before this passes.
  */
-const boardWriteTo = ({ target, config, env, cwd }) => {
+const boardWriteTo = ({ target, config, env, cwd, outcome = 'Nothing was saved.' }) => {
   const decision = routeHere({ config, env, cwd })
-  if (decision.target !== 'board') throw new UsageError(`${target.rid} is on the board, and this session's writes stay on this machine (${decision.reason}). Nothing was saved.`)
+  if (decision.target !== 'board') throw new UsageError(`${target.rid} is on the board, and this session's writes stay on this machine (${decision.reason}). ${outcome}`)
   return decision
 }
 
@@ -1767,9 +1775,9 @@ const contractProblem = (app, need = messageWrites) => {
 }
 
 /** Refuses a write unless the last sync read an app with the contract `need` names (messages by default). */
-const requireContract = ({ config, env, need = messageWrites }) => {
+const requireContract = ({ config, env, need = messageWrites, outcome = 'Nothing was saved.' }) => {
   const problem = contractProblem(currentSnapshot({ config, env })?.app, need)
-  if (problem) throw new UsageError(`${problem}: deploy ${need.deploy} on the host, run devchat sync, then try again. Nothing was saved.`)
+  if (problem) throw new UsageError(`${problem}: deploy ${need.deploy} on the host, run devchat sync, then try again. ${outcome}`)
 }
 
 // The repo `--pr <number>` names: a board item's pickup repo, or a local item's github.com repo.
@@ -3114,7 +3122,10 @@ const readLocalGuidance = (env) => {
   })
 }
 
-const writeLocalGuidance = ({ env, record }) => writeJsonAtomic(join(localGuideDir(env), `${record.rid}.json`), { ...record, updatedAt: new Date().toISOString() })
+const writeLocalGuidance = ({ env, record }) => {
+  if (!isGuideRecordLabels(record.labels)) throw new UsageError(`${record.rid} would hold labels no guidance record takes after this change. Nothing was changed.`)
+  writeJsonAtomic(join(localGuideDir(env), `${record.rid}.json`), { ...record, updatedAt: new Date().toISOString() })
+}
 
 /**
  * A capture route() keeps on this machine, decided as a board capture is: a new record, or the
@@ -3257,16 +3268,17 @@ const guideLabelCommand = (transition) => async ({ args, env, cwd, out }) => {
   const [{ rid, labels }] = found
   const copies = found.map((record) => ({ record, change: stepChange({ step, labels: record.labels }) })).filter(({ change }) => change)
   if (copies.length === 0) throw new UsageError(`${rid} is ${labels.state}, and ${step} takes ${step === 'undo' ? 'a withdrawn, superseded, or archived' : 'an active or candidate'} record. Nothing was changed.`)
-  const onBoard = copies.filter(({ record }) => !record.local)
-  if (onBoard.length > 0) {
-    boardWriteTo({ target: { rid }, config, env, cwd })
-    requireContract({ config, env, need: guidanceWrites })
-  }
-  for (const { record: { local, ...held }, change } of copies.filter(({ record }) => record.local)) {
+  // This machine's copy changes first: a board copy this session cannot write leaves it changed.
+  const here = copies.filter(({ record }) => record.local)
+  for (const { record: { local, ...held }, change } of here) {
     writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, change) } })
     out(`${rid}: ${step} saved on this machine`)
   }
+  const onBoard = copies.filter(({ record }) => !record.local)
   if (onBoard.length === 0) return
+  const outcome = here.length > 0 ? 'Only this machine\'s copy changed.' : 'Nothing was saved.'
+  boardWriteTo({ target: { rid }, config, env, cwd, outcome })
+  requireContract({ config, env, need: guidanceWrites, outcome })
   const names = onBoard.map(({ record, change }) => queueGuideWrite({ config, env, write: { op: 'label', channel: record.channel, rid, transition: step, change } }).name)
   out(`${rid}: ${step} queued through the outbox`)
   for (const outcome of await syncAfterWrites({ config, env, names, repo: null, out })) out(`${rid}: ${outcome}`)
@@ -3302,15 +3314,13 @@ const guideGet = ({ args, env, cwd, out }) => {
   const { values, positionals } = parseCommand({ args, options: { subject: { type: 'string' }, query: { type: 'string' }, event: { type: 'string' } }, usage })
   const given = ['subject', 'query', 'event'].filter((key) => values[key] !== undefined)
   if (positionals.length > 0 || given.length !== 1) throw new UsageError(usage)
-  const { records: all, repo } = guidanceHere({ env, cwd })
-  // A rid on the board and on this machine shows once: an active copy, else the board's.
-  const byRid = new Map()
-  for (const record of all) if (!byRid.has(record.rid) || (byRid.get(record.rid).labels.state !== 'active' && record.labels.state === 'active')) byRid.set(record.rid, record)
-  const records = [...byRid.values()]
+  const { records, repo } = guidanceHere({ env, cwd })
   const ranked = values.event === undefined
     ? rankGuidance({ records, repo, subject: values.subject, query: values.query })
     : rankGuidance({ records, repo, subject: undefined, query: undefined, event: values.event })
-  const { records: fitted, omittedCount } = fitWholeRecords({ records: ranked.map(({ rid, labels, text }) => ({ rid, subject: labels.subject, text })), maxRecords: 5, maxBytes: 6144 })
+  // Every copy is ranked; a rid held by more than one shows once, as its best-ranked copy.
+  const shown = ranked.filter((record, index) => ranked.findIndex(({ rid }) => rid === record.rid) === index)
+  const { records: fitted, omittedCount } = fitWholeRecords({ records: shown.map(({ rid, labels, text }) => ({ rid, subject: labels.subject, text })), maxRecords: 5, maxBytes: 6144 })
   if (fitted.length === 0) {
     out('No guidance applies.')
     return

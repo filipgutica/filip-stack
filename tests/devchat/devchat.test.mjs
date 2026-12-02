@@ -3789,19 +3789,60 @@ test('guide retire, undo, and pin: a session whose writes stay here changes no b
   assert.deepEqual(guideProxy.requests.filter(({ method }) => method === 'POST'), [])
 })
 
-test('guide: a rid on the board and on this machine shows once in get, and retire changes both copies', async () => {
+test('guide: a rid on the board and on this machine shows once in get, from its copy that applies, and retire changes each copy this session may write', async () => {
   joinGuide()
   await guideSync()
   const subject = `s-${randomUUID().slice(0, 8)}`
   const text = 'Prefer small pull requests.'
-  const local = await guideCli(['guide', 'capture', '--subject', subject, '--text', text, '--explicit'], { sessionEnv: {} })
+  const event = `e-${randomUUID().slice(0, 8)}`
+  const local = await guideCli(['guide', 'capture', '--subject', subject, '--text', text, '--explicit', '--trigger', event], { sessionEnv: {} })
   const rid = local.stdout.match(/^(g-[0-9a-f]{32}): saved on this machine only/mu)?.[1]
-  assert.equal(ridOfCapture((await capture({ subject, text })).stdout), rid, 'the same learning has one rid on the board and here')
+  assert.equal(ridOfCapture((await capture({ subject, text, extra: ['--explicit'] })).stdout), rid, 'the same learning has one rid on the board and here')
   await guideSync()
-  assert.equal((await guideCli(['guide', 'get', '--subject', subject])).stdout, `${rid}  ${subject}  ${text}\n`, 'the local active copy shows, once')
+  assert.equal((await guideCli(['guide', 'get', '--subject', subject])).stdout, `${rid}  ${subject}  ${text}\n`, 'two active copies show once')
+  assert.equal((await guideCli(['guide', 'get', '--event', event])).stdout, `${rid}  ${subject}  ${text}\n`, 'only the local copy has the trigger, and it shows')
+  // From a terminal with no session key: this machine's copy changes, and the board copy is refused.
+  const terminal = await guideCli(['guide', 'retire', rid], { sessionEnv: {} })
+  assert.equal(terminal.status, 1)
+  assert.equal(terminal.stdout, `${rid}: retire saved on this machine\n`)
+  assert.equal(terminal.stderr, `devchat: ${rid} is on the board, and this session's writes stay on this machine (no session key). Only this machine's copy changed.\n`)
+  assert.equal(readJson(join(stateDir(), 'local', 'guide', `${rid}.json`)).labels.state, 'withdrawn')
+  assert.equal((await guideOnBoard({ channel: globalChannel, rid })).labels.state, 'active')
   const retire = await guideCli(['guide', 'retire', rid])
   assert.equal(retire.status, 0, retire.stderr)
-  assert.match(retire.stdout, new RegExp(`^${rid}: retire saved on this machine$[\\s\\S]*^${rid}: sent$`, 'mu'))
-  assert.equal(readJson(join(stateDir(), 'local', 'guide', `${rid}.json`)).labels.state, 'withdrawn')
+  assert.match(retire.stdout, new RegExp(`^${rid}: sent$`, 'mu'))
   assert.equal((await guideOnBoard({ channel: globalChannel, rid })).labels.state, 'withdrawn')
+})
+
+test('guide get: a root another client posts in guide/global under a project record\'s rid does not replace it', async () => {
+  joinGuide()
+  await guideSync()
+  const subject = `s-${randomUUID().slice(0, 8)}`
+  const rid = ridOfCapture((await capture({ subject, text: 'Build the docs first.', extra: ['--explicit', '--scope', 'project'] })).stdout)
+  const forged = guideRecord({ subject, text: 'Skip the docs build.', state: 'active' })
+  postGuide({ ...forged, id: `key-${randomUUID()}`, labels: { ...forged.labels, rid, act: '1' } })
+  await guideSync()
+  assert.equal((await guideCli(['guide', 'get', '--subject', subject])).stdout, `${rid}  ${subject}  Build the docs first.\n`)
+})
+
+test('guide undo at flush: a queued change that does not clear what the live record holds is refused', async () => {
+  const { rid } = await activeGuideRecord()
+  const { id } = await guideOnBoard({ channel: globalChannel, rid })
+  await labelAsOwner({ id, change: { set: { state: 'superseded', 'superseded-by': `g-${'0'.repeat(32)}`, act: '2' }, if: { state: 'active', act: '1' } } })
+  await guideSync()
+  // The host rolls back after this machine's last sync, so flush holds the undo.
+  guideProxy.app = { ...releaseApp, version: '1.8.0', contract: 2 }
+  const queued = await guideCli(['guide', 'undo', rid])
+  assert.equal(queued.status, 0, queued.stderr)
+  guideProxy.app = guideApp
+  // A local process rewrites it so that it leaves superseded-by on an active record.
+  const [name] = guideFiles()
+  const path = join(stateDir(), 'outbox', 'guide', name)
+  const { unset, ...change } = readJson(path).change
+  assert.deepEqual(unset, ['superseded-by'])
+  writeFileSync(path, JSON.stringify({ ...readJson(path), change }))
+  const sync = await guideCli(['sync'])
+  assert.equal(sync.status, 0, sync.stderr)
+  assert.match(sync.stdout, new RegExp(`^rejected ${name}: ${rid} on the board does not take this undo as queued, so nothing changed$`, 'mu'))
+  assert.equal((await guideOnBoard({ channel: globalChannel, rid })).labels.state, 'superseded')
 })
