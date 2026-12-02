@@ -19,7 +19,7 @@ export const guides: readonly Guide[] = [
   {
     title: "Agent-ready environments",
     href: "/filip-stack/agent-ready-environments/",
-    published: "2026-11-01",
+    published: "2026-11-02",
     readingMinutes: 17,
     summary:
       "Set up a repository so agents can verify their own work, with a worked audit.",

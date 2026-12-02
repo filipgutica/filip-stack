@@ -41,7 +41,8 @@ const idOf = ({ href }: Guide) => `guide-${href.split("/").filter(Boolean).at(-1
 /* Rules sit between entries; the pager draws the closing one. */
 .guides > li + li { border-top: 1px solid var(--color-border-subtle); }
 .guide { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--space-8); align-items: center; padding-block: var(--space-8); }
-.guide__art { display: block; color: inherit; }
+/* The figure's label size, as the lesson sets it: it follows the reader's font size up to the 16.8px its layout was checked at. */
+.guide__art { display: block; color: inherit; --figure-text: min(var(--text-xs), 16.8px); }
 .guide__art :deep(.fg-figure__plate) { display: grid; place-items: center; padding: var(--space-6) var(--space-4); }
 .guide__text { display: grid; gap: var(--space-3); align-content: start; }
 .guide__meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--color-muted); font-size: var(--text-sm); }
@@ -52,6 +53,9 @@ const idOf = ({ href }: Guide) => `guide-${href.split("/").filter(Boolean).at(-1
 .guide h2 a:hover { text-decoration: underline; }
 .guide__summary { max-width: var(--measure); color: var(--color-muted); font-size: var(--text-reading); }
 /* The entry stacks on its own width, so it follows the frame rather than a new viewport breakpoint. */
+@media (max-width: 640px) {
+  .guide__art { --figure-text: min(calc(var(--text-xs) * 1.4), 16.8px); }
+}
 @container (max-width: 40rem) {
   .guide { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding-block: var(--space-6); }
 }

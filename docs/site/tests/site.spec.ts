@@ -257,7 +257,7 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   // Phone contents drawer: the link goes away with the drawer, so focus
   // returns to the button that opened it.
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  const trigger = page.getByRole("button", { name: /^Documentation(: |$)/ });
+  const trigger = page.getByRole("button", { name: "Documentation", exact: true });
   await trigger.click();
   await page
     .getByRole("dialog", { name: "Documentation" })
@@ -478,9 +478,9 @@ test("the phone drawer supports escape, focus return, and cross-page navigation"
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
-  // A guide is not a sidebar row, so its trigger names the rail, and the section in view once there is one.
+  // A guide is not a sidebar row, so its trigger names only the rail.
   await page.goto("/filip-stack/agent-ready-environments/");
-  await page.getByRole("button", { name: /^Documentation(: |$)/ }).click();
+  await page.getByRole("button", { name: "Documentation", exact: true }).click();
   await drawer.getByRole("navigation", { name: "On this page", exact: true })
     .getByRole("link", { name: "Who does what", exact: true }).click();
   await expect(drawer).toBeHidden();
