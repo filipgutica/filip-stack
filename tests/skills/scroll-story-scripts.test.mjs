@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { markPinned, parseArgs, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
+import { markPinned, pageUrl, parseArgs, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
 
 test('requires a file and checks phone and laptop widths in both themes by default', () => {
   assert.throws(() => parseArgs([]), /--file/)
   const opts = parseArgs(['--file', 'page.html'])
   assert.deepEqual([opts.widths, opts.themes], [[390, 1280], ['light', 'dark']])
+})
+
+test('opens a served page by its URL and a local page as a file', () => {
+  // A site that needs a server, such as one with root-relative asset paths, is checked at its URL.
+  assert.equal(pageUrl('http://127.0.0.1:4321/docs/'), 'http://127.0.0.1:4321/docs/')
+  assert.equal(pageUrl('https://example.com/story/'), 'https://example.com/story/')
+  assert.match(pageUrl('page.html'), /^file:\/\/\/.+\/page\.html$/)
 })
 
 test('fails a pinned position whose active text sits under the pinned strip', () => {

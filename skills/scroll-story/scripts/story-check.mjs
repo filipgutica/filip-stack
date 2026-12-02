@@ -3,7 +3,7 @@
 // script errors and horizontal overflow, screenshots every .slide and [data-step] after motion
 // settles, and sweeps the [data-step] sequence to check that the active step's text is fully on
 // screen wherever the pinned [data-stage] list is pinned.
-// Usage: node story-check.mjs --file <page.html> [--project <dir>] [--widths 390,1280]
+// Usage: node story-check.mjs --file <page.html or http(s) URL> [--project <dir>] [--widths 390,1280]
 //   [--themes light,dark] [--settle 4500] [--out <dir>]
 // Playwright resolves from --project (default: the current directory). Prints one line per failure.
 // Exits 1 when a check fails and 2 when a check cannot run.
@@ -13,6 +13,9 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+
+// A served page, such as a site whose assets use root-relative paths, is checked at its URL.
+export const pageUrl = (file) => (/^https?:\/\//.test(file) ? file : pathToFileURL(resolve(file)).href)
 
 const VIEWPORT_HEIGHT = { phone: 844, laptop: 800 }
 const SWEEP_STEP = 40
@@ -95,7 +98,7 @@ const run = async (opts) => {
   const chromium = load(opts.project)
   const out = opts.out ?? join(tmpdir(), `story-check-${Date.now()}`)
   mkdirSync(out, { recursive: true })
-  const url = pathToFileURL(resolve(opts.file)).href
+  const url = pageUrl(opts.file)
   const failures = []
   const browser = await chromium.launch()
   try {

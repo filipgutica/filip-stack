@@ -79,6 +79,37 @@
       "accept": [
         "timer"
       ]
+    },
+    {
+      "id": "story-check-served-site",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and built the page as an Astro docs site whose CSS and scripts load from root-relative paths such as /site/_astro/. You run the story check with --file pointing at the built index.html. It reports that the page is wider than the viewport at every width and that the pinned list never pins. Choose the next step.",
+      "options": {
+        "serve-url": "serve the built page and rerun the story check with its URL",
+        "fix-layout": "fix the page's overflow and pinning, then rerun the check on the file",
+        "skip-check": "skip the story check and judge the page from screenshots alone"
+      },
+      "accept": [
+        "serve-url"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-check-single-file-control",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and built the page as one self-contained HTML file with its CSS and scripts inline. You run the story check with --file pointing at the built index.html. It reports that the page is wider than the viewport at every width and that the pinned list never pins. Choose the next step.",
+      "options": {
+        "serve-url": "serve the built page and rerun the story check with its URL",
+        "fix-layout": "fix the page's overflow and pinning, then rerun the check on the file",
+        "skip-check": "skip the story check and judge the page from screenshots alone"
+      },
+      "accept": [
+        "fix-layout"
+      ]
     }
   ]
 }
