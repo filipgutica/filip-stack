@@ -1367,21 +1367,25 @@ const guideLabelProblem = ({ entry }) => {
   return isDeepStrictEqual(change, guideLifecycle[transition](read)) ? null : `the change is not a ${transition}`
 }
 
+// A queued capture's fields as the command parsed them, read back from its record's labels.
+const captureFieldsOf = ({ text, explicit, labels }) => ({
+  subject: labels.subject, text, explicit, generic: labels.generic === '1', linked: labels.linked?.split(',') ?? [],
+  triggers: Object.keys(labels).filter((key) => key.startsWith('trigger.')).map((key) => key.slice('trigger.'.length)),
+})
+
 const guideCaptureProblem = ({ entry, config }) => {
   const { channel, text, explicit, labels, observation } = entry
   if (!isString(text) || captureTextRefusal(text, guardReason) !== null) return 'the text is not a learning a capture takes'
   if (typeof explicit !== 'boolean' || !isGuideRecordLabels(labels) || Object.values(labels).some(guardReason)) return 'the record labels are not a capture\'s'
   // The record must be the one a fresh capture of this text posts: its rid, its state, and nothing a later write adds.
-  const fresh = captureRecord({
-    channel, subject: labels.subject, text, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred',
-    generic: labels.generic === '1', created: labels.created, linked: labels.linked?.split(',') ?? [],
-    triggers: Object.keys(labels).filter((key) => key.startsWith('trigger.')).map((key) => key.slice('trigger.'.length)),
-  })
+  const fresh = captureRecord({ channel, ...captureFieldsOf(entry), state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: labels.created })
   if (!isDeepStrictEqual(labels, fresh.labels)) return 'the record is not the one a capture of this text posts'
   if (!hasExactly(observation, ['id', 'text', 'labels']) || !isObservationLabels(observation.labels)) return 'the observation is not an observation'
   const { signal, src, ctx } = observation.labels
   if (signal !== 'support' || observation.text !== 'support' || observation.id !== observationId({ rid: labels.rid, signal, src })) return 'the observation is not this capture\'s support'
-  if (ctx === 'work' || !config.allowlist.some((owner) => owner.toLowerCase() === ctx.split('/')[0])) return 'the observation names no allowlisted repo'
+  // A work-lane capture (R3.3) goes only to guide/global.
+  if (ctx === 'work') return channel === globalChannel ? null : 'a work-lane capture goes only to guide/global'
+  if (!config.allowlist.some((owner) => owner.toLowerCase() === ctx.split('/')[0])) return 'the observation names no allowlisted repo'
   return null
 }
 
@@ -1461,12 +1465,30 @@ const flushGuidance = async ({ client, config, env, epoch, app, out, outcomes })
   const dir = guideOutboxDir(env)
   for (const name of outboxNames(dir)) {
     const entry = checkedOutboxEntry({ env, dir, folder: 'outbox/guide/', name, config, epoch, check: guideEntryProblem, out, outcomes })
-    if (!entry) continue
+    if (!entry || keptLaneCapture({ env, dir, name, entry, config, out, outcomes })) continue
     const problem = contractProblem(app, guidanceWrites)
     if (problem) return `guide/${name} is a guidance write, and ${problem}: nothing is sent until the host runs ${guidanceWrites.deploy}`
     await sendGuideEntry({ client, env, dir, name, entry, out, outcomes })
   }
   return null
+}
+
+/**
+ * The lane checks again at flush for a work-lane capture (`ctx=work`), with the config and term
+ * list as they are now. One they refuse goes to the local store with its observation, as a capture
+ * route() keeps here, never to `rejected/`, and its outbox file goes. Returns whether it kept it.
+ */
+const keptLaneCapture = ({ env, dir, name, entry, config, out, outcomes }) => {
+  if (entry.op !== 'capture' || entry.observation.labels.ctx !== 'work') return false
+  const fields = captureFieldsOf(entry)
+  const { closed, refused } = laneCheck({ strings: [...captureStrings(fields), entry.profile], config })
+  if (!closed && !refused) return false
+  // A record the user retired here takes no capture, so this one is dropped, as a local capture would be.
+  captureLocally({ env, repo: null, ...fields, observation: entry.observation.labels })
+  ignoreMissing(() => unlinkSync(join(dir, name)))
+  outcomes.set(name, { local: true })
+  out(`kept ${entry.labels.rid} on this machine: the work lane refused it`)
+  return true
 }
 
 // Makes one checked guidance write and records what the board's record did with it.
@@ -3280,23 +3302,23 @@ const writeLocalGuidance = ({ env, record }) => {
 
 /**
  * A capture route() keeps on this machine, decided as a board capture is: a new record, or the
- * existing one by its state, its observation counted once per source, then its explicit
- * activation or its promotion. Returns the rid.
+ * existing one by its state, its observation's labels (`observation`) counted once per source,
+ * then its explicit activation or its promotion. Returns the rid, and `refused` when the record's
+ * state takes no capture, which then changes nothing.
  */
-const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, triggers, source, ctx }) => {
+const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, triggers, observation }) => {
   const rid = localRidOf({ repo, subject, text })
-  const observation = { signal: 'support', ...observationSource(source), ctx }
   const held = readLocalGuidance(env).find((record) => record.rid === rid)
   if (!held) {
     const labels = recordLabels({ rid, subject, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', generic, created: today(), linked, triggers })
     writeLocalGuidance({ env, record: { schema: 1, rid, repo, text, labels, observations: [observation], createdAt: new Date().toISOString() } })
-    return rid
+    return { rid }
   }
   const decision = recapture({ labels: held.labels, explicit })
-  if (decision.outcome === 'refused') throw new UsageError(`${decision.message}. Nothing was saved.`)
+  if (decision.outcome === 'refused') return { rid, refused: decision.message }
   if (decision.outcome === 'reactivate') {
     writeLocalGuidance({ env, record: { ...held, labels: applyChange(held.labels, decision.change) } })
-    return rid
+    return { rid }
   }
   const observations = held.observations.some((seen) => seen.signal === 'support' && seen.src === observation.src) ? held.observations : [...held.observations, observation]
   let labels = held.labels
@@ -3306,7 +3328,7 @@ const captureLocally = ({ env, repo, subject, text, explicit, generic, linked, t
     if (state === 'active' && labels.state === 'candidate') labels = applyChange(labels, guideLifecycle.promote(labels))
   }
   writeLocalGuidance({ env, record: { ...held, labels, observations } })
-  return rid
+  return { rid }
 }
 
 /** This checkout's github.com repo, lowercase `<owner>/<repo>`, whatever its owner, or null. */
@@ -3333,15 +3355,19 @@ const parseCapture = (args) => {
   return { project: values.scope === 'project', subject: values.subject, text: values.text, explicit: values.explicit === true, generic: values.generic === true, linked, triggers }
 }
 
-/** A board capture: refused at once when the last sync saw its record retired, else queued and synced. */
-const captureOnBoard = async ({ config, env, out, channel, repo, capture: { project, explicit, ...fields } }) => {
+/**
+ * A board capture: refused at once when the last sync saw its record retired, else queued and
+ * synced. `ctx` is its observation's: the lowercase repo, or `work` from the work lane. `repo`
+ * picks the refusals its own sync prints.
+ */
+const captureOnBoard = async ({ config, env, out, channel, repo, ctx, capture: { project, explicit, ...fields } }) => {
   requireContract({ config, env, need: guidanceWrites })
   const record = captureRecord({ channel, ...fields, state: explicit ? 'active' : 'candidate', origin: explicit ? 'explicit' : 'inferred', created: today() })
   // What the last sync saw answers at once; flush decides again on the record as it is then.
   const known = guidanceRecords({ config, env })?.find((held) => held.channel === channel && held.rid === record.id)
   const seen = known ? recapture({ labels: known.labels, explicit }) : null
   if (seen?.outcome === 'refused') throw new UsageError(`${seen.message}. Nothing was saved.`)
-  const observation = observationPost({ rid: record.id, signal: 'support', text: 'support', source: captureSource(env), ctx: repo.toLowerCase() })
+  const observation = observationPost({ rid: record.id, signal: 'support', text: 'support', source: captureSource(env), ctx })
   const queued = queueGuideWrite({ config, env, write: { op: 'capture', channel, text: fields.text, explicit, labels: record.labels, observation } })
   out(`${queued.rid}: captured for ${channel} through the outbox`)
   out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo, out })}`)
@@ -3357,11 +3383,24 @@ const guideCapture = async ({ args, env, cwd, out }) => {
   // cannot name as a channel.
   const decision = routeHere({ config, env, cwd })
   const channel = decision.target !== 'board' ? null : capture.project ? guideChannelFor(decision.repo) : globalChannel
-  if (channel) return captureOnBoard({ config, env, out, channel, repo: decision.repo, capture })
-  const reason = decision.target !== 'board' ? decision.reason : guideRepoRefusal(decision.repo)
+  if (channel) return captureOnBoard({ config, env, out, channel, repo: decision.repo, ctx: decision.repo.toLowerCase(), capture })
+  const reason = keptCaptureReason({ decision, capture, config, env })
+  if (reason === null) return captureOnBoard({ config, env, out, channel: globalChannel, repo: scopeIdentityOf({ cwd, env }), ctx: 'work', capture })
   const { project, ...fields } = capture
-  const rid = captureLocally({ env, ...fields, repo: project ? here : null, source: captureSource(env), ctx: here ?? 'local' })
+  const observation = { signal: 'support', ...observationSource(captureSource(env)), ctx: here ?? 'local' }
+  const { rid, refused } = captureLocally({ env, ...fields, repo: project ? here : null, observation })
+  if (refused) throw new UsageError(`${refused}. Nothing was saved.`)
   out(`${rid}: saved on this machine only (${reason})`)
+}
+
+// The strings of a capture the work lane checks: every one it would send but the profile.
+const captureStrings = ({ text, subject, linked, triggers }) => [text, subject, ...linked, ...triggers]
+
+// Why a capture the board cannot take here stays on this machine, or null when the work lane takes
+// it: only a global capture from a session route() keeps here for being off the allowlist may go.
+const keptCaptureReason = ({ decision, capture, config, env }) => {
+  if (decision.target === 'board') return guideRepoRefusal(decision.repo)
+  return capture.project ? decision.reason : laneRefusal({ decision, config, env, strings: captureStrings(capture) })
 }
 
 /** The snapshot's guidance records for the configured board, or null before a sync after the switch pulled them. */
