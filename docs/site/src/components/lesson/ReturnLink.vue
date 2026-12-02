@@ -71,8 +71,14 @@ const onScroll = () => {
   const jump = origin.value;
   if (!jump) return;
   const offset = window.scrollY - jump.y;
-  if (Math.abs(offset) > window.innerHeight) side = Math.sign(offset);
-  if (!side || (Math.abs(offset) >= window.innerHeight / 4 && Math.sign(offset) === side)) return;
+  const near = Math.abs(offset) < window.innerHeight / 4;
+  // Checked before the side updates, so a scroll that lands far past the
+  // origin counts as crossing it.
+  const crossed = Math.sign(offset) === -side;
+  if (!side || !(near || crossed)) {
+    if (Math.abs(offset) > window.innerHeight) side = Math.sign(offset);
+    return;
+  }
   const focused = bar.value?.contains(document.activeElement);
   forget();
   if (focused) focusOrigin(jump);
@@ -82,21 +88,24 @@ const forget = () => {
   slot.value?.remove();
   slot.value = undefined;
 };
-// Room at the end of the page while the button shows: from the button's top
-// to the bottom of the screen, plus the same gap again above it, so the footer
-// can scroll clear of it at any text size or safe-area inset.
-watch(bar, (element, _, onCleanup) => {
-  if (!element) return;
-  const observer = new ResizeObserver(() => {
-    const { top, bottom } = element.getBoundingClientRect();
-    document.body.style.paddingBlockEnd = `${Math.ceil(2 * window.innerHeight - top - bottom)}px`;
-  });
-  observer.observe(element);
-  onCleanup(() => {
-    observer.disconnect();
-    document.body.style.paddingBlockEnd = "";
-  });
-});
+// The button's rendered height, which grows when its label wraps, for the room
+// the page keeps at its end (see the unscoped style below). Set as the button
+// appears, so the first scroll to the end already has the room.
+watch(
+  bar,
+  (element, _, onCleanup) => {
+    if (!element) return;
+    const measure = () => document.body.style.setProperty("--return-link-height", `${element.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    onCleanup(() => {
+      observer.disconnect();
+      document.body.style.removeProperty("--return-link-height");
+    });
+  },
+  { flush: "post" },
+);
 // The first of these the reader can still see gets focus: the link itself, or
 // for a link in the page's contents, which can go away when the layout changes,
 // such as when a phone turns or a window resizes, the button that opened its
@@ -114,7 +123,9 @@ const focusOrigin = ({ link, fallback }: Origin) => {
         ...document.querySelectorAll<HTMLElement>('button[aria-haspopup="dialog"]'),
         ...sameLinks.flatMap((node) => [node, node.closest("details:not([open])")?.querySelector<HTMLElement>("summary")]),
       ];
-  [link, ...contents].find((node) => node?.isConnected && node.checkVisibility?.())?.focus({ preventScroll: true });
+  // Without checkVisibility, an element with a box counts as visible.
+  const visible = (node: HTMLElement) => (node.checkVisibility ? node.checkVisibility() : node.getClientRects().length > 0);
+  [link, ...contents].find((node) => node?.isConnected && visible(node))?.focus({ preventScroll: true });
 };
 const restore = (jump: Origin) => {
   // Instant, like the jump out: a smooth scroll back through the pinned
@@ -163,6 +174,13 @@ onBeforeUnmount(() => {
     </div>
   </Teleport>
 </template>
+
+<style>
+/* Room at the end of the page while the button shows, so the footer can scroll
+ * clear of it: the button's height and its gap from the bottom of the screen,
+ * which follows the live safe-area inset, on both sides of it. */
+body:has(.return-link) { padding-block-end: calc(var(--return-link-height, 2.75rem) + 2 * max(var(--space-4), env(safe-area-inset-bottom))); }
+</style>
 
 <style scoped>
 .return-link { position: fixed; inset-block-end: max(var(--space-4), env(safe-area-inset-bottom)); inset-inline: var(--space-4); z-index: 10; display: flex; justify-content: center; pointer-events: none; }

@@ -237,10 +237,10 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
   const report = page.getByRole("link", { name: "Report an issue", exact: true });
   const bar = page.locator(".return-link");
-  await expect.poll(async () => {
-    const [link, button] = await Promise.all([report.boundingBox(), bar.boundingBox()]);
-    return link!.y + link!.height <= button!.y;
-  }, "The whole footer link is above the Back button").toBe(true);
+  // One scroll, made as soon as the button shows: the room must already be there.
+  await nextFrame();
+  const [link, button] = await Promise.all([report.boundingBox(), bar.boundingBox()]);
+  expect(link!.y + link!.height, "The whole footer link is above the Back button").toBeLessThanOrEqual(button!.y);
   await back.click();
 
   // Phone contents drawer: the link goes away with the drawer, so focus
