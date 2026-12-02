@@ -202,7 +202,8 @@ const isLocalDirectory = (dir) => {
 /**
  * Appends `{v, s, at, rid, repo}` for each injected rid to today's `exposures/<UTC date>.jsonl`
  * (mode 600, in a directory of mode 700): `s` is the session record's digest, `repo` the trusted
- * starting repo or `-`. No prompt, directory, session ID, or record text.
+ * starting repo, `work` for a work session while the work lanes are open, or `-`. No prompt,
+ * directory, session ID, or record text.
  */
 export const appendExposures = ({ stateDir, digest, rids, repo, now = new Date() }) => {
   if (rids.length === 0) return

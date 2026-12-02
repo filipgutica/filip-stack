@@ -3164,8 +3164,9 @@ const rollbackLine = ({ item, where, host, repo }) => {
 
 // The line an intent this machine queued or sent, and the board has not applied, stands for: a
 // todo root is created, and a resolve of an imported todo closes its issue.
-const intentLine = ({ intent, where, repo }) => {
-  if (intent.kind === 'todo') return rollbackLine({ item: { rid: intent.rid, text: intent.text, labels: { status: 'open', repo: intent.repo } }, where, host: intent.machine, repo })
+// A work-lane todo names no machine: it is this machine's.
+const intentLine = ({ intent, where, repo, machine }) => {
+  if (intent.kind === 'todo') return rollbackLine({ item: { rid: intent.rid, text: intent.text, labels: { status: 'open', repo: intent.repo } }, where, host: intent.machine ?? machine, repo })
   if (isResolveKind(intent.kind)) return rollbackLine({ item: { rid: intent.root, labels: { status: intent.kind === 'done' ? 'done' : 'dropped' } }, where, repo })
   return []
 }
@@ -3199,6 +3200,16 @@ const exportRepo = (env) => {
 
 const entriesIn = (dir) => outboxNames(dir).map((name) => readOutboxEntry(join(dir, name)).entry)
 
+/**
+ * On a machine with the work lanes on, whether a create would print text the work lane refuses
+ * (R3.3), or any text while the term list is closed: replaying it would put that text in an issue.
+ */
+const laneHidden = (config) => {
+  if (config.lanes !== 'on') return () => false
+  const lane = openLanes({ lanes: config.lanes, path: termsPathFor(config.path) })
+  return (strings) => lane.closed !== undefined || laneTextRefusal({ strings, terms: lane.terms, guardReason }) !== null
+}
+
 /** Every rollback line this machine knows, from each source, without a todo a queued resolve cancels. */
 const exportLines = ({ pull, queued, config, env, repo }) => {
   const intents = [
@@ -3207,10 +3218,21 @@ const exportLines = ({ pull, queued, config, env, repo }) => {
   ].filter(({ intent }) => intent)
   // A todo never imported that a queued or unapplied resolve ends needs no issue.
   const cancelled = new Set(intents.filter(({ intent }) => isResolveKind(intent.kind) && importedIssue(intent.root) === undefined).map(({ intent }) => intent.root))
+  // A local or work-lane todo whose create the lane hides becomes `{ op: 'hidden' }`, which the
+  // header counts. A work-lane todo names no machine, so its line names this one.
+  const hidden = laneHidden(config)
+  const unless = ({ lane, strings }) => (line) => (lane && line.op === 'create' && hidden(strings) ? { op: 'hidden' } : line)
   return [
-    ...(pull.items ?? []).flatMap((item) => rollbackLine({ item, where: 'board', host: item.labels.machine ?? config.machine, repo })),
-    ...intents.flatMap(({ intent, where }) => intentLine({ intent, where, repo })),
-    ...readLocalItems(env).filter((item) => item.channel === todoChannel).flatMap((item) => rollbackLine({ item, where: 'local', host: item.labels.host ?? config.machine, repo })),
+    ...(pull.items ?? []).flatMap((item) => {
+      const host = item.labels.machine ?? config.machine
+      return rollbackLine({ item, where: 'board', host, repo }).map(unless({ lane: item.labels.work === '1', strings: [item.text, host] }))
+    }),
+    ...intents.flatMap(({ intent, where }) => intentLine({ intent, where, repo, machine: config.machine })
+      .map(unless({ lane: intent.work === 1, strings: [intent.text, config.machine] }))),
+    ...readLocalItems(env).filter((item) => item.channel === todoChannel).flatMap((item) => {
+      const host = item.labels.host ?? config.machine
+      return rollbackLine({ item, where: 'local', host, repo }).map(unless({ lane: true, strings: [item.text, host] }))
+    }),
   ].filter(({ op, rid }) => !(op === 'create' && cancelled.has(rid)))
 }
 
@@ -3229,6 +3251,7 @@ const adminExport = async ({ args, env, out }) => {
   const pull = await pullForExport({ config, sent })
   const all = exportLines({ pull, queued, config, env, repo })
   const skipped = all.filter(({ op }) => op === 'skip').length
+  const hidden = all.filter(({ op }) => op === 'hidden').length
   out(`# devchat rollback list for ${repo}. Every list you replay must name this same repo.`)
   out(pull.items
     ? '# Board lines: pulled from the board just now.'
@@ -3236,7 +3259,8 @@ const adminExport = async ({ args, env, out }) => {
   out("# Replay: run every line from every machine's list, in order, with the loop in the devchat skill's references/admin.md: it runs each create once. Wait a minute or more before a rerun. A create checks the repo for its devchat-rid line, and a close is safe to repeat.")
   out('# Each line is <op> <rid> <where> <command>. Run each command, everything after the third space, with sh.')
   if (skipped > 0) out(`# ${skipped} ${skipped === 1 ? 'record' : 'records'} skipped: malformed rid. Fix or remove each such file in local/ or outbox/, then export again.`)
-  for (const { op, line } of all) if (op !== 'skip') out(line)
+  if (hidden > 0) out(`# ${hidden} todo(s) left out: work lanes are on here, and the work lane refuses their text, or the term list is closed.`)
+  for (const { line } of all) if (line) out(line)
   return 0
 }
 
@@ -3454,10 +3478,13 @@ const hookLocalGuidance = (env) => {
 // The session's starting repo, lowercase, when route()'s provenance rules trust its record: a
 // Claude Code session, a record that is not conflicting, an owner on the allowlist. Mode and the
 // working directory decide where a write goes, not where a session started, so they pass here.
+// A trusted session that started off the allowlist is `work` while the work lanes are open
+// (R3.3), so the marks release 4 sends route by the lane; else null.
 const trustedSessionRepo = ({ config, env, key }) => {
   const record = key ? readSessionRecord({ key, env }) : null
   const decision = route({ mode: 'readwrite', sessionKey: key, record, cwdIdentity: record?.repo, allowlist: config.allowlist })
-  return decision.target === 'board' ? decision.repo.toLowerCase() : null
+  if (decision.target === 'board') return decision.repo.toLowerCase()
+  return decision.laneEligible && openLanes({ lanes: config.lanes, path: termsPathFor(config.path) }).closed === undefined ? 'work' : null
 }
 
 /**

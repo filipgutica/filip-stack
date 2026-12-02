@@ -437,6 +437,38 @@ test('T10: each injection appends one exposure line per record, with the trusted
   for (const secret of ['run one test file', here, 'session-1', 'codex', 'conflicting', 'no-record']) assert.ok(!log.includes(secret), secret)
 })
 
+// A checkout of a github.com repo off the allowlist: a session that starts there is a work session.
+const workCheckout = checkout('service', 'git@github.com:other-owner/service.git')
+
+test('T10: a work session writes work as its exposure repo only while the work lanes are open', () => {
+  switchedMachine({ guidance: [globalRecord] })
+  const configPath = join(state.env.XDG_CONFIG_HOME, 'devchat', 'config.json')
+  const lanes = (value) => writeFile(configPath, { mode: 'readwrite', githubLogin: owner, boardUrl, lanes: value })
+  const termsPath = join(state.env.XDG_CONFIG_HOME, 'devchat', 'terms.txt')
+  writeFile(termsPath, 'zephyrcorp\n')
+  chmodSync(termsPath, 0o600)
+  lanes('on')
+  // Session start injects only project records; a prompt that matches injects the global one.
+  const session = ({ key, cwd = workCheckout, harness, source }) => {
+    start({ key, cwd, harness, source })
+    prompt({ key, cwd, harness, text: 'delete the branch after a merge' })
+  }
+  session({ key: 'work-open' })
+  session({ key: 'allowlisted', cwd: here })
+  chmodSync(termsPath, 0o644)
+  session({ key: 'work-list-open-to-others' })
+  chmodSync(termsPath, 0o600)
+  lanes('off')
+  session({ key: 'work-lanes-off' })
+  lanes('on')
+  session({ key: 'codex', harness: 'codex' })
+  start({ key: 'conflicting', cwd: here })
+  session({ key: 'conflicting', source: 'clear' })
+  assert.deepEqual(exposureLines().map(({ repo }) => repo), ['work', hereRepo, '-', '-', '-', '-'])
+  const log = files('exposures').map((name) => readFileSync(statePath('exposures', name), 'utf8')).join('')
+  for (const secret of ['zephyrcorp', 'other-owner', 'service']) assert.ok(!log.includes(secret), secret)
+})
+
 test('T10: pruning never follows a symbolic link for exposures/, and deletes only files', () => {
   switchedMachine({ guidance: [projectRecord] })
   const old = `${new Date(Date.now() - 9 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}.jsonl`

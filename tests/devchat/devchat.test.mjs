@@ -4289,3 +4289,57 @@ test('work lane: no other write leaves a work session with open lanes', async ()
   assert.equal(retire.stderr, `devchat: ${record.id} is on the board, and this session's writes stay on this machine (the session started outside an allowlisted repo). Nothing was saved.\n`)
   assert.deepEqual(lanePosts(), [], 'nothing reaches the board')
 })
+
+/** The rollback list as one text, for `leaks`. */
+const rollbackText = async () => {
+  const { header, lines } = await rollbackOf()
+  return [...header, ...lines].join('\n')
+}
+
+test('work lane: no term reaches a request, a printed line, the outbox, doctor, or the rollback list', async () => {
+  await workMachine()
+  for (const text of ['Ask ZEPHYRCORP about the plan.', 'Plan the quillon launch.']) {
+    await laneCli(['todo', 'add', text])
+    await laneCapture({ text })
+  }
+  await laneCapture({ subject: 'zephyrcorp-notes' })
+  // A todo kept here for another reason, which the rollback list still names.
+  const plain = keptRid((await laneCli(['todo', 'add', 'Water the plants.'], { sessionEnv: {} })).stdout)[0]
+  // A lane todo and capture queued before the user lists a new term.
+  await queueLaneTodo('Plan the Borealis review.')
+  guideProxy.fault = () => 503
+  await laneCapture({ text: 'Plan the Borealis review.' })
+  guideProxy.fault = () => null
+  writeTerms([...laneTerms, 'borealis'].join('\n'))
+  const before = await rollbackText()
+  assert.match(before, /^# 3 todo\(s\) left out: work lanes are on here, and the work lane refuses their text, or the term list is closed\.$/mu)
+  assert.match(before, new RegExp(`^create ${plain} local `, 'mu'))
+  const sync = await laneCli(['sync'])
+  assert.equal(sync.status, 0, sync.stderr)
+  const after = await rollbackText()
+  assert.match(after, /^# 3 todo\(s\) left out/mu)
+  const doctor = await laneCli(['doctor'])
+  assert.match(doctor.stdout, /^ok {3}work lanes: on \(3 term\(s\)\)$/mu)
+  assert.deepEqual(lanePosts(), [], 'no post')
+  for (const term of ['zephyrcorp', 'quillon', 'borealis']) leaks(term, [['the rollback list before sync', before], ['the rollback list after sync', after]])
+  // A closed term list leaves out every local and work-lane todo: the export cannot tell which
+  // hold a term. The board may hold earlier tests' work-lane todos too.
+  chmodSync(termsPath(), 0o644)
+  const closed = await rollbackText()
+  assert.ok(Number(/^# (\d+) todo\(s\) left out/mu.exec(closed)?.[1]) >= 4, 'the plain todo is left out too')
+  assert.doesNotMatch(closed, new RegExp(`^create ${plain} `, 'mu'))
+})
+
+test('work lane: a machine name that holds a term keeps every lane write local, and doctor and export never print it', async () => {
+  await workMachine({ machineName: 'quillon-box' })
+  for (const run of [() => laneCli(['todo', 'add', 'Update the release checklist.']), () => laneCapture()]) {
+    assert.equal(keptRid((await run()).stdout)?.[1], "the work lane refused the text: a term on this machine's private list")
+  }
+  const doctor = await laneCli(['doctor'])
+  assert.match(doctor.stdout, /^FAIL work lanes: on \(2 term\(s\)\), but the work lane refuses this machine's profile \(a term on this machine's private list\): set machine in the config$/mu)
+  // Every work-lane todo's line would name this machine, so each is left out.
+  const exported = await rollbackText()
+  assert.match(exported, /^# \d+ todo\(s\) left out/mu)
+  assert.deepEqual(lanePosts(), [], 'no post')
+  leaks('quillon', [['the rollback list', exported]])
+})
