@@ -145,7 +145,8 @@ const runHook = ({ input, harness = 'claude', extraEnv = {} }) => spawnSync('/bi
 const startSession = ({ key, cwd, source, harness, agentId }) => {
   const result = runHook({ input: hookInput({ key, cwd, source, agentId }), harness })
   assert.equal(result.status, 0, result.stderr)
-  assert.equal(result.stdout, '', 'the hook prints nothing')
+  // Once the switch flag moves guidance to devchat, the hook may inject it (hook.test.mjs).
+  if (!existsSync(join(stateDir(), 'switch.json'))) assert.equal(result.stdout, '', 'the hook prints nothing')
 }
 const sessionRecord = () => {
   const [file, ...others] = readdirSync(join(stateDir(), 'sessions'))
@@ -319,10 +320,10 @@ test('the hook fails open, prints nothing, and opens no socket', () => {
   }
   // A state directory that cannot be created.
   writeFileSync(join(home, 'state-file'), '')
-  const blocked = runHook({ input: JSON.stringify({ session_id: 'k', cwd: repos.allowed }), extraEnv: { XDG_STATE_HOME: join(home, 'state-file') } })
+  const blocked = runHook({ input: hookInput({ key: 'k', cwd: repos.allowed }), extraEnv: { XDG_STATE_HOME: join(home, 'state-file') } })
   assert.equal(blocked.status, 0)
   assert.equal(blocked.stdout, '')
-  assert.match(blocked.stderr, /devchat session hook skipped/u)
+  assert.match(blocked.stderr, /devchat hook skipped/u)
   assert.deepEqual(networkCalls(), [])
 })
 
@@ -447,9 +448,11 @@ test('the plugin registers its hook and both marketplace entries', () => {
     category: 'Productivity',
   })
   const hooks = read('plugins/devchat/hooks/hooks.json').hooks
-  assert.deepEqual(Object.keys(hooks), ['SessionStart'])
+  assert.deepEqual(Object.keys(hooks), ['SessionStart', 'UserPromptSubmit', 'PostToolUse'])
   assert.equal(hooks.SessionStart[0].matcher, undefined, 'every start, resume included, reaches the hook')
-  assert.match(hookCommand, /scripts\/run-node\.sh" --fail-open "\$\{PLUGIN_ROOT:-\$\{CLAUDE_PLUGIN_ROOT\}\}\/hooks\/devchat-session\.mjs"/u)
+  assert.equal(hooks.PostToolUse[0].matcher, 'Bash')
+  for (const [event, [entry]] of Object.entries(hooks)) assert.equal(entry.hooks[0].command, hookCommand, `${event} runs the one hook`)
+  assert.match(hookCommand, /scripts\/run-node\.sh" --fail-open "\$\{PLUGIN_ROOT:-\$\{CLAUDE_PLUGIN_ROOT\}\}\/hooks\/devchat-lifecycle\.mjs"/u)
 })
 
 test('the hook launcher never runs a Node shim from PATH', () => {

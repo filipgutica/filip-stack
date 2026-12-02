@@ -47,10 +47,17 @@ const rejectedDir = (env) => join(outboxDir(env), 'rejected')
 const syncLockPath = (env) => join(outboxDir(env), 'sync.lock')
 // A session key is a harness and that harness's session ID, so an ID one harness recorded never
 // answers for another. It arrives from hook stdin and from the environment, so its file name is a hash.
-const sessionPath = ({ key, env }) => {
-  const digest = createHash('sha256').update(`${key.harness}\0${key.id}`).digest('hex').slice(0, 32)
-  return join(stateDir(env), 'sessions', `${digest}.json`)
-}
+const sessionDigest = (key) => createHash('sha256').update(`${key.harness}\0${key.id}`).digest('hex').slice(0, 32)
+const sessionPath = ({ key, env }) => join(stateDir(env), 'sessions', `${sessionDigest(key)}.json`)
+
+/**
+ * The guidance hook's state for a session (R3.2): the session record's digest, which an exposure
+ * line names, and `sessions/<digest>.hook.json`, beside the record and never in it.
+ */
+export const hookSession = ({ key, env = process.env }) => ({
+  digest: sessionDigest(key),
+  path: join(stateDir(env), 'sessions', `${sessionDigest(key)}.hook.json`),
+})
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 
@@ -3244,11 +3251,65 @@ const foldQueuedLabels = ({ records, queued }) => records.map((record) => queued
  * A local record may share its rid with a board one: both stay visible, and `get` shows one of
  * them. Null when there is neither.
  */
-const visibleGuidance = ({ config, env }) => {
+const visibleGuidance = ({ config, env, local = readLocalGuidance(env) }) => {
   const snapshot = config.mode === 'off' ? null : currentSnapshot({ config, env })
   const board = Array.isArray(snapshot?.guidance) ? foldQueuedLabels({ records: snapshot.guidance, queued: queuedGuideLabels({ config, env, snapshot }) }) : null
-  const local = readLocalGuidance(env).map((record) => ({ ...record, local: true }))
-  return board === null && local.length === 0 ? null : [...(board ?? []), ...local]
+  return board === null && local.length === 0 ? null : [...(board ?? []), ...local.map((record) => ({ ...record, local: true }))]
+}
+
+// The local store for the hook. One unreadable record would make every injection fail, so the
+// hook leaves this machine's own guidance out and says why on stderr; the commands still refuse.
+const hookLocalGuidance = (env) => {
+  try {
+    return readLocalGuidance(env)
+  } catch (error) {
+    process.stderr.write(`devchat hook: this machine's own guidance is left out: ${error.message}\n`)
+    return []
+  }
+}
+
+// The session's starting repo, lowercase, when route()'s provenance rules trust its record: a
+// Claude Code session, a record that is not conflicting, an owner on the allowlist. Mode and the
+// working directory decide where a write goes, not where a session started, so they pass here.
+const trustedSessionRepo = ({ config, env, key }) => {
+  const record = key ? readSessionRecord({ key, env }) : null
+  const decision = route({ mode: 'readwrite', sessionKey: key, record, cwdIdentity: record?.repo, allowlist: config.allowlist })
+  return decision.target === 'board' ? decision.repo.toLowerCase() : null
+}
+
+/**
+ * What the guidance hook reads (R3.2): null until the switch flag moved this machine's guidance to
+ * devchat. Else the state directory, the first visible copy of each record (board before local),
+ * this checkout's github.com repo, and the session's trusted starting repo for exposures. Reads
+ * only local files: a stale snapshot is used as it is.
+ */
+export const hookGuidance = ({ env = process.env, cwd, key }) => {
+  const dir = stateDir(env)
+  if (!guidanceSwitched(dir)) return null
+  const config = readConfig(env)
+  return {
+    stateDir: dir,
+    records: uniqueByRid(visibleGuidance({ config, env, local: hookLocalGuidance(env) }) ?? []),
+    repo: githubRepoHere({ env, cwd }),
+    sessionRepo: trustedSessionRepo({ config, env, key }),
+  }
+}
+
+/**
+ * The devchat line's counts for the checkout containing `cwd`, by `work start`'s selection: its
+ * open work items, and the items waiting for an answer (a work item with a reply, a message for
+ * this repo), with the oldest one's rid when it is a valid rid. Null outside a checkout.
+ */
+export const hookWork = ({ env = process.env, cwd }) => {
+  const identity = scopeIdentityOf({ cwd, env })
+  if (identity === '') return null
+  const open = openHere({ config: readConfig(env), env, identity })
+  const pending = open.filter((item) => workChannels.includes(item.channel) && isPending(item))
+  return {
+    open: open.filter(({ channel }) => channel === workChannel).length,
+    pending: pending.length,
+    oldest: pending.length > 0 && ridPattern.test(pending[0].rid) ? pending[0].rid : null,
+  }
 }
 
 /** The guidance `get` and `list` read here, and this checkout's github.com repo. */
@@ -3305,7 +3366,7 @@ const guideLabelCommand = (transition) => async ({ args, env, cwd, out }) => {
 
 // Board text prints on one line: whitespace collapsed, and every control or line-breaking
 // character escaped, so a record cannot forge another line.
-const printable = (text, max) => lineSafe(oneLine(text, max).replace(/\p{Cc}/gu, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`))
+export const printable = (text, max) => lineSafe(oneLine(text, max).replace(/\p{Cc}/gu, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`))
 
 const guideLine = ({ rid, labels, text }) => `${rid}  ${labels.state.padEnd(10)}  ${labels.subject}  ${printable(text, 400)}`
 

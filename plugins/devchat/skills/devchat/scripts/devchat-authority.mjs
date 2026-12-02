@@ -58,7 +58,7 @@ const textHashOf = (text) => createHash('sha256').update(text, 'utf8').digest('h
  * names its rid, its current `act`, and the hash of its current text. A lifecycle write raises
  * `act`, so a retire, an undo, or a supersede on any device ends the match.
  */
-const isConfirmed = ({ record, entries }) => {
+export const isConfirmed = ({ record, entries }) => {
   const entry = entries.find(({ rid }) => rid === record.rid)
   return record.labels.state === 'active' && entry !== undefined
     && entry.act === record.labels.act && entry.textHash === textHashOf(record.text)
@@ -76,7 +76,7 @@ const writeAuthority = ({ stateDir, entries }) => {
 }
 
 /** Confirms `record` as it is now, replacing any older entry for its rid. `entries` are what `readAuthority` returned. */
-const confirmEntry = ({ stateDir, entries, record, now = new Date() }) => writeAuthority({
+export const confirmEntry = ({ stateDir, entries, record, now = new Date() }) => writeAuthority({
   stateDir,
   entries: [
     ...entries.filter(({ rid }) => rid !== record.rid),

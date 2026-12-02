@@ -312,10 +312,10 @@ const applicabilityScore = ({ record, query }) => {
 }
 
 /** Whether a record is a project record: of a repo, not global. */
-const isProject = (record) => recordRepo(record) !== null
+export const isProject = (record) => recordRepo(record) !== null
 
 /** Newest `created` first, then by rid: Field Guide's order by update time, then by ID. */
-const newestFirst = (left, right) => (right.labels.created ?? '').localeCompare(left.labels.created ?? '') || left.rid.localeCompare(right.rid)
+export const newestFirst = (left, right) => (right.labels.created ?? '').localeCompare(left.labels.created ?? '') || left.rid.localeCompare(right.rid)
 
 /** The first copy of each rid, in order: the board's before this machine's, as `get` shows one. */
 export const uniqueByRid = (records) => records.filter((record, index) => records.findIndex(({ rid }) => rid === record.rid) === index)
@@ -324,14 +324,14 @@ export const uniqueByRid = (records) => records.filter((record, index) => record
  * Field Guide's `applicableGuidance`: the active records, global or of `repo` (null outside a
  * github.com checkout), without a global record whose text a project record repeats.
  */
-const applicableGuidance = ({ records, repo }) => {
+export const applicableGuidance = ({ records, repo }) => {
   const applicable = records.filter((record) => record.labels.state === 'active' && (recordRepo(record) === null || recordRepo(record) === repo))
   const repeated = new Set(applicable.filter(isProject).map(({ text }) => normalizeLearning(text)))
   return applicable.filter((record) => isProject(record) || !repeated.has(normalizeLearning(record.text)))
 }
 
 /** The applicable records with a `trigger.<event>` label for any of `events`: project first, then newest first. */
-const eventTagged = ({ records, repo, events }) => applicableGuidance({ records, repo })
+export const eventTagged = ({ records, repo, events }) => applicableGuidance({ records, repo })
   .filter(({ labels }) => events.some((event) => labels[`trigger.${event}`] === '1'))
   .sort((left, right) => Number(isProject(right)) - Number(isProject(left)) || newestFirst(left, right))
 
@@ -357,6 +357,9 @@ export const rankGuidance = ({ records, repo, subject, query, event }) => {
     || newestFirst(left.record, right.record))
   return ranked.map(({ record }) => record)
 }
+
+/** A prompt's distinct retrieval terms as one query: the whole prompt counts, but a long paste costs no more than its vocabulary. */
+export const promptQuery = (prompt) => [...relevanceTerms(prompt)].join(' ')
 
 /**
  * The copies of the one rid that starts with `prefix` (`g-` and 4 to 32 hex characters), as
