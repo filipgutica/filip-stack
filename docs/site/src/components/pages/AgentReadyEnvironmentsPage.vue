@@ -197,8 +197,8 @@ useScrollStory(story, progress);
       <UiFigure class="lesson-figure">
         <FitFigure />
         <template #caption>
-          Each pillar sits under one job. A dot marks each pillar a principle
-          relies on, so one principle can draw on pillars from several jobs.
+          Each pillar sits under one job. A principle can rely on pillars
+          from several jobs.
         </template>
       </UiFigure>
     </section>

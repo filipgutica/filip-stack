@@ -24,6 +24,13 @@ const rows = principles.map((principle, index) => {
     name: principle.name,
     style: { "--i": index },
     cells: columns.map(({ number }) => ({ number, serves: uses.includes(number), class: startsJob(number) })),
+    // The same row as a list, for a figure too narrow for eight columns: each
+    // job that serves it, followed by its pillar tiles.
+    uses: jobs.flatMap(({ job, pillars }) => {
+      const used = pillars.filter(({ number }) => uses.includes(number));
+      if (!used.length) return [];
+      return [{ key: job, text: job, class: "fit__use-job" }, ...used.map(({ number }) => ({ key: `${number}`, text: `${number}`, class: "fit__tile" }))];
+    }),
     // Said in full for screen readers, which skip the drawn grid.
     sentence: `${principle.name} relies on ${uses
       .map((number) => {
@@ -45,7 +52,12 @@ const rows = principles.map((principle, index) => {
         ><span class="fit__tile">{{ head.number }}</span></span
       >
       <template v-for="row in rows" :key="row.name">
-        <span class="fit__name" :style="row.style"><span class="fit__principle">{{ row.name }}</span></span>
+        <span class="fit__name" :style="row.style"
+          ><span class="fit__principle">{{ row.name }}</span>
+          <span class="fit__uses"
+            ><span v-for="item in row.uses" :key="item.key" :class="item.class">{{ item.text }}</span></span
+          ></span
+        >
         <span v-for="cell in row.cells" :key="cell.number" class="fit__cell" :class="cell.class" :style="row.style"
           ><span v-if="cell.serves" class="fit__dot"
         /></span>
@@ -72,7 +84,10 @@ const rows = principles.map((principle, index) => {
 <style scoped>
 .fit { display: grid; gap: var(--space-6); max-width: 34rem; container-type: inline-size; font-size: var(--text-sm); }
 /* The tile and its type shrink with a narrow figure, so eight columns fit at any text size. */
-.fit__grid { --tile: min(1.75rem, 10cqi); --tile-text: min(var(--text-xs), 4.6cqi); display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(8, minmax(0, 1fr)); align-items: center; }
+.fit__grid { --tile: min(1.75rem, 10cqi); --tile-text: min(var(--text-xs), 4.6cqi); display: grid; grid-template-columns: minmax(0, 2.4fr) var(--pillar-columns); align-items: center; }
+/* Pillar columns grow to fit their tile and the job label over them, so Bound's
+ * one-column label is never cut off at large text sizes. */
+.fit__grid { --pillar-columns: repeat(8, minmax(max-content, 1fr)); }
 .fit__corner--label { align-self: end; padding-block-end: var(--space-2); color: var(--color-muted); font-size: var(--text-xs); }
 /* A job is a band over the pillars that do it: one bracket, one job. */
 .fit__job { margin-inline: 3px; margin-block-end: var(--space-2); padding-block-end: var(--space-1); border-block-end: 2px solid var(--color-text); color: var(--color-text); font-size: var(--tile-text); font-weight: var(--weight-semibold); text-align: center; white-space: nowrap; }
@@ -88,11 +103,23 @@ const rows = principles.map((principle, index) => {
 .fit__job-start { border-inline-start: 1px dashed var(--color-border); }
 .fit__dot { width: min(0.75rem, 4.5cqi); height: min(0.75rem, 4.5cqi); border-radius: 50%; background: var(--color-accent); }
 @container (max-width: 26rem) {
-  .fit__grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .fit__grid { grid-template-columns: var(--pillar-columns); }
   .fit__corner { display: none; }
-  .fit__name { grid-column: 1 / -1; padding-block-end: var(--space-1); }
+  /* Containment keeps a full-row name from widening the pillar columns. */
+  .fit__name { grid-column: 1 / -1; padding-block-end: var(--space-1); contain: inline-size; }
   .fit__cell { border-block-start: 0; padding-block-end: var(--space-2); }
   .fit__principle { padding-inline: var(--space-2); }
+}
+.fit__uses { display: none; }
+/* Too narrow for eight columns at the reader's text size: each principle lists
+ * its pillars by job instead, and the list wraps. em follows the figure's text. */
+@container (max-width: 18em) {
+  .fit__grid { grid-template-columns: minmax(0, 1fr); }
+  :is(.fit__job, .fit__head, .fit__cell) { display: none; }
+  .fit__name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .fit__uses { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); }
+  .fit__use-job:not(:first-child) { margin-inline-start: var(--space-2); }
+  .fit__uses .fit__tile { --tile: 1.6em; --tile-text: var(--text-xs); }
 }
 .fit__legend { display: grid; gap: var(--space-3); margin: 0; }
 .fit__legend > div { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: var(--space-3); }

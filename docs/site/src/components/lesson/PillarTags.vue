@@ -26,7 +26,7 @@ const tags = (numbers: readonly number[]) =>
 
 <style scoped>
 .pillar-tags { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
-.pillar-tag { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); text-decoration: none; overflow-wrap: anywhere; }
+.pillar-tag { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .pillar-tag__tile { display: inline-grid; flex: none; place-items: center; min-width: 1.25rem; height: 1.25rem; border: 1px solid var(--color-border); border-radius: var(--radius-inline); background: var(--color-surface-raised); color: var(--color-text); font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
-@media (hover: hover) { .pillar-tag:hover { color: var(--color-text); text-decoration: underline; } }
+@media (hover: hover) { .pillar-tag:hover { color: var(--color-text); } }
 </style>
