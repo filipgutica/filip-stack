@@ -219,10 +219,13 @@ test('collect --late: bundles only new records, records each change for replay, 
   assert.match(collect({ node, store, args: ['--late'] }), /has not changed/u)
 })
 
-// M8's store: one record the host holds, one absent and clean, one absent with a URL, one absent
-// with the term, and one project record.
+// M8's store: one record the host holds, one the host holds that holds the term (the last check
+// drops it), one absent and clean, one absent with a URL, one absent with the term, and one
+// project record.
+const indexedWithTerm = shared(`Check with ${term} before you merge.`)
 const workStore = (dir) => writeStore(dir, [
   shared('Run the tests before you open a pull request.'),
+  indexedWithTerm,
   shared('Review the handoff before closing the thread.'),
   shared('See https://example.com/x for the steps.'),
   shared(`Ask the ${term} team before a release.`),
@@ -230,7 +233,7 @@ const workStore = (dir) => writeStore(dir, [
 ])
 const hostIndex = (() => {
   const host = machine({ name: 'host-index' })
-  const store = writeStore(join(root, 'store-host-index'), [shared('Run the tests before you open a pull request.')])
+  const store = writeStore(join(root, 'store-host-index'), [shared('Run the tests before you open a pull request.'), indexedWithTerm])
   collect({ node: host, store })
   return join(host.migrateDir, 'bundle-host-index.json')
 })()
@@ -257,7 +260,7 @@ test('M8: on a work machine a record absent from the host index is bundled only 
   assert.equal(first.status, 0, 'the collect without an answer succeeds')
   quietTrue(first.stdout.includes('1  pr-review  Review the handoff before closing the thread.') && !first.stdout.includes('2  pr-review'), 'only the clean record is offered')
   quietTrue(isDeepStrictEqual(texts(unanswered), ['Run the tests before you open a pull request.']), 'no answer bundles only the indexed record')
-  quietTrue(first.stdout.includes('bundled 1, held:work 4'), 'the rest is held')
+  quietTrue(first.stdout.includes('bundled 1, held:work 5'), 'the rest is held, the indexed record with the term too')
   leaksNothing(unanswered, [first.stdout, first.stderr])
 
   const answered = workMachine({ name: 'work-b' })
@@ -275,7 +278,8 @@ test('M8: on a work machine a record absent from the host index is bundled only 
 
   const closed = workMachine({ name: 'work-d', terms: false })
   const third = closed.run(['migrate', 'collect', '--guide-root', store, '--index', hostIndex], 'all\n')
-  quietTrue(third.status === 0 && isDeepStrictEqual(texts(closed), ['Run the tests before you open a pull request.']), 'no term list bundles only the indexed record')
+  // Without a term list only the guards check the records the host already holds.
+  quietTrue(third.status === 0 && isDeepStrictEqual(texts(closed).sort(), ['Run the tests before you open a pull request.', indexedWithTerm.text].sort()), 'no term list bundles only the indexed records')
   quietTrue(third.stdout.includes('work lanes closed (no term list)'), 'the closed reason is printed')
 
   const named = workMachine({ name: `work-${term}` })
