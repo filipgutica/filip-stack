@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isConfirmed } from '../../plugins/devchat/skills/devchat/scripts/devchat-authority.mjs'
 import { globalChannel, guideChannelFor, guideLifecycle, localRidOf, ridOf } from '../../plugins/devchat/skills/devchat/scripts/devchat-guide.mjs'
 
 const pluginRoot = fileURLToPath(new URL('../../plugins/devchat/', import.meta.url))
@@ -321,6 +322,20 @@ test('T8: a raised act, changed text, unconfirm, a queued retire, and a subagent
   assert.equal(unconfirmed.status, 0, unconfirmed.stderr)
   assert.deepEqual(readState('authority.json').entries, [])
   assert.deepEqual(linesOf(start({ key: 'unconfirmed' })), ['- [pr-merge] Delete the branch after a merge.'])
+})
+
+test('T8: isConfirmed holds only for an active record whose rid, act, and exact text all match an entry', () => {
+  const record = boardRecord({ text: 'Delete the branch after a merge.' })
+  const entries = [authorityEntry(record)]
+  assert.equal(isConfirmed({ record, entries }), true)
+  const changes = {
+    'a retired record with the same act': { ...record, labels: { ...record.labels, state: 'withdrawn' } },
+    'a raised act': { ...record, labels: { ...record.labels, act: '2' } },
+    'no act': { ...record, labels: { ...record.labels, act: undefined } },
+    'other text': { ...record, text: 'Delete the branch after a merge' },
+    'another rid': { ...record, rid: `g-${'f'.repeat(32)}` },
+  }
+  for (const [name, changed] of Object.entries(changes)) assert.equal(isConfirmed({ record: changed, entries }), false, name)
 })
 
 test('T9: no board, local, or work text, and no label or command, yields an unescaped [confirmed]', () => {
