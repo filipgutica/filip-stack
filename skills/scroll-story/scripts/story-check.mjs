@@ -118,6 +118,8 @@ const run = async (opts) => {
         const page = await context.newPage()
         page.on('pageerror', (err) => failures.push(`${tag}: script error: ${err.message}`))
         const response = await page.goto(url, { waitUntil: 'load' })
+        // Count after the settle wait: a page may render its sections from script after load.
+        await page.waitForTimeout(opts.settle)
         const count = await page.evaluate(() => document.querySelectorAll('.slide, [data-step]').length)
         const notLoaded = loadFailure({ status: response?.status() ?? 0, sections: count })
         if (notLoaded) {
@@ -125,7 +127,6 @@ const run = async (opts) => {
           await context.close()
           continue
         }
-        await page.waitForTimeout(opts.settle)
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         if (wide > 0) failures.push(`${tag}: page is ${wide}px wider than the viewport`)
         for (let i = 0; i < count; i += 1) {
