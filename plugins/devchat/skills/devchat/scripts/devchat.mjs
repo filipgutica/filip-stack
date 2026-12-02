@@ -2192,6 +2192,12 @@ const work = ({ args: [subcommand, ...args], ...context }) => {
 
 // Todo commands
 
+// A todo within the text limit can still outgrow the board's once serialized as an intent. On the
+// work lane it then stays here, as any write the lane cannot take does.
+const laneTooLong = ({ fields, rid, config }) => (intentSize({ fields, rid, profile: profileOf(config.machine) }) > boardTextLimit
+  ? 'the work lane refused the text: longer than the board takes'
+  : null)
+
 const todoAdd = async ({ args, env, cwd, out }) => {
   if (args.length !== 1) throw new UsageError('usage: devchat todo add "<text>"')
   const text = requireText(args[0])
@@ -2203,13 +2209,15 @@ const todoAdd = async ({ args, env, cwd, out }) => {
     return 0
   }
   const identity = scopeIdentityOf({ cwd, env })
-  const kept = laneRefusal({ decision, config, env, strings: [text] })
+  // A work-lane todo (R3.3): only the board's #global shows it, and only the UI resolves it.
+  const fields = { kind: 'todo', channel: todoChannel, text, work: 1 }
+  const rid = newRid('todo')
+  const kept = laneRefusal({ decision, config, env, strings: [text] }) ?? laneTooLong({ fields, rid, config })
   if (kept !== null) {
-    out(`${saveLocalRoot({ kind: 'todo', text, identity, config, env })}: saved on this machine only (${kept})`)
+    out(`${saveLocalRoot({ kind: 'todo', text, identity, config, env, rid })}: saved on this machine only (${kept})`)
     return 0
   }
-  // A work-lane todo (R3.3): only the board's #global shows it, and only the UI resolves it.
-  const queued = queueIntent({ fields: { kind: 'todo', channel: todoChannel, text, work: 1 }, repo: identity, lane: 'work', contract: guideContract, config, env })
+  const queued = queueIntent({ fields, rid, repo: identity, lane: 'work', contract: guideContract, config, env })
   out(`${queued.rid}: saved to the board (work lane) through the outbox`)
   out(`${queued.rid}: ${await syncAfterWrite({ config, env, name: queued.name, repo: identity, out })}`)
   return 0

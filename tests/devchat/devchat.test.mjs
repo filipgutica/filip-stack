@@ -4500,3 +4500,14 @@ test('work lane: the rollback list screens a todo as it prints it, with its whit
   assert.ok(!exported.toLowerCase().includes('zephyr corp'), 'a term leaked into the rollback list')
   quietEqual(hiddenCount(exported), 2, 'both todos are left out')
 })
+
+test('work lane: a todo within the text limit whose intent outgrows the board stays local', async () => {
+  await workMachine()
+  const text = 'Plan the review. '.repeat(600).slice(0, 9990).trim()
+  const add = await laneCli(['todo', 'add', text])
+  quietEqual(add.status, 0, 'todo add exits 0')
+  const [rid, reason] = keptRid(add.stdout) ?? []
+  quietEqual(reason, 'the work lane refused the text: longer than the board takes', 'the reason names only the class')
+  quietEqual(readJson(join(localDir(), `${rid}.json`)).text.length, text.length, 'the todo is kept in local/')
+  quietEqual(lanePosts().length, 0, 'no post')
+})
