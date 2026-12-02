@@ -200,17 +200,31 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   await expect(storyLink).toBeFocused();
   await expect.poll(scrollY).toBe(start);
 
-  // Reading on for a few screens and then scrolling back near the start on
-  // your own also retires the button. Enter, unlike a test click, jumps
-  // without first scrolling the link, so the jump starts at start.
+  // Reading on for a few screens and then scrolling back to the start on your
+  // own also retires the button, whether the scroll lands near the start or
+  // passes it. Enter, unlike a test click, jumps without first scrolling the
+  // link, so the jump starts at start.
+  const scrollTo = (y: number) => page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+  // Scroll events fire once a frame; let each position's event fire.
+  const nextFrame = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const readOn = async () => {
+    await page.evaluate(() => window.scrollBy({ top: 3 * window.innerHeight, behavior: "instant" }));
+    await nextFrame();
+    await expect(back, "Reading on keeps the way back").toBeVisible();
+  };
   await storyLink.focus();
   await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
+  await readOn();
+  await scrollTo(start);
+  await expect(back).toHaveCount(0);
+  await expect(storyLink, "Focus leaves the retired button for the link").toBeFocused();
+  expect(start, "The start is far enough down to scroll past it").toBeGreaterThan(300);
+  await page.keyboard.press("Enter");
   await expect(back).toBeVisible();
-  await page.evaluate(() => window.scrollBy({ top: 3 * window.innerHeight, behavior: "instant" }));
-  // Scroll events fire once a frame; let this position's event fire first.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await expect(back, "Reading on keeps the way back").toBeVisible();
-  await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), start);
+  await readOn();
+  await scrollTo(0);
   await expect(back).toHaveCount(0);
 
   // Phone: the page gains room at its end, so the footer clears the button.
@@ -222,10 +236,11 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   await expect(back).toBeVisible();
   await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
   const report = page.getByRole("link", { name: "Report an issue", exact: true });
-  await expect.poll(() => report.evaluate((link) => {
-    const box = link.getBoundingClientRect();
-    return link.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-  }), "The footer link is not under the Back button").toBe(true);
+  const bar = page.locator(".return-link");
+  await expect.poll(async () => {
+    const [link, button] = await Promise.all([report.boundingBox(), bar.boundingBox()]);
+    return link!.y + link!.height <= button!.y;
+  }, "The whole footer link is above the Back button").toBe(true);
   await back.click();
 
   // Phone contents drawer: the link goes away with the drawer, so focus

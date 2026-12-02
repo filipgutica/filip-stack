@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { UiButton } from "@filipgutica/ui";
 
 // After a jump to a place in the story through an in-page link, from the story
@@ -9,19 +9,23 @@ import { UiButton } from "@filipgutica/ui";
 // from the destination reaches it. The destination's slides show at once
 // instead of sliding in, since a slide's reveal transform would also move the
 // fixed button. Browser Back still works the same way. While the button shows,
-// the page gains room at its end so the button never covers the footer, and
-// the button goes away once the reader scrolls back near where they were.
+// the page gains room at its end, as tall as the button and its gaps, so the
+// button never covers the footer, and the button goes away once the reader
+// scrolls back to where they were.
 const { within } = defineProps<{ within?: HTMLElement }>();
 type Origin = { y: number; link: HTMLAnchorElement; fallback?: HTMLElement; from: string; hash: string; section: string };
 const origin = ref<Origin>();
 // The button's place in the focus order: an empty element right after the
 // destination, which the button teleports into.
 const slot = ref<HTMLElement>();
+// The fixed bar that holds the button.
+const bar = ref<HTMLElement>();
 let returning: Origin | undefined;
 // The button that opened a drawer, noted before the click closes the drawer.
 let opener: HTMLElement | null = null;
-// How far from the origin the reader has been since the jump.
-let farthest = 0;
+// Which side of the origin, above (-1) or below (1), the reader went a screen
+// or more away to after the jump; 0 until they have.
+let side = 0;
 const noteOpener = () => {
   opener = document.querySelector<HTMLElement>('button[aria-haspopup="dialog"][aria-expanded="true"]');
 };
@@ -56,29 +60,50 @@ const remember = (event: MouseEvent) => {
   // drawer closes; focus then returns to the button that opened the drawer.
   const fallback = link.closest('[role="dialog"]') ? opener : null;
   origin.value = { y: window.scrollY, link, fallback: fallback ?? undefined, from: location.hash, hash: link.hash, section: sectionOf(link) };
-  farthest = 0;
+  side = 0;
   placeSlot(target);
 };
 // A reader who went at least a screen away and then scrolled back within a
-// quarter screen of where they were has found their way back without it.
+// quarter screen of where they were, or past it in one move, has found their
+// way back without it. If the button had focus, focus returns to where the
+// reader left, without moving the page.
 const onScroll = () => {
-  if (!origin.value) return;
-  const distance = Math.abs(window.scrollY - origin.value.y);
-  farthest = Math.max(farthest, distance);
-  if (farthest > window.innerHeight && distance < window.innerHeight / 4) forget();
+  const jump = origin.value;
+  if (!jump) return;
+  const offset = window.scrollY - jump.y;
+  if (Math.abs(offset) > window.innerHeight) side = Math.sign(offset);
+  if (!side || (Math.abs(offset) >= window.innerHeight / 4 && Math.sign(offset) === side)) return;
+  const focused = bar.value?.contains(document.activeElement);
+  forget();
+  if (focused) focusOrigin(jump);
 };
 const forget = () => {
   origin.value = undefined;
   slot.value?.remove();
   slot.value = undefined;
 };
-const restore = ({ y, link, fallback }: Origin) => {
-  // A link in the story stays put. A link in the page's contents can go away
-  // when the layout changes, such as when a phone turns or a window resizes:
-  // focus then goes to the first of these the reader can still see: the button
-  // that opened its drawer, the contents button on a phone, or the contents
-  // link to the same place on a wider screen, or the summary of the closed
-  // disclosure that holds it on a medium one.
+// Room at the end of the page while the button shows: from the button's top
+// to the bottom of the screen, plus the same gap again above it, so the footer
+// can scroll clear of it at any text size or safe-area inset.
+watch(bar, (element, _, onCleanup) => {
+  if (!element) return;
+  const observer = new ResizeObserver(() => {
+    const { top, bottom } = element.getBoundingClientRect();
+    document.body.style.paddingBlockEnd = `${Math.ceil(2 * window.innerHeight - top - bottom)}px`;
+  });
+  observer.observe(element);
+  onCleanup(() => {
+    observer.disconnect();
+    document.body.style.paddingBlockEnd = "";
+  });
+});
+// The first of these the reader can still see gets focus: the link itself, or
+// for a link in the page's contents, which can go away when the layout changes,
+// such as when a phone turns or a window resizes, the button that opened its
+// drawer, the contents button on a phone, the contents link to the same place
+// on a wider screen, or the summary of the closed disclosure that holds it on
+// a medium one.
+const focusOrigin = ({ link, fallback }: Origin) => {
   const sameLinks = [...document.querySelectorAll<HTMLElement>(`a[href="${link.getAttribute("href")}"]`)].filter(
     (node) => !within!.contains(node),
   );
@@ -89,11 +114,14 @@ const restore = ({ y, link, fallback }: Origin) => {
         ...document.querySelectorAll<HTMLElement>('button[aria-haspopup="dialog"]'),
         ...sameLinks.flatMap((node) => [node, node.closest("details:not([open])")?.querySelector<HTMLElement>("summary")]),
       ];
+  [link, ...contents].find((node) => node?.isConnected && node.checkVisibility?.())?.focus({ preventScroll: true });
+};
+const restore = (jump: Origin) => {
   // Instant, like the jump out: a smooth scroll back through the pinned
   // timeline lands short of where the reader was. Scroll first, so the reader
   // gets back even in a browser without checkVisibility.
-  window.scrollTo({ top: y, behavior: "instant" });
-  [link, ...contents].find((node) => node?.isConnected && node.checkVisibility?.())?.focus({ preventScroll: true });
+  window.scrollTo({ top: jump.y, behavior: "instant" });
+  focusOrigin(jump);
 };
 const back = () => {
   const jump = origin.value!;
@@ -128,19 +156,13 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport v-if="origin && slot" :to="slot">
-    <div class="return-link">
+    <div ref="bar" class="return-link">
       <UiButton variant="secondary" size="compact" @click="back">
         <span aria-hidden="true">↩</span> Back to {{ origin.section }}
       </UiButton>
     </div>
   </Teleport>
 </template>
-
-<style>
-/* Room at the end of the page for the button, so the footer can scroll clear
- * of it: the button's 2.75rem (44px) height and its gap on both sides. */
-body:has(.return-link) { padding-block-end: calc(2 * max(var(--space-4), env(safe-area-inset-bottom)) + 2.75rem); }
-</style>
 
 <style scoped>
 .return-link { position: fixed; inset-block-end: max(var(--space-4), env(safe-area-inset-bottom)); inset-inline: var(--space-4); z-index: 10; display: flex; justify-content: center; pointer-events: none; }

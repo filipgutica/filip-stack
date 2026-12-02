@@ -70,10 +70,12 @@ const schedule = {
 .path__label { color: var(--color-text); font-weight: var(--weight-semibold); }
 
 /* Beside the text, the stage list pins at the middle of the screen. Its column
- * fits the longest stage name, so each name stays on one line. */
-.path__story { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-8); }
+ * fits the longest stage name, so each name stays on one line, up to 15rem;
+ * past that, as with a browser minimum font size, names wrap instead of
+ * squeezing the text. */
+.path__story { display: grid; grid-template-columns: fit-content(15rem) minmax(0, 1fr); gap: var(--space-8); }
 .pin { position: sticky; top: calc(50svh - 8rem); align-self: start; display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); transition: opacity var(--duration-fast); }
-.pin [data-stage] { position: relative; display: flex; gap: var(--space-2); align-items: baseline; overflow: hidden; padding: var(--space-2) var(--space-3); border-radius: var(--radius-inline); color: var(--color-muted); white-space: nowrap; }
+.pin [data-stage] { position: relative; display: flex; gap: var(--space-2); align-items: baseline; overflow: hidden; padding: var(--space-2) var(--space-3); border-radius: var(--radius-inline); color: var(--color-muted); }
 .pin [data-stage] > * { position: relative; }
 .pin [data-stage]::before { content: ""; position: absolute; inset: 0; background: var(--color-accent); transform: scaleX(0); transform-origin: 0 50%; }
 /* The fill slides only with motion on; otherwise the marked stage simply changes. */
