@@ -3639,7 +3639,7 @@ test('guide retire, undo, and pin: each write raises act as guide.json pins, and
   await labelAsOwner({ id, change: { set: { state: 'archived', act: '5' }, if: { state: 'withdrawn', act: '4' } } })
   const moved = await guideCli(['guide', 'undo', rid])
   assert.equal(moved.status, 0, moved.stderr)
-  assert.match(moved.stdout, new RegExp(`^${rid}: not applied: ${rid} changed on the board before this write landed \\(it is archived now\\), so nothing changed; moved to outbox/rejected/$`, 'mu'))
+  assert.match(moved.stdout, new RegExp(`^${rid}: not applied: ${rid} changed on the board before this write landed \\(it is archived now\\), so nothing changed: run devchat sync, then try again; moved to outbox/rejected/$`, 'mu'))
   assert.deepEqual([(await guideOnBoard({ channel: globalChannel, rid })).labels.act], ['5'])
 })
 
@@ -3656,6 +3656,7 @@ test('guide writes: an app below contract 3 holds them, and the flush check reje
   assert.equal(held.status, 1)
   assert.match(held.stderr, /is a guidance write, and the board's devchat app is 1\.8\.0 with intent contract 2, and guidance writes need contract 3: nothing is sent until the host runs @filipgutica\/devchat 1\.9\.0 or later/u)
   assert.equal(guideFiles().length, 1)
+  assert.match((await guideCli(['doctor'])).stdout, /outbox: 0 queued and 1 guidance write\(s\), 0 sent, 0 rejected/u)
   guideProxy.app = guideApp
   const [name] = guideFiles()
   const path = join(stateDir(), 'outbox', 'guide', name)

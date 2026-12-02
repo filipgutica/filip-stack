@@ -1342,7 +1342,7 @@ const writeGuideLabels = async ({ client, channel, record, change, profile }) =>
   if (!answer?.labelConflict) return {}
   const now = await readGuideRecord({ client, channel, rid: record.labels.rid })
   if (now && changeHeld(now.labels, change)) return {}
-  return { refused: `${record.labels.rid} changed on the board before this write landed (it is ${now?.labels.state ?? 'gone'} now), so nothing changed` }
+  return { refused: `${record.labels.rid} changed on the board before this write landed (it is ${now?.labels.state ?? 'gone'} now), so nothing changed: run devchat sync, then try again` }
 }
 
 /**
@@ -2388,7 +2388,9 @@ const outboxCheck = ({ config, env }) => {
   const elsewhere = sent.filter((name) => readOutboxEntry(join(sentDir(env), name)).entry?.board !== config.boardUrl).length
   const rejected = outboxNames(rejectedDir(env)).length
   const sentLine = elsewhere > 0 ? `${sent.length} sent (${elsewhere} to another board)` : `${sent.length} sent`
-  return { ok: rejected === 0, line: `outbox: ${pendingOutbox(env).length} queued, ${sentLine}, ${rejected} rejected` }
+  const guidance = outboxNames(guideOutboxDir(env)).length
+  const queuedLine = guidance > 0 ? `${pendingOutbox(env).length} queued and ${guidance} guidance write(s)` : `${pendingOutbox(env).length} queued`
+  return { ok: rejected === 0, line: `outbox: ${queuedLine}, ${sentLine}, ${rejected} rejected` }
 }
 
 // A machine that has not synced for 3 days fails doctor (spec §3).
@@ -3068,11 +3070,11 @@ const requireGuideWrites = ({ config, env }) => {
   requireContract({ config, env, need: guidanceWrites })
 }
 
-// The source an observation hashes: this harness session, or, with no session key, a manual
-// source that never counts toward promotion.
+// The source an observation hashes: this Claude Code session, or else a manual source that never
+// counts toward promotion. A Codex session cannot yet prove where it started (see route()).
 const captureSource = (env) => {
   const { key } = sessionKeyOf(env)
-  return key ? { kind: 'session', harness: key.harness, sessionId: key.id } : { kind: 'manual', label: 'cli' }
+  return key?.harness === 'claude' ? { kind: 'session', harness: key.harness, sessionId: key.id } : { kind: 'manual', label: 'cli' }
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -3178,7 +3180,8 @@ const guideGet = ({ args, env, cwd, out }) => {
   const given = ['subject', 'query', 'event'].filter((key) => values[key] !== undefined)
   if (positionals.length > 0 || given.length !== 1) throw new UsageError(usage)
   const config = readConfig(env)
-  const records = guidanceRecords({ config, env }) ?? []
+  const records = guidanceRecords({ config, env })
+  if (!records) throw new UsageError('no guidance in the snapshot yet: run devchat sync, then try again')
   const repo = guideRepoHere({ config, env, cwd })
   const ranked = values.event === undefined
     ? rankGuidance({ records, repo, subject: values.subject, query: values.query })
