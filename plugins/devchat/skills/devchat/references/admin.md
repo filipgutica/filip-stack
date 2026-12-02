@@ -179,7 +179,7 @@ devchat migrate plan --from <plan.json>
 - It prints the count of each disposition: `bundled`, or `held:<class>`, where the class is `guard`, `too-long`, `off-allowlist`, `no-channel`, `not-github`, or `work`. No line quotes a held record. A held record stays in Field Guide's files on this machine.
 - A shared record leaves when the guard passes its text, subject, and triggers. A project record leaves only for a github.com repo whose owner is on the allowlist and whose lowercase name has a board channel.
 - A bundle carries each record's ID, fingerprint, scope, repo, subject, text, state, origin, created date, and triggers, and the digest of the whole store. Retired records go too, so the plan can list them. Confirmations stay: the count line says how many to confirm again after the switch.
-- A rerun refuses. Run `collect --late` after the store changed: it bundles only the new records into `bundle-<machine>-late.json`, records each changed or removed record in the manifest, and writes nothing when nothing changed.
+- A rerun refuses. Run `collect --late` after the store changed: it adds the new records to `bundle-<machine>-late.json`, which keeps an earlier late batch with its current states, records each changed or removed record in the manifest, and writes nothing when nothing changed.
 
 **A work machine** is one with a term list or `"lanes": "on"`. On one, `collect` refuses without `--index`, the host's own bundle copied to this machine. With `--index`:
 

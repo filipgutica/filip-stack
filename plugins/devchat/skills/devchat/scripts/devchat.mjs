@@ -3839,6 +3839,17 @@ const lateManifest = ({ manifest, changed, placed, digest }) => {
   return { ...manifest, at: new Date().toISOString(), digest, records: [...kept, ...placed.map((entry) => ({ ...manifestEntry(entry), late: true }))], replay: [...manifest.replay, ...changed] }
 }
 
+// The records of this machine's earlier late bundle, which the host may not have applied yet, with
+// their states as the store holds them now; a record gone from the store is left out. The host
+// skips a record an earlier plan already posted, so keeping it is safe.
+const earlierLate = ({ path, records }) => {
+  if (!existsSync(path)) return []
+  const bundle = readJson(path)
+  if (bundleProblem(bundle) !== null) throw new UsageError(`${path} is not a migration bundle: move it away, then collect --late again. Nothing was written.`)
+  const current = new Map(records.map((record) => [record.id, record.state]))
+  return bundle.records.filter(({ id }) => current.has(id)).map(({ repo, ...record }) => ({ record: { ...record, state: current.get(record.id) }, repo }))
+}
+
 const printCollect = ({ placed, records, written, out }) => {
   const counts = new Map()
   for (const { held } of placed) counts.set(held ? `held:${held}` : 'bundled', (counts.get(held ? `held:${held}` : 'bundled') ?? 0) + 1)
@@ -3871,9 +3882,10 @@ const migrateCollect = ({ args, env, cwd, out, ask }) => {
   const placed = values.index === undefined
     ? personalBundle({ records: added, config, out })
     : workBundle({ records: added, index: readIndex(pathFrom({ cwd, path: values.index })), config, values, out, ask })
-  const bundled = placed.filter(({ held }) => !held)
+  const path = join(migrateDir(env), bundleName({ machine: config.machine, late: values.late }))
+  const bundled = [...(values.late ? earlierLate({ path, records: store.records }) : []), ...placed.filter(({ held }) => !held)]
   const digest = storeDigest(store.records)
-  const written = values.late && bundled.length === 0 ? null : join(migrateDir(env), bundleName({ machine: config.machine, late: values.late }))
+  const written = values.late && bundled.length === 0 ? null : path
   if (written) writeJsonAtomic(written, bundleOf({ machine: config.machine, digest, records: bundled }))
   writeJsonAtomic(manifestPath(env), values.late
     ? lateManifest({ manifest, changed, placed, digest })

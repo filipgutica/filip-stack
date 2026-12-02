@@ -201,7 +201,7 @@ test('collect: a personal machine bundles shared and allowlisted project records
   assert.equal(node.networkCalls(), '')
 })
 
-test('collect --late: bundles only new records, records each change for replay, and writes nothing when nothing changed', () => {
+test('collect --late: bundles only new records, keeps an earlier late batch, records each change for replay, and writes nothing when nothing changed', () => {
   const node = machine({ name: 'desk' })
   const store = join(root, 'store-late')
   const kept = shared('Run the tests before you open a pull request.')
@@ -217,6 +217,9 @@ test('collect --late: bundles only new records, records each change for replay, 
   assert.equal(manifest.records.filter(({ late }) => late).length, 1)
   assert.equal(manifest.digest, bundleOn(node, true).digest)
   assert.match(collect({ node, store, args: ['--late'] }), /has not changed/u)
+  writeStore(store, [kept, { ...retired, status: 'withdrawn' }, shared('Link the issue in the pull request.', { status: 'withdrawn' }), shared('Name the reviewer.')])
+  collect({ node, store, args: ['--late'] })
+  assert.deepEqual(bundleOn(node, true).records.map(({ text, state }) => [text, state]), [['Link the issue in the pull request.', 'withdrawn'], ['Name the reviewer.', 'active']])
 })
 
 // M8's store: one record the host holds, one the host holds that holds the term (the last check
