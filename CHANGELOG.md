@@ -1,3 +1,10 @@
+# [6.49.0](https://github.com/filipgutica/filip-stack/compare/v6.48.0...v6.49.0) (2026-12-02)
+
+
+### Features
+
+* **site:** add a Guides page and take guides out of the sidebar ([#329](https://github.com/filipgutica/filip-stack/issues/329)) ([28d2171](https://github.com/filipgutica/filip-stack/commit/28d2171aa7d121b314a200f5eb8f5d7748517039))
+
 # [6.48.0](https://github.com/filipgutica/filip-stack/compare/v6.47.0...v6.48.0) (2026-12-02)
 
 
