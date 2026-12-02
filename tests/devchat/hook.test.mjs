@@ -239,21 +239,21 @@ test('T6: the devchat line counts this repo\'s open work items and the waiting m
   switchedMachine({ items })
   const line = 'devchat: 2 open work items in this repo. 1 message from devchat for this repo: devchat work show work-here-1'
   assert.equal(contextOf(start({})), line, 'another repo\'s items are not counted')
-  // A message root waiting for this repo counts too; work start lists every waiting one.
+  // A message root waiting for this repo counts too; starting work lists every waiting one.
   const message = { ...workItem({ rid: 'msg-here-1', answered: true, createdAt: '2026-12-01T02:00:00Z' }), channel: 'msg' }
   switchedMachine({ items: [...items, message] })
-  assert.equal(contextOf(start({ key: 'with-message' })), 'devchat: 2 open work items in this repo. 2 messages from devchat for this repo: devchat work show work-here-1; devchat work start lists the rest')
+  assert.equal(contextOf(start({ key: 'with-message' })), 'devchat: 2 open work items in this repo. 2 messages from devchat for this repo: devchat work show work-here-1; the rest show when you start work')
   assert.equal(start({ key: 'subagent', agentId: 'agent-1' }), null, 'a subagent start has no line')
 
   const longRid = `work-${'a'.repeat(191)}`
   switchedMachine({ items: [workItem({ rid: longRid, answered: true })] })
   const fallback = contextOf(start({ key: 'long' }))
-  assert.equal(fallback, 'devchat: 1 open work item in this repo. 1 message from devchat for this repo: devchat work start lists it')
+  assert.equal(fallback, 'devchat: 1 open work item in this repo. 1 message from devchat for this repo: it shows when you start work')
   assert.ok(byteLength(fallback) <= 200)
 
   // A snapshot rid that is not a string is never named, even when its text form looks like a rid.
   switchedMachine({ items: [workItem({ rid: ['work-forged-1'], answered: true })] })
-  assert.equal(contextOf(start({ key: 'not-a-string' })), 'devchat: 1 open work item in this repo. 1 message from devchat for this repo: devchat work start lists it')
+  assert.equal(contextOf(start({ key: 'not-a-string' })), 'devchat: 1 open work item in this repo. 1 message from devchat for this repo: it shows when you start work')
 })
 
 const confirmedSoon = boardRecord({ subject: 'pr-merge', text: 'Delete the branch after a merge.' })
@@ -449,6 +449,17 @@ test('T10: pruning never follows a symbolic link for exposures/, and deletes onl
   mkdirSync(statePath('exposures', old), { recursive: true })
   start({ key: 'directory' })
   assert.ok(existsSync(statePath('exposures', old)), 'an old name that is a directory stays')
+})
+
+test('T10: an exposures/ directory the hook cannot list prunes nothing and does not stop the injection', () => {
+  switchedMachine({ guidance: [projectRecord] })
+  mkdirSync(statePath('exposures'), { recursive: true })
+  chmodSync(statePath('exposures'), 0o300)
+  try {
+    assert.notEqual(start({ key: 'unlistable' }), null)
+  } finally {
+    chmodSync(statePath('exposures'), 0o700)
+  }
 })
 
 test('T10: two records that render the same line count once when only one of them fits', () => {

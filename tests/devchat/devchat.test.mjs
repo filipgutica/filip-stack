@@ -3701,7 +3701,7 @@ test('guide retire, undo, and pin: each write raises act as guide.json pins, and
   assert.deepEqual([(await guideOnBoard({ channel: globalChannel, rid })).labels.act], ['5'])
 })
 
-test('guide retire: a write the board took stays in the view until a snapshot pulled after it, so a failed pull never shows the old record', async () => {
+test('guide retire, undo, retire: each write the board took shows in the snapshot at once, so a failed pull never shows an old record', async () => {
   joinGuide()
   await guideSync()
   const subject = `s-${randomUUID().slice(0, 8)}`
@@ -3716,23 +3716,22 @@ test('guide retire: a write the board took stays in the view until a snapshot pu
     return JSON.parse(result.stdout).hookSpecificOutput.additionalContext
   }
   assert.match(promptGuidance('before'), new RegExp(`^- \\[confirmed\\] \\[${subject}\\] `, 'mu'))
-  // The board takes the retire, then every request fails: the post-write sync installs no snapshot.
-  let labelled = false
-  guideProxy.fault = (req) => {
-    if (req.method === 'POST' && req.url.endsWith('/labels')) labelled = true
-    return labelled && !req.url.endsWith('/labels') ? 503 : null
+  // Every guidance pull fails from here on, so no sync installs a pulled snapshot; the reads and
+  // writes of a flush still reach the board.
+  guideProxy.fault = (req) => (req.method === 'GET' && req.url.includes('/channels?') ? 503 : null)
+  // Every pull fails, so no sync installs a pulled snapshot: retire, undo, then retire again.
+  const stateAct = ({ state, act }) => ({ state, act })
+  for (const [step, state, act] of [['retire', 'withdrawn', '2'], ['undo', 'active', '3'], ['retire', 'withdrawn', '4']]) {
+    const result = await guideCli(['guide', step, rid])
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(stateAct((await guideOnBoard({ channel: globalChannel, rid })).labels), { state, act }, step)
+    assert.deepEqual(stateAct(snapshotGuidance().find((record) => record.rid === rid).labels), { state, act }, `the snapshot shows the ${step}`)
+    assert.deepEqual(guideFiles(), [], `the ${step} left the queue`)
   }
-  const retired = await guideCli(['guide', 'retire', rid])
-  assert.equal(retired.status, 0, retired.stderr)
-  assert.equal((await guideOnBoard({ channel: globalChannel, rid })).labels.state, 'withdrawn')
-  assert.equal(snapshotGuidance().find((record) => record.rid === rid).labels.state, 'active', 'the snapshot is the old one')
   assert.doesNotMatch(promptGuidance('after'), new RegExp(subject, 'u'), 'the retired record is not injected, nor marked confirmed')
-  assert.equal(filesIn('outbox', 'guide', 'sent').length, 1)
   guideProxy.fault = () => null
   await guideSync()
-  assert.deepEqual(filesIn('outbox', 'guide', 'sent'), [], 'a snapshot pulled after the send retires the sent copy')
-  assert.equal(snapshotGuidance().find((record) => record.rid === rid).labels.state, 'withdrawn')
-  assert.deepEqual(guideFiles(), [])
+  assert.deepEqual(stateAct(snapshotGuidance().find((record) => record.rid === rid).labels), { state: 'withdrawn', act: '4' })
 })
 
 test('guide writes: an app below contract 3 holds them, and the flush check rejects a tampered one', async () => {

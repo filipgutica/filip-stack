@@ -137,8 +137,8 @@ export const workLine = ({ open, pending, oldest }) => {
   const head = `devchat: ${counted(open, 'open work item')} in this repo.`
   if (pending === 0) return head
   const waiting = `${counted(pending, 'message')} from devchat for this repo`
-  const named = `${head} ${waiting}: devchat work show ${oldest}${pending > 1 ? '; devchat work start lists the rest' : ''}`
-  return oldest !== null && byteLength(named) <= 200 ? named : `${head} ${waiting}: devchat work start lists ${pending === 1 ? 'it' : 'them'}`
+  const named = `${head} ${waiting}: devchat work show ${oldest}${pending > 1 ? '; the rest show when you start work' : ''}`
+  return oldest !== null && byteLength(named) <= 200 ? named : `${head} ${waiting}: ${pending === 1 ? 'it shows' : 'they show'} when you start work`
 }
 
 const confirmPromptPattern = /^confirm fg:(\S+)$/u
@@ -227,7 +227,14 @@ export const pruneExposures = ({ stateDir, now = new Date() }) => {
   const dir = exposuresDir(stateDir)
   if (!isLocalDirectory(dir)) return
   const cutoff = dayOf(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000))
-  for (const name of readdirSync(dir)) {
+  let names
+  try {
+    names = readdirSync(dir)
+  } catch {
+    // An unreadable directory prunes nothing and must not stop the injection.
+    return
+  }
+  for (const name of names) {
     const day = exposureName.exec(name)?.[1]
     if (day === undefined || day >= cutoff) continue
     try {
