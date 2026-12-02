@@ -144,14 +144,21 @@ const notConfirmed = (reason) => {
   return { exact: true, systemMessage: text, context: text }
 }
 
+// Why the first visible copy of the named rid cannot be confirmed here, or null. Only a record
+// this checkout's guidance shows can be confirmed: active, and global or of this repo.
+const confirmRefusal = ({ record, records, repo }) => {
+  if (record.labels.state !== 'active' || record.labels.act === undefined) return 'that guidance is not active, so it cannot be confirmed'
+  return applicableGuidance({ records, repo }).includes(record) ? null : 'that guidance does not apply in this checkout'
+}
+
 /**
  * Handles a prompt that mentions `confirm fg:` (spec §6). A trimmed prompt that is exactly
  * `confirm fg:<rid or prefix>`, in a main thread, confirms the one rid it names when that rid's
- * first visible copy is active: it writes one `authority.json` entry and renders the record's line
+ * first visible copy is active and applies in this checkout (`repo`): it writes one `authority.json` entry and renders the record's line
  * through `lineRenderer`, as every injection does. Anything else confirms nothing and says why. A
  * near miss, such as a pasted report, only tells the agent. Returns null for any other prompt.
  */
-export const confirmFromPrompt = ({ prompt, mainThread, records, stateDir }) => {
+export const confirmFromPrompt = ({ prompt, mainThread, records, repo, stateDir }) => {
   const reference = confirmPromptPattern.exec(prompt.trim())?.[1]
   if (reference === undefined) {
     if (!/confirm fg:/iu.test(prompt) || !mainThread) return null
@@ -163,7 +170,8 @@ export const confirmFromPrompt = ({ prompt, mainThread, records, stateDir }) => 
   const match = matchRid({ prefix: reference, records })
   if (match.problem) return notConfirmed(match.problem)
   const [record] = match.found
-  if (record.labels.state !== 'active' || record.labels.act === undefined) return notConfirmed('that guidance is not active, so it cannot be confirmed')
+  const refusal = confirmRefusal({ record, records, repo })
+  if (refusal) return notConfirmed(refusal)
   if (isConfirmed({ record, entries })) return { exact: true, systemMessage: `Field Guide: already confirmed ${record.rid}`, context: `Field Guide: already confirmed ${record.rid}` }
   confirmEntry({ stateDir, entries, record })
   // A fresh renderer reads the file back, so the acknowledgment shows the marker only when the entry is on disk.

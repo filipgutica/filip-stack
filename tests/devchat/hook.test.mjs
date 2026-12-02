@@ -267,12 +267,13 @@ test('T7: an exact confirm fg:<rid> prompt in a main thread adds one authority.j
   assert.equal(readState('authority.json').entries.length, 1, 'still one entry')
 })
 
-test('T7: a near miss, a subagent, a delegate, a candidate, a withdrawn record, an ambiguous prefix, or a malformed file confirms nothing', () => {
+test('T7: a near miss, a subagent, a delegate, a candidate, a withdrawn record, another repo\'s record, an ambiguous prefix, or a malformed file confirms nothing', () => {
   const candidate = boardRecord({ text: 'Prefer small commits.', labels: { state: 'candidate', act: undefined } })
   delete candidate.labels.act
   const withdrawn = boardRecord({ text: 'Squash every merge.', labels: { state: 'withdrawn', act: '2' } })
   const twins = ['g-abcd1000000000000000000000000000', 'g-abcd2000000000000000000000000000'].map((rid, index) => boardRecord({ rid, text: `Twin rule ${index}.` }))
-  switchedMachine({ guidance: [confirmedSoon, candidate, withdrawn, ...twins] })
+  const notes = boardRecord({ repo: `${owner}/notes`, text: 'Keep release notes short.' })
+  switchedMachine({ guidance: [confirmedSoon, candidate, withdrawn, notes, ...twins] })
   start({})
   const refusals = [
     [{ text: `please confirm fg:${confirmedSoon.rid}` }, null, 'Field Guide: nothing confirmed; a confirmation is a prompt that is exactly `confirm fg:<rid>`, typed by the user'],
@@ -280,6 +281,7 @@ test('T7: a near miss, a subagent, a delegate, a candidate, a withdrawn record, 
     [{ text: `confirm fg:${confirmedSoon.rid}`, env: delegate }, 'Field Guide: nothing confirmed; only a prompt the user types in a main thread can confirm guidance.'],
     [{ text: `confirm fg:${candidate.rid}` }, 'Field Guide: nothing confirmed; that guidance is not active, so it cannot be confirmed.'],
     [{ text: `confirm fg:${withdrawn.rid}` }, 'Field Guide: nothing confirmed; that guidance is not active, so it cannot be confirmed.'],
+    [{ text: `confirm fg:${notes.rid}` }, 'Field Guide: nothing confirmed; that guidance does not apply in this checkout.'],
     [{ text: 'confirm fg:g-abcd' }, 'Field Guide: nothing confirmed; 2 guidance records have a rid that starts with g-abcd: give more of it.'],
   ]
   for (const [input, systemMessage, note = systemMessage] of refusals) {
@@ -295,7 +297,7 @@ test('T7: a near miss, a subagent, a delegate, a candidate, a withdrawn record, 
 })
 
 /** A label write queued in outbox/guide/ for `record`, built from the labels the command read (by default the record's own). */
-const queueLabelWrite = ({ record, transition, read = record.labels, folder = [] }) => writeFile(statePath('outbox', 'guide', ...folder, `g000000000001-label-${transition}.json`), {
+const queueLabelWrite = ({ record, transition, read = record.labels }) => writeFile(statePath('outbox', 'guide', `g000000000001-label-${transition}.json`), {
   schema: 1, op: 'label', board: boardUrl, epoch: '1', profile: 'laptop', queuedAt: '2026-12-02T00:00:00Z',
   channel: record.channel, rid: record.rid, transition, change: guideLifecycle[transition](read),
 })

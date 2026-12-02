@@ -166,7 +166,7 @@ const userPrompt = (input) => {
   const view = devchat.hookGuidance({ cwd: input.cwd, key })
   if (!view) return null
   const mainThread = mainThreadOf(input)
-  const confirmed = devchat.confirmFromPrompt({ prompt: input.prompt, mainThread, records: view.records, stateDir: view.stateDir })
+  const confirmed = devchat.confirmFromPrompt({ prompt: input.prompt, mainThread, records: view.records, repo: view.repo, stateDir: view.stateDir })
   const parts = confirmed?.exact ? [confirmed.context] : [promptGuidance({ input, key, view, mainThread }), confirmed?.context, captureDirection]
   return output('UserPromptSubmit', parts.filter(Boolean).join('\n\n'), confirmed?.systemMessage ? { systemMessage: confirmed.systemMessage } : {})
 }
