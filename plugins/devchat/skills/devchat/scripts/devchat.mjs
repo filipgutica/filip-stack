@@ -18,6 +18,10 @@ import {
 } from './devchat-guide.mjs'
 import { readAuthority, removeEntry } from './devchat-authority.mjs'
 import { laneTextRefusal, openLanes, termsPathFor } from './devchat-lanes.mjs'
+import {
+  bundleOf, bundleProblem, bundleRecordOf, capCounts, capLines, chosenLines, hostBundleProblem, itemsOf, personalPlace, planHash, planProblem, previewLines,
+  readFieldGuideStore, resolvePlan, sourceConflict, storeChanges, storeDigest, workCandidates, workFinal,
+} from './devchat-migrate.mjs'
 
 /** The commands the skill shows agents. The skill's command block must list exactly these. */
 export const agentCommands = ['work start', 'work note', 'work done', 'todo add']
@@ -101,7 +105,15 @@ const keyChecks = [
   [(config) => config.githubLogin === undefined || typeof config.githubLogin === 'string', 'githubLogin must be a string'],
   [(config) => config.allowlist === undefined || (Array.isArray(config.allowlist) && config.allowlist.every((owner) => typeof owner === 'string')), 'allowlist must be an array of GitHub owners'],
   [(config) => config.lanes === undefined || ['on', 'off'].includes(config.lanes), 'lanes must be on or off'],
+  [(config) => config.caps === undefined || isCaps(config.caps), 'caps must be {"global": {"active": n, "candidate": n}, "project": {...}} with whole numbers of 0 or more'],
 ]
+
+// Record caps per channel (spec §7 Budgets): `guide/global` against `global`, each project channel
+// against `project`. A config may set any of the four numbers; the rest keep these defaults.
+const defaultCaps = { global: { active: 60, candidate: 20 }, project: { active: 20, candidate: 10 } }
+const isCaps = (caps) => isRecord(caps) && Object.entries(caps).every(([scope, limits]) => Object.hasOwn(defaultCaps, scope) && isRecord(limits)
+  && Object.entries(limits).every(([state, cap]) => Object.hasOwn(defaultCaps.global, state) && Number.isSafeInteger(cap) && cap >= 0))
+const capsOf = (caps = {}) => ({ global: { ...defaultCaps.global, ...caps.global }, project: { ...defaultCaps.project, ...caps.project } })
 
 const validateConfig = (config) => {
   if (typeof config !== 'object' || config === null || Array.isArray(config)) return 'config must be a JSON object'
@@ -143,7 +155,7 @@ const checkBoardUrl = (value) => {
  */
 const readConfig = (env = process.env) => {
   const path = configPath(env)
-  if (!existsSync(path)) return { path, exists: false, mode: 'off', allowlist: [], machine: hostname(), lanes: 'off' }
+  if (!existsSync(path)) return { path, exists: false, mode: 'off', allowlist: [], machine: hostname(), lanes: 'off', caps: capsOf() }
   let config
   try {
     config = readJson(path)
@@ -163,6 +175,7 @@ const readConfig = (env = process.env) => {
     boardUrl: config.boardUrl === undefined ? undefined : checkBoardUrl(config.boardUrl).url,
     // The work lanes (spec §5) are off unless the user turns them on for this machine.
     lanes: config.lanes ?? 'off',
+    caps: capsOf(config.caps),
   }
 }
 
@@ -3096,14 +3109,16 @@ const saveImported = async ({ plans, config, env, out }) => {
   for (const { rid, name } of queued) out(`${rid}: ${outcomeText({ outcome: outcomes.get(name), reason })}`)
 }
 
-// A short digest of what the preview showed: the source repo, the mode, board, and machine name
-// (the profile the posts carry), and each issue's number, title, raw
-// `From:` line, body guard result, and destination with its identity. `--yes` must name it, so an
-// agent imports only the set the user approved.
-const previewDigest = ({ repo, config, plans }) => createHash('sha256').update(JSON.stringify([repo, config.mode, config.boardUrl, config.machine, ...plans.map(({ issue, plan }) => [
+/** A short digest of what a preview showed. `--yes` must name it, so an agent acts only on the set the user approved. */
+const shortDigest = (shown) => createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, 12)
+
+// The import preview's digest: the source repo, the mode, board, and machine name (the profile
+// the posts carry), and each issue's number, title, raw `From:` line, body guard result, and
+// destination with its identity.
+const previewDigest = ({ repo, config, plans }) => shortDigest([repo, config.mode, config.boardUrl, config.machine, ...plans.map(({ issue, plan }) => [
   issue.number, issue.title, /^From:.*$/mu.exec(issue.body ?? '')?.[0] ?? '', guardReason(issue.body ?? '') ?? 'ok',
   plan.skip ?? (plan.board ? 'board' : 'local'), plan.board ?? plan.local ?? null,
-])])).digest('hex').slice(0, 12)
+])])
 
 // Import runs in mode `readwrite` only, right after a sync that succeeded, so the preview and the
 // board placement read the board as it is.
@@ -3728,13 +3743,332 @@ const guide = ({ args: [subcommand, ...args], ...context }) => {
   return guideCommands[subcommand]({ args, ...context })
 }
 
-const commands = { work, todo, msg, guide, guard, doctor, sync, setup, admin }
+// Migration (spec §9, R3.4a). `migrate collect` reads this machine's Field Guide store and writes
+// its bundle and manifest; `migrate plan` on the host reads every machine's bundle, prints the
+// items, and freezes the plan file the user approves under its hash. Neither opens a network
+// connection, writes to the board, or writes the switch flag. Every file is mode 600 under
+// `migrate/` in the state directory.
+const migrateDir = (env) => join(stateDir(env), 'migrate')
+const manifestPath = (env) => join(migrateDir(env), 'collected.json')
+const hostBundlesDir = (env) => join(migrateDir(env), 'bundles')
+// What `plan --items` read: the machines in order and each bundle's hash, so `plan --from` plans
+// against the same bundles.
+const itemsPath = (env) => join(migrateDir(env), 'items.json')
+const plansDir = (env) => join(migrateDir(env), 'plans')
+// The machine name as one file-name segment. The host reads a bundle's machine from its content.
+const bundleName = ({ machine, late }) => `bundle-${machine.replace(/[^A-Za-z0-9._-]/gu, '_').replace(/^\./u, '_')}${late ? '-late' : ''}.json`
+const pathFrom = ({ cwd, path }) => (isAbsolute(path) ? path : join(cwd, path))
+
+const collectUsage = 'usage: devchat migrate collect [--guide-root <path>] [--index <host bundle>] [--late] [--lines <all|none|1,3-5> --yes <digest>]'
+const planUsage = 'usage: devchat migrate plan (--items --machines <a,b,...> | --from <plan.json>)'
+
+// A machine with a term list or the work lanes on bundles only on the work path, which needs `--index`.
+// Whether `terms.txt` exists at all, a link or a broken file included: then the work path must read it.
+const termListPresent = (config) => {
+  try {
+    lstatSync(termsPathFor(config.path))
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+const isWorkMachine = (config) => config.lanes === 'on' || termListPresent(config)
+
+// The work path's term list: read whenever the file exists, whatever the lanes say, and null when
+// there is none. A list that exists but cannot be read safely refuses the run; its reason holds no term.
+const workTerms = (config) => {
+  if (!termListPresent(config)) return null
+  const list = openLanes({ lanes: 'on', path: termsPathFor(config.path) })
+  if (list.closed) throw new UsageError(`the term list cannot be read safely: ${list.closed}. Nothing was written.`)
+  return list.terms
+}
+
+const readStore = (guideRoot) => {
+  const store = readFieldGuideStore(guideRoot)
+  if (store?.problem) throw new UsageError(`${store.problem}. Nothing was written.`)
+  return store
+}
+
+// The host bundle's index: the shared records the host already bundles.
+const readIndex = (path) => {
+  let bundle
+  try {
+    bundle = readJson(path)
+  } catch {
+    throw new UsageError('the --index file is not readable JSON. Nothing was written.')
+  }
+  if (bundleProblem(bundle) !== null) throw new UsageError('the --index file is not a migration bundle. Nothing was written.')
+  // The host's records themselves, not its `index`, so only a record the host bundles skips the approval.
+  return bundle.records.map(({ id, fingerprint }) => ({ id, fingerprint }))
+}
+
+const collectRefusal = ({ values, manifest, config }) => {
+  if (manifest !== null && !values.late) return 'this machine already collected its store: run devchat migrate collect --late for what changed since'
+  if (manifest === null && values.late) return 'this machine has not collected its store yet: run devchat migrate collect first'
+  // On a work machine a late collect's index is the board itself, which `migrate apply` reads. A
+  // machine that collected on the work path stays a work machine, whatever its config says now.
+  const work = values.index !== undefined || isWorkMachine(config) || manifest?.collection !== 'personal'
+  if (values.late && work) return 'collect --late on a work machine comes with migrate apply'
+  return values.index === undefined && isWorkMachine(config) ? 'this machine has a term list or the work lanes on: pass the host\'s bundle as --index <file>' : null
+}
+
+const personalLine = 'Bundling as a personal machine: shared records the guard passes, and project records of allowlisted github.com repos, leave this machine.'
+
+// The personal path (plan §4): every record through the guard, the allowlist, and the channel rules.
+const personalBundle = ({ records, config }) => {
+  const allowlisted = (identity) => allowlistedRepo({ identity, allowlist: config.allowlist })
+  return records.map((record) => ({ record, ...personalPlace({ record, allowlisted, guardReason }) }))
+}
+
+// Step 3 of the work path: the user chooses which candidates leave. An agent passes the user's
+// choice as `--lines` with the digest of the list they saw. No answer chooses none.
+// Each line shows the whole record as it would leave, as JSON, with control characters escaped.
+const approveCandidates = ({ candidates, config, values, out, ask }) => {
+  if (candidates.length === 0) return []
+  out('Shared records the host lacks that pass the guard, the work guard, and the term list, each as it would leave this machine:')
+  const leaving = candidates.map((record) => bundleRecordOf({ record }))
+  for (const [index, record] of leaving.entries()) out(`${index + 1}  ${controlSafe(JSON.stringify(record))}`)
+  const digest = shortDigest([config.machine, ...leaving])
+  out(`candidate digest: ${digest}`)
+  if (values.yes !== undefined && values.yes !== digest) throw new UsageError(`--yes does not name these lines' digest, ${digest}: show the user these lines, and run collect again with --lines and --yes ${digest} once they choose. Nothing was written.`)
+  if (values.yes === undefined) out('Bundle which lines? all, none, or a list such as 1,3-5 [none]')
+  const chosen = chosenLines({ answer: values.lines ?? ask(), count: candidates.length })
+  if (chosen === null) throw new UsageError('the answer names no lines of this list: answer all, none, or a list such as 1,3-5. Nothing was written.')
+  return chosen.map((index) => candidates[index])
+}
+
+const checkMachineName = ({ config, terms }) => {
+  const refused = laneTextRefusal({ strings: [config.machine], terms: terms ?? [], guardReason })
+  if (refused) throw new UsageError(`this machine's name is refused: ${refused}. Set another machine name in the config. Nothing was written.`)
+}
+
+// The work path (plan §4): the host's records, then the approved candidates, each checked once more
+// against the term list as it is after the approval. No message names a term or quotes a record
+// that a check refused.
+const workBundle = ({ records, index, config, values, out, ask }) => {
+  const terms = workTerms(config)
+  checkMachineName({ config, terms })
+  out(terms === null
+    ? 'Bundling as a work machine with no term list: only shared records the host\'s bundle holds leave this machine.'
+    : 'Bundling as a work machine: shared records the host\'s bundle holds leave this machine, and others only once you approve them.')
+  const { indexed, candidates } = workCandidates({ records, index, terms, guardReason })
+  const approved = approveCandidates({ candidates, config, values, out, ask })
+  const now = workTerms(config)
+  if (terms !== null && now === null) throw new UsageError('the term list went away during the collect. Nothing was written.')
+  checkMachineName({ config, terms: now })
+  const kept = new Set(workFinal({ records: [...indexed, ...approved], terms: now, guardReason }))
+  return records.map((record) => (kept.has(record) ? { record } : { record, held: 'work' }))
+}
+
+const manifestEntry = ({ record: { id, fingerprint, state }, held }) => ({ id, fingerprint, state, disposition: held ? `held:${held}` : 'bundled' })
+
+const byId = (left, right) => (left.id < right.id ? -1 : Number(left.id > right.id))
+const lateEntries = (placed) => placed.map((entry) => ({ ...manifestEntry(entry), late: true })).sort(byId)
+
+// The manifest after a late collect: the first collect's records with changed states updated and
+// vanished ones gone, every late record as placed now, each change in `replay`, and the store's
+// current digest.
+const lateManifest = ({ manifest, changed, placed, digest }) => {
+  const now = new Map(changed.map(({ id, to }) => [id, to]))
+  const first = manifest.records.filter(({ id, late }) => !late && now.get(id) !== null).map((entry) => (now.has(entry.id) ? { ...entry, state: now.get(entry.id) } : entry))
+  return { ...manifest, at: new Date().toISOString(), digest, records: [...first, ...lateEntries(placed)], replay: [...manifest.replay, ...changed] }
+}
+
+// A late collect places every late record again, the earlier ones too, from the store and the
+// config as they are now: the host skips a record an earlier plan already posted, and a record the
+// allowlist or the guard now refuses leaves the bundle. Returns null when nothing changed.
+const placeLate = ({ manifest, records, config }) => {
+  const { added, changed } = storeChanges({ manifest, records })
+  const late = new Set([...manifest.records.filter((entry) => entry.late).map(({ id }) => id), ...added.map(({ id }) => id)])
+  const placed = personalBundle({ records: records.filter(({ id }) => late.has(id)), config })
+  const same = changed.length === 0 && isDeepStrictEqual(lateEntries(placed), manifest.records.filter((entry) => entry.late).sort(byId))
+  return same ? null : { placed, changed }
+}
+
+// Refuses a bundle the contract would refuse, before anything is written.
+const checkBundle = (bundle) => {
+  const problem = bundleProblem(bundle)
+  if (problem) throw new UsageError(`this machine's bundle would be refused (${problem}): set another machine name in the config if it is the machine. Nothing was written.`)
+}
+
+// Writes the bundle, or removes a late bundle that no record is left in.
+const writeBundle = ({ path, bundle, late }) => {
+  checkBundle(bundle)
+  if (bundle.records.length > 0 || !late) writeJsonAtomic(path, bundle)
+  else rmSync(path, { force: true })
+  return bundle.records.length > 0 || !late ? path : null
+}
+
+const printCollect = ({ placed, records, written, out }) => {
+  const counts = new Map()
+  for (const { held } of placed) counts.set(held ? `held:${held}` : 'bundled', (counts.get(held ? `held:${held}` : 'bundled') ?? 0) + 1)
+  const order = ['bundled', ...[...counts.keys()].filter((key) => key !== 'bundled').sort()]
+  out(order.map((key) => `${key} ${counts.get(key) ?? 0}`).join(', '))
+  const confirmed = records.filter(({ confirmed: has }) => has).length
+  if (confirmed > 0) out(`${confirmed} record(s) confirmed on this machine: confirmations do not migrate, so confirm again on this machine after the switch`)
+  if (written) out(`wrote ${written}: copy it to migrate/bundles/ in the host's devchat state directory`)
+}
+
+/** `devchat migrate collect`: this machine's bundle and manifest, from its Field Guide store. */
+const migrateCollect = ({ args, env, cwd, out, ask }) => {
+  const options = { 'guide-root': { type: 'string' }, index: { type: 'string' }, late: { type: 'boolean' }, lines: { type: 'string' }, yes: { type: 'string' } }
+  const { values, positionals } = parseCommand({ args, options, usage: collectUsage })
+  if (positionals.length > 0 || (values.lines === undefined) !== (values.yes === undefined)) throw new UsageError(collectUsage)
+  const config = readConfig(env)
+  const store = readStore(values['guide-root'] === undefined ? join(homedir(), '.field-guide') : pathFrom({ cwd, path: values['guide-root'] }))
+  if (store === null) {
+    out('no Field Guide store')
+    return 0
+  }
+  checkBundle(bundleOf({ machine: config.machine, digest: storeDigest([]), records: [] }))
+  const manifest = existsSync(manifestPath(env)) ? readJson(manifestPath(env)) : null
+  const refusal = collectRefusal({ values, manifest, config })
+  if (refusal) throw new UsageError(`${refusal}. Nothing was written.`)
+  const late = values.late ? placeLate({ manifest, records: store.records, config }) : null
+  if (values.late && late === null) {
+    out('The store and its placement have not changed since the last collect. Nothing was written.')
+    return 0
+  }
+  if (values.index === undefined) out(personalLine)
+  const placed = late?.placed ?? (values.index === undefined
+    ? personalBundle({ records: store.records, config })
+    : workBundle({ records: store.records, index: readIndex(pathFrom({ cwd, path: values.index })), config, values, out, ask }))
+  const digest = storeDigest(store.records)
+  const written = writeBundle({
+    path: join(migrateDir(env), bundleName({ machine: config.machine, late: values.late })),
+    bundle: bundleOf({ machine: config.machine, digest, records: placed.filter(({ held }) => !held) }),
+    late: values.late,
+  })
+  writeJsonAtomic(manifestPath(env), values.late
+    ? lateManifest({ manifest, changed: late.changed, placed, digest })
+    : {
+      schema: 1, machine: config.machine, at: new Date().toISOString(), digest, bundle: bundleName({ machine: config.machine, late: false }),
+      collection: values.index === undefined ? 'personal' : 'work', records: placed.map(manifestEntry), replay: [],
+    })
+  printCollect({ placed, records: store.records, written, out })
+  return 0
+}
+
+// One bundle the user copied to the host, with the SHA-256 of its bytes.
+const hostBundle = ({ dir, name }) => {
+  const bytes = readFileSync(join(dir, name))
+  let bundle
+  try {
+    bundle = JSON.parse(bytes.toString('utf8'))
+  } catch {
+    throw new UsageError(`${name} is not JSON. Nothing was planned.`)
+  }
+  const problem = hostBundleProblem({ bundle, guardReason })
+  if (problem) throw new UsageError(`${name}: ${problem}. Nothing was planned.`)
+  return { name, bundle, sha256: createHash('sha256').update(bytes).digest('hex') }
+}
+
+// Exactly one valid bundle for each named machine in `bundles/`, and none from another, in the named order.
+const readHostBundles = ({ env, machines }) => {
+  const dir = hostBundlesDir(env)
+  const found = (existsSync(dir) ? readdirSync(dir) : []).filter((name) => name.endsWith('.json')).sort().map((name) => hostBundle({ dir, name }))
+  const stray = found.find(({ bundle }) => !machines.includes(bundle.machine))
+  if (stray) throw new UsageError(`${stray.name} is the bundle of a machine --machines does not name. Nothing was planned.`)
+  const bundles = machines.map((machine) => {
+    const held = found.filter(({ bundle }) => bundle.machine === machine)
+    if (held.length !== 1) throw new UsageError(`${hostBundlesDir(env)} holds ${held.length} bundles of ${machine}, not one. Nothing was planned.`)
+    return held[0]
+  })
+  const conflict = sourceConflict(bundles.map(({ bundle }) => bundle))
+  if (conflict) throw new UsageError(`${conflict}: a bundle was changed after collect. Nothing was planned.`)
+  return bundles
+}
+
+const bundleHashes = (bundles) => bundles.map(({ bundle, sha256 }) => ({ machine: bundle.machine, sha256 }))
+
+const machineList = (value) => {
+  const machines = value.split(',').map((machine) => machine.trim())
+  if (machines.some((machine) => machine === '') || new Set(machines).size !== machines.length) throw new UsageError(`${planUsage}: name each machine once`)
+  return machines
+}
+
+const planShape = [
+  'Write plan.json: {"schema": 1, "outputs": [...]}, one output per line of the preview. Name every source exactly once:',
+  '  {"action": "keep", "sources": [<one item>], "edit"?: "<the user\'s wording>"}',
+  '  {"action": "rewrite", "sources": [<one item>], "text": "<at most 400>", "edit"?: "...", "reject"?: true}',
+  '  {"action": "merge", "sources": [<items of one channel>], "subject": "<subject>", "text": "<at most 400>", "edit"?: "...", "reject"?: true}',
+  '  {"action": "retire", "sources": [<items>]}',
+  '  {"action": "ask", "a": [<items>], "b": [<items>], "side": "a" | "b"}',
+  'An output names whole items. An item over 400 characters needs a rewrite, a merge, or a retire. Then run devchat migrate plan --from plan.json.',
+]
+
+const printItem = ({ item, number, out }) => {
+  out(`item ${number}  ${item.rid}  ${item.channel}  ${item.state}  ${item.subject}  ${item.sources.length} source(s)${item.over ? '  over 400' : ''}`)
+  for (const { text, machines } of item.variants) out(`  ${machines.join(', ')}: ${printable(text, 4096)}`)
+  for (const id of item.sources) out(`  source ${id}`)
+}
+
+/** `devchat migrate plan --items`: every bundle's items, the counts against the caps, and the plan shape. */
+const planItems = ({ values, env, out }) => {
+  const config = readConfig(env)
+  const machines = machineList(values.machines)
+  const bundles = readHostBundles({ env, machines })
+  const items = itemsOf(bundles.map(({ bundle }) => bundle))
+  writeJsonAtomic(itemsPath(env), { schema: 1, machines, bundles: bundleHashes(bundles) })
+  for (const [index, item] of items.entries()) printItem({ item, number: index + 1, out })
+  for (const line of capLines(capCounts({ entries: items, caps: config.caps }))) out(line)
+  for (const line of planShape) out(line)
+  return 0
+}
+
+const readPlanFile = (path) => {
+  try {
+    return readJson(path)
+  } catch {
+    throw new UsageError('the plan file is not readable JSON. Nothing was planned.')
+  }
+}
+
+/** `devchat migrate plan --from <plan.json>`: checks the plan, then freezes it under its hash and prints the preview. */
+const planFrom = ({ values, env, cwd, out }) => {
+  const config = readConfig(env)
+  if (!existsSync(itemsPath(env))) throw new UsageError('no items yet: run devchat migrate plan --items --machines <a,b,...> first. Nothing was planned.')
+  const recorded = readJson(itemsPath(env))
+  const bundles = readHostBundles({ env, machines: recorded.machines })
+  if (!isDeepStrictEqual(bundleHashes(bundles), recorded.bundles)) throw new UsageError('the bundles changed since plan --items: run it again, and check the plan against its items. Nothing was planned.')
+  const plan = readPlanFile(pathFrom({ cwd, path: values.from }))
+  const items = itemsOf(bundles.map(({ bundle }) => bundle))
+  const problem = planProblem({ plan, items, guardReason })
+  if (problem) throw new UsageError(`${problem}. Nothing was planned.`)
+  const resolved = resolvePlan({ plan, items })
+  const frozen = { kind: 'plan', bundles: bundleHashes(bundles), outputs: plan.outputs, records: resolved.records, list: [...new Set(resolved.listed.map(({ id }) => id))].sort() }
+  const hash = planHash(frozen)
+  const lines = previewLines({ plan, resolved, frozen: { ...frozen, hash }, caps: config.caps, show: (text) => printable(text, 400) })
+  writeJsonAtomic(join(plansDir(env), `${hash}.json`), { schema: 1, kind: 'plan', hash, bundles: frozen.bundles, outputs: frozen.outputs, records: frozen.records, list: frozen.list })
+  writeAtomic(join(plansDir(env), `${hash}.preview.txt`), `${lines.join('\n')}\n`)
+  for (const line of lines) out(line)
+  out('Show the user this preview. A reject, an edit, or an answer is a change to the plan file; run plan --from again, which gives a new plan hash.')
+  return 0
+}
+
+const migratePlan = ({ args, env, cwd, out }) => {
+  const { values, positionals } = parseCommand({ args, options: { items: { type: 'boolean' }, machines: { type: 'string' }, from: { type: 'string' } }, usage: planUsage })
+  const itemsAsked = values.items === true && values.machines !== undefined && values.from === undefined
+  const fromAsked = values.from !== undefined && values.items === undefined && values.machines === undefined
+  if (positionals.length > 0 || itemsAsked === fromAsked) throw new UsageError(planUsage)
+  return itemsAsked ? planItems({ values, env, out }) : planFrom({ values, env, cwd, out })
+}
+
+const migrateCommands = { collect: migrateCollect, plan: migratePlan }
+
+const migrate = ({ args: [subcommand, ...args], ...context }) => {
+  if (!Object.hasOwn(migrateCommands, subcommand ?? '')) throw new UsageError('usage: devchat migrate <collect|plan> ...')
+  return migrateCommands[subcommand]({ args, ...context })
+}
+
+const commands = { work, todo, msg, guide, guard, doctor, sync, setup, admin, migrate }
 
 /** Runs one CLI invocation and returns its exit code. */
 const main = async ({ argv, env = process.env, cwd = process.cwd(), out = (line) => process.stdout.write(`${line}\n`), stdin = () => readFileSync(0, 'utf8'), ask = readLine }) => {
   const [command, ...args] = argv
   try {
-    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|msg|guide|sync|doctor|setup|guard|admin> ...')
+    if (!Object.hasOwn(commands, command ?? '')) throw new UsageError('usage: devchat <work|todo|msg|guide|sync|doctor|setup|guard|admin|migrate> ...')
     return (await commands[command]({ args, env, cwd, out, stdin, ask })) ?? 0
   } catch (error) {
     if (!(error instanceof UsageError)) throw error
