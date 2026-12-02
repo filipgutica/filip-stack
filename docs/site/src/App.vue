@@ -7,6 +7,8 @@ import CliPage from "./components/pages/CliPage.vue";
 import DesignSystemPage from "./components/pages/DesignSystemPage.vue";
 import FieldGuidePage from "./components/pages/FieldGuidePage.vue";
 import AgentReadyEnvironmentsPage from "./components/pages/AgentReadyEnvironmentsPage.vue";
+import GuidesPage from "./components/pages/GuidesPage.vue";
+import { guides, guidesHref } from "./guides";
 import SkillPage from "./components/pages/SkillPage.vue";
 
 const { catalog, page, skill, content } = defineProps<{
@@ -24,9 +26,14 @@ const link = ({ label, href, code = false }: { label: string; href: string; code
 });
 const skillLink = ({ name }: CatalogSkill) =>
   link({ label: name, href: `/filip-stack/skills/${name}/`, code: true });
-// The sidebar order is the reading order: the pager walks it too.
+// Guides sit on their own page rather than at the end of the long skill list.
 const groups = [
-  { items: [link({ label: "Overview", href: "/filip-stack/" })] },
+  {
+    items: [
+      link({ label: "Overview", href: "/filip-stack/" }),
+      link({ label: "Guides", href: guidesHref }),
+    ],
+  },
   { label: "Workflow skills", items: catalog.workflow.map(skillLink) },
   { label: "Standalone skills", items: catalog.standalone.map(skillLink) },
   {
@@ -37,14 +44,15 @@ const groups = [
       link({ label: "Field Guide", href: "/filip-stack/field-guide/" }),
     ],
   },
-  {
-    label: "Guides",
-    items: [
-      link({ label: "Agent-ready environments", href: "/filip-stack/agent-ready-environments/" }),
-    ],
-  },
 ];
-const order = groups.flatMap(({ items }) => items);
+// The pager walks the sidebar order, with each guide read right after the Guides page.
+const order = groups
+  .flatMap(({ items }) => items)
+  .flatMap((item) =>
+    item.href === guidesHref
+      ? [item, ...guides.map(({ title, href }) => link({ label: title, href }))]
+      : [item],
+  );
 const position = order.findIndex(({ current }) => current);
 const previous = order[position - 1];
 const next = order[position + 1];
@@ -84,6 +92,7 @@ const contents = skill && content
         v-else-if="page === '/filip-stack/design-system/'"
       />
       <FieldGuidePage v-else-if="page === '/filip-stack/field-guide/'" />
+      <GuidesPage v-else-if="page === guidesHref" />
       <AgentReadyEnvironmentsPage
         v-else-if="page === '/filip-stack/agent-ready-environments/'"
         :catalog="catalog"

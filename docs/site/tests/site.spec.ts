@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import {
+  guideRoutes,
   openPageType,
   pageTypes,
   routes,
+  sidebarRoutes,
   skillNames,
   themes,
   widths,
@@ -136,15 +138,24 @@ test("the lesson's unrevealed slides show for print and keyboard focus", async (
 
 test("the page and section navigation follow their reading orders", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/filip-stack/");
-  const order = await page
+  await page.goto("/filip-stack/guides/");
+  const guideHrefs = await page
+    .locator("main .guide h2 a")
+    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  expect(guideHrefs).toEqual(["/filip-stack/agent-ready-environments/"]);
+  const sidebar = await page
     .getByRole("navigation", { name: "Documentation", exact: true })
     .getByRole("link")
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  expect(sidebar).not.toContain(guideHrefs[0]);
+  // The pager reads each guide right after the Guides page.
+  const order = sidebar.flatMap((href) =>
+    href === "/filip-stack/guides/" ? [href, ...guideHrefs] : [href],
+  );
   expect(order).toHaveLength(routes.length);
   for (const [index, href] of order.entries()) {
     await page.goto(href!);
-    if (href !== "/filip-stack/agent-ready-environments/") {
+    if (!["/filip-stack/guides/", ...guideHrefs].includes(href)) {
       const sections = page.getByRole("navigation", { name: "On this page", exact: true });
       await expect(sections).toBeVisible();
       const headings = await page.locator("main h2").evaluateAll((elements) =>
@@ -246,7 +257,7 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   // Phone contents drawer: the link goes away with the drawer, so focus
   // returns to the button that opened it.
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  const trigger = page.getByRole("button", { name: /^Documentation: / });
+  const trigger = page.getByRole("button", { name: /^Documentation(: |$)/ });
   await trigger.click();
   await page
     .getByRole("dialog", { name: "Documentation" })
@@ -263,7 +274,7 @@ test("every route is reachable and marks only its current navigation link", asyn
   page,
 }) => {
   await page.goto("/filip-stack/");
-  for (const route of routes) {
+  for (const route of sidebarRoutes) {
     const nav = page.getByRole("navigation", {
       name: "Documentation",
       exact: true,
@@ -275,7 +286,7 @@ test("every route is reachable and marks only its current navigation link", asyn
       "href",
       `/filip-stack/${route}`,
     );
-    await expect(nav.getByRole("link")).toHaveCount(routes.length);
+    await expect(nav.getByRole("link")).toHaveCount(sidebarRoutes.length);
     if (route.startsWith("skills/")) {
       await expect(page.locator("main h1")).toHaveText(route.split("/")[1]!);
       await expect(page.locator("main > section > h2")).toHaveText([
@@ -294,6 +305,38 @@ test("every route is reachable and marks only its current navigation link", asyn
         .getByRole("link", { name, exact: true })
         .locator("code"),
     ).toHaveText(name);
+  }
+});
+
+test("the Guides page lists each guide, and each guide leads back to it", async ({
+  page,
+}) => {
+  await page.goto("/filip-stack/");
+  await page
+    .getByRole("navigation", { name: "Documentation", exact: true })
+    .getByRole("link", { name: "Guides", exact: true })
+    .click();
+  await expect(page).toHaveURL("/filip-stack/guides/");
+  const entries = page.getByRole("main").getByRole("article");
+  await expect(entries).toHaveCount(guideRoutes.length);
+  for (const [index, route] of guideRoutes.entries()) {
+    await page.goto("/filip-stack/guides/");
+    const entry = entries.nth(index);
+    const title = entry.getByRole("heading", { level: 2 });
+    await expect(entry).toHaveAccessibleName(await title.innerText());
+    await expect(entry.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}$/);
+    // The art repeats the title link for pointers only.
+    await expect(entry.getByRole("link")).toHaveCount(1);
+    await title.getByRole("link").click();
+    await expect(page).toHaveURL(`/filip-stack/${route}`);
+    await expect(
+      page.getByRole("navigation", { name: "Documentation", exact: true }).locator('[aria-current="page"]'),
+    ).toHaveCount(0);
+    await page
+      .getByRole("navigation", { name: "Breadcrumb", exact: true })
+      .getByRole("link", { name: "Guides", exact: true })
+      .click();
+    await expect(page).toHaveURL("/filip-stack/guides/");
   }
 });
 
@@ -405,7 +448,7 @@ test("the phone drawer supports escape, focus return, and cross-page navigation"
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("navigation").first()).toHaveAccessibleName("On this page");
   await expect(drawer.getByRole("navigation", { name: "Documentation", exact: true }).getByRole("link"))
-    .toHaveCount(routes.length);
+    .toHaveCount(sidebarRoutes.length);
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -421,11 +464,11 @@ test("the phone drawer supports escape, focus return, and cross-page navigation"
     "engineering",
   );
   await drawer
-    .getByRole("link", { name: "Agent-ready environments", exact: true })
+    .getByRole("link", { name: "agent-ready-environments", exact: true })
     .click();
   await page.setViewportSize({ width: 320, height: 812 });
   const longLabel = page.getByRole("button", {
-    name: "Documentation: Agent-ready environments",
+    name: "Documentation: agent-ready-environments",
     exact: true,
   });
   await expect(longLabel).toBeVisible();
@@ -435,7 +478,9 @@ test("the phone drawer supports escape, focus return, and cross-page navigation"
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
-  await longLabel.click();
+  // A guide is not a sidebar row, so its trigger names the rail, and the section in view once there is one.
+  await page.goto("/filip-stack/agent-ready-environments/");
+  await page.getByRole("button", { name: /^Documentation(: |$)/ }).click();
   await drawer.getByRole("navigation", { name: "On this page", exact: true })
     .getByRole("link", { name: "Who does what", exact: true }).click();
   await expect(drawer).toBeHidden();

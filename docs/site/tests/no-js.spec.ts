@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { openPageType, pageTypes, routes, widths } from "./pages";
+import { guideRoutes, openPageType, pageTypes, routes, sidebarRoutes, widths } from "./pages";
 import {
   expectSkillLinks,
   followPillarFromMap,
@@ -24,11 +24,19 @@ for (const width of widths)
         name: "Documentation",
         exact: true,
       });
-      await expect(nav.getByRole("link")).toHaveCount(routes.length);
-      await expect(nav.locator('[aria-current="page"]')).toHaveAttribute(
-        "href",
-        `/filip-stack/${entry.path}`,
-      );
+      await expect(nav.getByRole("link")).toHaveCount(sidebarRoutes.length);
+      // A guide is not in the sidebar; its breadcrumb leads to the Guides page instead.
+      if (guideRoutes.includes(entry.path)) {
+        await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+        await expect(
+          page.locator('nav[aria-label="Breadcrumb"] a[href="/filip-stack/guides/"]'),
+        ).toHaveCount(1);
+      } else {
+        await expect(nav.locator('[aria-current="page"]')).toHaveAttribute(
+          "href",
+          `/filip-stack/${entry.path}`,
+        );
+      }
       // Every page below the home page names its path, ending at the current page.
       const trail = page.locator('nav[aria-label="Breadcrumb"]');
       if (entry.path) {

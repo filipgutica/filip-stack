@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { UiAlert, UiBadge, UiBreadcrumbs, UiCodeBlock, UiFigure, UiScore } from "@filipgutica/ui";
 import type { Catalog } from "../../catalog";
+import { guideAt, guidesHref } from "../../guides";
 import AuditFigure from "../lesson/AuditFigure.vue";
 import CastFigure from "../lesson/CastFigure.vue";
 import CatchFigure from "../lesson/CatchFigure.vue";
@@ -30,6 +31,7 @@ import { useScrollStory } from "../lesson/useScrollStory";
 // reveals it and plays its figure. Without JavaScript, or with reduced motion,
 // every slide and figure shows its final state.
 const { catalog } = defineProps<{ catalog: Catalog }>();
+const lesson = guideAt("/filip-stack/agent-ready-environments/");
 const skill = catalog.standalone.find(
   ({ name }) => name === "agent-ready-environments",
 );
@@ -133,7 +135,7 @@ useScrollStory(story, progress);
 
     <section class="slide cover reveal" aria-labelledby="agent-ready-environments">
       <UiBreadcrumbs
-        :items="[{ label: 'Overview', href: '/filip-stack/' }, { label: 'Agent-ready environments' }]"
+        :items="[{ label: 'Overview', href: '/filip-stack/' }, { label: 'Guides', href: guidesHref }, { label: 'Agent-ready environments' }]"
       />
       <p class="lesson-label">Guide</p>
       <h1 id="agent-ready-environments">Agent-ready environments</h1>
@@ -150,7 +152,7 @@ useScrollStory(story, progress);
       <dl class="fg-site-facts">
         <div>
           <dt>Reading time</dt>
-          <dd>About 17 minutes</dd>
+          <dd>About {{ lesson.readingMinutes }} minutes</dd>
         </div>
         <div>
           <dt>Companion skill</dt>

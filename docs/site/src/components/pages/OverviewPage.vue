@@ -4,6 +4,7 @@ import { UiCodeBlock } from "@filipgutica/ui";
 import SkillList from "../SkillList.vue";
 import HostCommands from "../HostCommands.vue";
 import type { Catalog } from "../../catalog";
+import { guides, guidesHref } from "../../guides";
 const { catalog } = defineProps<{ catalog: Catalog }>();
 const skillsByName = new Map(
   [...catalog.workflow, ...catalog.standalone].map((skill) => [
@@ -277,15 +278,11 @@ onMounted(() => {
   <section aria-labelledby="guides">
     <h2 id="guides">Guides</h2>
     <ul class="parts">
-      <li>
-        <a href="/filip-stack/agent-ready-environments/"
-          >Agent-ready environments</a
-        >
-        <p>
-          Set up a repository so agents can verify their own work, with a worked
-          audit.
-        </p>
+      <li v-for="guide in guides" :key="guide.href">
+        <a :href="guide.href">{{ guide.title }}</a>
+        <p>{{ guide.summary }}</p>
       </li>
     </ul>
+    <p class="hint"><a :href="guidesHref">All guides</a></p>
   </section>
 </template>
