@@ -1,3 +1,10 @@
+# [6.40.0](https://github.com/filipgutica/filip-stack/compare/v6.39.0...v6.40.0) (2026-12-02)
+
+
+### Features
+
+* **host-config:** route Gemini 4 Neon to long-input, second-review, and backup roles ([#320](https://github.com/filipgutica/filip-stack/issues/320)) ([d909c00](https://github.com/filipgutica/filip-stack/commit/d909c00cb7fd594c2fe77d4532bd24115536e4be))
+
 # [6.39.0](https://github.com/filipgutica/filip-stack/compare/v6.38.2...v6.39.0) (2026-12-01)
 
 
