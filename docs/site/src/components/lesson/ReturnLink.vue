@@ -6,17 +6,21 @@ import { UiButton } from "@filipgutica/ui";
 // itself or from the page's contents, offers a way back to where the reader
 // was: the scroll position, the address, and the link, so keyboard focus
 // returns too. The button follows the destination in the focus order, so Tab
-// from the destination reaches it. Browser Back still works the same way.
+// from the destination reaches it. The destination's slides show at once
+// instead of sliding in, since a slide's reveal transform would also move the
+// fixed button. Browser Back still works the same way.
 const { within } = defineProps<{ within?: HTMLElement }>();
-type Origin = { y: number; link: HTMLAnchorElement; from: string; hash: string; section: string };
+type Origin = { y: number; link: HTMLAnchorElement; fallback?: HTMLElement; from: string; hash: string; section: string };
 const origin = ref<Origin>();
 // The button's place in the focus order: an empty element right after the
 // destination, which the button teleports into.
 const slot = ref<HTMLElement>();
-// Hidden until the destination stops moving: a slide's reveal animation moves
-// it with a transform, which also moves a fixed button inside it.
-const settled = ref(false);
 let returning: Origin | undefined;
+// The button that opened a drawer, noted before the click closes the drawer.
+let opener: HTMLElement | null = null;
+const noteOpener = () => {
+  opener = document.querySelector<HTMLElement>('button[aria-haspopup="dialog"][aria-expanded="true"]');
+};
 
 // The section the reader is leaving: the last heading before the link, or for
 // a link outside the story, the last heading above the top of the screen.
@@ -27,7 +31,7 @@ const sectionOf = (link: HTMLAnchorElement) => {
     : headings.filter((node) => node.getBoundingClientRect().top <= 1);
   return before.at(-1)?.textContent?.trim() || "where you were";
 };
-const placeSlot = async (target: Element) => {
+const placeSlot = (target: Element) => {
   slot.value?.remove();
   const element = document.createElement("div");
   element.className = "return-link-slot";
@@ -36,29 +40,27 @@ const placeSlot = async (target: Element) => {
   element.style.display = "contents";
   target.after(element);
   slot.value = element;
-  settled.value = false;
-  // The reveal starts when the slide scrolls into view, a moment after the jump.
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  const moving = [];
-  for (let node = element.parentElement; node; node = node.parentElement) moving.push(...node.getAnimations());
-  await Promise.allSettled(moving.map((animation) => animation.finished));
-  if (slot.value === element) settled.value = true;
+  for (let slide = target.closest(".reveal"); slide; slide = slide.parentElement?.closest(".reveal") ?? null)
+    slide.classList.add("arrived");
 };
 const remember = (event: MouseEvent) => {
   if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href^="#"]');
   const target = link?.hash && document.getElementById(decodeURIComponent(link.hash.slice(1)));
   if (!link || !target || !within?.contains(target)) return;
-  origin.value = { y: window.scrollY, link, from: location.hash, hash: link.hash, section: sectionOf(link) };
-  void placeSlot(target);
+  // A link in a drawer, such as the contents on a phone, goes away when the
+  // drawer closes; focus then returns to the button that opened the drawer.
+  const fallback = link.closest('[role="dialog"]') ? opener : null;
+  origin.value = { y: window.scrollY, link, fallback: fallback ?? undefined, from: location.hash, hash: link.hash, section: sectionOf(link) };
+  placeSlot(target);
 };
 const forget = () => {
   origin.value = undefined;
   slot.value?.remove();
   slot.value = undefined;
 };
-const restore = ({ y, link }: Origin) => {
-  link.focus({ preventScroll: true });
+const restore = ({ y, link, fallback }: Origin) => {
+  (link.isConnected ? link : fallback)?.focus({ preventScroll: true });
   // Instant, like the jump out: a smooth scroll back through the pinned
   // timeline lands short of where the reader was.
   window.scrollTo({ top: y, behavior: "instant" });
@@ -80,10 +82,12 @@ const onPopState = () => {
   } else if (origin.value && location.hash !== origin.value.hash) forget();
 };
 onMounted(() => {
+  document.addEventListener("click", noteOpener, true);
   document.addEventListener("click", remember);
   window.addEventListener("popstate", onPopState);
 });
 onBeforeUnmount(() => {
+  document.removeEventListener("click", noteOpener, true);
   document.removeEventListener("click", remember);
   window.removeEventListener("popstate", onPopState);
   forget();
@@ -91,7 +95,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport v-if="origin && slot && settled" :to="slot">
+  <Teleport v-if="origin && slot" :to="slot">
     <div class="return-link">
       <UiButton variant="secondary" size="compact" @click="back">
         <span aria-hidden="true">↩</span> Back to {{ origin.section }}

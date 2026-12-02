@@ -1226,6 +1226,8 @@ useScrollStory(story, progress);
 /* Reveal: each child of a slide rises in turn; lists marked .stagger follow item by item. */
 .motion .reveal > *, .motion .reveal .stagger > * { opacity: 0; transform: translateY(22px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); transition-delay: calc(var(--i, 0) * 90ms); }
 .motion .reveal.in > *, .motion .reveal.in .stagger > * { opacity: 1; transform: none; }
+/* A slide reached through an in-page link shows at once (see ReturnLink). */
+.motion .reveal.arrived > *, .motion .reveal.arrived .stagger > * { opacity: 1; transform: none; transition: none; }
 /* Keyboard focus shows its slide at once, so focus never lands on hidden content.
    Only opacity jumps: moving the content would shift a link between mouse down and up and cancel the click. */
 .motion .reveal:focus-within > *, .motion .reveal:focus-within .stagger > * { opacity: 1; transition-property: transform; }
