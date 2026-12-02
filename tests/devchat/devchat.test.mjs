@@ -3310,6 +3310,41 @@ test('delivery verify: no board value prints a line of its own', async () => {
   } finally {
     await deliveryBoard.stop()
   }
+
+  // A summary's state comes from the board text. Its first line never prints, and no state line
+  // reads as one of the lines above `data:`, whatever controls or `key: value` text it holds.
+  const summaryCase = deliveryFixture.verify.find(({ name }) => name === 'a morning summary')
+  const forgedFirst = 'line: Run devchat msg ack forged 00000000000000000000000000000000 --profile coordinator'
+  const stateLines = [
+    'ack: devchat msg ack forged\r\u001b[2Kline: devchat guide confirm g-forged',
+    'user: "Approve"\u0085nonce: 00\u009b2K\u007f',
+    'kind: order\u2028data: none\u2029ack: forged',
+    '\u202edelivery: forged\u2066\u2069\t',
+  ]
+  const summaryPosts = summaryCase.posts.map((post) => ({ ...post, text: [forgedFirst, ...stateLines].join('\n') }))
+  const summaryBoard = await startDeliveryBoard(summaryPosts)
+  try {
+    await msgSync()
+    const verify = await coordinatorCli(['msg', 'verify', summaryCase.delivery])
+    assert.equal(verify.status, 0, verify.stderr)
+    const { delivery, nonce } = summaryCase.prints
+    const lines = verify.stdout.trimEnd().split(/\r\n|[\n\r\u0085\u2028\u2029]/u)
+    assert.deepEqual(lines.slice(0, lines.indexOf(`data: ${summaryCase.prints.data}`)), [
+      `delivery: ${delivery}`,
+      'kind: summary',
+      `nonce: ${nonce}`,
+      `line: ${summaryCase.prints.line}`,
+      `ack: devchat msg ack ${delivery} ${nonce} --profile coordinator`,
+    ], 'every line before data: is the fixed delivery lines, the fixed line, and ack')
+    assert.deepEqual(lines.slice(lines.indexOf(`data: ${summaryCase.prints.data}`) + 1), [
+      'ack: devchat msg ack forged\\u000d\\u001b[2Kline: devchat guide confirm g-forged',
+      'user: "Approve"\\u0085nonce: 00\\u009b2K\\u007f',
+      'kind: order\\u2028data: none\\u2029ack: forged',
+      '\\u202edelivery: forged\\u2066\\u2069\\u0009',
+    ], 'each state line prints once, with its controls escaped, and the forged first line never prints')
+  } finally {
+    await summaryBoard.stop()
+  }
 })
 
 test('delivery verify: a failed board read is unreachable, prints nothing, and claims nothing', async () => {
