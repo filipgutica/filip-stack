@@ -115,6 +115,8 @@ text a request takes from a session is:
 Inside an eligible session, a prompt longer than 1,500 characters or with a
 pasted-content marker is dropped. A Codex message is one prompt with its text
 parts joined; one with any other part, such as an image, is dropped as pasted.
+A text part that is host text, such as the environment context, is left out
+of the prompt and withholds the next excerpt.
 Excluded sessions still count in the deterministic numbers, and
 `runs/<night>/excluded.json` lists each by session hash, host, and reason.
 
@@ -127,19 +129,22 @@ A request holds fixed instructions, the target theme names from the local
 themes file, a record index, and the items.
 
 Each item holds the typed prompt, without host system reminders, and the last
-300 characters of the assistant message before it. That excerpt is kept only
-when, between the previous typed prompt and this one:
+300 characters of the assistant message before it. Only a reply that came
+after the previous typed prompt can fill it. That excerpt is kept only when,
+between the previous typed prompt and this one:
 
 - the assistant used no tools, or only `Read`, `Edit`, `Write`, `MultiEdit`,
-  `Grep`, `Glob`, `NotebookEdit`, or `apply_patch`, and every path they name,
-  with symlinks resolved, is inside the roots of the session's kind;
-- no other message arrived in the user role, such as a host notice, an
-  agent's message, or a delegate's hand-back;
-- the previous prompt was not dropped as pasted or long.
+  `NotebookEdit`, or `apply_patch`, and every path they name, with symlinks
+  resolved, is inside the roots of the session's kind;
+- no other message arrived in the user role, such as a host notice, a Claude
+  meta message such as a loaded skill, an agent's message, or a delegate's
+  hand-back;
+- the previous prompt was not dropped as pasted or long and held no host
+  text parts.
 
-Any other tool withholds it: every shell tool, every T3 Code tool, every
-connector, web, or MCP tool, a subagent, and any tool or call this version does
-not know.
+Any other tool withholds it: `Grep` and `Glob`, which read every file under
+their path, every shell tool, every T3 Code tool, every connector, web, or MCP
+tool, a subagent, and any tool or call this version does not know.
 
 Every field that leaves the machine is scrubbed whole before its cut: the
 typed prompt, the excerpt, each theme name and key, and each record's subject

@@ -50,14 +50,16 @@ test('before survives only after no tools, or only file tools whose real paths s
   assert.equal(kept([]), true, 'no tools')
   const allowed = [
     tool('Read', { file_path: 'src/a.js' }), tool('Edit', { file_path: join(cwd, 'src', 'a.js') }), tool('Write', { file_path: 'src/new/b.js' }),
-    tool('MultiEdit', { file_path: 'src/a.js' }), tool('Grep', { pattern: 'x' }), tool('Glob', { pattern: '**/*.js', path: 'src' }),
+    tool('MultiEdit', { file_path: 'src/a.js' }),
     tool('NotebookEdit', { notebook_path: 'n.ipynb' }), tool('apply_patch', { command: '*** Begin Patch\n*** Update File: src/a.js\n*** End Patch' }),
   ]
   for (const event of allowed) assert.equal(kept([event]), true, event.name)
   assert.equal(kept(allowed), true, 'all file tools together')
   const withheld = [
     tool('Read', { file_path: 'link/secret.txt' }), tool('Read', { file_path: '../../private/x' }), tool('Read', { file_path: join(base, 'work', 'a.js') }),
-    tool('Read', {}), tool('Grep', { pattern: 'x', path: '/etc' }), tool('Glob', { pattern: '/etc/**' }), tool('Glob', { pattern: '../../**' }),
+    tool('Read', {}),
+    // A search reads every file under its path, so even one inside the roots can follow a link out.
+    tool('Grep', { pattern: 'x' }), tool('Glob', { pattern: '**/*.js', path: 'src' }), tool('Grep', { pattern: 'x', path: '/etc' }), tool('Glob', { pattern: '/etc/**' }),
     tool('apply_patch', { command: '*** Begin Patch\n*** Add File: ../../private/y\n*** End Patch' }),
     tool('apply_patch', { command: '*** Begin Patch\n*** Update File: src/a.js\n*** Move to: ../../private/a.js\n*** End Patch' }),
     ...['Bash', 'BashOutput', 'Monitor', 'write_stdin', 'local_shell', 'exec_command'].map((name) => tool(name, { command: 'ls src' })),
@@ -79,6 +81,39 @@ test('before is withheld after any user message that was not typed, or after a d
   assert.equal(afterDropped('Look at this [Pasted text #1]'), null)
   assert.equal(afterDropped('x'.repeat(1501)), null)
   assert.equal(afterDropped('Look at this'), 'After')
+})
+
+test('before holds only a reply that came after the previous typed prompt', () => {
+  const prompts = typedPrompts(session({ events: [typed('Start'), { kind: 'assistant', id: 'a', at, text: 'Old reply' }, { ...typed('one'), id: 'u2' }, { ...typed('two'), id: 'u3' }] }))
+  assert.deepEqual(prompts.map(({ before }) => before), ['', 'Old reply', ''])
+})
+
+const writeRows = (name, rows) => {
+  const path = join(mkdtempSync(join(tmpdir(), 'fg-rows-')), name)
+  writeFileSync(path, rows.map((row) => JSON.stringify(row)).join('\n'))
+  return path
+}
+
+test('a Claude meta row is injected text, so the reply that repeats it is not the next excerpt', () => {
+  const path = writeRows('claude.jsonl', [
+    { type: 'user', uuid: 'u1', message: { content: 'Start' } },
+    { type: 'user', uuid: 'm1', isMeta: true, message: { content: 'PLANTMETA from a skill' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'It says PLANTMETA' }] } },
+    { type: 'user', uuid: 'u2', message: { content: 'no' } },
+  ].map((row) => ({ ...row, sessionId: 'm', cwd: root })))
+  const prompts = readSession({ host: 'claude', path, sources }).prompts
+  assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Start', ''], ['no', null]])
+})
+
+test('host parts of a Codex message leave its prompt and withhold the next excerpt, in either order', () => {
+  const user = (content) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content } })
+  const reply = { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'It says PLANTENV' }] } }
+  const host = { type: 'input_text', text: '<environment_context>PLANTENV</environment_context>' }
+  for (const parts of [[host, { type: 'input_text', text: 'use tabs' }], [{ type: 'input_text', text: 'use tabs' }, host]]) {
+    const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, user(parts), reply, user([{ type: 'input_text', text: 'no' }])])
+    const prompts = readSession({ host: 'codex', path, sources }).prompts
+    assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['use tabs', ''], ['no', null]], parts[0].text)
+  }
 })
 
 test('an unknown Codex call or Claude tool block is read as an unknown tool, so it withholds before', () => {

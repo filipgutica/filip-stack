@@ -60,7 +60,8 @@ const claudeBlockRows = ({ row, block }) => {
 
 const claudeRowEvents = (row) => {
   const content = row.message?.content
-  if (row.type === 'user' && typeof content === 'string') return row.isMeta ? [] : [{ id: row.uuid, at: row.timestamp, kind: 'user', text: content }]
+  // A meta row, such as a loaded skill, is host text in the user role.
+  if (row.type === 'user' && typeof content === 'string') return [{ id: row.uuid, at: row.timestamp, ...(row.isMeta ? { kind: 'injected' } : { kind: 'user', text: content }) }]
   if ((row.type === 'user' || row.type === 'assistant') && Array.isArray(content)) return content.flatMap((block) => claudeBlockRows({ row, block }))
   return []
 }
@@ -101,13 +102,16 @@ const codexToolName = ({ namespace, name }) => {
   return /^mcp__t3[_-]code(?:_\w+)?$/u.test(namespace) ? `mcp__t3-code__${name}` : `${namespace}__${name}`
 }
 
-// One message is one event: its text parts joined. A part that is not text, such as an image,
-// marks the message as pasted.
+// One message is one event: its text parts joined. A user part that is host text, such as the
+// environment context, is left out and marks the message, and a part that is not text, such as
+// an image, marks it as pasted.
 const codexMessageEvents = ({ payload, base }) => {
   const parts = Array.isArray(payload.content) ? payload.content : []
-  const text = parts.map((part) => part?.text).filter((value) => typeof value === 'string').join('\n')
-  const pasted = parts.some((part) => typeof part?.text !== 'string')
-  return text || pasted ? [{ ...base, kind: payload.role, text, ...(pasted ? { pasted: true } : {}) }] : []
+  const texts = parts.map((part) => part?.text).filter((value) => typeof value === 'string')
+  const hostPart = (text) => payload.role === 'user' && userSource(text) === 'host'
+  const text = texts.filter((value) => !hostPart(value)).join('\n')
+  const marks = { ...(parts.some((part) => typeof part?.text !== 'string') ? { pasted: true } : {}), ...(texts.some(hostPart) ? { hostParts: true } : {}) }
+  return text || Object.keys(marks).length ? [{ ...base, kind: payload.role, text, ...marks }] : []
 }
 
 const codexPayloadEvents = ({ payload, id, at }) => {
@@ -175,11 +179,11 @@ export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(
 
 /**
  * The typed prompts of a session, in order, each with the end of the assistant message before it.
- * `before` is null unless, since the previous typed prompt, the assistant used no tool or only
- * file tools whose real paths stay inside the session's own roots (see scopeFor), no other
- * user-role message arrived, and the previous prompt was not dropped. A prompt that holds a pasted
- * marker or is longer than maxTurnChars is dropped; a dropped prompt still counts as a typed
- * prompt.
+ * `before` is empty when no reply came after the previous typed prompt. It is null unless, since
+ * the previous typed prompt, the assistant used no tool or only file tools whose real paths stay
+ * inside the session's own roots (see scopeFor), no other user-role message arrived, and the
+ * previous prompt was not dropped and held no host parts. A prompt that holds a pasted marker or
+ * is longer than maxTurnChars is dropped; a dropped prompt still counts as a typed prompt.
  */
 export const typedPrompts = (session, scope = null) => {
   let before = ''
@@ -192,7 +196,8 @@ export const typedPrompts = (session, scope = null) => {
     }
     if (withheld) before = null
     const prompt = typedPrompt({ session, event, before })
-    withheld = prompt.dropped !== null
+    before = ''
+    withheld = prompt.dropped !== null || event.hostParts === true
     return [prompt]
   })
 }
@@ -224,20 +229,15 @@ const insideAny = ({ path, roots }) => roots.some((root) => path === root || pat
 // Every path a patch names, including the new name of a moved file.
 const patchPaths = (text) => [...text.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gmu)].map((match) => match[1].trim())
 
-// The only tools after which the excerpt can be kept: their paths say everything they read.
-const fileTools = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob', 'NotebookEdit', 'apply_patch'])
+// The only tools after which the excerpt can be kept: their paths say everything they read. A
+// search is not one, since it reads every file under its path, links included.
+const fileTools = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'])
 
-// The paths a file tool names, as written. A search with no path searches its working directory,
-// and a glob pattern can name a folder of its own.
+// The paths a file tool names, as written.
 const fileToolPaths = (event) => {
   const input = event.input ?? {}
   if (event.name === 'apply_patch') return patchPaths(String(input.input ?? input.command ?? ''))
-  const named = pathFields.map((field) => input[field]).filter((value) => typeof value === 'string')
-  if (event.name === 'Glob' && typeof input.pattern === 'string') {
-    const pattern = expandHome(input.pattern)
-    named.push(isAbsolute(pattern) ? pattern : `${named[0] ?? '.'}${sep}${pattern}`)
-  }
-  return named.length || event.name !== 'Grep' ? named : ['.']
+  return pathFields.map((field) => input[field]).filter((value) => typeof value === 'string')
 }
 
 // The path the file system opens: each existing prefix has its symlinks resolved, so a `..` after
