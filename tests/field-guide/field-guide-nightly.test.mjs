@@ -250,14 +250,27 @@ test('a run held by a live process\'s lock sends nothing, and the since floor re
   })
 })
 
+// A night with 220 long corrections: its first run spends the day's 4 dispatches and leaves 2
+// batches open.
+const busyNight = async ({ endpoint, word = '' }) => {
+  const machine = await setupMachine({ endpoint })
+  const { night, at } = nightDates()
+  const rows = Array.from({ length: 220 }, (_, index) => claude.user({ text: `no, explain simply ${index} ${word}${'detail '.repeat(150)}`, at: at(index) }))
+  writeClaudeSession({ machine, id: 'busy', cwd: machine.personal, rows })
+  json(await dream(machine, ['run', '--night', night]))
+  assert.equal(endpoint.requests.length, 4)
+  return { machine, night }
+}
+
+// A day passes: every dispatch in the state was sent the day before.
+const passADay = ({ machine, state = readState(machine) }) => {
+  for (const entry of allDispatches(state)) entry.at = new Date(Date.parse(entry.at) - 86400000).toISOString()
+  writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+}
+
 test('a day sends at most four dispatches with bodies under the cap, a rerun sends nothing, and the rest wait for the next day', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await setupMachine({ endpoint })
-    const { night, at } = nightDates()
-    const rows = Array.from({ length: 220 }, (_, index) => claude.user({ text: `no, explain simply ${index} ${'detail '.repeat(150)}`, at: at(index) }))
-    writeClaudeSession({ machine, id: 'busy', cwd: machine.personal, rows })
-    json(await dream(machine, ['run', '--night', night]))
-    assert.equal(endpoint.requests.length, 4)
+    const { machine, night } = await busyNight({ endpoint })
     for (const body of endpoint.requests) {
       assert.ok(Buffer.byteLength(body) <= 192000)
       assert.equal(JSON.parse(body).max_tokens, 4000)
@@ -269,11 +282,7 @@ test('a day sends at most four dispatches with bodies under the cap, a rerun sen
     const tomorrow = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
     json(await dream(machine, ['run', '--night', tomorrow]))
     assert.equal(endpoint.requests.length, 4, 'another night run on the same day shares the day\'s cap')
-    // A day passes: every dispatch so far was sent the day before.
-    const statePath = join(machine.guideRoot, 'dream', 'state.json')
-    const shifted = readState(machine)
-    for (const entry of allDispatches(shifted)) entry.at = new Date(Date.parse(entry.at) - 86400000).toISOString()
-    writeFileSync(statePath, JSON.stringify(shifted))
+    passADay({ machine })
     json(await dream(machine, ['run', '--night', tomorrow]))
     assert.equal(endpoint.requests.length, 6)
     json(await dream(machine, ['run', '--night', tomorrow]))
@@ -288,12 +297,7 @@ test('a day sends at most four dispatches with bodies under the cap, a rerun sen
 
 test('a body built before the sources or deny terms changed is dropped, never sent, and the night\'s prompts are batched again', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await setupMachine({ endpoint })
-    const { night, at } = nightDates()
-    const rows = Array.from({ length: 220 }, (_, index) => claude.user({ text: `no, explain simply ${index} Initech ${'detail '.repeat(150)}`, at: at(index) }))
-    writeClaudeSession({ machine, id: 'busy', cwd: machine.personal, rows })
-    json(await dream(machine, ['run', '--night', night]))
-    assert.equal(endpoint.requests.length, 4)
+    const { machine, night } = await busyNight({ endpoint, word: 'Initech ' })
     const unsent = Object.values(readState(machine).batches).filter(({ status }) => status === 'open')
     assert.equal(unsent.length, 2)
     // The user adds a deny term; the open bodies still name it.
@@ -306,8 +310,7 @@ test('a body built before the sources or deny terms changed is dropped, never se
     const rebuilt = Object.values(state.batches).filter(({ status }) => status === 'open')
     assert.equal(rebuilt.length, 2, 'the night\'s prompts are batched again')
     for (const batch of rebuilt) assert.ok(!readFileSync(join(machine.guideRoot, 'dream', batch.request), 'utf8').includes('Initech'), batch.id)
-    for (const entry of allDispatches(state)) entry.at = new Date(Date.parse(entry.at) - 86400000).toISOString()
-    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+    passADay({ machine, state })
     json(await dream(machine, ['run', '--night', night]))
     assert.equal(endpoint.requests.length, 6)
     assert.ok(!endpoint.requests.slice(4).some((body) => body.includes('Initech')))
