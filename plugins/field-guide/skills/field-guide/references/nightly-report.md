@@ -210,9 +210,12 @@ names: `interactive_sessions`, `scheduled_runs`, `user_prompts`,
 `eligible_prompts`, `scored_prompts`, `target_theme_corrections`,
 `capture_share` and its base `capture_base`, `hook_chars` (median and p90 by
 host and typed-prompt bucket 1, 2-5, 6+, summed over a session's hook events
-on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and personal
-counts), `store`, `changes`, `model` (dispatches, body bytes, output tokens,
-unknown, over-cap), and `yield`. Correction counts cover scored prompts only.
+on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
+personal counts), `store`, `changes`, `model` (dispatches, the probes among
+them, body bytes, output tokens, unknown, over-cap), and `yield`. Correction
+counts cover scored prompts only. A probe is sent only by the `probe` command
+and counts against the night's cap, so a night with nothing eligible can still
+show dispatches.
 
 A week is an ISO week. It is complete with 7 days of rows, at least 150
 eligible prompts, and at least 90% of them scored.

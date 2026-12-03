@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, pathWords, sessionKind, toolKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
-import { batchBody, caps, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
+import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
@@ -369,7 +369,7 @@ test('ISO weeks and local date steps', () => {
 test('the dashboard names each tile\'s week, separates thousands, writes lone points as text, and keys charts with swatches', () => {
   const row = {
     instrument: 'nightly', date: '2026-12-02', week: '2026-W49', night: '2026-12-03', target_theme_corrections: 1200, eligible_prompts: 40, scored_prompts: 40,
-    captured: 1, capture_base: 2, hook_chars: [{ host: 'claude', bucket: '6+', sessions: 1, median: 55810 }], model: { dispatches: 4, body_bytes: 192000 },
+    captured: 1, capture_base: 2, hook_chars: [{ host: 'claude', bucket: '6+', sessions: 1, median: 55810 }], model: { dispatches: 4, probes: 2, body_bytes: 192000 },
   }
   const yieldOf = ({ first, share }) => ({ rounds: { 1: { perRound: first }, 2: { perRound: null }, '3+': { perRound: null } }, round1PreventableShare: share })
   const review = {
@@ -386,6 +386,7 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')
   for (const label of ['Target-theme corrections, W49 so far 1,200', 'Capture share, W49 so far 50%', 'Hook characters per session, all events, W49 so far 55,810',
     'median of 1 Claude session with 6+ prompts', 'Sol rounds per run, W49 so far 1.33 3 runs', '192,000']) assert.ok(text.includes(label), label)
+  assert.ok(text.includes('Classify requests Probes Request bytes') && text.includes('finished 40 of 40 2 2 192,000'), 'the nights table splits classify requests from probes')
   assert.ok(text.includes('1.33 in W49'), 'a series with one point is written out')
   assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
   assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')
@@ -401,4 +402,15 @@ test('hook characters count only the activity date\'s events, so a session that 
   const deterministic = { sessions: [], prompts: [], scheduledRuns: 0, typedPrompts: 0, excluded: {}, unjoined: 0 }
   const row = dailyRow({ date: '2026-12-02', night: '2026-12-03', deterministic, scored: [], reviews: [], hooks, store: {}, model: {} })
   assert.deepEqual(row.hook_chars.map(({ bucket, median }) => [bucket, median]), [['1', 2500]])
+})
+
+test('night spend counts probes apart from classify requests, and both against the cap', () => {
+  const dispatch = (bodyBytes) => ({ night: '2026-12-03', status: 'ok', bodyBytes, outputTokens: 1, maxTokens: 16 })
+  const state = { batches: {
+    'probe:claude:2026-12-03': { kind: 'probe', dispatches: [dispatch(1197)] },
+    'probe:codex:2026-12-03': { kind: 'probe', dispatches: [dispatch(1191)] },
+    b1: { kind: 'classify', dispatches: [dispatch(5000)] },
+  } }
+  const spend = nightSpend({ state, night: '2026-12-03' })
+  assert.deepEqual([spend.dispatches, spend.probes, spend.bodyBytes], [3, 2, 7388])
 })

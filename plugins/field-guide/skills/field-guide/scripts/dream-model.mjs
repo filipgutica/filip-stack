@@ -101,9 +101,12 @@ const batchIdFor = ({ host, items }) => `batch:${host}:${sha256Hex(items.map(({ 
 
 /** What the night has spent: dispatches, body bytes, and reserved output tokens. */
 export const nightSpend = ({ state, night }) => {
-  const dispatches = Object.values(state.batches).flatMap((batch) => batch.dispatches).filter((dispatch) => dispatch.night === night)
+  const dispatches = Object.values(state.batches).flatMap((batch) => batch.dispatches.map((dispatch) => ({ ...dispatch, kind: batch.kind })))
+    .filter((dispatch) => dispatch.night === night)
   return {
     dispatches: dispatches.length,
+    // Provider probes from the probe command; they count against the night's cap like any request.
+    probes: dispatches.filter(({ kind }) => kind === 'probe').length,
     bodyBytes: dispatches.reduce((sum, { bodyBytes }) => sum + bodyBytes, 0),
     outputTokens: dispatches.reduce((sum, dispatch) => sum + (dispatch.status === 'ok' ? dispatch.outputTokens : dispatch.maxTokens), 0),
     unknown: dispatches.filter(({ status }) => status === 'unknown').length,

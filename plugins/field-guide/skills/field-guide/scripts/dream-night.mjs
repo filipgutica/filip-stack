@@ -243,7 +243,7 @@ const pruneBatches = ({ state, night }) => {
 
 const modelNumbers = ({ state, night }) => {
   const spend = nightSpend({ state, night })
-  return { dispatches: spend.dispatches, body_bytes: spend.bodyBytes, output_tokens: spend.outputTokens, unknown: spend.unknown, over_cap: spend.overCap }
+  return { dispatches: spend.dispatches, probes: spend.probes, body_bytes: spend.bodyBytes, output_tokens: spend.outputTokens, unknown: spend.unknown, over_cap: spend.overCap }
 }
 
 const providerNotes = ({ config, state, prompts }) => hosts.flatMap((host) => {
