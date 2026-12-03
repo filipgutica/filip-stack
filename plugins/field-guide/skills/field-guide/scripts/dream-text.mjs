@@ -58,10 +58,11 @@ const scrubWorkText = ({ text, denyTerms }) => {
   return deny ? scrubbed.replace(deny, '[term]') : scrubbed
 }
 
-/** Whether work text names something a shared record must not: a deny term, a ticket key, a URL, or an email. */
+/** Whether work text names something a shared record must not: a deny term, a ticket key, a URL, an email, or a scrub placeholder. */
 export const namesWorkContext = ({ text, denyTerms }) => {
   const deny = denyPattern(denyTerms)
   return Boolean(deny?.test(text))
+    || /\[(?:term|url|email|uuid|ip|number)\]/u.test(text)
     || /\b[A-Z][A-Z0-9]+-\d+\b/u.test(text)
     || /\b[a-z][a-z0-9+.-]*:\/\/\S+/iu.test(text)
     || /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/u.test(text)

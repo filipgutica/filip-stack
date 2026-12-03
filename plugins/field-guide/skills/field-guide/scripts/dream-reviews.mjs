@@ -10,15 +10,14 @@ const briefFields = ['prompt', 'task', 'message', 'title', 'description']
 const briefTools = new Set(['Agent', 'Task', 'mcp__t3-code__delegate_task', 'spawn_agent'])
 
 const briefText = (input) => briefFields.map((field) => input?.[field]).filter((value) => typeof value === 'string').join('\n')
-const modelOf = (input) => String(input?.target?.model ?? input?.model ?? '')
 
 const councilHelper = /\b(?:designer|arbiter|fix-implementer)\b/iu
 
 /** `council`, `sol-loop`, or null for a brief that is not a review round. */
-export const reviewKindOf = ({ text, model }) => {
+export const reviewKindOf = ({ text }) => {
   if (/\bcouncil\b/iu.test(text) && !councilHelper.test(text)) return 'council'
-  if (/\bsol[- ]loop\b/iu.test(text) || /\bround \d+\b/iu.test(text)) return 'sol-loop'
-  return /^gpt-/u.test(model) && /\b(?:review|reviewer|critic)\b/iu.test(text) ? 'sol-loop' : null
+  // A single review without sol-loop or round wording is not a sol-loop run, as in the audit.
+  return /\bsol[- ]loop\b/iu.test(text) || /\bround \d+\b/iu.test(text) ? 'sol-loop' : null
 }
 
 const roundOf = (text) => Number(text.match(/\bround (\d+)\b/iu)?.[1] ?? 1)
@@ -71,7 +70,7 @@ const handbackEvent = (event) => event.kind === 'result' || (event.kind === 'use
 const reviewCalls = (session) => session.events.flatMap((event, index) => {
   if (event.kind !== 'tool' || !briefTools.has(event.name)) return []
   const text = briefText(event.input)
-  const kind = reviewKindOf({ text, model: modelOf(event.input) })
+  const kind = reviewKindOf({ text })
   return kind ? [{ index, event, text, kind, round: roundOf(text), pr: pullRequestOf(text), stem: stemOf(String(event.input?.title ?? text)) }] : []
 })
 

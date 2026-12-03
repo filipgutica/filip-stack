@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -95,6 +95,7 @@ test('private text in every excluded place reaches neither the request body nor 
     await initGuide(machine, outsideRepo)
     await submit({ machine, repoRoot: outsideRepo, scope: 'project', learning: 'Use PLANTPROJECTRECORD naming in this repository.' })
     await submit({ machine, repoRoot: machine.personal, scope: 'shared', learning: 'Keep explanations short and plain.' })
+    await submit({ machine, repoRoot: machine.personal, scope: 'shared', learning: 'Page the Hooli on-call before changing ledger 4400123.', subjectKey: 'paging' })
     const before = `${'Context line. '.repeat(10)}\n\`\`\`\nPLANTCODEBLOCK ${'secret code '.repeat(40)}\n\`\`\`\n${'Tail words. '.repeat(15)}`
     const toolUseId = 'toolu_plant'
     writeClaudeSession({
@@ -137,7 +138,7 @@ test('private text in every excluded place reaches neither the request body nor 
     const persisted = filesUnder(join(machine.guideRoot, 'dream')).map((path) => ({ path, content: readFileSync(path, 'utf8') }))
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
-      machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex']
+      machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -153,6 +154,42 @@ test('private text in every excluded place reaches neither the request body nor 
     }
     const excludedList = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'runs', night, 'excluded.json'), 'utf8'))
     assert.deepEqual(excludedList.map(({ reason }) => reason).sort(), ['connector', 'outside-roots', 'outside-sources'])
+  })
+})
+
+test('a work proposal stays project-scoped when the model\'s words name the work context, even after the scrub', async () => {
+  // The classifier echoes a deny term in one paraphrase and a scrub placeholder in another.
+  const classify = ({ item }) => ({
+    id: item.id, correction: true, durable: true, confidence: 'high', recordId: null, generality: 'general',
+    theme: item.prompt.includes('first') ? 'name-owners' : item.prompt.includes('second') ? 'ask-team' : 'plain-rule',
+    paraphrase: item.prompt.includes('first') ? 'Ask Globex owners before a change.' : item.prompt.includes('second') ? 'Ask the [term] team first.' : 'Keep PR descriptions short.',
+  })
+  await withEndpoint({ classify }, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, at } = nightDates()
+    writeClaudeSession({ machine, id: 'work-scope', cwd: machine.work, rows: ['no, first', 'no, second', 'no, third'].map((text, index) => claude.user({ text, at: at(index) })) })
+    json(await dream(machine, ['run', '--night', night]))
+    const queue = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'queue.json'), 'utf8'))
+    const scopes = Object.fromEntries(queue.items.map(({ theme, scope, source, generality }) => [theme, `${scope} ${source} ${generality}`]))
+    assert.deepEqual(scopes, { 'name-owners': 'project work general', 'ask-team': 'project work general', 'plain-rule': 'shared work general' })
+    assert.ok(!readFileSync(join(machine.guideRoot, 'dream', 'queue.json'), 'utf8').includes('Globex'))
+  })
+})
+
+test('a run held by a live process\'s lock sends nothing, and the since floor reads nothing before it', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    const { night, date } = nightDates()
+    writeFileSync(join(machine.guideRoot, 'dream', 'run.lock'), JSON.stringify({ pid: process.pid, at: Date.now() }))
+    assert.deepEqual(json(await dream(machine, ['run', '--night', night])), { locked: true })
+    assert.equal(endpoint.requests.length, 0)
+    rmSync(join(machine.guideRoot, 'dream', 'run.lock'))
+    const after = new Date(Date.parse(`${date}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    writeConfig({ machine, endpoint: endpoint.url, extra: { since: after } })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(endpoint.requests.length, 0)
+    assert.equal(JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').trim()).interactive_sessions, 0)
   })
 })
 
@@ -348,6 +385,7 @@ test('install copies the runner and writes units that point only at it; uninstal
   assert.ok(service.includes(`"${process.execPath}"`))
   assert.ok(service.includes(join(machine.guideRoot, 'runner', 'scripts', 'field-guide-dream.mjs')))
   assert.ok(!service.includes(repoPath), 'the unit never points at the checkout')
+  assert.ok(!service.includes('node_modules'), 'the timer PATH holds no tool folder from the install shell')
   assert.match(timer, /OnCalendar=hourly\nPersistent=true/u)
   const copied = spawnSync(process.execPath, [join(machine.guideRoot, 'runner', 'scripts', 'field-guide-dream.mjs'), 'status', '--guide-root', machine.guideRoot], { encoding: 'utf8', env: machine.env })
   assert.equal(copied.status, 0, copied.stderr)

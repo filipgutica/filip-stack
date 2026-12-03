@@ -77,15 +77,22 @@ const themeKey = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/gu, '-
 
 // The record index a batch may match against: shared records, which every session already
 // receives, and project records of repositories the batch's sessions worked in.
-const recordIndex = ({ snapshot, identities, guideRoot }) => {
+const recordIndex = ({ snapshot, identities, guideRoot, work }) => {
   const usable = snapshot.guidance.filter((record) => record.status === 'active' && !snapshot.suppressed.has(record.fingerprint)
     && (record.scope.kind === 'shared' || identities.has(record.scope.repositoryIdentity)))
   const entries = usable.map((record, index) => ({ ref: `r${index + 1}`, record }))
-  const records = fitRecords(entries.map(({ ref, record }) => ({ id: ref, subject: record.subjectKey, text: cutToJsonBytes({ text: scrubField({ text: record.learning, guideRoot }), maxBytes: 600 }) })))
+  const records = fitRecords(entries.map(({ ref, record }) => ({ id: ref, subject: record.subjectKey, text: cutToJsonBytes({ text: scrubField({ text: record.learning, guideRoot, work }), maxBytes: 600 }) })))
   return { records, byRef: new Map(entries.slice(0, records.length).map(({ ref, record }) => [ref, record.id])) }
 }
 
 // A prompt in any batch, open, scored, or skipped, is never batched again.
+// With any work source configured, record texts lose every work source's identifiers too, since a
+// record may name what a work session taught.
+const workScrub = (config) => {
+  const work = config.sources.filter((source) => source.work)
+  return work.length ? { denyTerms: [...new Set(work.flatMap(({ denyTerms }) => denyTerms))] } : null
+}
+
 const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind }) => kind === 'classify').flatMap(({ items }) => items.map(({ id }) => id)))
 
 /** Creates batches for the day's prompts that no ledger row or live batch holds. */
@@ -95,7 +102,7 @@ const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, sn
     const pending = prompts.filter((prompt) => prompt.session.host === host && !ledgerIds.has(prompt.eventId) && !held.has(prompt.eventId))
     if (pending.length === 0) continue
     const identities = new Set(pending.map(({ session }) => identityOf(session.cwds[0])).filter(Boolean))
-    const { records, byRef } = recordIndex({ snapshot, identities, guideRoot: paths.guideRoot })
+    const { records, byRef } = recordIndex({ snapshot, identities, guideRoot: paths.guideRoot, work: workScrub(config) })
     const items = pending.map((prompt) => payloadItem({ prompt, guideRoot: paths.guideRoot, work: prompt.session.source.work ? prompt.session.source : null }))
     const meta = new Map(pending.map((prompt) => [prompt.eventId, { id: prompt.eventId, at: prompt.at, session: prompt.session.hash, source: sourceKey(prompt.session.source), date }]))
     const { batches } = packBatches({ model: config.models[host], records, themes, items })

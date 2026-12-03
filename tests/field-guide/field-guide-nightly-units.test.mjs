@@ -60,8 +60,9 @@ test('eligibility rule 4: only an interactive main thread is eligible', () => {
   const kindOf = (text, extra = {}) => sessionKind({ ...session({ events: [typed(text)] }), ...extra })
   assert.equal(kindOf('Fix the login bug'), 'interactive')
   assert.equal(kindOf('[T3 Code: scheduled task "x" sent this prompt, not the user typing in this chat.]\nrun'), 'scheduled')
-  assert.equal(kindOf('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nAct as the worker'), 'agent-launched')
+  assert.equal(kindOf('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nFix the flaky test in the login suite'), 'agent-launched')
   assert.equal(kindOf('Act as the implementation sub-agent for this task.'), 'delegate')
+  assert.equal(kindOf('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\n\nAct as the reviewer.'), 'delegate')
   assert.equal(kindOf('Fix it', { subagent: true }), 'subagent')
   assert.equal(decide([], undefined).eligible, true)
   const delegate = session({ events: [typed('Role: Reviewer. Review the diff.')] })
@@ -112,6 +113,7 @@ test('a work proposal stays project-scoped unless it is general and names nothin
     assert.equal(proposalScope({ source, generality: 'general', paraphrase }), 'project', paraphrase)
   }
   assert.equal(namesWorkContext({ text: 'plain words', denyTerms: [] }), false)
+  assert.equal(namesWorkContext({ text: 'Ask the [term] team', denyTerms: [] }), true)
 })
 
 test('batches keep every body under the byte cap and at most 40 items', () => {
@@ -176,9 +178,10 @@ test('finding labels, settled lines, preventable themes, and review kinds', () =
   assert.equal(preventableTheme('Focus ring missing at phone width'), 'viewport-a11y')
   assert.equal(preventableTheme('The new test would pass without the fix'), 'tests-without-fix')
   assert.equal(preventableTheme('Off-by-one in the loop'), null)
-  assert.equal(reviewKindOf({ text: 'council designer brief', model: '' }), null)
-  assert.equal(reviewKindOf({ text: 'Review the diff', model: 'gpt-6.2-sol' }), 'sol-loop')
-  assert.equal(reviewKindOf({ text: 'Review the diff', model: 'claude-opus-5-5' }), null)
+  assert.equal(reviewKindOf({ text: 'council designer brief' }), null)
+  assert.equal(reviewKindOf({ text: 'Review the diff, round 2' }), 'sol-loop')
+  // A single review without sol-loop or round wording is not a sol-loop run.
+  assert.equal(reviewKindOf({ text: 'Review the diff' }), null)
 })
 
 test('escaped bugs count fix PRs within 7 days that touch a reviewed PR\'s files, per ISO week', () => {

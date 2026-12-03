@@ -22,11 +22,15 @@ const unitFiles = (platform = process.platform) => {
   throw new Error(`the nightly timer supports Linux and macOS, not ${platform}`)
 }
 
-// The timer's PATH: the install shell's absolute entries, without project-local tool folders, so
-// gh resolves the same way and nothing points into a checkout.
-const timerPath = () => [...new Set([dirname(process.execPath), ...(process.env.PATH ?? '').split(delimiter)])]
-  .filter((entry) => isAbsolute(entry) && !entry.includes('node_modules'))
-  .join(delimiter)
+const systemBins = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
+
+// The folder that holds gh on the install shell's PATH, or null.
+const ghFolder = () => (process.env.PATH ?? '').split(delimiter)
+  .find((entry) => isAbsolute(entry) && existsSync(join(entry, 'gh'))) ?? null
+
+// The timer's PATH: Node's folder, gh's folder, and the system folders, so nothing from the install
+// shell, such as a checkout's tool folder, carries over.
+const timerPath = () => [...new Set([dirname(process.execPath), ghFolder(), ...systemBins].filter(Boolean))].join(delimiter)
 
 const quoteSystemd = (value) => `"${value.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')}"`
 const escapeXml = (value) => value.replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char])

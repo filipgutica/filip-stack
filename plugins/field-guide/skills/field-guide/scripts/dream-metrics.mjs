@@ -78,7 +78,9 @@ export const promptRow = ({ item, result, meta, records, hooks, targetKeys }) =>
     paraphrase: result.correction ? meta.scrub(result.paraphrase) : null,
     generality: meta.source.work ? result.generality : null,
   }
-  const scope = base.durable ? proposalScope({ source: meta.source, generality: base.generality, paraphrase: base.paraphrase ?? '' }) : null
+  // Scope is decided on the model's own words and theme key, before the scrub replaces what the
+  // guard looks for.
+  const scope = base.durable ? proposalScope({ source: meta.source, generality: base.generality, paraphrase: `${result.paraphrase} ${result.theme ?? ''}` }) : null
   return { ...base, scope, ...missAndCapture({ row: base, records, hooks }) }
 }
 
@@ -91,7 +93,7 @@ const percentile = ({ values, share }) => {
 }
 
 /**
- * Emitted hook characters per main-thread session whose first hook call fell on the date and that
+ * Hook characters given to the model per main-thread session whose first hook call fell on the date and that
  * had at least one typed prompt: median and p90 by host and typed-prompt bucket.
  */
 const hookChars = ({ hooks, date }) => {
@@ -101,7 +103,8 @@ const hookChars = ({ hooks, date }) => {
     const typed = lines.filter((line) => line.event === 'UserPromptSubmit' && line.typed === true).length
     if (typed === 0) continue
     const key = `${lines[0].host}\0${bucketOf(typed)}`
-    groups.set(key, [...(groups.get(key) ?? []), lines.reduce((sum, line) => sum + (line.contextChars ?? 0) + (line.messageChars ?? 0), 0)])
+    // Model context only: a user-visible message, such as the morning report, is not given to the model.
+    groups.set(key, [...(groups.get(key) ?? []), lines.reduce((sum, line) => sum + (line.contextChars ?? 0), 0)])
   }
   return [...groups].map(([key, values]) => {
     const [host, bucket] = key.split('\0')

@@ -144,7 +144,8 @@ export const sessionKind = (session) => {
   const text = typedText(first.text)
   if (scheduledPrompt.test(text)) return 'scheduled'
   const source = userSource(text)
-  if (source === 'agent') return 'agent-launched'
+  // A T3 delegate child starts with the agent header, then its brief.
+  if (source === 'agent') return delegateBrief.test(text.split('\n').slice(1).join('\n').trimStart()) ? 'delegate' : 'agent-launched'
   if (source === 'notice') return 'notice'
   return delegateBrief.test(text) ? 'delegate' : 'interactive'
 }

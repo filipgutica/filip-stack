@@ -15,9 +15,8 @@ const loadFieldGuide = async () => {
   const {
     confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
   } = await import('../skills/field-guide/scripts/field-guide.mjs')
-  const { claimReport } = await import('../skills/field-guide/scripts/dream-report.mjs')
   fieldGuide = {
-    appendAnalyticsEvent, claimReport, confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
+    appendAnalyticsEvent, confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
   }
 }
 
@@ -285,9 +284,11 @@ const confirmation = (input) => {
 
 // The nightly report's one delivery attempt: the first typed main-thread prompt after a report
 // is published claims it and shows it to the user. Any failure shows nothing; history keeps it.
-const morningReport = () => {
+// The report module loads only here, so a failure in it never touches other guidance.
+const morningReport = async () => {
   try {
-    return fieldGuide.claimReport({ guideRoot: guideRoot() })
+    const { claimReport } = await import('../skills/field-guide/scripts/dream-report.mjs')
+    return claimReport({ guideRoot: guideRoot() })
   } catch {
     return null
   }
@@ -298,13 +299,13 @@ const morningReport = () => {
  * gets none. Only a typed prompt in a main thread gets the capture reminder and may claim the
  * nightly report. An exact confirm prompt gets only its answer. Any prompt may carry the retraction line.
  */
-const promptOutput = (input) => {
+const promptOutput = async (input) => {
   fieldGuide.appendAnalyticsEvent({ guideRoot: guideRoot(), event: { type: 'hook_invoked', host: hostName() } })
   const source = typeof input.prompt === 'string' ? fieldGuide.promptSource(input.prompt) : 'typed'
   hookLogTyped = source === 'typed'
   const confirmed = confirmation(input)
   const exact = confirmed?.exact === true
-  const report = !exact && source === 'typed' && mainThreadFor(input) ? morningReport() : null
+  const report = !exact && source === 'typed' && mainThreadFor(input) ? await morningReport() : null
   const message = [confirmed?.systemMessage, report].filter(Boolean).join('\n\n')
   const systemMessage = message ? { systemMessage: message } : {}
   const guidance = promptGuidanceContext({ input, match: !exact && source !== 'notice', shown: confirmed?.guidanceIds ? confirmed : undefined })
@@ -662,7 +663,7 @@ const outputFor = async (input) => {
   }
   if (input.hook_event_name === 'UserPromptSubmit') {
     await loadFieldGuide()
-    return logged(input, promptOutput(input))
+    return logged(input, await promptOutput(input))
   }
   if (input.hook_event_name === 'PostToolUse') {
     const events = toolEvents(input)
