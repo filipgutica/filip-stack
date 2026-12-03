@@ -56,5 +56,7 @@ test('a replay catch fails on any missed attempt, and churn rows report rounds s
   const churn = run({ replay: { kind: 'churn', roundsAfter: 3 }, passes: { base: [false, false], 'working tree': [true, false] } })
   assert.match(formatTables({ ...churn, attempts: 2, title: () => 'model' }), /Rounds saved: base 0\.0\/3, working tree 1\.5\/3/u)
   const results = rows({ replay: { kind: 'churn', roundsAfter: 3 }, passes: { 'working tree': [false, false] } })
-  assert.equal(gate({ results, attempts: 2, noBase: true }).regressions, 1)
+  const noBase = gate({ results, attempts: 2, noBase: true })
+  assert.equal(noBase.regressions, 1)
+  assert.match(formatTables({ ...noBase, attempts: 2, title: () => 'model' }), /Replay catches: base -, working tree 0\/0\. Rounds saved: base -, working tree 0\.0\/3/u)
 })

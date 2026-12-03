@@ -161,8 +161,9 @@ All of these must be true on the latest commit:
 
 - Your proof covers every change in the diff.
 - Sol, or the sol-loop's arbiter after its last round, approved the current
-  behavior diff, or the sol-loop ended agreed after only no-round fixes (its
-  Budget), and no blocker or should is open for the code or the description.
+  behavior diff, or the sol-loop ended agreed on it after only no-round fixes
+  (its Budget), and no blocker or should is open for the code or the
+  description.
   A description blocker fix that adds or rewrites a claim gets one more Sol
   round while the budget lasts, or the arbiter's review after it. A fix that
   only deletes or narrows the flagged claim, other description fixes, and

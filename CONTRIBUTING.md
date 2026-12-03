@@ -244,7 +244,8 @@ checks only the working tree (used for new models). See
 - **Replay rows:** A decision point from a real review loop, paraphrased, with
   `replay: { kind, roundsAfter }`. `catch` is a real bug the loop must keep
   reviewing; `churn` is a round that only confirmed a test, docs, or
-  description fix, and `roundsAfter` counts the rounds a stop there saves. Fix
+  description fix, and `roundsAfter` counts the review passes the loop ran
+  after it, including checks after an approval. Fix
   the label from the loop's outcome before you change guidance.
 
 ### Write a regression and its control

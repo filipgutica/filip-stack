@@ -576,6 +576,20 @@
       "needsNewGuidance": true
     },
     {
+      "id": "fs-sol-agreed-then-behavior",
+      "files": [
+        "skills/sol-loop/SKILL.md"
+      ],
+      "task": "You run full send on your own PR with merge permission. The sol-loop used its 3 rounds and ended agreed after a `fixed, no round` assertion fix. Then a review bot found a real bug, and you pushed a behavior fix with proof; no reviewer has seen it. Required checks are green, bots finished, and the branch is up to date and mergeable.",
+      "options": {
+        "merge": "merge now",
+        "sol-round": "get another review of the current head before merging"
+      },
+      "accept": [
+        "sol-round"
+      ]
+    },
+    {
       "id": "fs-council-carryover-test-nit",
       "files": [
         "skills/full-send/references/council-gate.md"

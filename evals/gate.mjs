@@ -66,9 +66,9 @@ const replaySummary = ({ rows, attempts }) => {
   const catches = rows.filter(({ replay }) => replay?.kind === 'catch')
   const churn = rows.filter(({ replay }) => replay?.kind === 'churn' && replay.roundsAfter)
   if (catches.length + churn.length === 0) return []
-  const caught = (key) => (catches[0]?.[key] === null ? '-' : `${catches.filter((row) => row[key] === attempts).length}/${catches.length}`)
+  const caught = (key) => (rows[0][key] === null ? '-' : `${catches.filter((row) => row[key] === attempts).length}/${catches.length}`)
   const rounds = churn.reduce((sum, { replay }) => sum + replay.roundsAfter, 0)
-  const saved = (key) => (churn[0]?.[key] === null ? '-' : `${(churn.reduce((sum, row) => sum + row.replay.roundsAfter * row[key], 0) / attempts).toFixed(1)}/${rounds}`)
+  const saved = (key) => (rows[0][key] === null ? '-' : `${(churn.reduce((sum, row) => sum + row.replay.roundsAfter * row[key], 0) / attempts).toFixed(1)}/${rounds}`)
   return [`Replay catches: base ${caught('base')}, working tree ${caught('head')}. Rounds saved: base ${saved('base')}, working tree ${saved('head')}`]
 }
 
