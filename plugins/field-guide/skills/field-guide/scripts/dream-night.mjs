@@ -201,7 +201,7 @@ const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes
       const mapped = { ...result, recordId: result.recordId ? refs.get(result.recordId) : null }
       return [promptRow({ item: meta, result: mapped, meta: { ...meta, night: batch.night, host: batch.host, source, scrub, denyTerms }, records, hooks, targetKeys })]
     })
-    appendJsonl({ path: paths.ledger, rows })
+    appendJsonl({ path: paths.ledger, rows, root: paths.guideRoot })
     rows.forEach(({ id }) => ledgerIds.add(id))
     batch.status = 'scored'
     batch.scored = rows.length
@@ -297,23 +297,23 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })
   const themes = readThemes({ config, guideRoot: paths.guideRoot })
   const ledgerIds = new Set(readJsonl(paths.ledger).map(({ id }) => id))
-  writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions })
+  writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions, root: paths.guideRoot })
   const { key, problem: keyProblem } = readKey(config)
   planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
   await dispatchOpen({ paths, config, state, night, key, keyProblem })
   scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
-  appendJsonl({ path: paths.ledger, rows: dayReviewRows({ sessions, date, night, config, ledgerIds }) })
+  appendJsonl({ path: paths.ledger, rows: dayReviewRows({ sessions, date, night, config, ledgerIds }), root: paths.guideRoot })
   const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
-  rewriteJsonl({ path: paths.ledger, rows: ledger })
+  rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
   const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }) })
-  appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date, night })] })
+  appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date, night })], root: paths.guideRoot })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
-  writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired } })
+  writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired }, root: paths.guideRoot })
   const metrics = readJsonl(paths.metrics)
   const review = reviewValue({ ledger, metrics, date, listMerged })
-  writeJsonDurably({ path: paths.reviewValue, value: review })
+  writeJsonDurably({ path: paths.reviewValue, value: review, root: paths.guideRoot })
   const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: providerNotes({ config, state, prompts: counts.prompts, keyProblem }), skipped })
   publishReport({ paths, night, text, latest })
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
@@ -436,6 +436,6 @@ export const importAuditMetrics = ({ guideRoot, files }) => {
   }).flat()
   const labels = new Set(imported.map(({ machine }) => machine))
   const kept = readJsonl(paths.metrics).filter((row) => !(row.instrument === 'audit' && labels.has(row.machine)))
-  rewriteJsonl({ path: paths.metrics, rows: [...kept, ...imported] })
+  rewriteJsonl({ path: paths.metrics, rows: [...kept, ...imported], root: paths.guideRoot })
   return { rows: imported.length, machines: [...labels] }
 }

@@ -212,7 +212,7 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
   saveState({ paths, state })
   const result = await postRequest({ endpoint, key, body, maxTokens: batch.maxTokens })
   if (result.ok) {
-    writeJsonDurably({ path: responsePath({ paths, batch, dispatch: entry }), value: { content: result.content, outputTokens: result.outputTokens } })
+    writeJsonDurably({ path: responsePath({ paths, batch, dispatch: entry }), value: { content: result.content, outputTokens: result.outputTokens }, root: paths.guideRoot })
     Object.assign(entry, { status: 'ok', outputTokens: result.outputTokens })
   } else {
     Object.assign(entry, { status: result.status, reason: result.reason })
@@ -229,7 +229,7 @@ export const createBatch = ({ paths, state, host, kind, date, night, items, body
   const file = id.replace(/[^a-z0-9-]/giu, '-')
   const path = join(paths.runs, night, `${file}.request.json`)
   // The stored request is the body sent, byte for byte, so a retry sends what was reserved.
-  writeDurably({ path, content: body })
+  writeDurably({ path, content: body, root: paths.guideRoot })
   state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, fingerprint, dispatches: [], status: 'open' }
   return state.batches[id]
 }

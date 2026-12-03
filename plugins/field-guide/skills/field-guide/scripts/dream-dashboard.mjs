@@ -247,6 +247,6 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }
     table({ caption: 'Last 14 nights', head: [{ label: 'Night' }, { label: 'Status' }, { label: 'Scored', numeric: true }, { label: 'Classify requests', numeric: true }, { label: 'Probes', numeric: true }, { label: 'Request bytes', numeric: true }], rows: nightRows({ state, metrics }) }),
   ].join('\n')
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Field Guide nightly</title><style>${styles}</style></head><body><main>${body}</main></body></html>\n`
-  writeDurably({ path: paths.dashboard, content: html })
+  writeDurably({ path: paths.dashboard, content: html, root: paths.guideRoot })
   return html
 }

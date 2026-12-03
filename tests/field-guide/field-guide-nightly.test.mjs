@@ -637,6 +637,22 @@ test('a run refuses a dream folder that resolves outside the guide root', async 
   })
 })
 
+test('a run refuses a night folder that resolves outside the guide root, before writing into it', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const outside = join(machine.root, 'outside-night')
+    mkdirSync(outside)
+    const { night } = nightDates()
+    mkdirSync(join(machine.guideRoot, 'dream', 'runs'), { recursive: true })
+    symlinkSync(outside, join(machine.guideRoot, 'dream', 'runs', night))
+    simpleSession({ machine })
+    const [result] = json(await dream(machine, ['run', '--night', night])).results
+    assert.match(result.failed, /dream folder resolves outside the guide root/u)
+    assert.deepEqual(readdirSync(outside), [], 'nothing was written through the link')
+    assert.equal(endpoint.requests.length, 0)
+  })
+})
+
 test('metrics import loads audit files as dashed audit rows and replaces them on a second import', async () => {
   const machine = createMachine()
   const local = join(machine.root, 'metrics-a.json')

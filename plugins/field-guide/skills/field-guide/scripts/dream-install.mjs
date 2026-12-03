@@ -122,11 +122,12 @@ export const install = ({ guideRoot: requested, platform = process.platform, ena
   const script = copyRunner(paths)
   const unit = { node: process.execPath, script, guideRoot }
   if (platform === 'darwin') {
-    writeDurably({ path: files[0], content: launchdAgent(unit) })
+    // Timer units live outside the guide root.
+    writeDurably({ path: files[0], content: launchdAgent(unit), root: null })
   } else {
     const { service, timer } = systemdUnits(unit)
-    writeDurably({ path: files[0], content: service })
-    writeDurably({ path: files[1], content: timer })
+    writeDurably({ path: files[0], content: service, root: null })
+    writeDurably({ path: files[1], content: timer, root: null })
   }
   if (activate) enable(platform)
   return { installed: true, runner: paths.runner, units: files, enabled: activate }

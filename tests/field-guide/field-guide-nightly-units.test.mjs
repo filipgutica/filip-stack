@@ -512,8 +512,9 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
     ],
     escaped: { status: 'unmeasured', weeks: [] },
   }
+  const guideRoot = mkdtempSync(join(tmpdir(), 'fg-dashboard-'))
   const html = renderDashboard({
-    paths: { dashboard: join(mkdtempSync(join(tmpdir(), 'fg-dashboard-')), 'dashboard.html') },
+    paths: { guideRoot, dashboard: join(guideRoot, 'dashboard.html') },
     state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], ledger: [], queue: { items: [] }, review,
   })
   const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')

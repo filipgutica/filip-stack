@@ -1,10 +1,10 @@
 // The morning report: its text, report.json (the latest), history.md (every report, newest
 // first), and the one delivery attempt the prompt hook makes by claiming a report exclusively.
-import { closeSync, constants, mkdirSync, openSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { closeSync, constants, openSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readStoreFile } from './field-guide.mjs'
-import { dreamPaths, readJsonFile, writeDurably, writeJsonDurably } from './dream-state.mjs'
+import { dreamPaths, ensureDirInside, readJsonFile, writeDurably, writeJsonDurably } from './dream-state.mjs'
 import { sha256Hex } from './dream-text.mjs'
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -90,8 +90,8 @@ export const publishReport = ({ paths, night, text, latest }) => {
   const id = `report:${night}:${Date.now()}`
   const previous = readHistoryEntries(paths)
   const entry = `## ${night}\n\n\`\`\`text\n${text}\n\`\`\`\n`
-  writeDurably({ path: paths.history, content: `${historyHeader}\n${[entry, ...previous].slice(0, historyEntries).join('\n')}` })
-  if (latest) writeJsonDurably({ path: paths.report, value: { schemaVersion: 1, id, night, at: new Date().toISOString(), text } })
+  writeDurably({ path: paths.history, content: `${historyHeader}\n${[entry, ...previous].slice(0, historyEntries).join('\n')}`, root: paths.guideRoot })
+  if (latest) writeJsonDurably({ path: paths.report, value: { schemaVersion: 1, id, night, at: new Date().toISOString(), text }, root: paths.guideRoot })
   pruneClaims(paths)
   return id
 }
@@ -126,7 +126,7 @@ export const claimReport = ({ guideRoot }) => {
   const paths = dreamPaths(guideRoot)
   const report = readJsonFile({ path: paths.report, fallback: null })
   if (typeof report?.id !== 'string' || typeof report.text !== 'string') return null
-  mkdirSync(paths.claims, { recursive: true, mode: 0o700 })
+  ensureDirInside({ dir: paths.claims, root: guideRoot })
   try {
     const descriptor = openSync(join(paths.claims, sha256Hex(report.id).slice(0, 32)), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
     closeSync(descriptor)

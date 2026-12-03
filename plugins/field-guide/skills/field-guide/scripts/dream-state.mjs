@@ -32,9 +32,25 @@ export const dreamPaths = (guideRoot) => {
 
 const ensureDir = (path) => mkdirSync(path, { recursive: true, mode: 0o700 })
 
-/** Writes a file through a temporary file that is flushed before the rename. */
-export const writeDurably = ({ path, content }) => {
-  ensureDir(dirname(path))
+/**
+ * Creates a folder the job writes into, after checking that the real path of its nearest existing
+ * folder is inside root: a link anywhere on the way would carry the files out of it. A null root
+ * skips the check, for files the job owns outside the guide root, such as timer units.
+ */
+export const ensureDirInside = ({ dir, root }) => {
+  if (root !== null) {
+    let existing = dir
+    while (!existsSync(existing)) existing = dirname(existing)
+    const real = realpathSync(existing)
+    const guide = realpathSync(root)
+    if (real !== guide && !real.startsWith(`${guide}${sep}`)) throw new Error('a dream folder resolves outside the guide root')
+  }
+  ensureDir(dir)
+}
+
+/** Writes a file through a temporary file that is flushed before the rename. Root is as in ensureDirInside. */
+export const writeDurably = ({ path, content, root }) => {
+  ensureDirInside({ dir: dirname(path), root })
   const temporary = `${path}.${process.pid}.tmp`
   const descriptor = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0), 0o600)
   try {
@@ -46,7 +62,7 @@ export const writeDurably = ({ path, content }) => {
   renameSync(temporary, path)
 }
 
-export const writeJsonDurably = ({ path, value }) => writeDurably({ path, content: `${JSON.stringify(value, null, 2)}\n` })
+export const writeJsonDurably = ({ path, value, root }) => writeDurably({ path, content: `${JSON.stringify(value, null, 2)}\n`, root })
 
 export const readJsonFile = ({ path, fallback }) => {
   const text = readStoreFile(path)
@@ -56,9 +72,9 @@ export const readJsonFile = ({ path, fallback }) => {
 export const readJsonl = (path) => parseJsonLines(readStoreFile(path) ?? '')
 
 /** Appends rows, each on its own line, and flushes them before returning. */
-export const appendJsonl = ({ path, rows }) => {
+export const appendJsonl = ({ path, rows, root }) => {
   if (rows.length === 0) return
-  ensureDir(dirname(path))
+  ensureDirInside({ dir: dirname(path), root })
   const descriptor = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600)
   try {
     writeSync(descriptor, rows.map((row) => `\n${JSON.stringify(row)}`).join(''))
@@ -69,7 +85,7 @@ export const appendJsonl = ({ path, rows }) => {
 }
 
 /** Rewrites a JSONL file with only the rows to keep. */
-export const rewriteJsonl = ({ path, rows }) => writeDurably({ path, content: rows.map((row) => `${JSON.stringify(row)}\n`).join('') })
+export const rewriteJsonl = ({ path, rows, root }) => writeDurably({ path, content: rows.map((row) => `${JSON.stringify(row)}\n`).join(''), root })
 
 const emptyState = () => ({ schemaVersion: 1, days: {}, batches: {}, providers: {} })
 
@@ -79,7 +95,7 @@ export const loadState = (paths) => {
   return { ...emptyState(), ...state }
 }
 
-export const saveState = ({ paths, state }) => writeJsonDurably({ path: paths.state, value: state })
+export const saveState = ({ paths, state }) => writeJsonDurably({ path: paths.state, value: state, root: paths.guideRoot })
 
 const lockStaleMs = 6 * 60 * 60 * 1000
 

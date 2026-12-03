@@ -328,7 +328,7 @@ const keepError = ({ guideRoot, error }) => {
   try {
     const paths = dreamPaths(guideRoot)
     ensureDreamFolder(paths)
-    writeDurably({ path: join(paths.dir, 'last-error.txt'), content: `${redactUnsafeText(scrubPaths({ text: error.message, guideRoot }))}\n` })
+    writeDurably({ path: join(paths.dir, 'last-error.txt'), content: `${redactUnsafeText(scrubPaths({ text: error.message, guideRoot }))}\n`, root: guideRoot })
   } catch {
     // The detail stays unwritten rather than leave the guide root.
   }
