@@ -125,16 +125,21 @@ test('only typed parts of a Codex message form its prompt; any other part withho
   }
 })
 
-test('a Codex scheduled-task rollout stays scheduled after a typed reply', () => {
-  const path = writeRows('codex.jsonl', [
-    { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } },
-    codexUser([codexText('[T3 Code: scheduled task "nightly" sent this prompt, not the user typing in this chat.]\nRun the report')]),
-    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] } },
-    codexUser([codexText('thanks, now fix the bug')]),
-  ])
-  const value = readSession({ host: 'codex', path, sources })
-  assert.equal(value.kind, 'scheduled')
-  assert.ok(!value.prompts.some(({ text }) => text.includes('Run the report')), 'the scheduled prompt is not a typed prompt')
+test('a Codex scheduled-task or delegate rollout keeps its kind after a typed reply, behind a leading context part too', () => {
+  const scheduled = '[T3 Code: scheduled task "nightly" sent this prompt, not the user typing in this chat.]\nRun the report'
+  const brief = 'Act as the Reviewer. Run the report'
+  const context = codexText('<environment_context>cwd</environment_context>')
+  for (const [parts, kind] of [[[codexText(scheduled)], 'scheduled'], [[context, codexText(scheduled)], 'scheduled'], [[context, codexText(brief)], 'delegate']]) {
+    const path = writeRows('codex.jsonl', [
+      { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } },
+      codexUser(parts),
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] } },
+      codexUser([codexText('thanks, now fix the bug')]),
+    ])
+    const value = readSession({ host: 'codex', path, sources })
+    assert.deepEqual([value.kind, value.eligible], [kind, false], parts.at(-1).text)
+    if (kind === 'scheduled') assert.ok(!value.prompts.some(({ text }) => text.includes('Run the report')), 'the scheduled prompt is not a typed prompt')
+  }
 })
 
 test('an unknown Codex call or Claude tool block is read as an unknown tool, so it withholds before', () => {

@@ -119,8 +119,9 @@ pasted-content marker is dropped. A Codex message is one prompt with its text
 parts joined; one with any other part, such as an image, is dropped as pasted.
 Only the text parts the user typed form the prompt. Any other part, such as
 the environment context, an agent's message, or a hand-back, is left out and
-withholds the next excerpt; the session's kind is still read from the whole
-message, so a scheduled task stays scheduled.
+withholds the next excerpt. The session's kind is read from each part in turn,
+so a scheduled task or a delegate brief behind the environment context keeps
+its kind.
 Excluded sessions still count in the deterministic numbers, and
 `runs/<night>/excluded.json` lists each by session hash, host, and reason.
 

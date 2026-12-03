@@ -102,17 +102,19 @@ const codexToolName = ({ namespace, name }) => {
   return /^mcp__t3[_-]code(?:_\w+)?$/u.test(namespace) ? `mcp__t3-code__${name}` : `${namespace}__${name}`
 }
 
-// One message is one event with its text parts joined, as the session kind and reviews read it.
-// When a user message mixes typed parts with others, such as the environment context or an
-// agent's message, `typedParts` holds only the typed ones: the prompt is made from them alone.
-// A part that is not text, such as an image, marks the message as pasted.
+// One message is one event with its text parts joined, as reviews read it. A user message with
+// several parts also keeps them in `parts`, which the session kind reads one by one. When it mixes
+// typed parts with others, such as the environment context or an agent's message, `typedParts`
+// holds only the typed ones: the prompt is made from them alone. A part that is not text, such as
+// an image, marks the message as pasted.
 const codexMessageEvents = ({ payload, base }) => {
   const parts = Array.isArray(payload.content) ? payload.content : []
   const texts = parts.map((part) => part?.text).filter((value) => typeof value === 'string')
   const typed = payload.role === 'user' ? texts.filter((value) => userSource(value) === 'typed') : texts
   const pasted = parts.some((part) => typeof part?.text !== 'string')
   const text = texts.join('\n')
-  return text || pasted ? [{ ...base, kind: payload.role, text, ...(pasted ? { pasted: true } : {}), ...(typed.length < texts.length ? { typedParts: typed.join('\n') } : {}) }] : []
+  const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(typed.length < texts.length ? { typedParts: typed.join('\n') } : {}) }
+  return text || pasted ? [{ ...base, kind: payload.role, text, ...marks }] : []
 }
 
 const codexPayloadEvents = ({ payload, id, at }) => {
@@ -159,12 +161,13 @@ export const userSource = (text) => {
   return promptSource(trimmed)
 }
 
-/** The session's kind, from its first message that is not host text. */
+/** The session's kind, from its first user text that is not host text, reading a message's parts one by one. */
 export const sessionKind = (session) => {
   if (session.subagent) return 'subagent'
-  const first = session.events.find((event) => event.kind === 'user' && (scheduledPrompt.test(typedText(event.text)) || userSource(event.text) !== 'host'))
-  if (!first) return 'empty'
-  const text = typedText(first.text)
+  const first = session.events.filter((event) => event.kind === 'user').flatMap((event) => event.parts ?? [event.text])
+    .find((text) => scheduledPrompt.test(typedText(text)) || userSource(text) !== 'host')
+  if (first === undefined) return 'empty'
+  const text = typedText(first)
   if (scheduledPrompt.test(text)) return 'scheduled'
   const source = userSource(text)
   // A T3 delegate child starts with the agent header, then its brief.
