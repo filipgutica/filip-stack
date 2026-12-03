@@ -195,7 +195,7 @@ const management = [
           <p>
             <strong>Each prompt you type.</strong> Searches with your prompt and
             injects up to two new matching records, within a fixed amount of
-            text per session. Notices that a host or agent sends are skipped.
+            text per session. Notices a host sends, such as pull request updates, are skipped.
           </p>
         </div>
       </li>

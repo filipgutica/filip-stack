@@ -1373,34 +1373,57 @@ test('every typed prompt adds at most two new records within a 768-character all
   assert.equal(recordsIn(sessionOf({ home, cwd: repoRoot, sessionId: 'session-every-prompt-fresh' }).prompt('Run the linter with autofix')), 2)
 })
 
-test('machine-written prompts get no matching and no reminder; delegate and subagent prompts get matches without the reminder', () => {
+test('host notices get no matching and no reminder; agent messages get matches without the reminder; look-alikes stay typed', () => {
   const { home, repoRoot, guideRoot } = seedGuide()
   const words = 'Fix the Vue watcher flush timing.'
-  const machinePrompts = [
-    `Delegated task finished. ${words}`,
-    `Update on pull request #4: checks passed. ${words}`,
-    `Pull request #322 (https://github.com/example/injection/pull/322) was merged into main by example-owner as 0000000. ${words}`,
-    `[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>\n${words}\n</task-notification>`,
-    `<task-notification>\n${words}\n</task-notification>`,
+  // The first line of each is the whole line a host writes, with synthetic values.
+  const notices = [
+    `Delegated task node:delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Aexample\nVERDICT: APPROVE. ${words}`,
+    `Update on pull request #4 (https://github.com/example/injection/pull/4) which T3 Code is watching for you:\n- 1 new comment:\n  - example-bot: ${words}`,
+    `Pull request #322 (https://github.com/example/injection/pull/322) was merged into main by example-owner as 0000000, so T3 Code stopped watching it.\n${words}`,
+    `[T3 Code: scheduled task "Example task" sent this prompt, not the user typing in this chat.]\n\n${words}`,
+    `Note: the T3 server restarted, and this background work was cancelled before it finished. ${words}`,
+    `Your turn ended while the suite was still running. ${words}`,
     `Another Claude session sent a message:\n<agent-message from="example">\n${words}\n</agent-message>`,
-    `Note: the T3 server restarted, and this background work was cancelled. ${words}`,
-    `Your turn ended while a check was still running. ${words}`,
+    `[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n${words}`,
+    `<task-notification>\n<task-id>example</task-id>\n${words}\n</task-notification>`,
   ]
   const main = sessionOf({ home, cwd: repoRoot, sessionId: 'session-machine' })
-  for (const prompt of machinePrompts) assert.equal(main.prompt(prompt), null, prompt)
+  for (const prompt of notices) assert.equal(main.prompt(prompt), null, prompt)
   const typed = main.prompt(words)
   assert.match(typed, /- \[vue-reactivity\] Use default watcher flush timing/)
   assert.ok(typed.endsWith(reminder))
-  assert.deepEqual(hookLogLines(guideRoot).map(({ typed: wasTyped }) => wasTyped), [...machinePrompts.map(() => false), true])
+  assert.deepEqual(hookLogLines(guideRoot).map(({ typed: wasTyped }) => wasTyped), [...notices.map(() => false), true])
 
-  // A delegate brief that names its sender is still matched; only the reminder is main-thread only.
-  const brief = `[T3 Code: the agent in T3 thread "example" sent this message, not the user.]\nAct as the implementation sub-agent. ${words}`
+  // A prompt the user types that starts like a notice stays typed.
+  const lookAlikes = [
+    `Update on pull request #4: please ${words.toLowerCase()}`,
+    `Delegated task finished. ${words}`,
+    `Pull request #4 needs this. ${words}`,
+    `Note: the T3 server is slow. ${words}`,
+  ]
+  for (const [index, prompt] of lookAlikes.entries()) {
+    const context = sessionOf({ home, cwd: repoRoot, sessionId: `session-look-alike-${index}` }).prompt(prompt)
+    assert.match(context, /- \[vue-reactivity\]/, prompt)
+    assert.ok(context.endsWith(reminder), prompt)
+  }
+
+  // A message another agent sent, such as a delegate's brief, is matched in any thread; only a
+  // typed prompt in a main thread gets the reminder.
+  const briefs = [
+    `[T3 Code: the agent in T3 thread "example" sent this message, not the user.]\nAct as the implementation sub-agent. ${words}`,
+    `[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n${words}`,
+  ]
+  for (const [index, brief] of briefs.entries()) {
+    const context = sessionOf({ home, cwd: repoRoot, sessionId: `session-agent-main-${index}` }).prompt(brief)
+    assert.match(context, /- \[vue-reactivity\]/, brief)
+    assert.doesNotMatch(context, /Before your final response/, brief)
+  }
   for (const [index, { env = hostEnvironment.claude, extra }] of delegateRuns.entries()) {
-    const context = sessionOf({ home, cwd: repoRoot, sessionId: `session-brief-${index}`, env }).prompt(brief, extra)
+    const context = sessionOf({ home, cwd: repoRoot, sessionId: `session-brief-${index}`, env }).prompt(words, extra)
     assert.match(context, /- \[vue-reactivity\] Use default watcher flush timing/, JSON.stringify(extra ?? env))
     assert.doesNotMatch(context, /Before your final response/, JSON.stringify(extra ?? env))
   }
-  assert.ok(sessionOf({ home, cwd: repoRoot, sessionId: 'session-brief-main' }).prompt(brief).endsWith(reminder))
   const briefSessions = delegateRuns.map((_, index) => createHash('sha256').update(`session-brief-${index}`).digest('hex'))
   const briefLines = hookLogLines(guideRoot).filter(({ session }) => briefSessions.includes(session))
   assert.deepEqual(briefLines.map(({ mainThread, typed: wasTyped, ids }) => [mainThread, wasTyped, ids.length]), delegateRuns.map(() => [false, true, 1]))
@@ -1478,6 +1501,11 @@ test('suppression applies before project and shared de-duplication, on every pat
     assert.doesNotMatch(JSON.stringify(output), /\[confirmed\]/)
   }
   assert.equal(sidecarText(guideRoot), before)
+  for (const id of [sharedId, projectId]) {
+    const evidence = spawnSync(process.execPath, [fieldGuideScript, 'retrieve', '--evidence-for', id, '--repo-root', repoRoot, '--guide-root', guideRoot], { encoding: 'utf8' })
+    assert.equal(evidence.status, 1, evidence.stdout)
+    assert.match(evidence.stderr, /evidence target is under review/)
+  }
   // The project copy suppressed: the shared copy is no longer hidden, and the merge skips it as already shown.
   writeSuppressed({ guideRoot, ids: [projectId], sourcePath })
   assert.deepEqual(shownBy(), { start: ['standing'], prompt: [], merge: [], echo: ['tagged'], query: ['shared'], event: ['shared'] })
@@ -1499,7 +1527,7 @@ test('a session that received a now-suppressed record is told once, at its next 
   writeSuppressed({ guideRoot, ids: [id], sourcePath: liveSource(home) })
 
   // A machine-written prompt still carries the line, since it reaches the agent.
-  const next = session.prompt('Update on pull request #3: checks passed.')
+  const next = session.prompt('Update on pull request #3 (https://github.com/example/injection/pull/3) which T3 Code is watching for you:\n- Checks passed.')
   assert.equal(next.split('\n').length, 1, next)
   assert.match(next, /^Field Guide: these stored guidance lines you received earlier are under review because they conflict with live guidance; do not follow them: \[git-cleanup\] After a merge, remove its worktrees and branches without ask…$/)
   const retractionLine = hookLogLines(guideRoot).filter(({ event }) => event === 'UserPromptSubmit').at(-1)
@@ -1529,6 +1557,7 @@ test('the standing and suppress commands keep their lists in private files and r
   assert.deepEqual(result('standing', 'set', hexOf(first).slice(0, 8), second, first), { standing: [first, second], previous: [] })
   assert.ok(privateMode('retrieval.json'))
   assert.deepEqual(result('standing', 'set', third), { standing: [third], previous: [first, second] })
+  assert.deepEqual(result('standing', 'list').standing.map(({ state }) => state), ['eligible'])
   assert.match(failure('standing', 'set', projectId), /only shared guidance can be standing/)
   assert.match(failure('standing', 'set', ...Array(7).fill(first)), /1 to 6 guidance IDs/)
   assert.match(failure('standing', 'set', '0123abcd'), /no guidance matches/)
@@ -1634,4 +1663,128 @@ test('delivery replay: the right records are in context before each marked actio
   const claudeChild = actor({ sessionId: 'replay-claude', env: hostEnvironment.claude, extra: { agent_id: 'child-claude', agent_type: 'general-purpose' } })
   claudeChild.tool('gh pr merge 42')
   assert.ok(!claudeChild.holds('merge') && !claudeChild.holds('review'), 'Claude child: nothing injected')
+})
+
+test('a store file that is a symlink, a FIFO, or a directory fails closed for suppression and leaves the rest for standing and config', { skip: process.platform === 'win32' }, () => {
+  const { home, repoRoot, guideRoot, capture } = seedGuide()
+  const standingId = captureId(capture, cleanupRecord)
+  const send = (sessionId) => run({
+    home,
+    input: `${JSON.stringify({ hook_event_name: 'SessionStart', session_id: sessionId, cwd: repoRoot, source: 'startup' })}\n`,
+    env: hostEnvironment.claude,
+    timeout: 5000,
+  })
+  const started = (sessionId) => {
+    const result = send(sessionId)
+    assert.equal(result.error, undefined, 'the hook does not block')
+    return contextFor(result)
+  }
+  const suppressed = join(guideRoot, 'suppressed.json')
+  const listed = join(home, 'suppressed-elsewhere.json')
+  // A dangling symlink and one that names a list of the record both fail closed: nothing is injected.
+  symlinkSync(join(home, 'missing.json'), suppressed)
+  assert.equal(started('session-store-dangling'), null)
+  unlinkSync(suppressed)
+  writeSuppressed({ guideRoot, ids: [], sourcePath: liveSource(home) })
+  writeFileSync(listed, readFileSync(suppressed))
+  unlinkSync(suppressed)
+  symlinkSync(listed, suppressed)
+  assert.equal(started('session-store-symlink'), null)
+  unlinkSync(suppressed)
+  execFileSync('mkfifo', [suppressed])
+  assert.equal(started('session-store-fifo'), null)
+  unlinkSync(suppressed)
+  mkdirSync(suppressed)
+  assert.equal(started('session-store-directory'), null)
+  const cli = spawnSync(process.execPath, [fieldGuideScript, 'retrieve', '--query', 'release packaging check', '--repo-root', repoRoot, '--guide-root', guideRoot], { encoding: 'utf8' })
+  assert.equal(cli.status, 1, cli.stdout)
+  rmSync(suppressed, { recursive: true })
+
+  // An unreadable standing list or config keeps the rest of the start block and the defaults.
+  const standingFile = join(guideRoot, 'retrieval.json')
+  const elsewhere = join(home, 'retrieval-elsewhere.json')
+  writeStanding({ guideRoot, ids: [standingId] })
+  assert.match(started('session-store-standing'), /standing user guidance/)
+  writeFileSync(elsewhere, readFileSync(standingFile))
+  unlinkSync(standingFile)
+  symlinkSync(elsewhere, standingFile)
+  execFileSync('mkfifo', [join(guideRoot, 'config.json')])
+  const kept = started('session-store-standing-symlink')
+  assert.doesNotMatch(kept, /standing user guidance/)
+  assert.match(kept, /^Field Guide: stored user guidance for this repository\./)
+  unlinkSync(standingFile)
+  execFileSync('mkfifo', [standingFile])
+  assert.match(started('session-store-standing-fifo'), /^Field Guide: stored user guidance for this repository\./)
+  unlinkSync(standingFile)
+  writeStanding({ guideRoot, ids: [standingId] })
+  // The FIFO config.json keeps the default allowance.
+  assert.match(started('session-store-config-fifo'), /standing user guidance/)
+})
+
+test('an exact confirm prompt carries the retraction line, and a record it displays is retracted later', () => {
+  const { home, repoRoot, guideRoot, capture } = seedGuide()
+  const first = captureId(capture, cleanupRecord)
+  const second = captureId(capture, { scope: 'shared', subjectKey: 'release-notes', learning: 'Group release notes by feature.', turnId: 'turn-notes' })
+  const sessionId = 'session-confirm-retract'
+  const session = sessionOf({ home, cwd: repoRoot, sessionId })
+  session.start()
+  const confirmed = session.prompt(`confirm fg:${hexOf(first).slice(0, 8)}`)
+  assert.match(confirmed, /\[confirmed\] \[git-cleanup\]/)
+  const state = readState({ guideRoot, sessionId })
+  assert.ok(state.injectedIds.includes(first) && state.sharedIds.includes(first))
+  assert.equal(state.promptChars, 0, 'a confirmation spends no prompt allowance')
+
+  writeSuppressed({ guideRoot, ids: [first], sourcePath: liveSource(home) })
+  const next = session.prompt(`confirm fg:${hexOf(second).slice(0, 8)}`)
+  const [retraction, confirmation] = next.split('\n\n')
+  assert.match(retraction, /^Field Guide: these stored guidance lines .* do not follow them: \[git-cleanup\]/)
+  assert.match(confirmation, /\[confirmed\] \[release-notes\] Group release notes by feature\./)
+  assert.ok(!readState({ guideRoot, sessionId }).injectedIds.includes(first))
+})
+
+test('a PR event and an echo in one command fit and count apart', () => {
+  const { home, repoRoot, guideRoot, capture } = seedIncident()
+  const mergeOnly = captureId(capture, { scope: 'shared', subjectKey: 'merge-notes', learning: 'After a merge, post the release note in the team channel.', turnId: 'turn-merge-only' })
+  annotateTriggers({ repoRoot, guideRoot, id: mergeOnly, triggers: 'pr-merged' })
+  const sessionId = 'session-mixed-events'
+  const session = sessionOf({ home, cwd: repoRoot, sessionId })
+  const context = session.tool(`gh pr merge 42 && /bin/sh "${fieldGuideShell}" retrieve --repo-root "${repoRoot}" --event handoff`)
+  const [prBlock, echoBlock] = context.split('\n\n')
+  // The PR block leaves out the cleanup record the echo shows in the same output.
+  assert.deepEqual(prBlock.split('\n'), [
+    'Field Guide: stored user guidance tagged [pr-merged]. Follow it when it applies.',
+    '- [pr-merged] [merge-notes] After a merge, post the release note in the team channel.',
+  ])
+  assert.match(echoBlock, /^Field Guide: stored user guidance tagged \[handoff\]\./)
+  assert.ok(echoBlock.split('\n').includes(cleanupLine), echoBlock)
+  const state = readState({ guideRoot, sessionId })
+  assert.deepEqual([state.eventChars, state.echoChars], [prBlock.length, echoBlock.length])
+  // The merge recorded its PR key, so it does not inject again; the echo always does.
+  assert.equal(session.tool('gh pr merge 42'), null)
+})
+
+test('a native subagent session start neither injects nor touches the parent state', () => {
+  const { home, repoRoot, guideRoot } = seedGuide()
+  const sessionId = 'session-parent-compact'
+  const parent = sessionOf({ home, cwd: repoRoot, sessionId, env: hostEnvironment.codex })
+  parent.start()
+  assert.match(parent.prompt('Fix the Vue watcher flush timing'), /vue-reactivity/)
+  const before = readFileSync(sessionStateFile({ guideRoot, sessionId }), 'utf8')
+  for (const source of ['startup', 'compact', 'clear']) {
+    assert.equal(parent.start(source, { agent_id: 'child-codex' }), null, source)
+    assert.equal(readFileSync(sessionStateFile({ guideRoot, sessionId }), 'utf8'), before, source)
+  }
+})
+
+test('with the standing section off, a standing-listed record a prompt matched is restored after compaction', () => {
+  const { home, repoRoot, guideRoot } = seedGuide()
+  const vueId = JSON.parse(execFileSync(process.execPath, [fieldGuideScript, 'retrieve', '--subject', 'vue-reactivity', '--repo-root', repoRoot, '--guide-root', guideRoot], { encoding: 'utf8' })).result.guidance[0].id
+  writeStanding({ guideRoot, ids: [vueId] })
+  writeFileSync(join(guideRoot, 'config.json'), JSON.stringify({ standingChars: 0 }))
+  const session = sessionOf({ home, cwd: repoRoot, sessionId: 'session-standing-off-restore' })
+  assert.doesNotMatch(session.start(), /watcher flush/)
+  assert.match(session.prompt('Fix the Vue watcher flush timing'), /- \[vue-reactivity\]/)
+  const restored = session.start('compact').split('\n\n').find((section) => section.startsWith('Field Guide: shared guidance this session received before compaction.'))
+  assert.ok(restored, 'the compaction restores the record the prompt matched')
+  assert.match(restored, /- \[vue-reactivity\] Use default watcher flush timing/)
 })

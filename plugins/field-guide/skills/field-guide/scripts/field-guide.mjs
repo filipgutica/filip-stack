@@ -4,9 +4,13 @@ import { spawnSync } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   appendFileSync,
+  closeSync,
+  constants,
   existsSync,
+  fstatSync,
   linkSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   readlinkSync,
@@ -1662,22 +1666,35 @@ export const isMainThread = ({ agentId, env }) => (
     && !delegateThreadPrefixes.some((prefix) => (env.T3CODE_THREAD_ID ?? '').startsWith(prefix))
 )
 
-// Prompts a host or an agent wrote, not the user: T3 Code delegate completions, pull request watch
-// notices, and server notices, and Claude agent hand-backs and task notifications. Prompt matching
-// and the capture reminder skip them. Keep this list short, generic, and here only.
-const machinePromptPatterns = [
-  /^Delegated task\b/u,
-  /^Update on pull request\b/u,
-  /^Pull request #\d+ \(https?:\/\//u,
-  /^Note: the T3 server restarted\b/u,
-  /^Your turn ended while\b/u,
-  /^Another Claude session sent a message:/u,
-  /^\[SYSTEM NOTIFICATION - NOT USER INPUT\]/u,
-  /^<task-notification>/u,
+// Prompts the user did not type. Each pattern matches the whole first line a host writes, so a
+// typed prompt that only starts with the same words stays typed. Keep these lists short and here.
+// A notice gets no prompt-matched guidance: T3 Code delegate completions, pull request watch
+// notices, scheduled-task prompts, and server notices, and Claude agent hand-backs and task
+// notifications.
+const noticePatterns = [
+  /^Delegated task node:\S+\n/u,
+  /^Update on pull request #\d+ \(https?:\/\/\S+\) which T3 Code is watching for you:(?:\n|$)/u,
+  /^Pull request #\d+ \(https?:\/\/\S+\) [^\n]*, so T3 Code stopped watching it\.(?:\n|$)/u,
+  /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\](?:\n|$)/u,
+  /^Note: the T3 server restarted, and this background work was cancelled before it finished\./u,
+  /^Your turn ended while [^\n.]* (?:was|were) still running\./u,
+  /^Another Claude session sent a message:\n<agent-message from="[^"\n]*">/u,
+  /^\[SYSTEM NOTIFICATION - NOT USER INPUT\]\n/u,
+  /^<task-notification>\n<task-id>/u,
+]
+// A message another agent sent through T3 Code, such as a delegate's brief, carries task content,
+// so it is matched, but it is not the user's.
+const agentPatterns = [
+  /^\[T3 Code: the agent in T3 thread "[^"\n]*" sent this message, not the user\.\](?:\n|$)/u,
+  /^\[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat\.\](?:\n|$)/u,
 ]
 
-/** Reports whether a prompt was written by a host or an agent rather than typed by the user. */
-export const isMachinePrompt = (prompt) => machinePromptPatterns.some((pattern) => pattern.test(prompt.trimStart()))
+/** Classifies a prompt as `typed` by the user, sent by an `agent`, or a host `notice`. */
+export const promptSource = (prompt) => {
+  const text = prompt.trimStart()
+  if (noticePatterns.some((pattern) => pattern.test(text))) return 'notice'
+  return agentPatterns.some((pattern) => pattern.test(text)) ? 'agent' : 'typed'
+}
 
 const confirmPromptPattern = /^confirm fg:(\S+)$/u
 const confirmationMessage = ({ exact, text }) => ({ exact, systemMessage: text, context: text })
@@ -1692,8 +1709,10 @@ const confirmUnlocked = ({ files, reference, host }) => {
   if (guidance.status !== 'active') return notConfirmed(`that guidance is ${guidance.status}, not active`)
   const annotations = readAnnotations(files.annotationsFile)
   const record = annotationRecordFor({ annotations, fingerprint: guidance.fingerprint })
+  // The record's text reaches the agent either way, so the hook records it as in context.
+  const shown = { guidanceIds: [guidance.id], sharedIds: guidance.scope.kind === 'shared' ? [guidance.id] : [] }
   if (countingConfirmations({ record, guidance }).length > 0) {
-    return confirmationMessage({ exact: true, text: `Field Guide: already confirmed: "${guidance.learning}"` })
+    return { ...confirmationMessage({ exact: true, text: `Field Guide: already confirmed: "${guidance.learning}"` }), ...shown }
   }
   record.confirmations.push(newAnnotationEntry({ ...(host ? { host } : {}), seen: revocationIds({ record, guidance }) }))
   writeAnnotations({ path: files.annotationsFile, annotations })
@@ -1702,6 +1721,7 @@ const confirmUnlocked = ({ files, reference, host }) => {
     exact: true,
     systemMessage: `Field Guide confirmed ${guidance.id.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)}: "${guidance.learning}"`,
     context: `Field Guide: the user confirmed this guidance with an exact confirm prompt, so it now carries the [confirmed] marker:\n${line}\nAcknowledge the confirmation in one line. The prompt asks for nothing else.`,
+    ...shown,
   }
 }
 
@@ -2210,10 +2230,11 @@ const applicabilityScore = ({ guidance, query }) => {
   return overlap >= requiredOverlap ? overlap : 0
 }
 
-const retrieveEvidence = ({ memory, guidanceId }) => {
+const retrieveEvidence = ({ memory, paths, guidanceId }) => {
   if (!guidanceIdPattern.test(guidanceId)) fail('--evidence-for must be a valid guidance ID')
   const guidance = memory.guidance.find(({ id }) => id === guidanceId)
   if (!guidance) fail('evidence target does not exist')
+  if (suppressedFingerprints(paths).has(guidance.fingerprint)) fail('evidence target is under review because it conflicts with live guidance')
   const records = guidance.evidenceIds
     .map((id) => memory.evidence.find((evidence) => evidence.id === id))
     .filter(Boolean)
@@ -2239,9 +2260,32 @@ const hiddenSharedRecords = ({ records, projectLearnings }) => {
 // The user's suppression list: records under review because they conflict with a live guidance
 // file. Retrieval and confirmation read it, so a suppressed record is never shown or confirmed.
 const sha256Pattern = /^[0-9a-f]{64}$/u
+
+/**
+ * Reads a small store file as text without following a symlink or waiting on a FIFO. Returns null
+ * only when nothing exists at the path; a symlink, dangling or not, a FIFO, a directory, or an
+ * unreadable file throws.
+ */
+const readStoreFile = (path) => {
+  let descriptor
+  try {
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+  try {
+    if (!fstatSync(descriptor).isFile()) fail(`${basename(path)} is not a regular file`)
+    return readFileSync(descriptor, 'utf8')
+  } finally {
+    closeSync(descriptor)
+  }
+}
+
 const readSuppressed = (files) => {
-  if (!existsSync(files.suppressedFile)) return { schemaVersion: 1, entries: [] }
-  const store = JSON.parse(readFileSync(files.suppressedFile, 'utf8'))
+  const text = readStoreFile(files.suppressedFile)
+  if (text === null) return { schemaVersion: 1, entries: [] }
+  const store = JSON.parse(text)
   if (store?.schemaVersion !== 1 || !Array.isArray(store.entries)) fail('suppressed.json is not a version 1 suppression list')
   const valid = (entry) => fingerprintPattern.test(entry?.fingerprint ?? '') && sha256Pattern.test(entry.sourceSha256 ?? '') && isString(entry.sourcePath)
   if (!store.entries.every(valid)) fail('suppressed.json has an invalid entry')
@@ -2389,7 +2433,7 @@ const retrieve = ({ paths, subjectKey, query, evidenceFor, event, mainThread }) 
   if (event !== undefined && (evidenceFor || subjectKey !== undefined || query !== undefined)) {
     fail('--event cannot be combined with --subject, --query, or --evidence-for')
   }
-  if (evidenceFor) return retrieveEvidence({ memory, guidanceId: evidenceFor })
+  if (evidenceFor) return retrieveEvidence({ memory, paths, guidanceId: evidenceFor })
   const annotations = readAnnotationsForDisplay(paths.annotationsFile)
   const markersFor = (guidance) => displayMarkers({ annotations, guidance, mainThread })
   return event === undefined
@@ -2484,7 +2528,7 @@ const restoreHeader = 'Field Guide: shared guidance this session received before
 const configuredStandingChars = (configFile) => {
   let configured
   try {
-    configured = JSON.parse(readFileSync(configFile, 'utf8')).standingChars
+    configured = JSON.parse(readStoreFile(configFile) ?? '{}').standingChars
   } catch {
     // config.json is optional and belongs to the user; a missing or broken file keeps the defaults.
   }
@@ -2522,12 +2566,16 @@ export const sessionStartInjection = ({ repoRoot, guideRoot, mainThread = false,
   const standingIds = standingForHook(paths)
   const shared = applicable.filter(({ scope }) => scope.kind === 'shared')
   const fit = (header, candidates, limits) => fittedInjection({ paths, header, candidates, lineFor, ...limits })
+  const standing = fit(standingHeader, standingIds.map((id) => shared.find((guidance) => guidance.id === id)).filter(Boolean), {
+    maxRecords: standingMaxRecords, maxChars: standingCharsFor({ paths }),
+  })
+  // Only records the standing section emitted are left out of the restore: a listed record that
+  // did not fit, or a section that is off, still comes back if the session received it.
+  const emitted = standing?.guidanceIds ?? []
   const sections = [
-    fit(standingHeader, standingIds.map((id) => shared.find((guidance) => guidance.id === id)).filter(Boolean), {
-      maxRecords: standingMaxRecords, maxChars: standingCharsFor({ paths }),
-    }),
+    standing,
     fit(projectHeader, applicable.filter(({ scope }) => scope.kind === 'project').sort(newestFirst), projectSection),
-    fit(restoreHeader, shared.filter(({ id }) => restoreIds.includes(id) && !standingIds.includes(id)).sort(newestFirst), restoreSection),
+    fit(restoreHeader, shared.filter(({ id }) => restoreIds.includes(id) && !emitted.includes(id)).sort(newestFirst), restoreSection),
   ].filter(Boolean)
   const injectedIds = sections.flatMap(({ guidanceIds }) => guidanceIds)
   const otherSubjects = inRepository
@@ -2545,18 +2593,19 @@ export const sessionStartInjection = ({ repoRoot, guideRoot, mainThread = false,
  * shared records match. Returns null when nothing new matches or fits. Lines carry annotation
  * markers only when mainThread is true.
  */
-export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainThread = false, maxChars }) => {
+export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainThread = false, maxChars = 768 }) => {
   // Match on the prompt's distinct terms: the whole prompt counts, but a long
   // paste costs no more than its vocabulary.
   const query = [...relevanceTerms(prompt)].join(' ')
-  if (query.length === 0) return null
+  const header = 'Field Guide: stored user guidance that may apply to this request. Follow it when it applies.'
+  // Without room for the header and one line, skip the Git and memory reads entirely.
+  if (query.length === 0 || maxChars <= header.length + 1) return null
   const loaded = readInjectionMemory({ repoRoot, guideRoot, mainThread })
   if (!loaded) return null
   const { paths, applicable, lineFor } = loaded
   const candidates = rankGuidance({ applicable, query }).ranked
     .map(({ guidance }) => guidance)
     .filter(({ id }) => !excludeIds.includes(id))
-  const header = 'Field Guide: stored user guidance that may apply to this request. Follow it when it applies.'
   return fittedInjection({ paths, header, candidates, lineFor, maxRecords: 2, maxChars })
 }
 
@@ -2606,8 +2655,9 @@ export const retractionFor = ({ guideRoot, ids }) => {
 // The standing list: shared records the session-start hook emits first. retrieval.json holds the
 // current list and the one it replaced, written in one atomic rename.
 const readStanding = (files) => {
-  if (!existsSync(files.retrievalFile)) return { schemaVersion: 1, standing: [], previous: [] }
-  const store = JSON.parse(readFileSync(files.retrievalFile, 'utf8'))
+  const text = readStoreFile(files.retrievalFile)
+  if (text === null) return { schemaVersion: 1, standing: [], previous: [] }
+  const store = JSON.parse(text)
   const validList = (list) => Array.isArray(list) && list.every(isGuidanceId)
   if (store?.schemaVersion !== 1 || !validList(store.standing) || !validList(store.previous)) fail('retrieval.json is not a version 1 standing list')
   return store
@@ -2662,7 +2712,7 @@ const listStanding = ({ files }) => {
       const guidance = memory.guidance.find((record) => record.id === id)
       if (!guidance) return { id, state: 'missing' }
       const problem = standingProblem({ guidance, suppressed })
-      return { id, subjectKey: guidance.subjectKey, learning: guidance.learning, state: problem ? `skipped: ${problem}` : 'shown' }
+      return { id, subjectKey: guidance.subjectKey, learning: guidance.learning, state: problem ? `skipped: ${problem}` : 'eligible' }
     }),
     previous,
     standingChars: configuredStandingChars(files.configFile),

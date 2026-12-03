@@ -462,7 +462,7 @@ them. It refuses project records, retired records, and suppressed records.
 `retrieval.json` holds `schemaVersion` 1, `standing` (the current IDs),
 `previous` (the list this write replaced), and `updatedAt`. `standing clear`
 empties the list and keeps the old one as `previous`. `standing list` shows
-each record with the state the hook sees, `shown` or why it is skipped, and the
+each record with the state the hook sees, `eligible` or why it is skipped, and the
 standing allowance: 1,280 characters in a repository and 512 outside one by
 default, or `standingChars` from `config.json`, a non-negative integer, capped
 at 512 outside a repository. An invalid or unreadable `config.json` keeps the
@@ -480,11 +480,19 @@ every retrieval path, and `confirm fg:<id>` for it confirms nothing; see
 [hook lifecycle](lifecycle-hooks.md#suppressed-guidance). Suppression does not
 remove an earlier confirmation; use `unconfirm` for that.
 
-The hook reads both files on every call. When it cannot read
+An `eligible` record still has to fit the standing allowance, and in a
+repository a project record with the same text hides it.
+
+The hook reads `retrieval.json`, `suppressed.json`, and `config.json` on every
+call, without following a symlink or waiting on a FIFO, and only as regular
+files. Only a missing file counts as empty. When it cannot read
 `retrieval.json`, it shows no standing section and keeps the rest of the start
-block, because that file only adds guidance. When it cannot read
-`suppressed.json`, it injects nothing, because showing a suppressed record is
-the failure that file prevents. The commands report either problem.
+block, because that file only adds guidance; an unreadable `config.json` keeps
+the default allowances. When `suppressed.json` is anything but a missing file
+or a valid list, including a symlink, a FIFO, or a directory, the hook injects
+nothing and the CLI's `retrieve` fails, because showing a suppressed record is
+the failure that file prevents. `retrieve --evidence-for` refuses a suppressed
+record. The commands report each problem.
 
 ## Audit and maintenance
 

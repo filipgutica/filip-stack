@@ -73,22 +73,36 @@ count as in the parent's context or spend its allowance.
 
 ### Typed prompts
 
-The hook treats a prompt as written by a host or an agent, not typed by the
-user, when it starts with one of these, after leading whitespace:
+The hook sorts each prompt by who wrote it, from the whole first line a host
+writes, so a prompt the user types that only starts with the same words stays
+typed:
 
-- `Delegated task` (a T3 Code delegate completion)
-- `Update on pull request` or `Pull request #<n> (http` (a T3 Code pull
-  request notice)
-- `Note: the T3 server restarted` or `Your turn ended while` (T3 Code notices)
-- `Another Claude session sent a message:` (a Claude agent hand-back)
-- `[SYSTEM NOTIFICATION - NOT USER INPUT]` or `<task-notification>` (Claude
-  task notifications)
+- **Notice**: gets no matched guidance and no lifecycle instruction. These
+  first lines, with any values:
+  - `Delegated task node:<id>` (a T3 Code delegate completion)
+  - `Update on pull request #<n> (<url>) which T3 Code is watching for you:`
+    and `Pull request #<n> (<url>) …, so T3 Code stopped watching it.` (T3 Code
+    pull request notices)
+  - `[T3 Code: scheduled task "<name>" sent this prompt, not the user typing in
+    this chat.]` (a T3 Code scheduled task)
+  - `Note: the T3 server restarted, and this background work was cancelled
+    before it finished.` and `Your turn ended while … still running.` (T3 Code
+    notices)
+  - `Another Claude session sent a message:` followed by `<agent-message`, a
+    `[SYSTEM NOTIFICATION - NOT USER INPUT]` line, and `<task-notification>`
+    followed by `<task-id>` (Claude hand-backs and task notifications)
+- **Agent message**: matched, because it carries task content such as a
+  delegate's brief, but gets no lifecycle instruction. T3 Code marks it with a
+  first line `[T3 Code: the agent in T3 thread "<id>" sent this message, not the
+  user.]` or `[T3 Code: this message came through T3 Code's tools, not from the
+  user typing in this chat.]`.
+- **Typed**: everything else. Matched, and in a main thread it gets the
+  lifecycle instruction.
 
-Such a prompt gets no matched guidance and no lifecycle instruction. The list
-lives in `machinePromptPatterns` in `field-guide.mjs` and stays short: a typed
-prompt that the list misreads loses its match and its reminder. A delegate's
-brief is matched even when it starts with a line that names the sending
-thread. Scheduled-task prompts have no fixed prefix, so they count as typed.
+The patterns live in `noticePatterns` and `agentPatterns` in
+`field-guide.mjs`. Hook input carries no field that says who wrote a prompt, so
+these first lines are the only provenance. Known gap: a scheduled task or other
+automation on a host that writes no such line counts as typed.
 
 ### Suppressed guidance
 
@@ -101,11 +115,20 @@ suppressing the project copy shows the shared copy, and hiding both needs both
 listed. A session that already received a record that is now suppressed gets
 one line at its next prompt, typed or not, saying those lines are under review
 and not to be followed. The record then leaves the session state, so the line
-appears once.
+appears once. An exact confirm prompt carries that line too, and a record a
+confirmation displays counts as in the session's context, so a later
+suppression retracts it.
 
 A `startup` event for a session that already has state injects nothing and keeps
 that state. Codex subagent hooks reuse the parent's session ID, so this stops a
-subagent start from resetting the parent session.
+subagent start from resetting the parent session. A session start whose input
+carries `agent_id` injects nothing and neither reads nor writes session state,
+so a native subagent's compaction cannot restore the parent's records into the
+child or overwrite the parent's state.
+
+`retrieval.json`, `suppressed.json`, and `config.json` are read without
+following a symlink and without waiting on a FIFO, and only as regular files;
+see [storage](storage.md#standing-guidance-and-suppression).
 
 Each injected record is one line: its subject and its learning. Injection never
 includes evidence. Without an initialized guide, the hooks inject nothing.
@@ -195,7 +218,9 @@ confirmation, so a footer that retrieves `handoff` guidance sees which of the
 first three records are confirmed. That echo shows every tagged record within
 1,536 characters, even ones already in context, every time; its characters are
 counted in session state apart from the event allowance, and it is never
-refused. For `gh pr merge --auto`, the text says the merge may only be
+refused. When one command holds both, the echo and the PR events get separate
+blocks: the PR block leaves out records already in context or in the echo, and
+only its characters count against the event allowance. For `gh pr merge --auto`, the text says the merge may only be
 queued and to confirm that the PR merged before acting on the guidance.
 
 A `gh pr merge` that names its PR by number or URL as its positional argument
@@ -267,7 +292,8 @@ reason. Any other prompt in a main thread that mentions `confirm fg:` keeps
 its normal output and gains one context line, for the model only, that says nothing was
 confirmed; the user sees no message. A confirm prompt gets no
 lifecycle instruction and no prompt-matched guidance, and spends none of the
-prompt allowance.
+prompt allowance. It does carry a pending retraction line, and the record it
+shows joins the session's context.
 
 A prompt that, trimmed, is exactly `confirm fg:proposal:<id>` in a main thread
 approves one stored proposal in `proposals.json`, by the same rules. `<id>` is
