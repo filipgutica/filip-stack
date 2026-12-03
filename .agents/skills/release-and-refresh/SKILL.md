@@ -38,7 +38,7 @@ Verify the published CLI tag contains the requested CLI change and that its `cli
 Refresh the launcher with the CLI section below.
 
 - **Fleet refresh:** Hand off the machine refresh to the caller's fleet updater, the `fleet-sync` skill in their home repo. It owns the current machine as well as the rest of the fleet. Use its per-machine results to report completion.
-- **Local refresh:** Follow the manual sections below for standalone skills, host config, and installed plugins.
+- **Local refresh:** On a machine with a saved fleet policy (`~/.config/filip-stack/fleet.json`), run the home-repo `fleet-sync` updater for this machine only; its policy owns pins, exclusions, and agent targets. Elsewhere, follow the manual sections below for standalone skills, host config, and installed plugins.
 
 ## Refresh the filip-stack CLI
 
