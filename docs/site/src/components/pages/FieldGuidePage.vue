@@ -216,10 +216,14 @@ const management = [
       <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/SKILL.md#retrieve-guidance">skill</a>.
     </p>
     <p class="hint">
-      Guidance can also be tagged for a merge, new pull request, or handoff.
-      After a successful, recognized main-thread <code>gh pr merge</code> (once
-      per named PR per session) or <code>gh pr create</code>, the hook injects
-      up to three tagged records not already shown, from a separate amount, so
+      Guidance can also be tagged for a merge, new pull request, 1Password
+      secret read, or handoff. After a successful, recognized main-thread
+      <code>gh pr merge</code> (once per named PR per session),
+      <code>gh pr create</code>, or 1Password <code>op read</code>,
+      <code>op item get</code>, <code>op inject</code>, or <code>op run</code>,
+      also piped or inside <code>$(…)</code> (once per session), the hook injects
+      one block of up to three tagged records not already shown, from a
+      separate amount, so
       it still fits after a long conversation. Before handoff, the agent looks
       them up. Tags grant no extra authority.
     </p>

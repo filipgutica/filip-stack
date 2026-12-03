@@ -1423,7 +1423,7 @@ const appendTransition = ({ guidance, to, reason, source, now, replacementId, re
 // lists in seen the revocations its machine knew; it counts only while it has seen them all, so a
 // revocation also covers confirmations it has not seen, and a concurrent revocation wins.
 // Only the UserPromptSubmit hook adds a confirmation; agent commands can only remove one.
-const annotationTriggers = ['handoff', 'pr-created', 'pr-merged']
+const annotationTriggers = ['handoff', 'pr-created', 'pr-merged', 'secret-read']
 const annotationIdPattern = /^annotation:v1:[0-9a-f]{64}$/
 const supportedSchemaVersion = 1
 
@@ -2610,8 +2610,10 @@ export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainT
 }
 
 /**
- * Selects up to three active records tagged with any of the event triggers, project records
- * first, that are not in excludeIds, within maxChars (1,536 by default). queuedMerge adds that an
+ * Selects up to three active records tagged with any of the event triggers that are not in
+ * excludeIds, within maxChars (1,536 by default): records tagged for another event before those
+ * tagged only `secret-read`, and project records first within each; when that would drop a record
+ * the other events show alone, it returns their block alone. queuedMerge adds that an
  * `--auto` merge may only be queued. Returns null outside a repository, when no trigger is known,
  * or when nothing new is tagged and fits. Lines carry annotation markers only when mainThread is
  * true.
@@ -2624,10 +2626,28 @@ export const eventInjection = ({ repoRoot, guideRoot, events, queuedMerge = fals
   const { paths, annotations, applicable, lineFor } = loaded
   // An event acts on a repository; one the hook cannot resolve gets nothing.
   if (paths.identity === null) return null
-  const tagged = eventTagged({ applicable, annotations, events: known }).filter(({ id }) => !excludeIds.includes(id))
   const queued = queuedMerge ? ' The merge used --auto, so it may only be queued: confirm the PR merged before acting on this guidance.' : ''
-  const header = `Field Guide: stored user guidance tagged ${known.map((event) => `[${event}]`).join(' or ')}. Follow it when it applies.${queued}`
-  return fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
+  const inject = (triggers) => {
+    // A record tagged for none of the call's events but a secret read comes after the others.
+    const readOnly = (guidance) => annotationMarkers({ annotations, guidance }).triggers.every((trigger) => trigger === 'secret-read' || !triggers.includes(trigger))
+    const tagged = eventTagged({ applicable, annotations, events: triggers }).filter(({ id }) => !excludeIds.includes(id))
+      .sort((left, right) => Number(readOnly(left)) - Number(readOnly(right)))
+    const header = `Field Guide: stored user guidance tagged ${triggers.map((event) => `[${event}]`).join(' or ')}. Follow it when it applies.${queued}`
+    const fitted = fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
+    if (fitted === null) return null
+    // The events a shown record is tagged with, so the hook spends only those events' keys.
+    const shownTriggers = tagged.filter(({ id }) => fitted.guidanceIds.includes(id)).flatMap((guidance) => annotationMarkers({ annotations, guidance }).triggers)
+    return { ...fitted, events: triggers.filter((event) => shownTriggers.includes(event)) }
+  }
+  const combined = inject(known)
+  const others = known.filter((event) => event !== 'secret-read')
+  if (others.length === 0 || others.length === known.length) return combined
+  // A secret read in the same call costs a merge or a PR creation nothing: without a secret-read
+  // record to show, or when the longer header drops one of their records, they show alone and
+  // the read stays pending.
+  const alone = inject(others)
+  if (!combined?.events.includes('secret-read')) return alone
+  return alone && !alone.guidanceIds.every((id) => combined.guidanceIds.includes(id)) ? alone : combined
 }
 
 const retractionSnippetChars = 60

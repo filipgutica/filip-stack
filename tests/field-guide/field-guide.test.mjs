@@ -31,6 +31,7 @@ const retrievalSchema = JSON.parse(readFileSync(fileURLToPath(new URL('schemas/r
 const ajv = new Ajv2020({ allErrors: true, strict: false, validateFormats: false })
 ajv.addSchema(memorySchema)
 const validateRetrieval = ajv.compile(retrievalSchema)
+const validateAnnotationsSchema = ajv.compile(JSON.parse(readFileSync(fileURLToPath(new URL('schemas/annotations-v1.schema.json', skillRoot)), 'utf8')))
 // The UserPromptSubmit hook is the only caller that confirms guidance; tests call it directly.
 const { confirmFromPrompt, promptInjection } = await import(new URL('scripts/field-guide.mjs', skillRoot))
 
@@ -2069,6 +2070,26 @@ test('annotate tags triggers and retrieve --event returns tagged active guidance
   run({ command: 'validate', repoRoot, guideRoot })
 })
 
+test('annotate and retrieve --event accept the secret-read trigger, and both schemas allow it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'field-guide-secret-read-'))
+  const repoRoot = createRepo({ parent: root, name: 'repo', remote: 'git@github.com:example/secret-read.git' })
+  const guideRoot = join(root, 'guide')
+  initializeMemory({ repoRoot, guideRoot })
+  const learning = 'Read every 1Password secret a task needs once, reuse it until handoff, then delete it.'
+  const id = submit({ repoRoot, guideRoot, input: conversationSubmission({ learning, turnId: 'turn-1', scope: 'shared', explicitPreference: true }) }).result.targetId
+
+  assert.deepEqual(run({ command: 'annotate', repoRoot, guideRoot, args: ['--id', id, '--triggers', 'secret-read'] }).result, {
+    outcome: 'annotated', targetId: id, triggers: ['secret-read'],
+  })
+  const event = retrieved({ repoRoot, guideRoot, args: ['--event', 'secret-read'] })
+  assert.equal(validateRetrieval(event), true, JSON.stringify(validateRetrieval.errors))
+  assert.deepEqual(event.guidance.map((record) => [record.id, record.triggers]), [[id, ['secret-read']]])
+  assert.equal(validateAnnotationsSchema(readAnnotations(guideRoot)), true, JSON.stringify(validateAnnotationsSchema.errors))
+  run({ command: 'validate', repoRoot, guideRoot })
+  run({ command: 'annotate', repoRoot, guideRoot, args: ['--id', id, '--remove-trigger', 'secret-read'] })
+  assert.deepEqual(retrieved({ repoRoot, guideRoot, args: ['--event', 'secret-read'] }).guidance, [])
+})
+
 test('no agent command can confirm guidance', () => {
   const root = mkdtempSync(join(tmpdir(), 'field-guide-no-agent-confirm-'))
   const repoRoot = createRepo({ parent: root, name: 'repo', remote: 'git@github.com:example/no-agent-confirm.git' })
@@ -2539,8 +2560,6 @@ test('validate accepts a version 1 store with an annotations file and rejects a 
   run({ command: 'annotate', repoRoot, guideRoot, args: ['--id', guidanceId, '--triggers', 'pr-merged'] })
   assert.equal(readFileSync(paths.memoryIndexFile, 'utf8'), memoryBefore)
   assert.equal(JSON.parse(readFileSync(paths.memoryFile, 'utf8')).schemaVersion, 1)
-  const annotationsSchema = JSON.parse(readFileSync(fileURLToPath(new URL('schemas/annotations-v1.schema.json', skillRoot)), 'utf8'))
-  const validateAnnotationsSchema = ajv.compile(annotationsSchema)
   assert.equal(validateAnnotationsSchema(readAnnotations(guideRoot)), true, JSON.stringify(validateAnnotationsSchema.errors))
   run({ command: 'validate', repoRoot, guideRoot })
 
