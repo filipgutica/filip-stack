@@ -116,8 +116,10 @@ text a request takes from a session is:
 Inside an eligible session, a prompt longer than 1,500 characters or with a
 pasted-content marker is dropped. A Codex message is one prompt with its text
 parts joined; one with any other part, such as an image, is dropped as pasted.
-A text part that is host text, such as the environment context, is left out
-of the prompt and withholds the next excerpt.
+Only the text parts the user typed form the prompt. Any other part, such as
+the environment context, an agent's message, or a hand-back, is left out and
+withholds the next excerpt; the session's kind is still read from the whole
+message, so a scheduled task stays scheduled.
 Excluded sessions still count in the deterministic numbers, and
 `runs/<night>/excluded.json` lists each by session hash, host, and reason.
 
@@ -140,8 +142,8 @@ between the previous typed prompt and this one:
 - no other message arrived in the user role, such as a host notice, a Claude
   meta message such as a loaded skill, an agent's message, or a delegate's
   hand-back;
-- the previous prompt was not dropped as pasted or long and held no host
-  text parts.
+- the previous prompt was not dropped as pasted or long and held no parts
+  other than typed text.
 
 Any other tool withholds it: `Grep` and `Glob`, which read every file under
 their path, every shell tool, every T3 Code tool, every connector, web, or MCP

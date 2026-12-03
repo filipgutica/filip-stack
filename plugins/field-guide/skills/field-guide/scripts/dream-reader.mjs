@@ -102,16 +102,17 @@ const codexToolName = ({ namespace, name }) => {
   return /^mcp__t3[_-]code(?:_\w+)?$/u.test(namespace) ? `mcp__t3-code__${name}` : `${namespace}__${name}`
 }
 
-// One message is one event: its text parts joined. A user part that is host text, such as the
-// environment context, is left out and marks the message, and a part that is not text, such as
-// an image, marks it as pasted.
+// One message is one event with its text parts joined, as the session kind and reviews read it.
+// When a user message mixes typed parts with others, such as the environment context or an
+// agent's message, `typedParts` holds only the typed ones: the prompt is made from them alone.
+// A part that is not text, such as an image, marks the message as pasted.
 const codexMessageEvents = ({ payload, base }) => {
   const parts = Array.isArray(payload.content) ? payload.content : []
   const texts = parts.map((part) => part?.text).filter((value) => typeof value === 'string')
-  const hostPart = (text) => payload.role === 'user' && userSource(text) === 'host'
-  const text = texts.filter((value) => !hostPart(value)).join('\n')
-  const marks = { ...(parts.some((part) => typeof part?.text !== 'string') ? { pasted: true } : {}), ...(texts.some(hostPart) ? { hostParts: true } : {}) }
-  return text || Object.keys(marks).length ? [{ ...base, kind: payload.role, text, ...marks }] : []
+  const typed = payload.role === 'user' ? texts.filter((value) => userSource(value) === 'typed') : texts
+  const pasted = parts.some((part) => typeof part?.text !== 'string')
+  const text = texts.join('\n')
+  return text || pasted ? [{ ...base, kind: payload.role, text, ...(pasted ? { pasted: true } : {}), ...(typed.length < texts.length ? { typedParts: typed.join('\n') } : {}) }] : []
 }
 
 const codexPayloadEvents = ({ payload, id, at }) => {
@@ -182,7 +183,7 @@ export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(
  * `before` is empty when no reply came after the previous typed prompt. It is null unless, since
  * the previous typed prompt, the assistant used no tool or only file tools whose real paths stay
  * inside the session's own roots (see scopeFor), no other user-role message arrived, and the
- * previous prompt was not dropped and held no host parts. A prompt that holds a pasted marker or
+ * previous prompt was not dropped and held no parts other than typed text. A prompt that holds a pasted marker or
  * is longer than maxTurnChars is dropped; a dropped prompt still counts as a typed prompt.
  */
 export const typedPrompts = (session, scope = null) => {
@@ -197,7 +198,7 @@ export const typedPrompts = (session, scope = null) => {
     if (withheld) before = null
     const prompt = typedPrompt({ session, event, before })
     before = ''
-    withheld = prompt.dropped !== null || event.hostParts === true
+    withheld = prompt.dropped !== null || event.typedParts !== undefined
     return [prompt]
   })
 }
@@ -205,7 +206,10 @@ export const typedPrompts = (session, scope = null) => {
 /** A delegate's or subagent's result as it reaches the main thread. */
 export const agentHandback = /^(?:<task-notification>|Delegated task node:)/u
 
-const isTypedPrompt = (event) => event.kind === 'user' && userSource(event.text) === 'typed'
+// The text a user event offers as a prompt: only its typed parts when it has others.
+const promptText = (event) => event.typedParts ?? event.text
+
+const isTypedPrompt = (event) => event.kind === 'user' && userSource(promptText(event)) === 'typed'
 
 // Whether an event other than a typed prompt may carry text from outside the session's own roots
 // into the next assistant message: any other user-role message, and any tool except a file tool
@@ -216,7 +220,7 @@ const bringsOutsideText = ({ event, scope }) => {
 }
 
 const typedPrompt = ({ session, event, before }) => {
-  const text = typedText(event.text)
+  const text = typedText(promptText(event))
   const dropped = event.pasted || pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
   return { eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped }
 }

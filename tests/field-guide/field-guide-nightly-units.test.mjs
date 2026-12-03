@@ -105,15 +105,36 @@ test('a Claude meta row is injected text, so the reply that repeats it is not th
   assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Start', ''], ['no', null]])
 })
 
-test('host parts of a Codex message leave its prompt and withhold the next excerpt, in either order', () => {
-  const user = (content) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content } })
-  const reply = { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'It says PLANTENV' }] } }
-  const host = { type: 'input_text', text: '<environment_context>PLANTENV</environment_context>' }
-  for (const parts of [[host, { type: 'input_text', text: 'use tabs' }], [{ type: 'input_text', text: 'use tabs' }, host]]) {
-    const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, user(parts), reply, user([{ type: 'input_text', text: 'no' }])])
-    const prompts = readSession({ host: 'codex', path, sources }).prompts
-    assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['use tabs', ''], ['no', null]], parts[0].text)
+const codexUser = (content) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content } })
+const codexText = (text) => ({ type: 'input_text', text })
+
+test('only typed parts of a Codex message form its prompt; any other part withholds the next excerpt, in either order', () => {
+  const reply = { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'It says PLANT' }] } }
+  const others = [
+    '<environment_context>PLANTENV</environment_context>',
+    '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDone PLANTAGENT',
+    'Delegated task node:abc\nResult PLANTNODE',
+    '<task-notification>\nPLANTTASK',
+  ]
+  for (const other of others) {
+    for (const parts of [[codexText(other), codexText('use tabs')], [codexText('use tabs'), codexText(other)]]) {
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser(parts), reply, codexUser([codexText('no')])])
+      const prompts = readSession({ host: 'codex', path, sources }).prompts
+      assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['use tabs', ''], ['no', null]], `${parts[0].text} first`)
+    }
   }
+})
+
+test('a Codex scheduled-task rollout stays scheduled after a typed reply', () => {
+  const path = writeRows('codex.jsonl', [
+    { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } },
+    codexUser([codexText('[T3 Code: scheduled task "nightly" sent this prompt, not the user typing in this chat.]\nRun the report')]),
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] } },
+    codexUser([codexText('thanks, now fix the bug')]),
+  ])
+  const value = readSession({ host: 'codex', path, sources })
+  assert.equal(value.kind, 'scheduled')
+  assert.ok(!value.prompts.some(({ text }) => text.includes('Run the report')), 'the scheduled prompt is not a typed prompt')
 })
 
 test('an unknown Codex call or Claude tool block is read as an unknown tool, so it withholds before', () => {
