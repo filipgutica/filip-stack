@@ -35,6 +35,9 @@ const perRound = (value) => (value === null || value === undefined ? '–' : Str
 
 const reviewsLine = (review) => {
   if (!review) return null
+  if (review.yield.rounds['1'].rounds === 0 && review.escaped.reviewed === 0) {
+    return review.escaped.status === 'measured' ? 'Reviews last week: no sol-loop or council rounds found.' : 'Reviews last week: none found; escaped fixes not measured (gh unavailable).'
+  }
   const yieldText = `new blocker/should findings per round ${['1', '2', '3+'].map((bucket) => perRound(review.yield.rounds[bucket].perRound)).join(' → ')}`
   const share = review.yield.round1PreventableShare === null ? '' : `; ${Math.round(review.yield.round1PreventableShare * 100)}% of round-1 findings preventable`
   const escaped = review.escaped.status === 'measured'

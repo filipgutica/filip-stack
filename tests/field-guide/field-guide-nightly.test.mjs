@@ -181,6 +181,23 @@ test('a night sends at most four dispatches with bodies under the cap, a rerun s
   })
 })
 
+test('every request reaches the endpoint only after its reservation is on disk', async () => {
+  let machine
+  const seen = []
+  const respond = () => {
+    const state = readState(machine)
+    seen.push(allDispatches(state).filter(({ status }) => status === 'reserved').length)
+    return null
+  }
+  await withEndpoint({ respond }, async (endpoint) => {
+    machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    json(await dream(machine, ['run', '--night', nightDates().night]))
+    assert.deepEqual(seen, [1])
+    assert.deepEqual(allDispatches(readState(machine)).map(({ status }) => status), ['ok'])
+  })
+})
+
 test('a failed batch is dispatched once more, then closed as skipped and reported', async () => {
   await withEndpoint({ respond: () => ({ status: 500, body: { error: 'down' } }) }, async (endpoint) => {
     const { machine, night } = await simpleNight(endpoint)
@@ -196,7 +213,8 @@ test('a failed batch is dispatched once more, then closed as skipped and reporte
 test('a reply over max_tokens or over the byte ceiling is rejected, counted, and makes the provider report-only', async () => {
   for (const respond of [
     () => ({ body: { choices: [{ message: { content: '{"items":[]}' } }], usage: { completion_tokens: 5000 } } }),
-    () => ({ body: `{"pad":"${'x'.repeat(70 * 1024)}"}` }),
+    // A reply within max_tokens and with usage, but longer than the byte ceiling.
+    () => ({ body: { choices: [{ message: { content: 'x'.repeat(70 * 1024) } }], usage: { completion_tokens: 12 } } }),
   ]) {
     await withEndpoint({ respond }, async (endpoint) => {
       const { machine, night } = await simpleNight(endpoint)
@@ -233,8 +251,10 @@ test('a kill at any write never sends a dispatch without its reservation, never 
       const sentBeforeRecovery = endpoint.requests.length
       const reserved = existsSync(join(machine.guideRoot, 'dream', 'state.json')) ? allDispatches(readState(machine)).length : 0
       assert.ok(sentBeforeRecovery <= reserved, `crash ${crashAfter}: a request was sent without a durable reservation`)
+      const stored = filesUnder(join(machine.guideRoot, 'dream', 'runs')).some((path) => path.endsWith('.response.json'))
       json(await dream(machine, ['run', '--night', night]))
       json(await dream(machine, ['run', '--night', night]))
+      if (stored) assert.equal(endpoint.requests.length, sentBeforeRecovery, `crash ${crashAfter}: a stored result was requested again`)
       const state = readState(machine)
       const dispatches = allDispatches(state)
       assert.ok(endpoint.requests.length <= dispatches.length, `crash ${crashAfter}: requests ${endpoint.requests.length}, dispatches ${dispatches.length}`)
