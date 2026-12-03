@@ -301,10 +301,15 @@ test("the lesson's Back button returns to the start even mid-glide", async ({ pa
     .getByRole("link", { name: "Keeping guidance current", exact: true })
     .click();
   await expect(page).toHaveURL(/#maintenance$/);
-  // Press Back while the page is still gliding toward the section.
-  const back = page.getByRole("button", { name: /^Back to / });
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(start + 200);
-  await back.evaluate((button: HTMLElement) => button.click());
+  // Press Back once the page has moved 200px. Reading the section's place in the same frame as the press
+  // shows the press came mid-glide: the section is still below the screen.
+  const sectionTopWhenPressed = await page.evaluate(async (start) => {
+    while (window.scrollY <= start + 200) await new Promise((done) => requestAnimationFrame(done));
+    const top = document.getElementById("maintenance")!.getBoundingClientRect().top;
+    document.querySelector<HTMLButtonElement>(".return-link button")!.click();
+    return top;
+  }, start);
+  expect(sectionTopWhenPressed).toBeGreaterThan(800);
   await settleScroll(page);
   expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(start);
 });
