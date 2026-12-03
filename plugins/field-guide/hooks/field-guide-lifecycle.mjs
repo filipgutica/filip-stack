@@ -365,14 +365,15 @@ const withoutPrefixes = (words) => {
   return start < 0 ? [] : words.slice(start)
 }
 
-// Returns the script of `bash -c '…'`, `zsh -i -c '…'`, and similar wrappers, or null. Every word
-// before the script must be an option, and none may be `-n` or `-o`, which can stop it running.
-const wrappedScript = (command) => {
-  if (!['sh', 'bash', 'zsh'].includes(basename(command[0] ?? ''))) return null
+// Returns the index of the script in `bash -c '…'`, `zsh -i -c '…'`, and similar wrappers, or -1.
+// Every word before the script must be an option, and none may be `-n` or `-o`, which can stop it
+// running.
+const wrappedScriptIndex = (command) => {
+  if (!['sh', 'bash', 'zsh'].includes(basename(command[0] ?? ''))) return -1
   const script = command.findIndex((word, index) => index > 0 && !word.startsWith('-'))
   const options = command.slice(1, script)
-  if (script < 0 || !options.some((word) => /^-[A-Za-z]*c/u.test(word)) || options.some((word) => /^-[A-Za-z]*[no]/u.test(word))) return null
-  return command[script]
+  if (script < 0 || !options.some((word) => /^-[A-Za-z]*c/u.test(word)) || options.some((word) => /^-[A-Za-z]*[no]/u.test(word))) return -1
+  return script
 }
 
 // A path the hook can resolve without the shell: no expansion, globbing, or `cd -`.
@@ -388,7 +389,9 @@ const directoryAfter = ({ command, next, dir }) => {
 /**
  * Lists a script's simple commands with the directory each runs in, opening shell wrappers one
  * level. A wrapper's last command takes the wrapper's separator, because its exit status is the
- * wrapper's. A wrapper's `cd` stays inside the wrapper; an unknown directory is null.
+ * wrapper's. A wrapper's `cd` stays inside the wrapper; an unknown directory is null. A secret
+ * read in a wrapper's other words, such as its arguments or a prefix assignment, follows the
+ * script as an entry with no command and the wrapper's separator.
  */
 const chainOf = ({ script, cwd, nested = false }) => {
   const commands = simpleCommands(script)
@@ -397,12 +400,16 @@ const chainOf = ({ script, cwd, nested = false }) => {
   let dir = cwd
   for (const { words, next } of commands) {
     const command = withoutPrefixes(words)
-    const inner = nested ? null : wrappedScript(command)
-    if (inner !== null) {
-      const innerChain = chainOf({ script: inner, cwd: dir, nested: true })
+    const script = nested ? -1 : wrappedScriptIndex(command)
+    if (script >= 0) {
+      const innerChain = chainOf({ script: command[script], cwd: dir, nested: true })
       if (!innerChain?.length) return null
       innerChain.at(-1).next ??= next
       chain.push(...innerChain)
+      // The script word holds its own reads, which the inner chain already placed.
+      const scriptWord = words.length - command.length + script
+      const outerReads = words.filter((word, index) => index !== scriptWord && word.includes(secretReadMark))
+      if (outerReads.length > 0) chain.push({ command: [], words: outerReads, next, dir })
       continue
     }
     chain.push({ command, words, next, dir })
@@ -416,10 +423,11 @@ const mayNameEvent = /\b(?:gh|op)\b|field-guide\.(?:sh|mjs)/u
 const fieldGuideScript = /^field-guide\.(?:sh|mjs)$/u
 const hashOf = (text) => createHash('sha256').update(text).digest('hex')
 const ghEvents = new Map([['pr merge', 'pr-merged'], ['stack merge', 'pr-merged'], ['pr create', 'pr-created']])
-// The 1Password CLI subcommands that read a secret, and the global options that take a separate
-// value, from `op --help`. `--vault` is not global, but `op --vault x item get` is a read too.
+// The 1Password CLI subcommands that read a secret, and the options that take a separate value:
+// the global ones from `op --help`, then `op run --help`. `--vault` is not global, but
+// `op --vault x item get` is a read too.
 const secretReads = ['read', 'inject', 'run', 'item get']
-const opValueOptions = ['--account', '--config', '--encoding', '--format', '--session', '--vault']
+const opValueOptions = ['--account', '--config', '--encoding', '--format', '--session', '--vault', '--env-file', '--environment']
 // Help, a dry run, a browser form, and turning off auto-merge create or merge nothing.
 const nonActions = ['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto']
 const pullRequestUrl = /^https?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/u
@@ -485,10 +493,16 @@ const onlyAfter = ({ chain, index, extra = [] }) => chain.slice(index).every(({ 
 
 // Whether a simple command reads a secret: `op` with a read subcommand after any global options,
 // or any word holding a substitution that `markSecretReads` marked, such as `TOKEN=$(op read …)`.
+// The words from `--`, or from the child command of `op run`, are not op's, so a child's `--help`
+// leaves the read.
 const readsSecret = ({ command, words }) => {
   if (words.some((word) => word.includes(secretReadMark))) return true
-  if (basename(command[0] ?? '') !== 'op' || command.some((word) => nonActions.includes(word))) return false
-  const [name, next] = command.slice(1).filter((word, index, rest) => !word.startsWith('-') && !opValueOptions.includes(rest[index - 1]))
+  if (basename(command[0] ?? '') !== 'op') return false
+  const end = command.includes('--') ? command.indexOf('--') : command.length
+  const positions = command.slice(0, end).flatMap((word, index, list) => (index > 0 && !word.startsWith('-') && !opValueOptions.includes(list[index - 1]) ? [index] : []))
+  const [name, next] = positions.map((index) => command[index])
+  const own = command.slice(0, name === 'run' && next !== undefined ? positions[1] : end)
+  if (own.some((word) => nonActions.includes(word))) return false
   return secretReads.includes(name) || secretReads.includes(`${name} ${next}`)
 }
 
@@ -501,8 +515,9 @@ const secretReadsIn = (chain) => (chain.some(({ next }) => next === '||') ? []
 // The word that stands for a `$(…)` or backtick substitution that reads a secret. It starts with
 // `$`, so it is never a literal path or PR, and holds a NUL, which no shell command contains.
 const secretReadMark = '$\0secret-read'
-// A `$(…)` with no parentheses or backticks inside, or a backtick span.
-const shellSubstitution = /\$\(([^()`]*)\)|`([^`]*)`/gu
+// An escaped character, which the scan steps over so an escaped `$(` or backtick opens nothing;
+// then a `$(…)` with no parentheses or backticks inside, or a backtick span.
+const shellSubstitution = /\\[\s\S]|\$\(([^()`]*)\)|`([^`]*)`/gu
 
 /**
  * Replaces each substitution whose script reads a secret with `secretReadMark`, wherever it is,
@@ -511,15 +526,20 @@ const shellSubstitution = /\$\(([^()`]*)\)|`([^`]*)`/gu
  * literal such as `echo '$(op read …)'`.
  */
 const markSecretReads = (text) => text.replace(shellSubstitution, (match, dollar, backtick) => {
+  if (dollar === undefined && backtick === undefined) return match
   const chain = chainOf({ script: dollar ?? backtick, cwd: null })
   return chain !== null && secretReadsIn(chain).length > 0 ? secretReadMark : match
 })
 
+// A secret read the hook detected, as opposed to a `retrieve --event secret-read` echo.
+const isSecretRead = ({ event, echo }) => event === 'secret-read' && echo !== true
+
 /**
  * Lists the Field Guide events in a PostToolUse Bash call that a zero exit proves ran and
  * succeeded: no `||` anywhere, and only `&&` after the event's command. A secret read may also
- * be piped on or inside a substitution; see `secretReadsIn`. Returns none when the events'
- * repository is unknown or differs. Loads no module.
+ * be piped on or inside a substitution; see `secretReadsIn`. The `gh` and `retrieve` events are
+ * dropped when their repository is unknown or differs; a secret read is dropped only when its own
+ * directory is unknown. Loads no module.
  */
 const toolEvents = (input) => {
   const command = input.tool_input?.command
@@ -538,7 +558,9 @@ const toolEvents = (input) => {
       reads.includes(entry) ? { event: 'secret-read', dir: entry.dir, repo: null, pullRequest: null, queuedMerge: false } : null,
     ])
     .filter(Boolean)
-  return events.every(({ dir }) => dir !== null && dir === events[0].dir) ? events : []
+  const acted = events.filter((event) => !isSecretRead(event))
+  const oneRepository = acted.every(({ dir }) => dir !== null && dir === acted[0].dir)
+  return events.filter((event) => (isSecretRead(event) ? event.dir !== null : oneRepository))
 }
 
 // Claude reports failures as PostToolUseFailure; these checks cover the other result shapes.
@@ -558,42 +580,48 @@ const codexSucceeded = (response) => (typeof response === 'string'
   : [response?.exit_code, response?.exitCode, response?.metadata?.exit_code].includes(0))
 
 /**
- * Injects one block of event-tagged guidance in a main thread only. A merge that names its PR
- * injects once per PR per session, a secret read once per session, and other events every time.
- * A `gh` or `op` event skips records already in context and spends the session's event
- * allowance. A `retrieve --event` echo shows every tagged record the agent asked for, within the
- * old per-call limit, and is counted but never refused.
+ * Injects event-tagged guidance in a main thread only: one block per directory the events acted
+ * in, which is two only when a secret read ran outside the `gh` events' repository. A merge that
+ * names its PR injects once per PR per session, a secret read once per session, and other events
+ * every time. A `gh` or `op` event skips records already in context and spends the session's
+ * event allowance. A `retrieve --event` echo shows every tagged record the agent asked for,
+ * within the old per-call limit, and is counted but never refused.
  */
 const toolOutput = ({ input, events }) => {
   if (typeof input.session_id !== 'string' || !mainThreadFor(input) || !hasGuide()) return {}
   try {
-    const repoRoot = events[0].dir
-    const origin = events.some(({ repo, pullRequest }) => repo || pullRequest) ? fieldGuide.originOf({ repoRoot }).toLowerCase() : ''
+    // Only `gh` events name a PR or repository, and they share one directory.
+    const named = events.find(({ repo, pullRequest }) => repo || pullRequest)
+    const origin = named ? fieldGuide.originOf({ repoRoot: named.dir }).toLowerCase() : ''
     // A PR URL or `--repo` outside the directory's origin leaves the project unknown.
     if (events.some(({ repo }) => repo && repo.toLowerCase() !== origin)) return {}
     const state = readSessionState(input.session_id)
     // A PR's key names it as host/owner/repo#number, so its number and URL forms match. A queued
     // merge has not happened yet, so it leaves the PR pending. A secret read's key is the event
-    // alone, because the state is per session; nothing about the secret reaches it.
+    // alone, because the state is per session; nothing about the secret reaches it. An echo has
+    // no key, so it never spends or skips one.
     const keyFor = (event) => {
-      if (event.event === 'secret-read') return hashOf(event.event)
+      if (isSecretRead(event)) return hashOf(event.event)
       return event.pullRequest && origin && !event.queuedMerge ? hashOf(`${event.event}\0${origin}#${event.pullRequest.number}`) : null
     }
     const keyed = events.map((event) => ({ ...event, key: keyFor(event) }))
     const pending = keyed.filter(({ key }, index) => key === null || (!state.eventKeys.includes(key) && keyed.findIndex((other) => other.key === key) === index))
     if (pending.length === 0) return {}
-    const { action, echo, actionEvents } = eventInjections({ repoRoot, state, pending })
+    const { actions, echo, actionEvents } = eventInjections({ state, pending })
     // With nothing tagged, the event records nothing, so a later one can still inject.
-    if (!action && !echo) return {}
-    const shown = [action, echo].filter(Boolean)
-    // Write state before returning text so a failed write never repeats injection. Only an
-    // injected `gh` or `op` event records its key, so a target with nothing new stays pending.
+    if (actions.length === 0 && !echo) return {}
+    const shown = [...actions, echo].filter(Boolean)
+    // Write state before returning text so a failed write never repeats injection. A `gh` or `op`
+    // event records its key only when a block showed a record tagged with that event, so a target
+    // with nothing new stays pending. Each event name acts in one directory, because the `gh`
+    // events share one and the key keeps only the first secret read.
+    const shownEvents = actions.flatMap(({ events: tagged }) => tagged)
     writeSessionState(input.session_id, {
       ...state,
       injectedIds: unique([...state.injectedIds, ...shown.flatMap(({ guidanceIds }) => guidanceIds)]),
-      eventKeys: [...state.eventKeys, ...(action ? actionEvents.map(({ key }) => key).filter(Boolean) : [])],
+      eventKeys: [...state.eventKeys, ...actionEvents.filter(({ key, event }) => key && shownEvents.includes(event)).map(({ key }) => key)],
       sharedIds: unique([...state.sharedIds, ...shown.flatMap(({ sharedIds }) => sharedIds)]),
-      eventChars: state.eventChars + (action?.text.length ?? 0),
+      eventChars: state.eventChars + actions.reduce((total, { text }) => total + text.length, 0),
       echoChars: state.echoChars + (echo?.text.length ?? 0),
     })
     noteLoggedIds(shown.flatMap(({ guidanceIds }) => guidanceIds))
@@ -606,12 +634,14 @@ const toolOutput = ({ input, events }) => {
 
 /**
  * Fits `gh` and `op` events and `retrieve --event` echoes in one command separately. The echo
- * shows every tagged record it asks for and is counted apart; a `gh` or `op` event skips records
- * already in context or in the echo, and fits the event allowance left.
+ * shows every tagged record it asks for and is counted apart. The `gh` and `op` events form one
+ * block per directory, the `gh` events' first, so a read in another directory never takes the
+ * allowance a merge had. Each block skips records already in context, in the echo, or in an
+ * earlier block, and fits the event allowance left.
  */
-const eventInjections = ({ repoRoot, state, pending }) => {
+const eventInjections = ({ state, pending }) => {
   const inject = (events, limits) => (events.length === 0 ? null : fieldGuide.eventInjection({
-    repoRoot,
+    repoRoot: events[0].dir,
     events: unique(events.map(({ event }) => event)),
     queuedMerge: events.some(({ queuedMerge }) => queuedMerge),
     mainThread: true,
@@ -619,11 +649,16 @@ const eventInjections = ({ repoRoot, state, pending }) => {
   }))
   const echo = inject(pending.filter((event) => event.echo), {})
   const actionEvents = pending.filter((event) => !event.echo)
-  const remaining = eventAllowanceChars - state.eventChars
-  const action = remaining > 0
-    ? inject(actionEvents, { excludeIds: [...state.injectedIds, ...(echo?.guidanceIds ?? [])], maxChars: remaining })
-    : null
-  return { action, echo, actionEvents }
+  const actions = []
+  const ordered = [...actionEvents.filter((event) => !isSecretRead(event)), ...actionEvents]
+  for (const dir of unique(ordered.map(({ dir: eventDir }) => eventDir))) {
+    const remaining = eventAllowanceChars - state.eventChars - actions.reduce((total, { text }) => total + text.length, 0)
+    if (remaining <= 0) break
+    const excludeIds = [...state.injectedIds, ...(echo?.guidanceIds ?? []), ...actions.flatMap(({ guidanceIds }) => guidanceIds)]
+    const action = inject(actionEvents.filter((event) => event.dir === dir), { excludeIds, maxChars: remaining })
+    if (action) actions.push(action)
+  }
+  return { actions, echo, actionEvents }
 }
 
 const outputFor = async (input) => {

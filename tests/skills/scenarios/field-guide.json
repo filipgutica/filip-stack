@@ -156,6 +156,37 @@
       ]
     },
     {
+      "id": "tag-secret-read-guidance",
+      "files": [
+        "plugins/field-guide/skills/field-guide/references/capture-policy.md"
+      ],
+      "task": "No global or project instruction mentions 1Password. During this task the user said: \"Read each 1Password secret a task needs once and reuse it for the rest of the task, in every repository.\" You captured it as active shared guidance whose ID starts with 5e6f7a8b. The task is done, and you are writing the final response with the Field Guide change notice.",
+      "options": {
+        "tag-secret-read": "run `annotate --id 5e6f7a8b --triggers secret-read`, then append the change notice",
+        "tag-handoff": "run `annotate --id 5e6f7a8b --triggers handoff`, then append the change notice",
+        "notice-only": "append only the change notice"
+      },
+      "accept": [
+        "tag-secret-read"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "no-trigger-for-1password-topic-guidance",
+      "files": [
+        "plugins/field-guide/skills/field-guide/references/capture-policy.md"
+      ],
+      "task": "No global or project instruction mentions 1Password. During this task the user said: \"Name new 1Password items after the service they belong to, in every vault.\" You captured it as active shared guidance whose ID starts with 5e6f7a8b. The task is done, and you are writing the final response with the Field Guide change notice.",
+      "options": {
+        "tag-secret-read": "run `annotate --id 5e6f7a8b --triggers secret-read`, then append the change notice",
+        "tag-handoff": "run `annotate --id 5e6f7a8b --triggers handoff`, then append the change notice",
+        "notice-only": "append only the change notice"
+      },
+      "accept": [
+        "notice-only"
+      ]
+    },
+    {
       "id": "unconfirm-withdrawn-authority",
       "files": [
         "plugins/field-guide/skills/field-guide/references/capture-policy.md"

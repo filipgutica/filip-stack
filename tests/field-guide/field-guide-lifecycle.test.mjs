@@ -1275,6 +1275,71 @@ test('a secret read in a substitution inside a shell wrapper counts', () => {
   })
 })
 
+test('a secret read in a shell wrapper\'s arguments or prefix assignments counts', () => {
+  assertSecretReads({
+    reads: [
+      'bash -c \'true\' "$(op read op://Example/Item/field)"',
+      'TOKEN=$(op read op://Example/Item/field) bash -c \'gh api user\'',
+    ],
+    // The script word holds the substitution too, but its own `;` still decides.
+    nonReads: ["zsh -i -c 'TOKEN=$(op read op://Example/Item/field); ls'"],
+  })
+})
+
+test('an op run child command\'s options are not op options', () => {
+  assertSecretReads({
+    reads: [
+      'op run --env-file .env -- gh --help',
+      "zsh -i -c 'op --account Example run --env-file .env -- gh --help'",
+      'op run --env-file=.env --no-masking -- printenv -h',
+      'op run --environment env-id pnpm test --dry-run',
+    ],
+    nonReads: ['op run --help', 'op run --env-file .env --help -- pnpm test', 'op --account Example run -h -- gh pr list'],
+  })
+})
+
+test('an escaped substitution opener or backtick reads nothing', () => {
+  assertSecretReads({
+    // An escaped backslash before `$(` leaves the substitution real.
+    reads: ['TOKEN=$(op read op://Example/Item/field)', 'echo "\\\\$(op read op://Example/Item/field)"'],
+    nonReads: [
+      'echo "\\$(op read op://Example/Item/field)"',
+      'echo "\\`op read op://Example/Item/field\\`"',
+    ],
+  })
+})
+
+test('a secret read in another directory keeps the merge reminder of the merge\'s directory', () => {
+  const { home, repoRoot } = seedSecret()
+  initRepo({ repoRoot: join(home, 'other-repo'), origin: 'git@github.com:example/other.git' })
+  const context = toolContext(toolHook({ home, repoRoot, sessionId: 'session-secret-other-dir', command: 'op read op://Example/Fixture/token && cd ../other-repo && gh pr merge 5' }))
+  const lines = context?.split('\n') ?? []
+  assert.ok(lines.includes(cleanupLine) && lines.includes(secretLine), context)
+  // The merge's block comes first and carries only its own event.
+  assert.match(lines[0], /tagged \[pr-merged\]\./)
+})
+
+test('an automatic secret read leaves a later retrieve --event secret-read echo its markers', () => {
+  const { home, repoRoot } = seedSecret()
+  const sessionId = 'session-secret-echo'
+  assert.ok(toolContext(toolHook({ home, repoRoot, sessionId, command: 'op read op://Example/Item/field' })).split('\n').includes(secretLine))
+  const echo = toolContext(toolHook({ home, repoRoot, sessionId, command: `/bin/sh "${fieldGuideShell}" retrieve --repo-root "${repoRoot}" --event secret-read` }))
+  assert.ok(echo?.split('\n').includes(secretLine), echo)
+})
+
+test('an event key stays pending until a record tagged with that event is shown', () => {
+  const { home, repoRoot, guideRoot, capture } = seedIncident()
+  const sessionId = 'session-secret-untagged'
+  const mixed = toolContext(toolHook({ home, repoRoot, sessionId, command: 'op read op://Example/Item/field && gh pr merge 5' }))
+  assert.ok(mixed.split('\n').includes(cleanupLine), mixed)
+  const secretId = captureId(capture, secretRecord)
+  annotateTriggers({ repoRoot, guideRoot, id: secretId, triggers: 'secret-read' })
+  assert.equal(toolContext(toolHook({ home, repoRoot, sessionId, command: 'op read op://Example/Item/field' })), `Field Guide: stored user guidance tagged [secret-read]. Follow it when it applies.\n${secretLine}`)
+  // The merge's key was spent, because its block showed a merge record.
+  forgetInjected({ guideRoot, sessionId })
+  assert.equal(toolContext(toolHook({ home, repoRoot, sessionId, command: 'gh pr merge 5' })), null)
+})
+
 test('a failed, background, subagent, or delegate secret read injects nothing and leaves the session pending', () => {
   const { home, repoRoot, guideRoot } = seedSecret()
   const sessionId = 'session-secret-pending'

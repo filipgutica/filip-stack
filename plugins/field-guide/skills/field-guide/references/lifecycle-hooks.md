@@ -209,15 +209,21 @@ Field Guide script, and makes no network calls.
 The records come from the repository the command acted on: `cwd`, changed by
 each `cd <literal path> &&` before the command, or a retrieve's `--repo-root`.
 Any other `cd`, a PR URL or `--repo` outside that repository's `origin`, or
-events in different repositories inject nothing. All events in one command
-share one block of up to three active records tagged with any of them, project
-records first, then shared, with the markers described above. A `gh` or `op` event
-skips records already in context and draws on its own session allowance of 512
+`gh` and retrieve events in different repositories inject nothing. A secret
+read uses the directory it ran in, apart from the other events, so
+`op read op://… && cd ../other && gh pr merge 5` still injects the merge's
+guidance from `../other`; a read in an unknown directory injects nothing.
+Events in one repository share one block of up to three active records tagged
+with any of them, project records first, then shared, with the markers
+described above. A secret read in another repository gets its own block after
+the `gh` events' block. A `gh` or `op` event
+skips records already in context or in an earlier block and draws on its own session allowance of 512
 characters, so a later PR or secret-read event still fits after prompts spent theirs. A
 `retrieve --event` command gets these lines because the CLI never reports
 confirmation, so a footer that retrieves `handoff` guidance sees which of the
 first three records are confirmed. That echo shows every tagged record within
-1,536 characters, even ones already in context, every time; its characters are
+1,536 characters, even ones already in context, every time, also after the
+same event injected automatically; its characters are
 counted in session state apart from the event allowance, and it is never
 refused. When one command holds both, the echo and the `gh` or `op` events get separate
 blocks: the `gh` or `op` block leaves out records already in context or in the echo, and
@@ -231,7 +237,9 @@ not the PR. A `--auto` merge leaves the PR pending. The PR's key is
 number, so both forms of one PR match.
 `gh repo set-default` can name another repository than `origin`; that affects
 only this key. Session state stores only a SHA-256 hash of the event and key,
-and keeps it through compaction. A secret read injects once per session,
+and keeps it through compaction. An event spends its key only when its block
+showed a record tagged with that event, so a read in the same command as a
+merge, with only the merge tagged, leaves the read pending. A secret read injects once per session,
 whichever secret it reads: its key is the event alone, and nothing from the
 command, such as an `op://` reference, reaches session state or the hook log.
 Other events inject every time.
@@ -240,6 +248,9 @@ A secret read is `op` followed by `read`, `item get`, `inject`, or `run`. Global
 options may come first, so `op --account x read`, `op --format json item get`,
 and `op --vault v item get` count. `op signin`, `op whoami`, `op item list`,
 `op vault list`, and other subcommands that read no secret count as nothing.
+The words after `--`, or from the first word after `run` that is not an
+option or its value, belong to `op run`'s child command, so
+`op run --env-file .env -- gh --help` counts and `op run --help` does not.
 Because a missed read costs more than one extra reminder, the hook counts a
 read in three places a zero exit does not prove it succeeded:
 
@@ -251,7 +262,9 @@ read in three places a zero exit does not prove it succeeded:
   script follows the same rules, so `$(op read … | tr -d '\n')` counts and
   `$(op read … || echo none)` does not. Only a substitution with no
   parentheses or backticks inside is read.
-- Inside a `zsh -i -c '…'` or other wrapper's script, with either of the above.
+- Inside a `zsh -i -c '…'` or other wrapper's script, with either of the above,
+  or in a substitution in the wrapper's other words, as in
+  `bash -c '…' "$(op read …)"` or `TOKEN=$(op read …) bash -c '…'`.
 
 `||` anywhere in the input, `;` or a newline after the read, a trailing `&`,
 and `--help` still count as nothing. The hook reads a substitution without
@@ -259,7 +272,8 @@ regard to quotes, so a single-quoted literal such
 as `echo '$(op read op://…)'` counts as a read; a quoted `"op read"` with no
 substitution, a grep pattern, and a heredoc body do not. A here-string
 (`<<< "$(op read …)"`) and a process substitution (`<(op read …)`) count as
-nothing. A read outside a Git repository injects nothing, as every event does.
+nothing, and so does an escaped `\$(` or `` \` ``, as in `echo "\$(op read …)"`.
+A read outside a Git repository injects nothing, as every event does.
 
 The hook injects nothing, and changes no state, when:
 

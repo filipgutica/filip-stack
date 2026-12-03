@@ -2627,7 +2627,11 @@ export const eventInjection = ({ repoRoot, guideRoot, events, queuedMerge = fals
   const tagged = eventTagged({ applicable, annotations, events: known }).filter(({ id }) => !excludeIds.includes(id))
   const queued = queuedMerge ? ' The merge used --auto, so it may only be queued: confirm the PR merged before acting on this guidance.' : ''
   const header = `Field Guide: stored user guidance tagged ${known.map((event) => `[${event}]`).join(' or ')}. Follow it when it applies.${queued}`
-  return fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
+  const fitted = fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
+  if (fitted === null) return null
+  // The events a shown record is tagged with, so the hook spends only those events' keys.
+  const shownTriggers = tagged.filter(({ id }) => fitted.guidanceIds.includes(id)).flatMap((guidance) => annotationMarkers({ annotations, guidance }).triggers)
+  return { ...fitted, events: known.filter((event) => shownTriggers.includes(event)) }
 }
 
 const retractionSnippetChars = 60
