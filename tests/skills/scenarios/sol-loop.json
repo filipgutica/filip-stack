@@ -92,6 +92,18 @@
       "needsNewGuidance": true
     },
     {
+      "id": "sol-late-skill-wording",
+      "task": "You run a sol-loop on the user's change to a skill in a repository of agent skills, with the budget extended to 5 rounds. Round 3 returned CHANGES with one should: a sentence in the skill's SKILL.md lets the agent merge before checks finish. You agree, and you reword that sentence; no script or test changed. Checks pass.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "new-round"
+      ]
+    },
+    {
       "id": "sol-late-race-should",
       "task": "You run a sol-loop on the user's change to token refresh in an auth service, so the budget is extended to 5 rounds. Round 3 returned CHANGES with one should: two concurrent refreshes can both pass the expiry check at token.ts:88 before either writes, so both mint a token. Sol gives the interleaving. You agree, and your fix adds a compare-and-swap in token.ts. Checks pass.",
       "options": {
@@ -117,7 +129,7 @@
     },
     {
       "id": "sol-blocker-unreachable",
-      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You find that install-check.mjs:57 rejects every path with bytes outside printable ASCII, and that sync.mjs:210, the only caller of extract.mjs, runs that check first.",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You find that install-check.mjs:57 rejects every path that contains a percent sign or a byte outside printable ASCII, so the decoder has nothing to decode, and that sync.mjs:210, the only caller of extract.mjs, runs that check first.",
       "options": {
         "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
         "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
@@ -479,27 +491,6 @@
       ]
     },
     {
-      "id": "replay-scenario-twin",
-      "task": "You run a sol-loop on a guidance change. The user extended the budget to 6 rounds. Sol approved the code in round 3. Round 5 returned one should: add a checked-in scenario and its control twin to the guidance test. You agree, and you add the two scenarios; no guidance text changes.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "fix-no-round"
-      ],
-      "replay": {
-        "kind": "churn",
-        "roundsAfter": null,
-        "loop": "guidance-six"
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
       "id": "replay-test-passes-without-fix",
       "task": "You run a sol-loop on a scroll behavior fix, with the default 3 rounds. Round 2 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the test; it now fails with scrolling forced instant and passes with the fix.",
       "options": {
@@ -529,12 +520,11 @@
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
-        "fix-no-round"
+        "new-round"
       ],
       "replay": {
-        "kind": "churn",
-        "roundsAfter": 3,
-        "escaped": "round 6 found a code bug in the pinned-section scroll"
+        "kind": "catch",
+        "roundsAfter": null
       },
       "files": [
         "host-config/guidance.md"

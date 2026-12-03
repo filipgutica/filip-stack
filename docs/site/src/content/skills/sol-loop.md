@@ -45,8 +45,8 @@ finding:
 3. **Repeat up to the cap.** Default is three rounds, extending to five for
    security, permissions, auth, data loss, or state/concurrency while a blocker
    or should stays open, or when you ask. A nit-only round ends the loop.
-   Fixes that touch only docs or comments, or only add test assertions that
-   fail without the fix, need no new round.
+   Fixes that touch only docs or comments (not agent instructions), or only
+   add test assertions that fail without the fix, need no new round.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the
    rounds run out without approval of the current diff, a read-only Fable
    arbiter reviews the current head and gives the final verdict. A dispute

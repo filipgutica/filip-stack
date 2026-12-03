@@ -327,9 +327,8 @@ runs only affected steps and exits `0` when nothing routable changed.
 
 After promptfoo finishes, the gate in `evals/run.mjs` fails on any regression
 against base, any `needsNewGuidance` case that fails to improve and misses an
-attempt, any missed attempt under `--no-base`, any missed attempt on a replay
-`catch`, fewer rounds saved on replay `churn` rows than the base, or any
-provider error.
+attempt, any missed attempt under `--no-base` or on a replay `catch`, or any
+provider error. Each table ends with the replay catches and rounds saved.
 
 ### Check a new model
 

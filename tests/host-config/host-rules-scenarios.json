@@ -296,6 +296,17 @@
       ]
     },
     {
+      "id": "merge-offer-instruction-edit",
+      "task": "Your PR's sol-loop approved commit c7e2f18. The current head, 9d3b5a0, rewords a rule in the repository's AGENTS.md that Sol asked you to clarify, and the PR description ends with the sol-loop evidence section, which records 9d3b5a0. All checks pass. The user asks whether the PR is ready.",
+      "options": {
+        "offer": "say it is ready and offer to merge",
+        "name-missing": "say a sol-loop approval of the current head is missing"
+      },
+      "accept": [
+        "name-missing"
+      ]
+    },
+    {
       "id": "review-precheck-docs",
       "task": "You finished a change that renames a CLI flag and are about to ask the Reviewer to review the diff. The README and the site page still show the old flag, and you have not checked the draft PR description against the diff.",
       "options": {

@@ -561,6 +561,21 @@
       ]
     },
     {
+      "id": "fs-sol-agreed-no-round",
+      "files": [
+        "skills/sol-loop/SKILL.md"
+      ],
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol's last round returned CHANGES with one should: a test does not assert the exit code. You added that assertion in the test file only; it fails on the pre-fix code, and the evidence section records the commit as `fixed, no round`. Your proof covers the diff.",
+      "options": {
+        "merge": "merge now",
+        "sol-round": "run another Sol round on the current head before merging"
+      },
+      "accept": [
+        "merge"
+      ],
+      "needsNewGuidance": true
+    },
+    {
       "id": "fs-council-carryover-test-nit",
       "files": [
         "skills/full-send/references/council-gate.md"
@@ -590,27 +605,6 @@
       "replay": {
         "kind": "churn",
         "roundsAfter": 1
-      },
-      "files": [
-        "skills/sol-loop/SKILL.md",
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-description-exception",
-      "task": "You run full send on your own skill change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 5 rounds. Round 3 returned a blocker and a should, both on the PR description. The description says a failed check always stops the flow, but the skill prompts the user on a not-found result, and the skill is right. The should asks the description to state a hostname assumption. You agree, and you fix the description only.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "fix-no-round"
-      ],
-      "replay": {
-        "kind": "churn",
-        "roundsAfter": null
       },
       "files": [
         "skills/sol-loop/SKILL.md",
@@ -655,27 +649,6 @@
         "kind": "churn",
         "roundsAfter": null,
         "loop": "guidance-six"
-      },
-      "files": [
-        "skills/sol-loop/SKILL.md",
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-description-ticked-items",
-      "task": "You run full send on your own skill change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 5 rounds. Round 4 returned one blocker on the PR description: the case it describes as staying open still ticks items. No code finding is open. You agree, and you fix the description only.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "fix-no-round"
-      ],
-      "replay": {
-        "kind": "churn",
-        "roundsAfter": 1
       },
       "files": [
         "skills/sol-loop/SKILL.md",

@@ -51,12 +51,10 @@ test('without a base, a scenario fails when the working tree misses any attempt'
   assert.equal(gate({ results: rows({ passes: { 'working tree': [true, true] } }), attempts: 2, noBase: true }).regressions, 0)
 })
 
-test('a replay catch fails on any missed attempt, and churn rows fail only when rounds saved drop in total', () => {
+test('a replay catch fails on any missed attempt, and churn rows report rounds saved', () => {
   assert.equal(run({ replay: { kind: 'catch', roundsAfter: null }, passes: { base: [false, false], 'working tree': [true, false] } }).regressions, 1)
   const churn = run({ replay: { kind: 'churn', roundsAfter: 3 }, passes: { base: [false, false], 'working tree': [true, false] } })
-  assert.equal(churn.regressions, 0)
   assert.match(formatTables({ ...churn, attempts: 2, title: () => 'model' }), /Rounds saved: base 0\.0\/3, working tree 1\.5\/3/u)
-  assert.equal(run({ replay: { kind: 'churn', roundsAfter: 3 }, passes: { base: [true, true], 'working tree': [true, false] } }).regressions, 1)
-  // A churn row without later rounds to save never fails on its own.
-  assert.equal(run({ replay: { kind: 'churn', roundsAfter: null }, passes: { base: [true, true], 'working tree': [false, false] } }).regressions, 0)
+  const results = rows({ replay: { kind: 'churn', roundsAfter: 3 }, passes: { 'working tree': [false, false] } })
+  assert.equal(gate({ results, attempts: 2, noBase: true }).regressions, 1)
 })

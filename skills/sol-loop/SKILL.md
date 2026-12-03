@@ -20,9 +20,10 @@ of scope creep and don't be scared to push back.
   state/concurrency, while a blocker or should stays open with evidence. Or when
   the user asks.
 - Stop early if a round returns only nits: that counts as approval.
-- No new round for declined nits, or for a fix that changes only comments,
-  docs, or format, or only adds or tightens test assertions that fail
-  without the code fix. Record it as `fixed, no round` with its commit.
+- No new round for declined nits, or for a fix to a finding that changes
+  only comments, docs, or format and no instructions an agent follows
+  (skills, prompts, guidance), or only adds or tightens test assertions that
+  fail without the code fix. Record it as `fixed, no round` with its commit.
   Deleting or loosening an assertion needs a round.
 - One reviewer per round. Sol must not start subagents or reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.

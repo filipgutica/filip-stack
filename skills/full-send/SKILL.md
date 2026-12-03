@@ -161,13 +161,14 @@ All of these must be true on the latest commit:
 
 - Your proof covers every change in the diff.
 - Sol, or the sol-loop's arbiter after its last round, approved the current
-  behavior diff, and no blocker or should is open for the code or the
-  description. A description blocker fix that adds or rewrites a claim gets
-  one more Sol round while the budget lasts, or the arbiter's review after
-  it. A fix that only deletes or narrows the flagged claim, other description
-  fixes, and the no-round fixes in `sol-loop`'s Budget need none: the approval
-  covers them when the evidence section records them. With a council gate,
-  the gate passed on the latest commit instead.
+  behavior diff, or the sol-loop ended agreed after only no-round fixes (its
+  Budget), and no blocker or should is open for the code or the description.
+  A description blocker fix that adds or rewrites a claim gets one more Sol
+  round while the budget lasts, or the arbiter's review after it. A fix that
+  only deletes or narrows the flagged claim, other description fixes, and
+  `sol-loop`'s no-round fixes need none: the approval covers them when the
+  evidence section records them. With a council gate, the gate passed on the
+  latest commit, or its scores cover it, instead.
 - Required checks are green.
 - Review bots have finished, and each finding is fixed or dismissed with a
   written reason.
