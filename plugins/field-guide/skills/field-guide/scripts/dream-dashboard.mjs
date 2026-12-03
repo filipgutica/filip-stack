@@ -50,7 +50,7 @@ th,td{text-align:left;padding:.375rem .5rem;border-bottom:1px solid var(--color-
 th{color:var(--color-muted);font-weight:500}
 td.n,th.n{text-align:right}
 ul{margin:0;padding-left:1.25rem}
-@media (max-width:640px){main{padding:1.5rem 1rem 3rem;gap:2rem}}
+@media (max-width:640px){main{padding:1.5rem 1rem 3rem;gap:2rem}th,td{padding:.375rem .25rem}}
 `
 
 const chartWidth = 320
