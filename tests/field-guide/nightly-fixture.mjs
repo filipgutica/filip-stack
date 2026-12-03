@@ -59,6 +59,9 @@ export const createMachine = () => {
   for (const dir of [guideRoot, work, outside, bin]) mkdirSync(dir, { recursive: true })
   stub({ dir: bin, name: 'gh', script: `echo "gh $*" >> "${stubLog}"\nif [ -n "$GH_FIXTURE" ]; then cat "$GH_FIXTURE"; else exit 1; fi` })
   for (const name of ['systemctl', 'launchctl']) stub({ dir: bin, name, script: `echo "${name} $*" >> "${stubLog}"` })
+  // Target themes: the classifier keeps only these keys. One names a work deny term.
+  const themes = join(root, 'themes.json')
+  writeFileSync(themes, JSON.stringify({ themes: ['Explanation too dense, explain simply', 'Standing miss', 'Name owners', 'Ask team', 'Plain rule', 'Hooli escalations'].map((theme) => ({ theme })) }))
   const env = {
     ...process.env,
     HOME: home,
@@ -69,7 +72,7 @@ export const createMachine = () => {
     PATH: `${bin}:${process.env.PATH}`,
     T3CODE_THREAD_ID: '',
   }
-  return { root, home, guideRoot, personal, work, outside, bin, stubLog, env }
+  return { root, home, guideRoot, personal, work, outside, bin, stubLog, themes, env }
 }
 
 export const writeConfig = ({ machine, endpoint = null, extra = {} }) => {
@@ -77,6 +80,7 @@ export const writeConfig = ({ machine, endpoint = null, extra = {} }) => {
     dream: {
       sources: [{ root: machine.personal }, { root: machine.work, work: true, denyTerms: ['Globex', 'Hooli'] }],
       ...(endpoint ? { endpoint } : {}),
+      targetThemes: machine.themes,
       ...extra,
     },
   }, null, 2))

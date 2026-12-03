@@ -9,13 +9,14 @@ export const sha256Hex = (text) => createHash('sha256').update(text).digest('hex
 export const jsonBytes = (text) => Buffer.byteLength(JSON.stringify(text))
 
 // Replaces the guide root and any home directory with placeholders, so no output names a local
-// path. The text is JSON, so a bare home directory, the form the new-text guard also refuses, ends
-// at a quote or an escape, and a backslash appears escaped. As in the guard, a drive-rooted home,
-// such as C:\users\<name>, /mnt/c/USERS/<name>, or /mnt/c/home/<name>, matches in any case.
+// path. In JSON a bare home directory, the form the new-text guard also refuses, ends at a quote
+// or an escape, and a backslash appears escaped; in plain text it is single. As in the guard, a
+// drive-rooted home, such as C:\users\<name>, /mnt/c/USERS/<name>, or /mnt/c/home/<name>, matches
+// in any case.
 export const scrubPaths = ({ text, guideRoot }) => text
   .replaceAll(guideRoot, '<guide-root>')
   .replaceAll(homedir(), '~')
-  .replace(/(?:\/mnt\/[a-z]\/(?:users|home)|[a-z]:(?:\\\\|\/)users)(?:\\\\|\/)[^\\/\s"]+/giu, '~')
+  .replace(/(?:\/mnt\/[a-z]\/(?:users|home)|[a-z]:(?:\\\\?|\/)users)(?:\\\\?|\/)[^\\/\s"]+/giu, '~')
   .replace(/\/(?:Users|home)\/[^/\s"]+\//gu, '~/')
   .replace(/(?<![\w.-])\/(?:Users|home)\/[^/\s"\\]+/gu, '~')
 
@@ -41,6 +42,9 @@ const workPatterns = [
   { pattern: /\b[a-z][a-z0-9+.-]*:\/\/\S+/giu, label: '[url]' },
   { pattern: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu, label: '[uuid]' },
   { pattern: /\b(?:\d{1,3}\.){3}\d{1,3}\b/gu, label: '[ip]' },
+  // A compressed IPv6 address, such as fe80::1 or ::1, but not a name such as std::vector. It runs
+  // before the full form, which would take only the part after `::`.
+  { pattern: /(?<![\w:])(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?|::[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)(?![\w:])/giu, label: '[ip]' },
   { pattern: /\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\b/giu, label: '[ip]' },
   { pattern: /\d{6,}/gu, label: '[number]' },
 ]

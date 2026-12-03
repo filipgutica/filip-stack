@@ -98,7 +98,7 @@ test('private text in every excluded place reaches neither the request body nor 
     await initGuide(machine, outsideRepo)
     await submit({ machine, repoRoot: outsideRepo, scope: 'project', learning: 'Use PLANTPROJECTRECORD naming in this repository.' })
     await submit({ machine, repoRoot: machine.personal, scope: 'shared', learning: 'Keep explanations short and plain.' })
-    await submit({ machine, repoRoot: machine.personal, scope: 'shared', learning: 'Page the Hooli on-call before changing ledger 4400123.', subjectKey: 'paging' })
+    await submit({ machine, repoRoot: machine.personal, scope: 'shared', learning: 'Page the Hooli on-call before changing ledger 4400123.', subjectKey: 'hooli-paging' })
     const before = `${'Context line. '.repeat(10)}\n\`\`\`\nPLANTCODEBLOCK ${'secret code '.repeat(40)}\n\`\`\`\n${'Tail words. '.repeat(15)}`
     const toolUseId = 'toolu_plant'
     writeClaudeSession({
@@ -176,6 +176,9 @@ test('private text in every excluded place reaches neither the request body nor 
     assert.ok(bodies.some((body) => body.includes('PLANTT3OK')), 'the session that used only T3 Code tools was sent')
     assert.ok(bodies.some((body) => body.includes('CONNECTOROK')), 'the session that used a connector was sent')
     for (const text of ['TMPOK', 'GUIDEOK', 'BEFOREMOVE', 'CLONEOK']) assert.ok(bodies.some((body) => body.includes(text)), `${text} was sent`)
+    // Theme names and record subjects are scrubbed too: no deny term in any case.
+    assert.ok(!bodies.some((body) => /hooli/iu.test(body)), 'a theme or subject names a deny term')
+    assert.ok(bodies.some((body) => body.includes('term-escalations')), 'the theme key comes from the scrubbed text')
     const persisted = filesUnder(join(machine.guideRoot, 'dream')).map((path) => ({ path, content: readFileSync(path, 'utf8') }))
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
@@ -213,7 +216,8 @@ test('a work proposal stays project-scoped when the model\'s words name the work
     json(await dream(machine, ['run', '--night', night]))
     const queue = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'queue.json'), 'utf8'))
     const scopes = Object.fromEntries(queue.items.map(({ theme, scope, source, generality }) => [theme, `${scope} ${source} ${generality}`]))
-    assert.deepEqual(scopes, { 'name-owners': 'project work general', 'ask-team': 'project work general', 'hooli-onboarding': 'project work general', 'plain-rule': 'shared work general' })
+    // A theme that is not a configured key, here one that names a deny term, is discarded.
+    assert.deepEqual(scopes, { 'name-owners': 'project work general', 'ask-team': 'project work general', 'plain-rule': 'shared work general' })
     assert.ok(!readFileSync(join(machine.guideRoot, 'dream', 'queue.json'), 'utf8').includes('Globex'))
   })
 })

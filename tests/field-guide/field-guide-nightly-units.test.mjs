@@ -200,14 +200,23 @@ test('every field loses emails, URLs, UUIDs, IPs, long numbers, and deny terms b
   assert.equal(scrubField({ text: `see ${join(homedir(), 'a')}`, guideRoot: '/tmp/guide', denyTerms: [] }), 'see ~/a')
 })
 
+test('the scrub covers Windows home paths with single backslashes and compressed IPv6 addresses', () => {
+  const scrub = (text) => scrubField({ text, guideRoot: '/tmp/guide', denyTerms: [] })
+  assert.equal(scrub('open C:\\Users\\alice\\proj\\a.txt'), 'open ~\\proj\\a.txt')
+  for (const address of ['fe80::1', '::1', '2001:db8::7334', 'fe80::a:b:c']) assert.equal(scrub(`ping ${address} now`), 'ping [ip] now', address)
+  assert.equal(scrub('use std::vector and Foo::bar'), 'use std::vector and Foo::bar')
+})
+
 test('a work proposal stays project-scoped unless it is general and names nothing of the work context', () => {
   const source = { work: true, denyTerms: ['Globex'] }
-  assert.equal(proposalScope({ source: { work: false, denyTerms: [] }, generality: null, paraphrase: 'x' }), 'shared')
-  assert.equal(proposalScope({ source, generality: 'general', paraphrase: 'Keep PR descriptions short.' }), 'shared')
-  assert.equal(proposalScope({ source, generality: 'repo-specific', paraphrase: 'Keep PR descriptions short.' }), 'project')
+  assert.equal(proposalScope({ source: { work: false }, generality: null, paraphrase: 'x', denyTerms: [] }), 'shared')
+  assert.equal(proposalScope({ source, generality: 'general', paraphrase: 'Keep PR descriptions short.', denyTerms: source.denyTerms }), 'shared')
+  assert.equal(proposalScope({ source, generality: 'repo-specific', paraphrase: 'Keep PR descriptions short.', denyTerms: source.denyTerms }), 'project')
   for (const paraphrase of ['Name the globex owner.', 'Link ABC-123 in the PR.', 'See https://x.example/a.', 'Ask a@b.example first.']) {
-    assert.equal(proposalScope({ source, generality: 'general', paraphrase }), 'project', paraphrase)
+    assert.equal(proposalScope({ source, generality: 'general', paraphrase, denyTerms: source.denyTerms }), 'project', paraphrase)
   }
+  // Every source's deny terms count, since a personal session may name what a work session taught.
+  assert.equal(proposalScope({ source: { work: true }, generality: 'general', paraphrase: 'Ask Initech first.', denyTerms: ['Globex', 'Initech'] }), 'project')
   assert.equal(namesWorkContext({ text: 'plain words', denyTerms: [] }), false)
   assert.equal(namesWorkContext({ text: 'Ask the [term] team', denyTerms: [] }), true)
 })
@@ -234,11 +243,18 @@ test('the model reply is schema-checked: unknown IDs and duplicates are dropped 
       { id: 'ev:2', correction: 'yes' },
     ],
   }) + '\n```'
-  const parsed = parseClassification({ content, itemIds: ['ev:1', 'ev:2'], recordIds: new Set(['r1']) })
+  const parsed = parseClassification({ content, itemIds: ['ev:1', 'ev:2'], recordIds: new Set(['r1']), themeKeys: new Set(['docs']) })
   assert.equal(parsed.length, 1)
   assert.equal(parsed[0].recordId, null)
   assert.equal(parsed[0].paraphrase.length, 160)
-  assert.equal(parseClassification({ content: 'not json', itemIds: [], recordIds: new Set() }), null)
+  assert.equal(parseClassification({ content: 'not json', itemIds: [], recordIds: new Set(), themeKeys: new Set() }), null)
+})
+
+test('a theme the model returns survives only when it is a configured theme key', () => {
+  const reply = (theme) => JSON.stringify({ items: [{ id: 'ev:1', correction: true, durable: true, theme, recordId: null, confidence: 'high', paraphrase: 'x' }] })
+  const themeOf = (theme) => parseClassification({ content: reply(theme), itemIds: ['ev:1'], recordIds: new Set(), themeKeys: new Set(['docs']) })[0].theme
+  assert.equal(themeOf('docs'), 'docs')
+  assert.equal(themeOf('acme-escalations'), null)
 })
 
 const brief = ({ text, model = 'gpt-6.2-sol', id, title = text.split('\n')[0], role = 'review' }) => ({ kind: 'tool', id, at, name: 'mcp__t3-code__delegate_task', input: { title, role, task: text, target: { model } }, toolUseId: id })

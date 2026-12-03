@@ -66,10 +66,13 @@ const identityOf = (cwd) => {
   }
 }
 
-const readThemes = (config) => {
+// The target themes, each scrubbed like every other field that leaves the machine. The key comes
+// from the scrubbed text, so it holds nothing the scrub removed.
+const readThemes = ({ config, guideRoot }) => {
   if (!config.targetThemes || !existsSync(config.targetThemes)) return []
-  const themes = JSON.parse(readFileSync(config.targetThemes, 'utf8')).themes ?? []
-  return [...new Map(themes.map(({ theme }) => [themeKey(theme), { key: themeKey(theme), text: theme }])).values()]
+  const themes = (JSON.parse(readFileSync(config.targetThemes, 'utf8')).themes ?? [])
+    .map(({ theme }) => scrubField({ text: String(theme), guideRoot, denyTerms: allDenyTerms(config) }))
+  return [...new Map(themes.map((text) => [themeKey(text), { key: themeKey(text), text }])).values()]
 }
 
 /** A theme's key: its text as kebab-case, cut to 48 characters. */
@@ -81,7 +84,7 @@ const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
   const usable = snapshot.guidance.filter((record) => record.status === 'active' && !snapshot.suppressed.has(record.fingerprint)
     && (record.scope.kind === 'shared' || identities.has(record.scope.repositoryIdentity)))
   const entries = usable.map((record, index) => ({ ref: `r${index + 1}`, record }))
-  const records = fitRecords(entries.map(({ ref, record }) => ({ id: ref, subject: record.subjectKey, text: cutToJsonBytes({ text: scrubField({ text: record.learning, guideRoot, denyTerms }), maxBytes: 600 }) })))
+  const records = fitRecords(entries.map(({ ref, record }) => ({ id: ref, subject: scrubField({ text: record.subjectKey, guideRoot, denyTerms }), text: cutToJsonBytes({ text: scrubField({ text: record.learning, guideRoot, denyTerms }), maxBytes: 600 }) })))
   return { records, byRef: new Map(entries.slice(0, records.length).map(({ ref, record }) => [ref, record.id])) }
 }
 
@@ -164,14 +167,14 @@ const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes
     const stored = storedResponse({ paths, batch })
     if (!stored) continue
     const refs = new Map(Object.entries(batch.recordRefs ?? {}))
-    const results = parseClassification({ content: stored.content, itemIds: batch.items.map(({ id }) => id), recordIds: new Set(refs.keys()) }) ?? []
+    const results = parseClassification({ content: stored.content, itemIds: batch.items.map(({ id }) => id), recordIds: new Set(refs.keys()), themeKeys: targetKeys }) ?? []
     const rows = results.flatMap((result) => {
       const meta = batch.items.find(({ id }) => id === result.id)
       // A source removed from config since the batch was made is treated as work, the stricter kind.
       const source = config.sources.find((entry) => sourceKey(entry) === meta.source) ?? { work: true, denyTerms: [] }
       if (ledgerIds.has(meta.id)) return []
       const mapped = { ...result, recordId: result.recordId ? refs.get(result.recordId) : null }
-      return [promptRow({ item: meta, result: mapped, meta: { ...meta, night: batch.night, host: batch.host, source, scrub }, records, hooks, targetKeys })]
+      return [promptRow({ item: meta, result: mapped, meta: { ...meta, night: batch.night, host: batch.host, source, scrub, denyTerms }, records, hooks, targetKeys })]
     })
     appendJsonl({ path: paths.ledger, rows })
     rows.forEach(({ id }) => ledgerIds.add(id))
@@ -259,7 +262,7 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const hooks = hookSessions(readHookLog(paths.hookLog))
   const counts = deterministicCounts({ sessions, date, hooks })
   const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })
-  const themes = readThemes(config)
+  const themes = readThemes({ config, guideRoot: paths.guideRoot })
   const ledgerIds = new Set(readJsonl(paths.ledger).map(({ id }) => id))
   writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions })
   const { key, problem } = readKey(config)

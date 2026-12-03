@@ -74,8 +74,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   bearer key, if the endpoint needs one.
 - `models` names the fast model for each host's text.
 - `targetThemes` names a JSON file with `themes: [{ "theme": "<text>" }]`, the
-  frozen target themes. Each theme's key is its text in kebab case, cut to 48
-  characters.
+  frozen target themes. Each theme's text is scrubbed like a payload field,
+  and its key is that text in kebab case, cut to 48 characters. The classifier
+  may answer only with one of these keys; any other theme is discarded, so a
+  capture proposal needs a configured theme.
 - `since` is the earliest activity date the job reads.
 
 ## Eligibility
@@ -136,10 +138,12 @@ Any other tool withholds it: every shell tool, every T3 Code tool, every
 connector, web, or MCP tool, a subagent, and any tool or call this version does
 not know.
 
-Each field is scrubbed whole before its cut: code blocks removed, unsafe lines
-redacted, and home paths shortened to `~`. Then, for every source, emails,
-URLs, UUIDs, IP addresses, digit runs of six or more, and the deny terms of
-every source become placeholders. A cut never splits a block the scrub would
+Every field that leaves the machine is scrubbed whole before its cut: the
+typed prompt, the excerpt, each theme name and key, and each record's subject
+and text. Code blocks are removed, unsafe lines redacted, and home paths,
+Windows ones included, shortened to `~`. Then emails, URLs, UUIDs, IP
+addresses (compressed IPv6 included), digit runs of six or more, and the deny
+terms of every source become placeholders. A cut never splits a block the scrub would
 have removed.
 
 The record index is the user's own active guidance from the store: shared
@@ -214,8 +218,9 @@ and is logged.
   with ready `submit` input. A theme the user withdrew in the last 30 days is
   not proposed. A personal source proposes shared scope. A work source proposes
   shared scope only when the classifier judged the preference `general` and
-  neither the paraphrase nor the theme key names a deny term, ticket key, URL,
-  or email, or holds a scrub placeholder; otherwise project scope. Each proposal names its source kind and generality.
+  neither the paraphrase nor the theme key names a deny term of any source, a
+  ticket key, URL, or email, or holds a scrub placeholder; otherwise project
+  scope. Each proposal names its source kind and generality.
 - A **standing proposal** names a shared record missed while not shown in two
   distinct sessions in 30 days. A work session's miss counts only when it was
   judged `general`.

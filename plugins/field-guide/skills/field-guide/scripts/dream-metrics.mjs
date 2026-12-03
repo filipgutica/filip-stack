@@ -50,12 +50,12 @@ export const missAndCapture = ({ row, records, hooks }) => {
 /**
  * The scope a capture proposal would take. A personal source proposes shared guidance. A work
  * source proposes shared guidance only when the classifier judged it general and the text names
- * no deny term, ticket key, URL, or email; otherwise it stays with the project.
+ * no deny term of any source, ticket key, URL, or email; otherwise it stays with the project.
  */
-export const proposalScope = ({ source, generality, paraphrase }) => {
+export const proposalScope = ({ source, generality, paraphrase, denyTerms }) => {
   if (!source.work) return 'shared'
   if (generality !== 'general') return 'project'
-  return namesWorkContext({ text: paraphrase, denyTerms: source.denyTerms }) ? 'project' : 'shared'
+  return namesWorkContext({ text: paraphrase, denyTerms }) ? 'project' : 'shared'
 }
 
 /** A ledger row for one classified prompt. */
@@ -80,7 +80,7 @@ export const promptRow = ({ item, result, meta, records, hooks, targetKeys }) =>
   }
   // The theme key becomes the subject key, so the guard reads it with the paraphrase. The scrub
   // leaves a placeholder for what it removed, which the guard also counts.
-  const scope = base.durable ? proposalScope({ source: meta.source, generality: base.generality, paraphrase: `${base.paraphrase ?? ''} ${base.theme ?? ''}` }) : null
+  const scope = base.durable ? proposalScope({ source: meta.source, generality: base.generality, paraphrase: `${base.paraphrase ?? ''} ${base.theme ?? ''}`, denyTerms: meta.denyTerms }) : null
   return { ...base, scope, ...missAndCapture({ row: base, records, hooks }) }
 }
 
