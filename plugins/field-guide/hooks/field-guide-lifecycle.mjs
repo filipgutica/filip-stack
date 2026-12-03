@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, writeSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
@@ -83,6 +85,73 @@ const pruneSessionStates = () => {
   }
 }
 
+// The hook log records the size of every output a supported event could carry, including
+// empty ones, so per-session cost is measurable on both hosts. It holds sizes and record IDs
+// only: no prompt, command, path, or text. Files are monthly; a session start keeps the
+// current month and the two before it.
+const hookLogRoot = () => join(guideRoot(), 'hook-log')
+const hookLogFileName = /^(\d{4})-(\d{2})\.jsonl$/
+const hookLogMonthsKept = 3
+const monthIndex = (year, month) => (year * 12) + month - 1
+const hookLogIds = []
+const noteLoggedIds = (ids) => {
+  hookLogIds.push(...(ids ?? []))
+}
+
+// Only known session-start sources are logged, so no other input text reaches the log.
+const sessionStartSources = ['startup', 'resume', 'clear', 'compact']
+const hookLogEvent = (input) => (input.hook_event_name === 'SessionStart' && sessionStartSources.includes(input.source)
+  ? `SessionStart:${input.source}`
+  : input.hook_event_name)
+
+const appendHookLog = ({ input, output }) => {
+  if (typeof input.session_id !== 'string' || !hasGuide()) return
+  try {
+    mkdirSync(hookLogRoot(), { recursive: true, mode: 0o700 })
+    const stats = lstatSync(hookLogRoot())
+    if (!stats.isDirectory() || stats.isSymbolicLink()) return
+    const now = new Date()
+    const entry = {
+      at: now.toISOString(),
+      session: hashOf(input.session_id),
+      host: hostName(),
+      mainThread: mainThreadFor(input),
+      event: hookLogEvent(input),
+      contextChars: output.hookSpecificOutput?.additionalContext?.length ?? 0,
+      messageChars: output.systemMessage?.length ?? 0,
+      ids: unique(hookLogIds),
+    }
+    const path = join(hookLogRoot(), `${now.toISOString().slice(0, 7)}.jsonl`)
+    // O_NOFOLLOW refuses a planted symlink at the log path, and O_NONBLOCK keeps a planted
+    // FIFO from holding the hook open before the regular-file check.
+    const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0)
+    const descriptor = openSync(path, flags, 0o600)
+    try {
+      // Each line starts with a newline, so a line an earlier write cut short never joins the
+      // next one. Readers skip blank and unparseable lines.
+      if (fstatSync(descriptor).isFile()) writeSync(descriptor, `\n${JSON.stringify(entry)}`)
+    } finally {
+      closeSync(descriptor)
+    }
+    if (input.hook_event_name === 'SessionStart') pruneHookLog(now)
+  } catch {
+    // Logging is best effort and never changes the hook output.
+  }
+}
+
+const pruneHookLog = (now) => {
+  const oldestKept = monthIndex(now.getUTCFullYear(), now.getUTCMonth() + 1) - (hookLogMonthsKept - 1)
+  for (const name of readdirSync(hookLogRoot())) {
+    const match = hookLogFileName.exec(name)
+    if (!match || monthIndex(Number(match[1]), Number(match[2])) >= oldestKept) continue
+    try {
+      unlinkSync(join(hookLogRoot(), name))
+    } catch {
+      // Another session may remove the file first.
+    }
+  }
+}
+
 const recordInjection = ({ trigger, injection }) => fieldGuide.appendAnalyticsEvent({
   guideRoot: guideRoot(),
   event: { type: 'injection', projectKey: injection.projectKey, trigger, guidanceIds: injection.guidanceIds },
@@ -114,6 +183,7 @@ const sessionStartContext = (input) => {
     })
     pruneSessionStates()
     if (!injection) return null
+    noteLoggedIds(injection.guidanceIds)
     recordInjection({ trigger: 'session-start', injection })
     return injection.text
   } catch {
@@ -142,6 +212,7 @@ const promptGuidanceContext = (input) => {
       sharedIds: unique([...state.sharedIds, ...(injection?.sharedIds ?? [])]),
     })
     if (!injection) return null
+    noteLoggedIds(injection.guidanceIds)
     recordInjection({ trigger: 'prompt', injection })
     return injection.text
   } catch {
@@ -418,6 +489,7 @@ const toolOutput = ({ input, events }) => {
       eventKeys: [...state.eventKeys, ...pending.map(({ key }) => key).filter(Boolean)],
       sharedIds: unique([...state.sharedIds, ...injection.sharedIds]),
     })
+    noteLoggedIds(injection.guidanceIds)
     return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: injection.text } }
   } catch {
     // A failed retrieval, state read, or state write suppresses guidance and records nothing.
@@ -431,20 +503,26 @@ const outputFor = async (input) => {
   if (!isSupportedHost()) return {}
   if (input.hook_event_name === 'SessionStart') {
     await loadFieldGuide()
-    return sessionStartOutput(input)
+    return logged(input, sessionStartOutput(input))
   }
   if (input.hook_event_name === 'UserPromptSubmit') {
     await loadFieldGuide()
-    return promptOutput(input)
+    return logged(input, promptOutput(input))
   }
   if (input.hook_event_name === 'PostToolUse') {
     const events = toolEvents(input)
     if (events.length === 0) return {}
     if (hostName() === 'codex' ? !codexSucceeded(input.tool_response) : commandFailed(input.tool_response)) return {}
     await loadFieldGuide()
-    return toolOutput({ input, events })
+    return logged(input, toolOutput({ input, events }))
   }
   return {}
+}
+
+// A PostToolUse call for an unrelated command returns before this, so it logs nothing.
+const logged = (input, output) => {
+  appendHookLog({ input, output })
+  return output
 }
 
 let stdin = ''
