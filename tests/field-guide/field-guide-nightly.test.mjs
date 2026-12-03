@@ -221,13 +221,13 @@ test('a work proposal stays project-scoped when the model\'s words name the work
 })
 
 test('a probe sends its own instructions, passes only on the exact reply, and judges each attempt by its own response', async () => {
-  let reply = 'Sure, ok!'
+  let reply = 'OK\n'
   const respond = () => ({ body: { choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 3 } } })
   await withEndpoint({ respond }, async (endpoint) => {
     const machine = createMachine()
     writeConfig({ machine, endpoint: endpoint.url })
     const first = json(await dream(machine, ['probe']))
-    assert.deepEqual([first.claude.ok, first.codex.ok], [false, false], 'a reply that only contains ok fails')
+    assert.deepEqual([first.claude.ok, first.codex.ok], [false, false], 'a reply that differs in case or whitespace fails')
     reply = 'ok'
     const second = json(await dream(machine, ['probe']))
     assert.deepEqual([second.claude.ok, second.codex.ok], [true, true], 'the second attempt reads its own reply')

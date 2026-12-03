@@ -386,7 +386,7 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
   })
 }
 
-const probeOk = ({ entry, stored }) => entry.status === 'ok' && stored?.content?.trim().toLowerCase() === probeReply
+const probeOk = ({ entry, stored }) => entry.status === 'ok' && stored?.content === probeReply
 
 /**
  * Probes each provider once through the nightly request path and stores whether it passed: a

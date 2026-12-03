@@ -27,7 +27,7 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 
 - `probe` sends one small request to each provider, with its own instructions
   rather than the classifier's, and stores whether it passed: a reply of
-  exactly `ok`, with usage, no tool call, and output within the probe's
+  exactly `ok`, byte for byte, with usage, no tool call, and output within the probe's
   `max_tokens`. Each attempt is its own batch, judged only by its own reply. Text from a provider that has not passed stays report-only:
   counted, not classified. A probe is a dispatch and counts against the day's
   cap.
