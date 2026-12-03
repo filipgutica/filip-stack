@@ -17,9 +17,10 @@ The standalone Field Guide plugin hooks add bounded lifecycle guidance at
 `UserPromptSubmit`. They instruct one `capture`, `ask`, or `skip` evaluation
 before the final response.
 
-At session start, after `/clear`, and after compaction, the hooks inject this
-repository's project guidance and an index of other stored subjects. The first
-prompt after that also receives up to three stored records that match it.
+At session start, after `/clear`, and after compaction, the hooks inject the
+user's standing guidance, this repository's project guidance, and an index of
+other stored subjects. Each prompt the user types also receives up to two new
+stored records that match it, within a per-session allowance.
 
 Field Guide does not register a `Stop` continuation. End-of-task evaluation is
 instructed but not enforced.
@@ -189,7 +190,9 @@ field-guide.mjs init --repo-root <path>
 field-guide.mjs maintain --repo-root <path> --input <json-file>
 field-guide.mjs paths --repo-root <path>
 field-guide.mjs retrieve --repo-root <path> ((--query <text> [--subject <key>]) | --subject <key> | --evidence-for <guidance-id> | --event <trigger>)
+field-guide.mjs standing (list | set <guidance-id>... | clear)
 field-guide.mjs submit --repo-root <path> --input <json-file>
+field-guide.mjs suppress (add <guidance-id> --source <live-guidance-file> --reason <text> | list | remove <guidance-id>)
 field-guide.mjs transition --repo-root <path> --input <json-file>
 field-guide.mjs unconfirm --repo-root <path> --id <guidance-id>
 field-guide.mjs undo-operation --repo-root <path> --id <operation-id>

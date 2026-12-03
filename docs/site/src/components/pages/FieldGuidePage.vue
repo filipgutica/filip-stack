@@ -23,6 +23,16 @@ const management = [
     description:
       "Merges overlapping project records into one and gives an undo command.",
   },
+  {
+    command: "Ask the agent to make a rule standing",
+    description:
+      "Shows up to six shared records first in every session, for rules no prompt would match (standing set).",
+  },
+  {
+    command: "Ask the agent to suppress a record that conflicts with your instructions",
+    description:
+      "Hides the record everywhere and blocks confirming it until you remove it (suppress add).",
+  },
 ];
 </script>
 
@@ -80,8 +90,8 @@ const management = [
       </div>
     </div>
     <p class="hint">
-      Future sessions load it when it matches the repository or your first
-      prompt.
+      Future sessions load it when it matches the repository or one of your
+      prompts.
     </p>
   </section>
 
@@ -173,41 +183,45 @@ const management = [
       <li>
         <div>
           <p>
-            <strong>Session start.</strong> Injects up to eight active records
-            for this repository, plus a one-line list of other subjects to look
-            up.
+            <strong>Session start.</strong> Injects up to six standing records
+            you picked, up to three records for this repository, and a one-line
+            list of other subjects to look up. Outside a repository, it injects
+            only a shorter standing list.
           </p>
         </div>
       </li>
       <li>
         <div>
           <p>
-            <strong>First prompt.</strong> Searches with your prompt and injects
-            up to three new matching records.
+            <strong>Each prompt you type.</strong> Searches with your prompt and
+            injects up to two new matching records, within a fixed amount of
+            text per session. Notices a host sends, such as pull request updates, are skipped.
           </p>
         </div>
       </li>
       <li>
         <div>
           <p>
-            <strong>Every prompt.</strong> Reminds the agent to choose capture,
-            ask, or skip before replying. Nothing enforces it.
+            <strong>Each prompt you type in a main thread.</strong> Reminds the
+            agent to choose capture, ask, or skip before replying. Nothing
+            enforces it.
           </p>
         </div>
       </li>
     </ol>
     <p class="hint">
-      Only the reminder repeats until the next session start,
-      <code>/clear</code>, or compaction (which restores earlier shared
-      records). For manual lookups, see the
+      The amounts belong to the session: compaction repeats the session-start
+      text and restores earlier shared records, but adds no prompt allowance.
+      For manual lookups, see the
       <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/SKILL.md#retrieve-guidance">skill</a>.
     </p>
     <p class="hint">
       Guidance can also be tagged for a merge, new pull request, or handoff.
       After a successful, recognized main-thread <code>gh pr merge</code> (once
       per named PR per session) or <code>gh pr create</code>, the hook injects
-      up to three tagged records. Before handoff, the agent looks them up. Tags
-      grant no extra authority.
+      up to three tagged records not already shown, from a separate amount, so
+      it still fits after a long conversation. Before handoff, the agent looks
+      them up. Tags grant no extra authority.
     </p>
     <p class="hint">
       Local analytics are off by default and log metadata only, never prompts or
