@@ -34,8 +34,8 @@ export const cutToJsonBytes = ({ text, maxBytes }) => {
 // A fenced block runs to its closing fence or, when it never closes, to the end of the text.
 const codeBlocks = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu
 
-// Patterns that identify a person, a customer, or a system. They are replaced in text from a
-// source marked as work, before any length cut.
+// Patterns that identify a person, a customer, or a system. They are replaced in every payload
+// field, before any length cut.
 const workPatterns = [
   { pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gu, label: '[email]' },
   { pattern: /\b[a-z][a-z0-9+.-]*:\/\/\S+/giu, label: '[url]' },
@@ -52,7 +52,7 @@ const denyPattern = (denyTerms) => (denyTerms.length === 0
   : new RegExp(denyTerms.map(escapeRegExp).join('|'), 'giu'))
 
 /** Replaces customer and system identifiers, and each deny term, with placeholders. */
-const scrubWorkText = ({ text, denyTerms }) => {
+const scrubIdentifiers = ({ text, denyTerms }) => {
   const deny = denyPattern(denyTerms)
   const scrubbed = workPatterns.reduce((value, { pattern, label }) => value.replace(pattern, label), text)
   return deny ? scrubbed.replace(deny, '[term]') : scrubbed
@@ -70,11 +70,10 @@ export const namesWorkContext = ({ text, denyTerms }) => {
 
 /**
  * Scrubs one payload field whole: code blocks removed, unsafe lines redacted, home paths
- * shortened, and, for work sources, identifiers replaced. Only then may the caller cut it, so a
- * cut never splits a block the scrub would have removed.
+ * shortened, and identifiers and deny terms replaced. Only then may the caller cut it, so a cut
+ * never splits a block the scrub would have removed.
  */
-export const scrubField = ({ text, guideRoot, work = null }) => {
+export const scrubField = ({ text, guideRoot, denyTerms }) => {
   const redacted = redactUnsafeText(text.replace(codeBlocks, '[code removed]'))
-  const local = scrubPaths({ text: redacted, guideRoot })
-  return work ? scrubWorkText({ text: local, denyTerms: work.denyTerms }) : local
+  return scrubIdentifiers({ text: scrubPaths({ text: redacted, guideRoot }), denyTerms })
 }

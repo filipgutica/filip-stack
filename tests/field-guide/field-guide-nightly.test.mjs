@@ -122,6 +122,18 @@ test('private text in every excluded place reaches neither the request body nor 
     writeClaudeSession({ machine, id: 'child', cwd: machine.personal, subagent: true, rows: [claude.user({ text: 'no, PLANTSUBAGENT', at: at(10) })] })
     writeCodexSession({ machine, id: 'codex-sub', cwd: machine.personal, at: at(10), source: { subagent: 'review' }, items: [codex.user('no, PLANTCODEXSUB')] })
     writeCodexSession({ machine, id: 'codex-main', cwd: machine.personal, at: at(12), items: [codex.assistant('Done.'), codex.user('no, explain simply CODEXOK')] })
+    // A personal session that used only T3 Code tools: eligible, its identifiers scrubbed, and the
+    // assistant text after the thread read left out.
+    const threadRead = 'toolu_thread'
+    writeClaudeSession({
+      machine, id: 't3-only', cwd: machine.personal, rows: [
+        claude.user({ text: 'Check the other thread', at: at(14) }),
+        claude.tool({ name: 'mcp__t3-code__t3_thread_read', input: { threadId: 'x' }, at: at(15), id: threadRead }),
+        claude.result({ toolUseId: threadRead, text: 'PLANTTHREADRESULT', at: at(16) }),
+        claude.assistant({ text: 'The thread says PLANTTHREADECHO', at: at(17) }),
+        claude.user({ text: 'no, mail bob@home.example via https://notes.example/p about Hooli order 55512345 PLANTT3OK', at: at(18) }),
+      ],
+    })
     writeClaudeSession({
       machine, id: 'work', cwd: machine.work, rows: [
         claude.user({ text: 'Fix the export', at: at(20) }),
@@ -135,10 +147,12 @@ test('private text in every excluded place reaches neither the request body nor 
     const bodies = classifyRequests(endpoint)
     assert.ok(bodies.some((body) => body.includes('PLANTOK')), 'the eligible prompt was sent')
     assert.ok(bodies.some((body) => body.includes('[email]') && body.includes('[term]')), 'the work prompt was sent scrubbed')
+    assert.ok(bodies.some((body) => body.includes('PLANTT3OK')), 'the session that used only T3 Code tools was sent')
     const persisted = filesUnder(join(machine.guideRoot, 'dream')).map((path) => ({ path, content: readFileSync(path, 'utf8') }))
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
-      machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123']
+      machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
+      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'bob@home.example', 'notes.example', '55512345']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))

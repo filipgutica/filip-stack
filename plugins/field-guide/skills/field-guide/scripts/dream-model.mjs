@@ -31,17 +31,16 @@ const instructions = [
   'Reply with JSON only: {"items":[...]}, one entry per input id.',
 ].join(' ')
 
-/** The scrubbed, cut fields of one typed prompt. Each field is scrubbed whole before its cut. */
-export const payloadItem = ({ prompt, guideRoot, work }) => {
-  const text = scrubField({ text: prompt.text, guideRoot, work })
-  const before = scrubField({ text: prompt.before, guideRoot, work })
-  return {
-    id: prompt.eventId,
-    prompt: text.slice(0, promptChars),
-    before: before.slice(-beforeChars),
-    ...(work ? { work: true } : {}),
-  }
-}
+/**
+ * The scrubbed, cut fields of one typed prompt. Each field is scrubbed whole before its cut.
+ * `before` is left out when the reader withheld it. `work` marks a work source's prompt.
+ */
+export const payloadItem = ({ prompt, guideRoot, denyTerms, work = false }) => ({
+  id: prompt.eventId,
+  prompt: scrubField({ text: prompt.text, guideRoot, denyTerms }).slice(0, promptChars),
+  ...(prompt.before === null ? {} : { before: scrubField({ text: prompt.before, guideRoot, denyTerms }).slice(-beforeChars) }),
+  ...(work ? { work: true } : {}),
+})
 
 const requestBody = ({ model, maxTokens, content }) => JSON.stringify({
   model,

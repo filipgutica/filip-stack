@@ -157,20 +157,28 @@ export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(
 
 /**
  * The typed prompts of a session, in order, each with the end of the assistant message before it.
- * A prompt that holds a pasted marker or is longer than maxTurnChars is marked dropped; it still
- * counts as a typed prompt.
+ * `before` is null when the turn that wrote that message called a tool that brings in outside
+ * text, since the message may repeat it. A prompt that holds a pasted marker or is longer than
+ * maxTurnChars is marked dropped; it still counts as a typed prompt.
  */
 export const typedPrompts = (session) => {
   let before = ''
-  const prompts = []
-  for (const event of session.events) {
-    if (event.kind === 'assistant') before = event.text
-    if (event.kind !== 'user' || userSource(event.text) !== 'typed') continue
-    const text = typedText(event.text)
-    const dropped = pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
-    prompts.push({ eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped })
-  }
-  return prompts
+  let turnReadOutside = false
+  return session.events.flatMap((event) => {
+    if (event.kind === 'tool') turnReadOutside ||= bringsOutsideText(String(event.name))
+    if (event.kind === 'assistant') before = turnReadOutside ? null : event.text
+    if (!isTypedPrompt(event)) return []
+    turnReadOutside = false
+    return [typedPrompt({ session, event, before })]
+  })
+}
+
+const isTypedPrompt = (event) => event.kind === 'user' && userSource(event.text) === 'typed'
+
+const typedPrompt = ({ session, event, before }) => {
+  const text = typedText(event.text)
+  const dropped = pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
+  return { eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped }
 }
 
 // Tools that touch only the local machine. Each lists the input fields that name a path; every
@@ -182,18 +190,22 @@ const localTools = new Set([
   'TodoWrite', 'Task', 'Agent', 'SendMessage', 'ListAgents', 'TaskStop', 'ToolSearch', 'Skill', 'AskUserQuestion',
   'EnterPlanMode', 'ExitPlanMode', 'advisor', 'ScheduleWakeup', 'PushNotification',
   'exec', 'exec_command', 'shell', 'local_shell', 'apply_patch', 'update_plan', 'write_stdin', 'spawn_agent', 'send_input', 'wait', 'close_agent',
-  'mcp__t3-code__delegate_task', 'mcp__t3-code__task_status', 'mcp__t3-code__task_cancel', 'mcp__t3-code__orchestrator_capabilities',
-  'mcp__t3-code__t3_thread_update', 'mcp__t3-code__t3_background_wait', 'mcp__t3-code__send_to_user',
-  'mcp__t3-code__link_issue', 'mcp__t3-code__link_pull_request', 'mcp__t3-code__link_pull_requests',
 ])
+// T3 Code's own tools count as local. The ones below return text from another thread, GitHub, CI,
+// or another machine, so the assistant message after them is never sent.
+const t3Tool = /^mcp__t3-code__/u
+const outsideTextTools = new Set(['t3_thread_read', 't3_thread_search', 't3_thread_wait', 't3_thread_send', 'pull_request_read', 'ci_logs', 't3_environment_read', 't3_project_list']
+  .map((name) => `mcp__t3-code__${name}`))
 const webTools = new Set(['WebFetch', 'WebSearch', 'web_search', 'web_fetch'])
 
-/** `local`, `connector` (a web tool or any MCP tool not listed as local), or `unknown`. */
+/** `local`, `connector` (a web tool or any MCP tool other than T3 Code's), or `unknown`. */
 export const toolKind = (name) => {
-  if (localTools.has(name)) return 'local'
+  if (localTools.has(name) || t3Tool.test(name)) return 'local'
   if (webTools.has(name) || /^mcp(?:__|\.)/u.test(name) || name.startsWith('mcp_')) return 'connector'
   return 'unknown'
 }
+
+const bringsOutsideText = (name) => outsideTextTools.has(name) || toolKind(name) === 'connector'
 
 // Binaries and device files that carry no private content.
 const neutralPaths = ['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/stdin', '/dev/tty']

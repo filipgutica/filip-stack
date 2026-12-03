@@ -46,11 +46,12 @@ test('eligibility rule 2: a tool call outside the roots excludes the whole sessi
   assert.equal(eligibility({ session: moved, kind: 'interactive', sources }).reason, 'outside-roots')
 })
 
-test('eligibility rule 3: a connector or web tool excludes the session, and an unknown tool fails closed', () => {
-  assert.equal(toolKind('mcp__claude_ai_Slack__slack_read_channel'), 'connector')
-  assert.equal(toolKind('mcp__t3-code__pull_request_read'), 'connector')
-  assert.equal(toolKind('WebFetch'), 'connector')
-  assert.equal(toolKind('mcp__t3-code__delegate_task'), 'local')
+test('eligibility rule 3: a connector or web tool excludes the session, a T3 Code tool does not, and an unknown tool fails closed', () => {
+  for (const name of ['mcp__claude_ai_Slack__slack_read_channel', 'mcp__atlassian-2__getJiraIssue', 'mcp__claude_ai_Google_Drive__read_file_content', 'mcp__github__get_issue', 'mcp__other__tool', 'WebFetch']) {
+    assert.equal(toolKind(name), 'connector', name)
+  }
+  for (const name of ['mcp__t3-code__delegate_task', 'mcp__t3-code__t3_thread_read', 'mcp__t3-code__pull_request_read', 'mcp__t3-code__ci_logs']) assert.equal(toolKind(name), 'local', name)
+  assert.equal(decide([tool('mcp__t3-code__t3_thread_read'), tool('mcp__t3-code__pull_request_merge', { number: 3 })]).eligible, true)
   assert.equal(decide([tool('WebSearch', { query: 'x' })]).reason, 'connector')
   assert.equal(decide([tool('web_search')]).reason, 'connector')
   assert.equal(decide([tool('SomeNewTool')]).reason, 'unknown-tool')
@@ -83,25 +84,38 @@ test('typed prompts drop system reminders, skip host text, and mark long and pas
   assert.equal(userSource('<system-reminder>only</system-reminder>'), 'host')
 })
 
+test('before is left out when the turn that wrote it read outside text, and kept otherwise', () => {
+  const result = (name) => [tool(name), { kind: 'result', id: `r-${name}`, at, text: 'OUTSIDE thread text' }]
+  const assistant = (text) => ({ kind: 'assistant', id: `a-${text}`, at, text })
+  const events = [
+    typed('Start'), ...result('mcp__t3-code__t3_thread_read'), assistant('The other thread said OUTSIDE'), typed('no, after a thread read'),
+    ...result('Bash'), assistant('Tests pass'), typed('no, after a local tool'),
+    ...result('mcp__t3-code__t3_thread_send'), assistant('Sent; it answered OUTSIDE'), typed('no, after a thread send'),
+    ...result('mcp__t3-code__pull_request_merge'), assistant('Merged'), typed('no, after a merge'),
+  ]
+  const items = typedPrompts(session({ events })).map((prompt) => payloadItem({ prompt, guideRoot: '/tmp/guide', denyTerms: [] }))
+  assert.deepEqual(items.map((item) => ('before' in item ? item.before : null)), ['', null, 'Tests pass', null, 'Merged'])
+})
+
 test('pathWords finds absolute, home, variable, and climbing paths only', () => {
   assert.deepEqual(pathWords('cat /etc/hosts ~/x $HOME/y ${TMPDIR}/z ../up src/ok https://example.test/a --file=/abs'), ['/etc/hosts', '~/x', '$HOME/y', '${TMPDIR}/z', '../up', '/abs'])
 })
 
 test('a field is scrubbed whole before its cut, so a code block that crosses the cut never leaks', () => {
   const before = `${'a'.repeat(200)}\n\`\`\`\n${'PRIVATE-CODE '.repeat(30)}\n\`\`\`\n${'b'.repeat(150)}`
-  const item = payloadItem({ prompt: { eventId: 'ev:1', text: 'no, simpler', before }, guideRoot: '/tmp/guide', work: null })
+  const item = payloadItem({ prompt: { eventId: 'ev:1', text: 'no, simpler', before }, guideRoot: '/tmp/guide', denyTerms: [] })
   assert.ok(!item.before.includes('PRIVATE-CODE'))
   assert.ok(item.before.length <= 300)
   // Cut first, then scrub, would keep the block's tail: the end of the text is inside the block.
   assert.ok(before.slice(-300).includes('PRIVATE-CODE') || before.slice(-300).includes('```'))
 })
 
-test('work text loses emails, URLs, UUIDs, IPs, long numbers, and deny terms before any cut', () => {
+test('every field loses emails, URLs, UUIDs, IPs, long numbers, and deny terms before any cut', () => {
   const text = 'Ask ana@globex.example about https://jira.example/T-1 for 123e4567-e89b-12d3-a456-426614174000 on 10.0.0.12 order 12345678 at Globex'
-  const scrubbed = scrubField({ text, guideRoot: '/tmp/guide', work: { denyTerms: ['Globex'] } })
+  const scrubbed = scrubField({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex'] })
   for (const secret of ['ana@globex.example', 'https://jira.example', '123e4567', '10.0.0.12', '12345678', 'Globex']) assert.ok(!scrubbed.includes(secret), secret)
-  assert.equal(scrubField({ text: 'order 12345678', guideRoot: '/tmp/guide' }), 'order 12345678')
-  assert.equal(scrubField({ text: `see ${join(homedir(), 'a')}`, guideRoot: '/tmp/guide' }), 'see ~/a')
+  assert.equal(scrubField({ text: 'order 12345678', guideRoot: '/tmp/guide', denyTerms: [] }), 'order [number]')
+  assert.equal(scrubField({ text: `see ${join(homedir(), 'a')}`, guideRoot: '/tmp/guide', denyTerms: [] }), 'see ~/a')
 })
 
 test('a work proposal stays project-scoped unless it is general and names nothing of the work context', () => {

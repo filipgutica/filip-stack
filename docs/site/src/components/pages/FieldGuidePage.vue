@@ -250,9 +250,10 @@ const management = [
       </p>
       <p>
         You choose the folders in <code>~/.field-guide/config.json</code> and
-        mark work folders, whose names, links, and identifiers are removed
-        before any text leaves the machine. Sessions that read outside those
-        folders or used a connector are counted but never sent. A small model
+        list names that must not leave work folders. Those names, links, and
+        identifiers are removed from all text before it leaves the machine.
+        Sessions that read outside those folders or used a connector are
+        counted but never sent. A small model
         on your own OpenAI-compatible endpoint classifies the rest, within a
         fixed nightly cap. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>

@@ -87,10 +87,9 @@ A session's text may enter a model payload only when all of these hold:
    outside the roots of its own kind (work or personal). A command word that
    starts at `/`, `~`, or `$HOME`, climbs with `..`, or starts with another
    variable counts as a path; a few binary and device paths are exempt.
-3. It used no connector or web tool: any MCP tool except the T3 Code tools that
-   delegate and manage tasks, wait on background work, set the thread title,
-   message the user, or link issues and PRs, and web fetch or search. An unknown
-   tool also excludes it.
+3. It used no connector or web tool: any MCP tool other than T3 Code's own,
+   such as Slack, Atlassian, Google Drive, Gmail, Calendar, or a GitHub
+   connector, and web fetch or search. An unknown tool also excludes it.
 4. It is an interactive main thread: its first message was typed by the user,
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.
@@ -103,15 +102,20 @@ hash, host, and reason.
 ## Payload
 
 Each item holds the typed prompt, without host system reminders, and the last
-300 characters of the assistant message before it. Each field is scrubbed whole
-before its cut: code blocks removed, unsafe lines redacted, and home paths
-shortened to `~`. For a work source, emails, URLs, UUIDs, IP addresses, digit
-runs of six or more, and deny terms then become placeholders. A cut never
-splits a block the scrub would have removed.
+300 characters of the assistant message before it. That message is left out
+when its turn called a tool that brings in outside text: the T3 Code tools
+that read, search, wait on, or message another thread, read a pull request or
+CI logs, or read another environment or the project list, or any connector.
+
+Each field is scrubbed whole before its cut: code blocks removed, unsafe lines
+redacted, and home paths shortened to `~`. Then, for every source, emails,
+URLs, UUIDs, IP addresses, digit runs of six or more, and the deny terms of
+every source become placeholders. A cut never splits a block the scrub would
+have removed.
 
 The request also holds the target themes and a record index: active shared
 records and the project records of repositories the batch's sessions worked
-in, each cut to 600 bytes. Suppressed records are left out. Host guidance,
+in, each scrubbed the same way and cut to 600 bytes. Suppressed records are left out. Host guidance,
 project instructions, tool output, and audit details never enter a payload.
 Claude-session text goes only to the Claude model and Codex-session text only
 to the Codex model.
