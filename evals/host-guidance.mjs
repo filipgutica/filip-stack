@@ -56,7 +56,7 @@ export const headGuidance = ({ vars, provider }) => messages({ version: 'head', 
 // separate tests. `accept` is one list, or a list per host.
 export const scenariosIn = (file) => JSON.parse(readFileSync(join(repoRoot, file), 'utf8')).scenarios
 export const scenarioTests = ({ scenarios, role, question }) => scenarios
-  .map(({ id, accept, needsNewGuidance = false, ...scenario }) => ({
+  .map(({ id, accept, needsNewGuidance = false, replay, ...scenario }) => ({
     description: id,
     vars: { role, question: question(scenario) },
     metadata: {
@@ -64,6 +64,7 @@ export const scenarioTests = ({ scenarios, role, question }) => scenarios
       accept,
       expects: Array.isArray(accept) ? accept.join(', ') : Object.fromEntries(Object.entries(accept).map(([host, list]) => [host, list.join(', ')])),
       needsNewGuidance,
+      replay,
     },
   }))
 

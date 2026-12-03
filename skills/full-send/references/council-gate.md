@@ -18,18 +18,16 @@ Arbitrate and Synthesize steps do not apply.
   The gate sets it, so an unavailable member counts as named. No designer:
   the same panel scores every round, so scores stay comparable. Never drop,
   swap, or re-run a member to change a score.
-- **Bar:** merge readiness, below. The request can name another bar, such as
-  "would the maintainer be happy with this"; members then score that bar
-  with the same severity rubric.
-- **Intent:** before round 1, freeze the intent and what is out of scope in
-  one or two sentences, and record `git diff --shortstat <base>`.
+- **Bar:** merge readiness, below. The request can name another bar;
+  members then score it with the same severity rubric.
+- **Intent:** before round 1, freeze the intent and out-of-scope in two
+  sentences at most, and record `git diff --shortstat <base>`.
 - **No early merge:** in fix mode, turn off auto-merge and take the PR out of
   any merge queue until the gate passes, and check again before each push.
 
 The PR exists before round 1. Start each round when your proof covers the
-diff, the branch is up to date with the default branch, required checks are
-green, and review bots have finished on the head, so the scored head is the
-head that merges. In review-only mode, run one round on the current head,
+diff, the branch is up to date, required checks are green, and review bots
+have finished on the head, so the scored head is the one that merges. In review-only mode, run one round on the current head,
 even when the branch is behind, and report the scores and findings. The
 result is FAIL unless it meets Stop's pass rule.
 
@@ -55,8 +53,8 @@ You never change a member's score.
 
 Each round, send every member the same brief in a fresh context:
 
-- Repository, base and head SHAs, and the diff command. Members confirm that
-  `HEAD` is the head SHA before reviewing.
+- Repository, base and head SHAs, and the diff command. Members first
+  confirm `HEAD` is the head SHA.
 - The frozen intent and out-of-scope, check results, and the proof paths.
   Members can open screenshots and recordings and run the code; they make no
   edits.
@@ -89,8 +87,9 @@ You may also decline a blocker or should, with evidence. When you do, or
 the panel cannot settle a finding, read [arbiter](council-arbiter.md):
 Fable 5.2 can rule on it.
 
-Any new head voids every score, including a rebase: all members score the
-new head. A rescore that only a rebase after a pass requires does not count
+Any new head voids every score, including a rebase, except a commit after a
+pass that only adds or tightens assertions a member asked for, which fail
+without the fix; record it in the report. A rescore that only a rebase after a pass requires does not count
 toward the round cap.
 
 ## Stop

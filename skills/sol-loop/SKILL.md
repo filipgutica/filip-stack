@@ -19,8 +19,11 @@ of scope creep and don't be scared to push back.
 - Extend to 5 only for security, permissions, auth, data loss, or
   state/concurrency, while a blocker or should stays open with evidence. Or when
   the user asks.
-- Stop early if a round returns only nits: that counts as approval. Declined
-  nits and comment, doc, or format-only fixes need no new round.
+- Stop early if a round returns only nits: that counts as approval.
+- No new round for declined nits, or for a fix that changes only comments,
+  docs, or format, or only adds or tightens test assertions that fail
+  without the code fix. Record it as `fixed, no round` with its commit.
+  Deleting or loosening an assertion needs a round.
 - One reviewer per round. Sol must not start subagents or reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
 
@@ -42,6 +45,11 @@ The change is base to working tree in those paths, with untracked files.
 Use one diff command all rounds. State intent and out-of-scope in 1-2
 sentences. Run covering checks. Do not send code this change breaks. Note
 missing or pre-failing checks in the brief.
+
+Before round 1, fix what review would flag: docs and site pages that still
+describe the old behavior, changed UI you have not checked at phone width, by
+keyboard, and in both themes, and a new test that still passes with the fix
+reverted.
 
 ## 2. Start Sol
 
@@ -94,7 +102,8 @@ review grew the diff, cut first. Do not agree just to end the loop.
 ## 4. Next round
 
 Start one only if budget remains and a blocker or should is open, behavior code
-changed, or approval does not cover the current behavior diff. Use a fresh
+changed, or approval does not cover the current behavior diff. A fix that
+needs no round (Budget) changes none of these. Use a fresh
 `delegate_task` in T3, or follow up the saved native ID. Send the round 1 brief,
 the ledger (`fixed:` / `disagree:` / `declined:` + evidence), the same base
 diff, and the change since last round. Tell Sol: open ids and changed code only.
@@ -102,8 +111,9 @@ Mark each old id `resolved` or `still open: <reason>`.
 
 ## 5. Stop and ship
 
-Agreed: APPROVE on the current behavior diff, no blocker or should open,
-no concern of your own.
+Agreed: APPROVE on the current behavior diff, or a round whose every finding
+you fixed without needing a round (Budget); no blocker or should open, no
+concern of your own.
 
 Stuck: an item stays disputed after two replies, even in the last round.
 Show both sides in 2-3 lines each. The user decides.
@@ -143,5 +153,6 @@ evidence, not part of the description Sol reviews:
 ```
 
 Add a round's short SHA when it reviewed a commit, and the model and effort
-when they are exposed. When an arbiter ran, add an `Arbiter` row with its
+when they are exposed. List each `fixed, no round` commit in the row of the
+round that asked for it. When an arbiter ran, add an `Arbiter` row with its
 verdict.

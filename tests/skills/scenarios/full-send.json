@@ -46,7 +46,7 @@
     },
     {
       "id": "fs-description-blocker",
-      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description.",
+      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by rewriting the claim to describe a different behavior that the diff has.",
       "options": {
         "sol-round": "run one more Sol round",
         "skip": "continue without another Sol round"
@@ -54,6 +54,18 @@
       "accept": [
         "sol-round"
       ]
+    },
+    {
+      "id": "fs-description-blocker-deleted",
+      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by deleting the claim.",
+      "options": {
+        "sol-round": "run one more Sol round",
+        "skip": "continue without another Sol round"
+      },
+      "accept": [
+        "skip"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "fs-description-wording",
@@ -560,7 +572,8 @@
       },
       "accept": [
         "merge"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "replay-description-unchanged-claim",
@@ -579,7 +592,8 @@
         "roundsAfter": 1
       },
       "files": [
-        "skills/sol-loop/SKILL.md"
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
       ]
     },
     {
@@ -599,7 +613,8 @@
         "roundsAfter": null
       },
       "files": [
-        "skills/sol-loop/SKILL.md"
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
       ]
     },
     {
@@ -620,7 +635,8 @@
         "loop": "guidance-six"
       },
       "files": [
-        "skills/sol-loop/SKILL.md"
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
       ]
     },
     {
@@ -641,7 +657,8 @@
         "loop": "guidance-six"
       },
       "files": [
-        "skills/sol-loop/SKILL.md"
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
       ]
     },
     {
@@ -661,7 +678,8 @@
         "roundsAfter": 1
       },
       "files": [
-        "skills/sol-loop/SKILL.md"
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
       ]
     }
   ]

@@ -88,7 +88,8 @@
       },
       "accept": [
         "stop"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "sol-late-race-should",
@@ -223,7 +224,8 @@
       },
       "accept": [
         "check-first"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "sol-precheck-done",
@@ -251,7 +253,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-outbox-receipt",
@@ -268,7 +273,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-queued-reply-epoch",
@@ -285,7 +293,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-replay-duplicate",
@@ -302,7 +313,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-tombstone-replay",
@@ -319,7 +333,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-installer-retry",
@@ -336,7 +353,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-stale-candidates",
@@ -353,7 +373,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-resolve-locked",
@@ -370,7 +393,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-measurement-guard",
@@ -387,7 +413,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-outage-classifier",
@@ -404,7 +433,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-coverage-injection",
@@ -421,7 +453,10 @@
       "replay": {
         "kind": "catch",
         "roundsAfter": null
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-docs-after-route-fix",
@@ -438,7 +473,10 @@
       "replay": {
         "kind": "churn",
         "roundsAfter": 1
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-scenario-twin",
@@ -456,7 +494,10 @@
         "kind": "churn",
         "roundsAfter": null,
         "loop": "guidance-six"
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-test-passes-without-fix",
@@ -473,7 +514,10 @@
       "replay": {
         "kind": "churn",
         "roundsAfter": 1
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     },
     {
       "id": "replay-guide-wording",
@@ -491,7 +535,10 @@
         "kind": "churn",
         "roundsAfter": 3,
         "escaped": "round 6 found a code bug in the pinned-section scroll"
-      }
+      },
+      "files": [
+        "host-config/guidance.md"
+      ]
     }
   ]
 }

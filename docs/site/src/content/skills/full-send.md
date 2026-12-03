@@ -58,7 +58,8 @@ At the start and before finishing, your agent checks two modes:
    gates, or steps outside the grant, leaving the PR unmerged if unanswered.
 4. **Merge only when green.** Merging requires merge mode, proof for the whole
    diff, Sol approval (or its arbiter's after the last round) or a passed
-   council gate, green required checks,
+   council gate, which also covers later test-only fixes and narrowed
+   description claims the reviewer asked for, green required checks,
    finished bot reviews with each finding fixed or dismissed with a written
    reason, no human change request, and an up-to-date, mergeable branch, never
    using `--admin`.

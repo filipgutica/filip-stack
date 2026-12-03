@@ -281,7 +281,8 @@
       },
       "accept": [
         "offer"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "merge-offer-production-change",

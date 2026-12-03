@@ -25,7 +25,9 @@ const renderFiles = (version, files) => {
     if (version === 'base') git('rev-parse', '--verify', `${ref}^{commit}`)
     const atBase = new Set(version === 'base' ? git('ls-tree', '-r', '--name-only', ref, '--', ...list).split('\n') : list)
     const read = (file) => (version === 'head' ? readFileSync(join(repoRoot, file), 'utf8') : git('show', `${ref}:${file}`))
-    rendered.set(key, list.filter((file) => atBase.has(file)).map((file) => `# ${file}\n\n${read(file)}`).join('\n\n'))
+    // promptfoo renders prompts with Nunjucks, so a raw block keeps template syntax in a
+    // file, such as the `{{model:...}}` placeholders in host-config/guidance.md, as written.
+    rendered.set(key, list.filter((file) => atBase.has(file)).map((file) => `# ${file}\n\n{% raw %}${read(file)}{% endraw %}`).join('\n\n'))
   }
   return rendered.get(key)
 }
