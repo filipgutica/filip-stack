@@ -48,18 +48,20 @@ test('eligibility rule 2: a tool call outside the roots excludes the whole sessi
   assert.equal(eligibility({ session: moved, kind: 'interactive', sources }).reason, 'outside-roots')
 })
 
-test('eligibility rule 3: a connector or web tool excludes the session, a T3 Code tool does not, and an unknown tool fails closed', () => {
+test('tool kinds: no tool kind excludes a session; connector, web, and unknown tools only withhold the excerpt after them', () => {
   for (const name of ['mcp__claude_ai_Slack__slack_read_channel', 'mcp__atlassian-2__getJiraIssue', 'mcp__claude_ai_Google_Drive__read_file_content', 'mcp__github__get_issue', 'mcp__other__tool', 'WebFetch']) {
     assert.equal(toolKind(name), 'connector', name)
   }
   for (const name of ['mcp__t3-code__delegate_task', 'mcp__t3-code__t3_thread_read', 'mcp__t3-code__pull_request_read', 'mcp__t3-code__ci_logs']) assert.equal(toolKind(name), 'local', name)
   assert.equal(decide([tool('mcp__t3-code__t3_thread_read'), tool('mcp__t3-code__pull_request_merge', { number: 3 })]).eligible, true)
-  assert.equal(decide([tool('WebSearch', { query: 'x' })]).reason, 'connector')
-  assert.equal(decide([tool('web_search')]).reason, 'connector')
-  assert.equal(decide([tool('SomeNewTool')]).reason, 'unknown-tool')
+  for (const name of ['WebSearch', 'web_search', 'mcp__claude_ai_Slack__slack_read_channel', 'Artifact', 'ArtifactData', 'mcp__other__tool', 'SomeNewTool']) {
+    assert.equal(decide([tool(name, { query: 'x' })]).eligible, true, name)
+  }
+  // Rule 2 still reads every tool's input, whatever its kind.
+  assert.equal(decide([tool('SomeNewTool', { file_path: join(homedir(), 'elsewhere', 'x') })]).reason, 'outside-roots')
 })
 
-test('eligibility rule 4: only an interactive main thread is eligible', () => {
+test('eligibility rule 3: only an interactive main thread is eligible', () => {
   const kindOf = (text, extra = {}) => sessionKind({ ...session({ events: [typed(text)] }), ...extra })
   assert.equal(kindOf('Fix the login bug'), 'interactive')
   assert.equal(kindOf('[T3 Code: scheduled task "x" sent this prompt, not the user typing in this chat.]\nrun'), 'scheduled')
@@ -96,9 +98,11 @@ test('before is left out when the turn that wrote it read outside text, and kept
     ...result('mcp__t3-code__pull_request_merge'), assistant('Merged'), typed('no, after a merge'),
     ...result('Agent'), assistant('The subagent found OUTSIDE'), typed('no, after a subagent'),
     { kind: 'user', id: 'n1', at, text: '<task-notification>\nOUTSIDE delegate result' }, assistant('The delegate says OUTSIDE'), typed('no, after a hand-back'),
+    ...['mcp__claude_ai_Slack__slack_read_channel', 'WebSearch', 'Artifact', 'mcp__other__tool', 'SomeNewTool']
+      .flatMap((name) => [...result(name), assistant(`After ${name} OUTSIDE`), typed(`no, after ${name}`)]),
   ]
   const items = typedPrompts(session({ events })).map((prompt) => payloadItem({ prompt, guideRoot: '/tmp/guide', denyTerms: [] }))
-  assert.deepEqual(items.map((item) => ('before' in item ? item.before : null)), ['', null, 'Tests pass', null, 'Merged', null, null])
+  assert.deepEqual(items.map((item) => ('before' in item ? item.before : null)), ['', null, 'Tests pass', null, 'Merged', null, null, null, null, null, null, null])
 })
 
 test('pathWords finds absolute, home, variable, and climbing paths only', () => {

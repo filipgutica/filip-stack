@@ -223,7 +223,9 @@ export const toolKind = (name) => {
   return 'unknown'
 }
 
-const bringsOutsideText = (name) => outsideTextTools.has(name) || toolKind(name) === 'connector'
+// Any tool that is not local may return outside text: a connector, a web tool, or one this list
+// does not know, which fails closed here.
+const bringsOutsideText = (name) => outsideTextTools.has(name) || toolKind(name) !== 'local'
 
 // Binaries and device files that carry no private content.
 const neutralPaths = ['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/stdin', '/dev/tty']
@@ -274,20 +276,18 @@ const toolLeavesRoots = ({ tool, cwd, roots }) => {
 const sourceFor = ({ cwd, sources }) => sources.find(({ root }) => insideAny({ path: cwd, roots: [root] })) ?? null
 
 /**
- * Applies the four eligibility rules to a session. Returns the matching source and either
- * `eligible: true` or the first reason it fails: its kind, `outside-sources`, `connector`,
- * `unknown-tool`, or `outside-roots`. A session may stay within every source of its own kind
- * (work or personal); touching a root of the other kind or none excludes it whole.
+ * Applies the eligibility rules to a session. Returns the matching source and either
+ * `eligible: true` or the first reason it fails: its kind, `outside-sources`, or `outside-roots`.
+ * A session may stay within every source of its own kind (work or personal); touching a root of
+ * the other kind or none excludes it whole.
  */
 export const eligibility = ({ session, kind, sources }) => {
   if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
   const source = session.cwds[0] ? sourceFor({ cwd: session.cwds[0], sources }) : null
   if (!source) return { eligible: false, reason: 'outside-sources', source: null }
   const roots = sources.filter(({ work }) => work === source.work).map(({ root }) => root)
+  // A tool's kind never excludes the session; the excerpt after a non-local tool is withheld instead.
   const tools = session.events.filter((event) => event.kind === 'tool')
-  const kinds = tools.map(({ name }) => toolKind(String(name)))
-  if (kinds.includes('connector')) return { eligible: false, reason: 'connector', source }
-  if (kinds.includes('unknown')) return { eligible: false, reason: 'unknown-tool', source }
   const cwd = session.cwds[0]
   const leaves = session.cwds.some((dir) => !insideAny({ path: dir, roots }))
     || tools.some((tool) => toolLeavesRoots({ tool, cwd, roots }))

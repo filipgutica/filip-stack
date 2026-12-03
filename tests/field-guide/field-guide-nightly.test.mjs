@@ -114,7 +114,12 @@ test('private text in every excluded place reaches neither the request body nor 
     })
     const excluded = [
       { id: 'outside', cwd: machine.outside, rows: [claude.user({ text: 'no, PLANTOUTSIDE', at: at(10) })] },
-      { id: 'connector', cwd: machine.personal, rows: [claude.user({ text: 'no, PLANTCONNECTOR', at: at(10) }), claude.tool({ name: 'mcp__claude_ai_Slack__slack_read_channel', input: { channel: 'x' }, at: at(11) })] },
+      // A connector session is eligible, but the assistant text after the connector's result is never sent.
+      { id: 'connector', cwd: machine.personal, rows: [
+        claude.user({ text: 'Check the channel', at: at(10) }), claude.tool({ name: 'mcp__claude_ai_Slack__slack_read_channel', input: { channel: 'x' }, at: at(11), id: 'toolu_slack' }),
+        claude.result({ toolUseId: 'toolu_slack', text: 'PLANTCONNECTOR channel text', at: at(11) }), claude.assistant({ text: 'The channel says PLANTCONNECTORECHO', at: at(12) }),
+        claude.user({ text: 'no, explain simply CONNECTOROK', at: at(13) }),
+      ] },
       { id: 'readout', cwd: machine.personal, rows: [claude.user({ text: 'no, PLANTREADOUT', at: at(10) }), claude.tool({ name: 'Read', input: { file_path: join(machine.outside, 'x.md') }, at: at(11) })] },
       { id: 'agent', cwd: machine.personal, rows: [claude.user({ text: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nno, PLANTAGENTLAUNCHED', at: at(10) })] },
     ]
@@ -149,11 +154,12 @@ test('private text in every excluded place reaches neither the request body nor 
     assert.ok(bodies.some((body) => body.includes('PLANTOK')), 'the eligible prompt was sent')
     assert.ok(bodies.some((body) => body.includes('[email]') && body.includes('[term]')), 'the work prompt was sent scrubbed')
     assert.ok(bodies.some((body) => body.includes('PLANTT3OK')), 'the session that used only T3 Code tools was sent')
+    assert.ok(bodies.some((body) => body.includes('CONNECTOROK')), 'the session that used a connector was sent')
     const persisted = filesUnder(join(machine.guideRoot, 'dream')).map((path) => ({ path, content: readFileSync(path, 'utf8') }))
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
-      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'bob@home.example', 'notes.example', '55512345']
+      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'bob@home.example', 'notes.example', '55512345']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -168,7 +174,7 @@ test('private text in every excluded place reaches neither the request body nor 
       for (const key of ['tools', 'tool_choice', 'functions']) assert.ok(!(key in JSON.parse(body)), key)
     }
     const excludedList = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'runs', night, 'excluded.json'), 'utf8'))
-    assert.deepEqual(excludedList.map(({ reason }) => reason).sort(), ['connector', 'outside-roots', 'outside-sources'])
+    assert.deepEqual(excludedList.map(({ reason }) => reason).sort(), ['outside-roots', 'outside-sources'])
   })
 })
 

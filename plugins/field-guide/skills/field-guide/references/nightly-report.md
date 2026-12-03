@@ -87,16 +87,19 @@ A session's text may enter a model payload only when all of these hold:
    outside the roots of its own kind (work or personal). A command word that
    starts at `/`, `~`, or `$HOME`, climbs with `..`, or starts with another
    variable counts as a path; a few binary and device paths are exempt.
-3. It used no connector or web tool: any MCP tool other than T3 Code's own,
-   such as Slack, Atlassian, Google Drive, Gmail, Calendar, or a GitHub
-   connector, and web fetch or search. Codex names T3 Code's tools by their
-   server's namespace; they count the same. An unknown tool also excludes it.
-4. It is an interactive main thread: its first message was typed by the user,
+3. It is an interactive main thread: its first message was typed by the user,
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.
 
 Inside an eligible session, a prompt longer than 1,500 characters or with a
-pasted-content marker is dropped. Excluded sessions still count in the
+pasted-content marker is dropped.
+
+The tools a session used do not decide eligibility, because what reaches a
+model is the user's own typed prompt, scrubbed, without pastes, and cut to
+length, plus an excerpt of the assistant message before it. The excerpt is the
+only path for outside text, so it is withheld after any tool that may bring
+outside text in (see [Payload](#payload)).
+ Excluded sessions still count in the
 deterministic numbers, and `runs/<night>/excluded.json` lists each by session
 hash, host, and reason.
 
@@ -107,7 +110,11 @@ Each item holds the typed prompt, without host system reminders, and the last
 when its turn brought in outside text: a T3 Code tool that reads, searches,
 waits on, or messages another thread, delegates a task or reads its status,
 reads a pull request or CI logs, or reads another environment or the project
-list; a subagent's result or a delegate's hand-back; or any connector.
+list; a subagent's result or a delegate's hand-back; or any tool that is not
+local, such as a connector (Slack, Atlassian, Google Drive, Gmail, Calendar, a
+GitHub connector), web fetch or search, Artifact, or a tool this version does
+not know. Codex names T3 Code's tools by their server's namespace; they count
+the same.
 
 Each field is scrubbed whole before its cut: code blocks removed, unsafe lines
 redacted, and home paths shortened to `~`. Then, for every source, emails,
