@@ -1,3 +1,10 @@
+# [6.52.0](https://github.com/filipgutica/filip-stack/compare/v6.51.0...v6.52.0) (2026-12-03)
+
+
+### Features
+
+* **field-guide:** log hook output size per session ([#336](https://github.com/filipgutica/filip-stack/issues/336)) ([122daa0](https://github.com/filipgutica/filip-stack/commit/122daa0e5ae5c1361be096e391b38a44c2c217f8))
+
 # [6.51.0](https://github.com/filipgutica/filip-stack/compare/v6.50.1...v6.51.0) (2026-12-03)
 
 
