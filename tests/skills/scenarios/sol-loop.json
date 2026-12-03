@@ -104,6 +104,30 @@
       ]
     },
     {
+      "id": "sol-mixed-fix-instruction",
+      "task": "You run a sol-loop on the user's change to an install script in a repository of agent skills, with the budget extended to 5 rounds. Round 3 returned CHANGES with one should: the new test checks the error text but not that the script exits non-zero. Your fix adds that assertion, which fails without the code fix, and in the same commit rewords the step in the skill's SKILL.md that tells agents when to rerun the script. No other finding is open, and checks pass.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "new-round"
+      ]
+    },
+    {
+      "id": "sol-mixed-fix-site-prose",
+      "task": "You run a sol-loop on the user's change to an install script in a repository of agent skills, with the budget extended to 5 rounds. Round 3 returned CHANGES with one should: the new test checks the error text but not that the script exits non-zero. Your fix adds that assertion, which fails without the code fix, and in the same commit corrects the exit code shown in the script's docs site page, which is written for people and holds no agent instructions. No other finding is open, and checks pass.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "stop"
+      ]
+    },
+    {
       "id": "sol-description-only-changes",
       "task": "You run a sol-loop inside full send, so round 1 also reviewed the PR description. Round 1 returned CHANGES with one blocker and no code finding: the description claims the change also covers a second command, which the diff does not touch. You deleted that sentence from the description; no code changed. Checks pass.",
       "options": {
