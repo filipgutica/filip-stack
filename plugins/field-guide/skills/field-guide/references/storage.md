@@ -318,7 +318,9 @@ records by guidance fingerprint and keeps two kinds of entries per record:
 - A **trigger** tags a record for an event: `pr-merged`, `pr-created`,
   `secret-read`, or `handoff`. An agent adds one with `annotate --id <id> --triggers <list>` and
   removes one with `annotate --id <id> --remove-trigger <trigger>`. Triggers
-  choose when guidance is retrieved; they carry no authority.
+  choose when guidance is retrieved; they carry no authority. A trigger that a
+  newer version added is kept on every rewrite but never shown or retrieved,
+  and `validate` reports it as a warning; `annotate` accepts only the four.
 
 `--id` takes a full guidance ID or an unambiguous hex prefix of at least eight
 characters.

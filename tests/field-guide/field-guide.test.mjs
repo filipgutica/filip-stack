@@ -2090,6 +2090,34 @@ test('annotate and retrieve --event accept the secret-read trigger, and both sch
   assert.deepEqual(retrieved({ repoRoot, guideRoot, args: ['--event', 'secret-read'] }).guidance, [])
 })
 
+test('a trigger from a newer version is kept on rewrite but never shown, retrieved, or fatal', () => {
+  const root = mkdtempSync(join(tmpdir(), 'field-guide-future-trigger-'))
+  const repoRoot = createRepo({ parent: root, name: 'repo', remote: 'git@github.com:example/future-trigger.git' })
+  const guideRoot = join(root, 'guide')
+  initializeMemory({ repoRoot, guideRoot })
+  const learn = (learning, turnId) => submit({ repoRoot, guideRoot, input: conversationSubmission({ learning, turnId, scope: 'shared', explicitPreference: true }) }).result.targetId
+  const id = learn(cleanupLearning, 'turn-1')
+  run({ command: 'annotate', repoRoot, guideRoot, args: ['--id', id, '--triggers', 'handoff'] })
+  // A newer version tagged the record with a trigger this version does not know.
+  const stored = readAnnotations(guideRoot)
+  const future = { id: `annotation:v1:${'f'.repeat(64)}`, trigger: 'future-event', at: '2026-12-01T00:00:00.000Z' }
+  stored.records[fingerprintOf(id)].triggers.push(future)
+  writeFileSync(join(guideRoot, 'annotations.json'), `${JSON.stringify(stored, null, 2)}\n`)
+  assert.equal(validateAnnotationsSchema(readAnnotations(guideRoot)), true, JSON.stringify(validateAnnotationsSchema.errors))
+
+  learn('Name tests after behavior.', 'turn-2')
+  const handoff = retrieved({ repoRoot, guideRoot, args: ['--event', 'handoff'] })
+  assert.deepEqual(handoff.guidance.map((record) => [record.id, record.triggers]), [[id, ['handoff']]], 'the unknown trigger is not shown')
+  assert.match(run({ command: 'retrieve', repoRoot, guideRoot, args: ['--event', 'future-event'], expectFailure: true }).stderr, /trigger must be one of/)
+  assert.match(run({ command: 'annotate', repoRoot, guideRoot, args: ['--id', id, '--triggers', 'future-event'], expectFailure: true }).stderr, /trigger must be one of/)
+  assert.deepEqual(run({ command: 'validate', repoRoot, guideRoot }).result, {
+    warnings: [`${join(guideRoot, 'annotations.json')} holds triggers this version does not know, kept for a newer version: future-event`],
+  })
+  // A rewrite of the file, here removing the known trigger, keeps the unknown one.
+  run({ command: 'annotate', repoRoot, guideRoot, args: ['--id', id, '--remove-trigger', 'handoff'] })
+  assert.deepEqual(readAnnotations(guideRoot).records[fingerprintOf(id)].triggers.filter(({ trigger }) => trigger === 'future-event'), [future])
+})
+
 test('no agent command can confirm guidance', () => {
   const root = mkdtempSync(join(tmpdir(), 'field-guide-no-agent-confirm-'))
   const repoRoot = createRepo({ parent: root, name: 'repo', remote: 'git@github.com:example/no-agent-confirm.git' })

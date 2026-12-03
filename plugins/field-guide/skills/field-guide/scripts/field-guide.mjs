@@ -1436,6 +1436,13 @@ const requireAnnotationIds = ({ ids, label, allowRetirements = false }) => {
   }
 }
 
+// A newer version may add triggers. Its entries are read and kept on every rewrite, so this
+// version can still save records, but only known triggers are shown or retrieved.
+const triggerShapePattern = /^[a-z][a-z0-9-]{0,63}$/u
+const knownTrigger = (trigger) => annotationTriggers.includes(trigger)
+const unknownTriggers = (annotations) => sortedUnion(...Object.values(annotations.records)
+  .map(({ triggers }) => triggers.map(({ trigger }) => trigger).filter((trigger) => !knownTrigger(trigger))))
+
 const requireTrigger = (trigger) => {
   if (!annotationTriggers.includes(trigger)) fail(`trigger must be one of: ${annotationTriggers.join(', ')}`)
   return trigger
@@ -1448,7 +1455,7 @@ const validateAnnotationEntry = ({ entry, kind }) => {
   if (kind === 'confirmation') requireAnnotationIds({ ids: entry.seen, label: `${label} seen`, allowRetirements: true })
   if (!annotationIdPattern.test(entry.id)) fail(`${label} has an invalid id`)
   requireTimestamp({ value: entry.at, label: `${label} at` })
-  if (kind === 'trigger') requireTrigger(entry.trigger)
+  if (kind === 'trigger' && !(typeof entry.trigger === 'string' && triggerShapePattern.test(entry.trigger))) fail(`${label} has an invalid trigger`)
   if (entry.host !== undefined && !['claude', 'codex'].includes(entry.host)) fail(`${label} host must be claude or codex`)
 }
 
@@ -1569,7 +1576,7 @@ const annotationMarkers = ({ annotations, guidance, excused = [] }) => {
   const record = annotations.records[guidance.fingerprint] ?? emptyAnnotationRecord()
   return {
     confirmed: countingConfirmations({ record, guidance, excused }).length > 0,
-    triggers: [...new Set(outstandingEntries({ record, entries: record.triggers }).map(({ trigger }) => trigger))].sort(),
+    triggers: [...new Set(outstandingEntries({ record, entries: record.triggers }).map(({ trigger }) => trigger).filter(knownTrigger))].sort(),
   }
 }
 
@@ -5163,6 +5170,10 @@ const validationErrorsFor = (paths) => {
 const validate = (paths) => {
   const errors = validationErrorsFor(paths)
   if (errors.length > 0) fail(`Field guide validation failed:\n- ${errors.join('\n- ')}`)
+  const unknown = unknownTriggers(readAnnotations(paths.annotationsFile))
+  return unknown.length === 0
+    ? undefined
+    : { warnings: [`${paths.annotationsFile} holds triggers this version does not know, kept for a newer version: ${unknown.join(', ')}`] }
 }
 
 // Runs retrieve from the CLI, where only the environment shows a delegate thread, and records
