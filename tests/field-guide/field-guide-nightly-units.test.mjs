@@ -150,6 +150,19 @@ test('a path belongs to the most specific source root that holds it, on path bou
   assert.equal(scope.insideFileTool({ ...tool('Read', { file_path: join(root, 'app', 'a.md') }), cwd: join(root, 'app') }), true)
 })
 
+test('a Codex message is one event with its text parts joined, and any other part drops the turn as pasted', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'fg-codex-')), 'codex.jsonl')
+  const user = (content) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content } })
+  const rows = [
+    { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } },
+    user([{ type: 'input_text', text: 'no,' }, { type: 'input_text', text: 'use tabs' }]),
+    user([{ type: 'input_text', text: 'see this' }, { type: 'input_image', image_url: 'data:image/png;base64,AAAA' }]),
+  ]
+  writeFileSync(path, rows.map((row) => JSON.stringify(row)).join('\n'))
+  const prompts = readSession({ host: 'codex', path, sources }).prompts
+  assert.deepEqual(prompts.map(({ text, dropped }) => [text, dropped]), [['no,\nuse tabs', null], ['see this', 'pasted']])
+})
+
 test('no tool makes a session ineligible', () => {
   for (const name of ['mcp__t3-code__t3_thread_read', 'mcp__claude_ai_Slack__slack_read_channel', 'WebSearch', 'Artifact', 'SomeNewTool', 'Bash']) {
     assert.equal(decide([tool(name, { file_path: join(homedir(), '.ssh', 'config') })]).eligible, true, name)

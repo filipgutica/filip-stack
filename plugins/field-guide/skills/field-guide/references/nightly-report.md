@@ -113,7 +113,9 @@ root that holds it is of that kind:
   the same name in one.
 
 Inside an eligible session, a prompt longer than 1,500 characters or with a
-pasted-content marker is dropped too. Excluded sessions still count in the
+pasted-content marker is dropped too. A Codex message is one prompt with its
+text parts joined; one with any other part, such as an image, is dropped as
+pasted. Excluded sessions still count in the
 deterministic numbers, and `runs/<night>/excluded.json` lists each by session
 hash, host, and reason.
 

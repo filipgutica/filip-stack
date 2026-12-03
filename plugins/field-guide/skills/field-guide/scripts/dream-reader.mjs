@@ -102,12 +102,18 @@ const codexToolName = ({ namespace, name }) => {
   return /^mcp__t3[_-]code(?:_\w+)?$/u.test(namespace) ? `mcp__t3-code__${name}` : `${namespace}__${name}`
 }
 
+// One message is one event: its text parts joined. A part that is not text, such as an image,
+// marks the message as pasted.
+const codexMessageEvents = ({ payload, base }) => {
+  const parts = Array.isArray(payload.content) ? payload.content : []
+  const text = parts.map((part) => part?.text).filter((value) => typeof value === 'string').join('\n')
+  const pasted = parts.some((part) => typeof part?.text !== 'string')
+  return text || pasted ? [{ ...base, kind: payload.role, text, ...(pasted ? { pasted: true } : {}) }] : []
+}
+
 const codexPayloadEvents = ({ payload, id, at }) => {
   const base = { id, at }
-  if (payload.type === 'message' && (payload.role === 'user' || payload.role === 'assistant')) {
-    return (Array.isArray(payload.content) ? payload.content : []).map((part) => part?.text).filter((text) => typeof text === 'string')
-      .map((text) => ({ ...base, kind: payload.role, text }))
-  }
+  if (payload.type === 'message' && (payload.role === 'user' || payload.role === 'assistant')) return codexMessageEvents({ payload, base })
   if (payload.type === 'function_call') return [{ ...base, kind: 'tool', name: codexToolName(payload), input: parseArguments(payload.arguments), toolUseId: payload.call_id }]
   if (payload.type === 'custom_tool_call') return [{ ...base, kind: 'tool', name: payload.name, input: { command: String(payload.input ?? '') }, toolUseId: payload.call_id }]
   if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return [{ ...base, kind: 'result', toolUseId: payload.call_id, text: textOf(payload.output) }]
@@ -210,7 +216,7 @@ const bringsOutsideText = ({ event, scope }) => {
 
 const typedPrompt = ({ session, event, before }) => {
   const text = typedText(event.text)
-  const dropped = pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
+  const dropped = event.pasted || pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
   return { eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped }
 }
 
