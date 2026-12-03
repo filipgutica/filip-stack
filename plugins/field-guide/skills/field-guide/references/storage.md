@@ -480,6 +480,12 @@ every retrieval path, and `confirm fg:<id>` for it confirms nothing; see
 [hook lifecycle](lifecycle-hooks.md#suppressed-guidance). Suppression does not
 remove an earlier confirmation; use `unconfirm` for that.
 
+The hook reads both files on every call. When it cannot read
+`retrieval.json`, it shows no standing section and keeps the rest of the start
+block, because that file only adds guidance. When it cannot read
+`suppressed.json`, it injects nothing, because showing a suppressed record is
+the failure that file prevents. The commands report either problem.
+
 ## Audit and maintenance
 
 Use `audit` for a manual read-only inspection. It reports validation errors,

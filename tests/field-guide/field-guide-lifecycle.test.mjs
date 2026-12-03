@@ -1317,21 +1317,30 @@ test('standing records come first in stored order and within their allowance, th
   const off = sessionOf({ home, cwd: repoRoot, sessionId: 'session-standing-off' }).start()
   assert.doesNotMatch(off, /standing user guidance/)
   assert.match(off, /subjects: .*standing-rule-1, standing-rule-2/)
+
+  // An unreadable standing list only drops the standing section.
+  writeFileSync(join(guideRoot, 'retrieval.json'), '{')
+  const broken = sessionOf({ home, cwd: repoRoot, sessionId: 'session-standing-broken' }).start()
+  assert.match(broken, /^Field Guide: stored user guidance for this repository\./)
+  assert.match(broken, /Other stored Field Guide subjects: /)
 })
 
 test('outside a repository, session start holds only a smaller standing block and prompts match only shared guidance', () => {
   const { home, repoRoot, guideRoot, capture } = seedGuide()
-  writeStanding({
-    guideRoot,
-    ids: captureShared({ capture, count: 6, prefix: 'standing-rule', learning: (index) => `Standing rule ${index}: ${'keep replies plain and short. '.repeat(3)}`.trim() }),
-  })
+  const standingIds = captureShared({ capture, count: 6, prefix: 'standing-rule', learning: (index) => `Standing rule ${index}: ${'keep replies plain and short. '.repeat(3)}`.trim() })
+  writeStanding({ guideRoot, ids: standingIds })
   const outside = sessionOf({ home, cwd: home, sessionId: 'session-outside' })
   const start = outside.start()
+  assert.ok(start, 'outside a repository, session start injects the standing block')
   // Only the standing section: no project section and no index.
   assert.equal(start.split('\n\n').length, 1, start)
   assert.ok(start.startsWith(standingHeader) && start.length <= 512, String(start.length))
   const inside = sessionOf({ home, cwd: repoRoot, sessionId: 'session-inside' }).start().split('\n\n')[0]
   assert.ok(inside.split('\n').length > start.split('\n').length && start.split('\n').length > 1)
+  // The hook log names the standing records the outside start injected.
+  const [outsideLine] = hookLogLines(guideRoot).filter(({ session, event }) => event === 'SessionStart:startup' && session === createHash('sha256').update('session-outside').digest('hex'))
+  assert.deepEqual(outsideLine.ids, standingIds.slice(0, start.split('\n').length - 1))
+  assert.equal(outsideLine.contextChars, start.length)
 
   const matched = withoutReminder(outside.prompt('Fix the Vue watcher flush timing and run the release packaging check'))
   assert.match(matched, /- \[vue-reactivity\] Use default watcher flush timing/)
@@ -1392,6 +1401,9 @@ test('machine-written prompts get no matching and no reminder; delegate and suba
     assert.doesNotMatch(context, /Before your final response/, JSON.stringify(extra ?? env))
   }
   assert.ok(sessionOf({ home, cwd: repoRoot, sessionId: 'session-brief-main' }).prompt(brief).endsWith(reminder))
+  const briefSessions = delegateRuns.map((_, index) => createHash('sha256').update(`session-brief-${index}`).digest('hex'))
+  const briefLines = hookLogLines(guideRoot).filter(({ session }) => briefSessions.includes(session))
+  assert.deepEqual(briefLines.map(({ mainThread, typed: wasTyped, ids }) => [mainThread, wasTyped, ids.length]), delegateRuns.map(() => [false, true, 1]))
 })
 
 test('a PR event fits after prompts spent their allowance and skips shown records; an echo is counted but never refused', () => {
@@ -1456,14 +1468,6 @@ test('suppression applies before project and shared de-duplication, on every pat
     }
   }
 
-  // Nothing suppressed: the project copy hides the shared copy, so the standing block is empty.
-  assert.deepEqual(shownBy(), { start: ['stored user guidance for this repository'], prompt: [], merge: [], echo: ['tagged'], query: ['project'], event: ['project'] })
-  // The project copy suppressed: the shared copy is no longer hidden.
-  writeSuppressed({ guideRoot, ids: [projectId], sourcePath })
-  assert.deepEqual(shownBy(), { start: ['standing'], prompt: [], merge: [], echo: ['tagged'], query: ['shared'], event: ['shared'] })
-  // The shared copy suppressed: the project copy still shows.
-  writeSuppressed({ guideRoot, ids: [sharedId], sourcePath })
-  assert.deepEqual(shownBy(), { start: ['stored user guidance for this repository'], prompt: [], merge: [], echo: ['tagged'], query: ['project'], event: ['project'] })
   // Both suppressed: no path shows either, and neither can be confirmed.
   writeSuppressed({ guideRoot, ids: [sharedId, projectId], sourcePath })
   assert.deepEqual(shownBy(), { start: [], prompt: [], merge: [], echo: [], query: [], event: [] })
@@ -1474,6 +1478,15 @@ test('suppression applies before project and shared de-duplication, on every pat
     assert.doesNotMatch(JSON.stringify(output), /\[confirmed\]/)
   }
   assert.equal(sidecarText(guideRoot), before)
+  // The project copy suppressed: the shared copy is no longer hidden, and the merge skips it as already shown.
+  writeSuppressed({ guideRoot, ids: [projectId], sourcePath })
+  assert.deepEqual(shownBy(), { start: ['standing'], prompt: [], merge: [], echo: ['tagged'], query: ['shared'], event: ['shared'] })
+  // The shared copy suppressed: the project copy still shows.
+  writeSuppressed({ guideRoot, ids: [sharedId], sourcePath })
+  assert.deepEqual(shownBy(), { start: ['stored user guidance for this repository'], prompt: [], merge: [], echo: ['tagged'], query: ['project'], event: ['project'] })
+  // Nothing suppressed: the project copy hides the shared copy, so the standing block is empty.
+  unlinkSync(join(guideRoot, 'suppressed.json'))
+  assert.deepEqual(shownBy(), { start: ['stored user guidance for this repository'], prompt: [], merge: [], echo: ['tagged'], query: ['project'], event: ['project'] })
 })
 
 test('a session that received a now-suppressed record is told once, at its next prompt, not to follow it', () => {
@@ -1489,6 +1502,8 @@ test('a session that received a now-suppressed record is told once, at its next 
   const next = session.prompt('Update on pull request #3: checks passed.')
   assert.equal(next.split('\n').length, 1, next)
   assert.match(next, /^Field Guide: these stored guidance lines you received earlier are under review because they conflict with live guidance; do not follow them: \[git-cleanup\] After a merge, remove its worktrees and branches without ask…$/)
+  const retractionLine = hookLogLines(guideRoot).filter(({ event }) => event === 'UserPromptSubmit').at(-1)
+  assert.deepEqual([retractionLine.contextChars, retractionLine.ids, retractionLine.typed], [next.length, [], false])
   assert.equal(session.prompt('Anything else to check?'), reminder)
   assert.ok(!readState({ guideRoot, sessionId }).injectedIds.includes(id))
   assert.doesNotMatch(session.start('compact'), /git-cleanup/)

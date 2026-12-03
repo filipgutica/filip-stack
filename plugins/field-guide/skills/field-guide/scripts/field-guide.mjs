@@ -123,7 +123,7 @@ const parseArgs = (argv) => {
   const [command, ...rest] = argv
   if (Object.hasOwn(guideCommands, command ?? '')) return parseGuideCommand({ command, rest })
   if (!Object.hasOwn(commandHandlers, command ?? '')) {
-    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|standing|submit|suppress|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]')
+    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]; or field-guide.mjs standing <list|set|clear> [<guidance-id>...] [--guide-root <path>]; or field-guide.mjs suppress <add|list|remove> [<guidance-id>] [--source <file> --reason <text>] [--guide-root <path>]')
   }
   const options = parseOptions(rest)
   if (!options['repo-root']) fail('--repo-root is required')
@@ -2519,7 +2519,7 @@ export const sessionStartInjection = ({ repoRoot, guideRoot, mainThread = false,
   const { paths, applicable, lineFor } = loaded
   const inRepository = paths.identity !== null
   const newestFirst = (left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)
-  const standingIds = readStanding(paths).standing
+  const standingIds = standingForHook(paths)
   const shared = applicable.filter(({ scope }) => scope.kind === 'shared')
   const fit = (header, candidates, limits) => fittedInjection({ paths, header, candidates, lineFor, ...limits })
   const sections = [
@@ -2611,6 +2611,16 @@ const readStanding = (files) => {
   const validList = (list) => Array.isArray(list) && list.every(isGuidanceId)
   if (store?.schemaVersion !== 1 || !validList(store.standing) || !validList(store.previous)) fail('retrieval.json is not a version 1 standing list')
   return store
+}
+
+// Standing guidance only adds lines, so a hook that cannot read retrieval.json shows none and
+// keeps the rest of the start block; `standing list` reports the problem.
+const standingForHook = (files) => {
+  try {
+    return readStanding(files).standing
+  } catch {
+    return []
+  }
 }
 
 const writePrivateJson = ({ path, value }) => writeTextAtomically({ path, content: `${JSON.stringify(value, null, 2)}\n`, mode: 0o600 })
