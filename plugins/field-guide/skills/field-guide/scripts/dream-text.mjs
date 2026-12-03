@@ -6,6 +6,10 @@ import { redactUnsafeText } from './field-guide.mjs'
 
 export const sha256Hex = (text) => createHash('sha256').update(text).digest('hex')
 
+// Raise when the scrub or the eligibility rules change what a request body may hold: open bodies
+// built under an older version are then dropped unsent.
+export const scrubVersion = 1
+
 export const jsonBytes = (text) => Buffer.byteLength(JSON.stringify(text))
 
 // Replaces the guide root and any home directory with placeholders, so no output names a local

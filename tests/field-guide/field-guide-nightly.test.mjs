@@ -282,6 +282,34 @@ test('a day sends at most four dispatches with bodies under the cap, a rerun sen
   })
 })
 
+test('a body built before the sources or deny terms changed is dropped, never sent, and the night\'s prompts are batched again', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, at } = nightDates()
+    const rows = Array.from({ length: 220 }, (_, index) => claude.user({ text: `no, explain simply ${index} Initech ${'detail '.repeat(150)}`, at: at(index) }))
+    writeClaudeSession({ machine, id: 'busy', cwd: machine.personal, rows })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(endpoint.requests.length, 4)
+    const unsent = Object.values(readState(machine).batches).filter(({ status }) => status === 'open')
+    assert.equal(unsent.length, 2)
+    // The user adds a deny term; the open bodies still name it.
+    const config = JSON.parse(readFileSync(join(machine.guideRoot, 'config.json'), 'utf8'))
+    config.dream.sources[0].denyTerms = ['Initech']
+    writeFileSync(join(machine.guideRoot, 'config.json'), JSON.stringify(config))
+    json(await dream(machine, ['run', '--night', night]))
+    const state = readState(machine)
+    for (const { id } of unsent) assert.equal(state.batches[id].status, 'dropped', id)
+    const rebuilt = Object.values(state.batches).filter(({ status }) => status === 'open')
+    assert.equal(rebuilt.length, 2, 'the night\'s prompts are batched again')
+    for (const batch of rebuilt) assert.ok(!readFileSync(join(machine.guideRoot, 'dream', batch.request), 'utf8').includes('Initech'), batch.id)
+    for (const entry of allDispatches(state)) entry.at = new Date(Date.parse(entry.at) - 86400000).toISOString()
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(endpoint.requests.length, 6)
+    assert.ok(!endpoint.requests.slice(4).some((body) => body.includes('Initech')))
+  })
+})
+
 test('every request reaches the endpoint only after its reservation is on disk', async () => {
   let machine
   const seen = []

@@ -98,7 +98,7 @@ export const packBatches = ({ model, records, themes, items }) => {
   return { batches, oversized }
 }
 
-const batchIdFor = ({ host, items }) => `batch:${host}:${sha256Hex(items.map(({ id }) => id).sort().join('\n')).slice(0, 24)}`
+const batchIdFor = ({ host, items, fingerprint }) => `batch:${host}:${sha256Hex([fingerprint, ...items.map(({ id }) => id).sort()].join('\n')).slice(0, 24)}`
 
 /**
  * Dispatches sent on a local date, probes included. The daily cap counts these, so a catch-up
@@ -222,13 +222,13 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
 }
 
 /** Stores a new batch: its exact request body under runs/<night>/, and its record in state. */
-export const createBatch = ({ paths, state, host, kind, date, night, items, body, maxTokens }) => {
-  const id = kind === 'probe' ? `probe:${host}:${night}` : batchIdFor({ host, items })
+export const createBatch = ({ paths, state, host, kind, date, night, items, body, maxTokens, fingerprint = null }) => {
+  const id = kind === 'probe' ? `probe:${host}:${night}` : batchIdFor({ host, items, fingerprint })
   const file = id.replace(/[^a-z0-9-]/giu, '-')
   const path = join(paths.runs, night, `${file}.request.json`)
   // The stored request is the body sent, byte for byte, so a retry sends what was reserved.
   writeDurably({ path, content: body })
-  state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, dispatches: [], status: 'open' }
+  state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, fingerprint, dispatches: [], status: 'open' }
   return state.batches[id]
 }
 

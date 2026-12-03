@@ -172,6 +172,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
   report-only until a probe passes.
+- Each batch body is stored with a fingerprint of the sources, their kinds and
+  deny terms, and the scrub version. When the fingerprint changes, an open
+  body with no answer is dropped unsent and deleted; the prompts of the night
+  being run are batched again, and those of a finished night are not sent.
 - One runner lock covers an invocation; a lock whose process is gone is
   removed. `state.json` is written to a flushed temporary file and renamed.
 - A dispatch is sent only after its reservation is in `state.json`. A

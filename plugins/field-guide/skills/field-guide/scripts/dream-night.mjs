@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
 import { readSession, sourceFor, transcriptFiles } from './dream-reader.mjs'
-import { cutToJsonBytes, scrubField, sha256Hex } from './dream-text.mjs'
+import { cutToJsonBytes, scrubField, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
   saveState, withRunLock, writeJsonDurably,
@@ -92,12 +92,31 @@ const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
 // record may name what a work session taught.
 const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms }) => denyTerms))]
 
-// A prompt in any batch, open, scored, or skipped, is never batched again.
+// A prompt in any batch, open, scored, or skipped, is never batched again; one in a dropped batch
+// may be.
+const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped')
+  .flatMap(({ items }) => items.map(({ id }) => id)))
 
-const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind }) => kind === 'classify').flatMap(({ items }) => items.map(({ id }) => id)))
+// What decides a request body: the sources, their kinds and deny terms, and the scrub version.
+const payloadFingerprint = (config) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), scrubVersion }))
+
+/**
+ * Drops each open batch built under another fingerprint that has no answer, and deletes its body,
+ * so a body is never sent under rules it was not built for. Prompts of the night being run are
+ * batched again; those of a finished night are not.
+ */
+const dropStaleBatches = ({ paths, state, fingerprint }) => {
+  for (const batch of Object.values(state.batches)) {
+    if (batch.kind !== 'classify' || batch.status !== 'open' || batch.fingerprint === fingerprint || batch.dispatches.some(({ status }) => status === 'ok')) continue
+    batch.status = 'dropped'
+    rmSync(join(paths.dir, batch.request), { force: true })
+  }
+}
 
 /** Creates batches for the day's prompts that no ledger row or live batch holds. */
 const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, snapshot, themes }) => {
+  const fingerprint = payloadFingerprint(config)
+  dropStaleBatches({ paths, state, fingerprint })
   const held = queuedIds(state)
   for (const host of hosts) {
     const pending = prompts.filter((prompt) => prompt.session.host === host && !ledgerIds.has(prompt.eventId) && !held.has(prompt.eventId))
@@ -109,7 +128,7 @@ const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, sn
     const meta = new Map(pending.map((prompt) => [prompt.eventId, { id: prompt.eventId, at: prompt.at, session: prompt.session.hash, source: sourceKey(prompt.session.source), date }]))
     const { batches } = packBatches({ model: config.models[host], records, themes, items })
     for (const list of batches) {
-      const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: batchBody({ model: config.models[host], records, themes, items: list }), maxTokens: caps.maxTokens })
+      const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: batchBody({ model: config.models[host], records, themes, items: list }), maxTokens: caps.maxTokens, fingerprint })
       batch.items = list.map(({ id }) => meta.get(id))
       batch.recordRefs = Object.fromEntries(byRef)
     }
