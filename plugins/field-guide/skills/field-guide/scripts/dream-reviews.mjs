@@ -20,14 +20,15 @@ export const reviewKindOf = ({ text }) => {
   return /\bsol[- ]loop\b/iu.test(text) || /\bround \d+\b/iu.test(text) ? 'sol-loop' : null
 }
 
-// The round a brief states, as "round 2" in its text or "r2" in its title, or null.
+// "Round 2 of a sol-loop", "round 2/3", or "round 2 of 3": the brief says it belongs to a loop.
+const roundMarker = /\bround (\d+)(?: of (?:a |the )?sol[- ]loop\b|\s*(?:\/|of)\s*\d+)/iu
+
+// The round a brief states, or null. The title comes first: a later round's text often quotes an
+// earlier one ("the round 1 findings").
 const roundOf = ({ text, title }) => {
-  const number = text.match(/\bround (\d+)\b/iu)?.[1] ?? title.match(/\br(\d+)\b/iu)?.[1]
+  const number = (title.match(/\bround (\d+)\b/iu) ?? title.match(/\br(\d+)\b/iu) ?? text.match(roundMarker) ?? text.match(/\bround (\d+)\b/iu))?.[1]
   return number ? Number(number) : null
 }
-
-// "Round 2 of a sol-loop", "round 2/3", or "round 2 of 3": the brief says it belongs to a loop.
-const roundMarker = /\bround \d+(?: of (?:a |the )?sol[- ]loop\b|\s*(?:\/|of)\s*\d+)/iu
 
 const repoOf = (text) => (text.match(/\bworkspace\/([\w-]+(?:\.[\w-]+)*)/u)
   ?? text.match(/\b[\w.-]+\/([\w-]+(?:\.[\w-]+)*)#\d+\b/u)
@@ -83,52 +84,69 @@ const verdictOf = (text) => {
 const handbackEvent = (event) => event.kind === 'result' || (event.kind === 'user' && /^(?:<task-notification>|Delegated task node:)/u.test(event.text.trim()))
 
 // A T3 Code brief names its role; only a review role is a review round, so the brief that fixes
-// a round's findings is not one.
-const reviewRole = (input) => typeof input?.role !== 'string' || input.role === 'review'
+// a round's findings is not one. An arbiter or designer is not a round either.
+const reviewRole = (input) => (typeof input?.role !== 'string' || input.role === 'review') && !councilHelper.test(String(input?.title ?? ''))
 
 const reviewCalls = (session) => session.events.flatMap((event, index) => {
   if (event.kind !== 'tool' || !briefTools.has(event.name) || !reviewRole(event.input)) return []
   const text = briefText(event.input)
   const kind = reviewKindOf({ text })
   const title = String(event.input?.title ?? text.split('\n')[0])
-  return kind ? [{ index, event, text, kind, round: roundOf({ text, title }), pr: pullRequestOf(text), stem: stemOf(title) }] : []
+  const titlePr = pullRequestOf(title)
+  return kind ? [{ index, event, text, kind, round: roundOf({ text, title }), pr: titlePr ?? pullRequestOf(text), prInTitle: Boolean(titlePr), stem: stemOf(title) }] : []
 })
 
-// What joins a round to its run, strongest first. A shared key joins runs across sessions and
-// nights; any other key only within one session.
-// - sol-loop: a round marker with repo and branch; then the pull request; then repo and branch.
-// - council: its run ID; then its question, read from the title without the member's model.
-const runKeyOf = (call) => {
+// The keys that tie a round to its run, strongest first. A shared key names the run across
+// sessions and nights; any other key joins only within one session.
+// - sol-loop: a round marker with repo and branch; the pull request; repo and branch; the title.
+// - council: its run ID; its question, read from the title without the member's model.
+const runKeysOf = (call) => {
   if (call.kind === 'council') {
     const id = councilRunOf(call.text)
-    return id ? { key: `run:${id}`, shared: true } : { key: `question:${call.stem}`, shared: false }
+    return [...(id ? [{ type: 'run', key: id, shared: true }] : []), { type: 'question', key: call.stem, shared: false }]
   }
-  const repo = repoOf(call.text)
+  const repo = repoOf(call.pr?.includes('/') ? call.pr : call.text)
   const branch = branchOf(call.text)
   const number = call.pr?.match(/#(\d+)$/u)?.[1]
-  if (roundMarker.test(call.text) && repo && branch) return { key: `branch:${repo}:${branch}`, shared: true }
-  if (number) return repo ? { key: `pr:${repo}#${number}`, shared: true } : { key: `pr:#${number}`, shared: false }
-  return repo && branch ? { key: `branch:${repo}:${branch}`, shared: false } : { key: `title:${call.stem}`, shared: false }
+  return [
+    ...(roundMarker.test(call.text) && repo && branch ? [{ type: 'branch', key: `${repo}:${branch}`, shared: true }] : []),
+    ...(number ? [{ type: 'pr', key: `${repo ?? ''}#${number}`, shared: Boolean(repo), firm: call.prInTitle }] : []),
+    ...(repo && branch ? [{ type: 'branch', key: `${repo}:${branch}`, shared: false }] : []),
+    { type: 'title', key: call.stem, shared: false },
+  ]
 }
 
-// A stated round at or below the open run's last starts a new run; a council's members share
-// their round, so only a lower one does. A round with no number follows the open run.
-const restarts = ({ call, run }) => call.round !== null && (call.kind === 'council' ? call.round < run.lastRound : call.round <= run.lastRound)
+// A stated round below the open run's last starts a new run. The same number repeats the round,
+// as a retry or another council member does. A round with no number follows the open run.
+const restarts = ({ call, run }) => call.round !== null && call.round < run.lastRound
 
-const nextRound = ({ call, run }) => call.round ?? (call.kind === 'council' || !run ? 1 : run.lastRound + 1)
+const nextRound = ({ call, run }) => call.round ?? (!run ? 1 : run.lastRound + (call.kind === 'council' ? 0 : 1))
 
+// A round whose title names a pull request other than its run's is another loop. A pull request
+// read only from the brief's body may be one it merely mentions, so it never splits a run.
+const conflicts = ({ keys, run }) => keys.some(({ type, key, firm }) => type === 'pr' && firm && run.keys.has('pr') && run.keys.get('pr') !== key)
+
+const openRunFor = ({ keys, open, call }) => {
+  const run = keys.map(({ type, key }) => open.get(`${type}\0${key}`)).find(Boolean)
+  return run && !conflicts({ keys, run }) && !restarts({ call, run }) ? run : null
+}
+
+// Joins each round to the first open run in this session that one of its keys ties it to, in
+// rule order, and otherwise starts a run named by its strongest key.
 const groupRuns = ({ calls, sessionId }) => {
   const open = new Map()
   return calls.map((call) => {
-    const { key, shared } = runKeyOf(call)
-    const scoped = `${call.kind}\0${key}`
-    const previous = open.get(scoped)
-    const run = previous && !restarts({ call, run: previous }) ? previous : null
-    const instance = previous ? previous.instance + (run ? 0 : 1) : 0
-    const round = nextRound({ call, run })
-    open.set(scoped, { instance, lastRound: round })
-    const identity = shared && instance === 0 ? scoped : `${sessionId}\0${scoped}\0${instance}`
-    return { ...call, run: sha256Hex(identity).slice(0, 16), round }
+    const keys = runKeysOf(call).map((entry) => ({ ...entry, key: `${call.kind}\0${entry.key}` }))
+    const joined = openRunFor({ keys, open, call })
+    // Only the first run on a shared key takes its name; a later loop on it is named in this session.
+    const named = keys[0].shared && !open.has(`${keys[0].type}\0${keys[0].key}`)
+    const run = joined ?? { id: sha256Hex(named ? `${keys[0].type}\0${keys[0].key}` : `${sessionId}\0${call.index}`).slice(0, 16), keys: new Map(), lastRound: 0 }
+    run.lastRound = nextRound({ call, run: joined })
+    keys.forEach(({ type, key }) => {
+      if (!run.keys.has(type)) run.keys.set(type, key)
+      open.set(`${type}\0${key}`, run)
+    })
+    return { ...call, run: run.id, round: run.lastRound }
   })
 }
 

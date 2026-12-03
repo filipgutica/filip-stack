@@ -228,9 +228,12 @@ Rounds join a run by the first rule that applies:
 
 The repository is the `workspace/<repo>` folder or the pull request's
 repository; the branch follows the word `branch`. A round takes the number the
-brief states (`round 2`, or `r2` in its title); a sol-loop round with none
-follows the last. A stated number at or below the open run's last starts a new
-run; council members share their round. Findings are lines labelled blocker,
+brief states, from its title first (`round 2` or `r2`), then its text; a
+sol-loop round with none follows the last. A stated number below the open
+run's last starts a new run; the same number repeats the round, as a retry or
+another council member does. A title that names another pull request starts a
+new run. Within a session, a round joins the first open run that any of its
+rules ties it to. A brief titled as an arbiter or designer is not a round. Findings are lines labelled blocker,
 should, or nit in the hand-backs that follow, without settled ones.
 
 - **Finding yield per round**: new blocker and should findings per round (1,

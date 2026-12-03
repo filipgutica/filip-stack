@@ -231,6 +231,23 @@ test('a review round needs a review role, and a round 1 after a later round star
   assert.notEqual(rows[2].run, rows[0].run)
 })
 
+test('a round reads its number and PR from the title first, joins its loop by any shared key, and skips arbiters', () => {
+  const rows = runsOf([['s1', [
+    brief({ id: 'k1', title: 'devchat M2 Critic round 1 (Sol)', text: 'Review example/devchat#8 on branch feat/m2 in workspace/devchat.' }),
+    // Round 2 names no PR or branch and quotes round 1, so only its title joins it to the loop.
+    brief({ id: 'k2', title: 'devchat M2 Critic round 2 (Sol)', text: 'Recheck the round 1 findings.' }),
+    brief({ id: 'k3', title: 'Fable arbiter devchat M2', text: 'Rule on the disputed sol-loop round 2 item for example/devchat#8.' }),
+    brief({ id: 'k4', title: 'devchat M2 Critic round 3 (Sol)', text: 'Recheck example/devchat#8, round 3.' }),
+    // A retry repeats its round in the same run.
+    brief({ id: 'k5', title: 'devchat M2 Critic round 3 retry (Sol)', text: 'Recheck example/devchat#8, round 3.' }),
+    // A title that names another pull request is another loop, even with the same stem.
+    brief({ id: 'k6', title: 'devchat M2 Critic round 4 (Sol) #9', text: 'Recheck example/devchat#9 on branch feat/m2 in workspace/devchat.' }),
+  ]]])
+  assert.deepEqual(rows.map(({ round }) => round), [1, 2, 3, 3, 4])
+  assert.equal(new Set(rows.slice(0, 4).map(({ run }) => run)).size, 1, 'rounds 1-3 and the retry are one run')
+  assert.notEqual(rows[4].run, rows[0].run, 'a pull request named in the title that differs is another run')
+})
+
 test('council members of one question share a run and their round; a run id joins across sessions', () => {
   const member = (id, model, title) => brief({ id, model, title, text: `${title}\nQuestion: which board stack?` })
   const rows = runsOf([
