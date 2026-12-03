@@ -1137,6 +1137,7 @@ test('a 1Password secret read injects its tagged record once per session', () =>
     'env OP_ACCOUNT=my.1password.com op read op://Private/GitHub/token && echo read',
     'git fetch; op read op://Private/GitHub/token',
     "zsh -i -c 'op read op://Private/GitHub/token'",
+    'op read op://Private/GitHub/token | pbcopy',
   ]) {
     const context = once(command)
     assert.equal(context, `Field Guide: stored user guidance tagged [secret-read]. Follow it when it applies.\n${secretLine}`, command)
@@ -1152,7 +1153,6 @@ test('a 1Password secret read injects its tagged record once per session', () =>
     'echo "op read op://Private/GitHub/token"',
     'grep -n "op read" notes.md',
     'op read op://Private/GitHub/token || true',
-    'op read op://Private/GitHub/token | pbcopy',
     'op read op://Private/GitHub/token; ls',
     'op read op://Private/GitHub/token &',
   ]) assert.equal(once(command), null, command)
@@ -1173,6 +1173,106 @@ test('a 1Password secret read injects its tagged record once per session', () =>
   assert.deepEqual(logged.map(({ ids, contextChars }) => [ids, contextChars]), [[[secretId], first.length], [[], 0]])
   assert.doesNotMatch(readdirSync(join(guideRoot, 'hook-log')).map((name) => readFileSync(join(guideRoot, 'hook-log', name), 'utf8')).join(''), /op:|Private|GitHub/)
   assert.doesNotMatch(stateText(guideRoot), /op:|Private|GitHub/)
+})
+
+// Gives each read its own session. The non-reads run first in the first read's session, so a
+// non-read that injected would also leave that read nothing to add.
+let secretShapeSession = 0
+const assertSecretReads = ({ reads, nonReads = [] }) => {
+  const { home, repoRoot, guideRoot } = seedSecret()
+  reads.forEach((read, index) => {
+    const sessionId = `session-secret-shape-${secretShapeSession += 1}`
+    if (index === 0) for (const command of nonReads) assert.equal(toolContext(toolHook({ home, repoRoot, sessionId, command })), null, command)
+    assert.equal(toolContext(toolHook({ home, repoRoot, sessionId, command: read })), `Field Guide: stored user guidance tagged [secret-read]. Follow it when it applies.\n${secretLine}`, read)
+  })
+  assert.doesNotMatch(stateText(guideRoot), /op:|Example/)
+}
+
+test('a secret read in a command substitution counts in an assignment, an export, or an argument', () => {
+  assertSecretReads({
+    reads: [
+      'TOKEN=$(op read op://Example/Item/field)',
+      'TOKEN="$(op read "op://Example/Item/field")" gh api user',
+      'export TOKEN="$(op read \'op://Example/Item/field\')"',
+      'cd ../repo && export TOKEN=$(op item get Item --vault Example --fields token --reveal) && gh api user',
+      'curl -H "Authorization: Bearer $(op read op://Example/Item/field)" https://example.com',
+      'gh api user --header "Authorization: token $(op read op://Example/Item/field)"',
+      // The read's mark starts with `$`, so the merge's PR stays unknown and it adds no merge record.
+      'gh pr merge "$(op read op://Example/Item/field)"',
+    ],
+    nonReads: [
+      'TOKEN=$(op whoami)',
+      'echo "$(op read --help)"',
+      'TOKEN=$(op read op://Example/Item/field || echo none)',
+      'TOKEN=$(cat cached || op read op://Example/Item/field)',
+      'TOKEN=$(op read op://Example/Item/field) || true',
+      'TOKEN=$(op read op://Example/Item/field); ls',
+      'TOKEN=$(op read op://Example/Item/field) &',
+      "cat <<'EOF'\nTOKEN=$(op read op://Example/Item/field)\nEOF",
+      'git commit -m "$(cat <<\'EOF\'\nRun TOKEN=$(op read op://Example/Item/field) first\nEOF\n)"',
+      // Forms the hook does not read.
+      'gh auth login --with-token <<< "$(op read op://Example/Item/field)"',
+      'gh auth login --with-token < <(op read op://Example/Item/field)',
+    ],
+  })
+})
+
+test('a secret read in backticks counts', () => {
+  assertSecretReads({
+    reads: [
+      'TOKEN=`op read op://Example/Item/field`',
+      'curl -u "user:`op read op://Example/Item/field`" https://example.com',
+    ],
+    nonReads: ['echo "`op whoami`"', 'TOKEN=`op read op://Example/Item/field` || true'],
+  })
+})
+
+test('a piped secret read counts, also inside a substitution', () => {
+  assertSecretReads({
+    reads: [
+      'op read op://Example/Item/field | gh auth login --with-token',
+      'op read op://Example/Item/field | gh auth login --with-token && gh auth status',
+      'op item get Item --vault Example --format json | jq -r .value',
+      "TOKEN=$(op read op://Example/Item/field | tr -d '\\n')",
+    ],
+    nonReads: [
+      'op read op://Example/Item/field | gh auth login --with-token || true',
+      'op read op://Example/Item/field | pbcopy &',
+      'op item list --vault Example | jq',
+      'op vault list | grep Example',
+    ],
+  })
+})
+
+test('a secret read with global options before the subcommand counts', () => {
+  assertSecretReads({
+    reads: [
+      'op --account example.1password.com read op://Example/Item/field',
+      'op --account=example read op://Example/Item/field',
+      'op --cache --format json read op://Example/Item/field',
+      'op --vault Example item get Item --fields token',
+      'op --format json item get Item',
+      'TOKEN=$(op --account example read op://Example/Item/field)',
+    ],
+    nonReads: [
+      'op --account example whoami',
+      'op --account example signin',
+      'op --format json item list',
+      'op --format json vault list',
+      'op --account example read --help',
+      'op --format json item create --category login',
+    ],
+  })
+})
+
+test('a secret read in a substitution inside a shell wrapper counts', () => {
+  assertSecretReads({
+    reads: [
+      "zsh -i -c 'TOKEN=$(op read op://Example/Item/field) gh api user'",
+      "zsh -i -c 'op read op://Example/Item/field | gh auth login --with-token'",
+    ],
+    nonReads: ["zsh -i -c 'TOKEN=$(op read op://Example/Item/field) || true'"],
+  })
 })
 
 test('a failed, background, subagent, or delegate secret read injects nothing and leaves the session pending', () => {

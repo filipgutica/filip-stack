@@ -191,12 +191,12 @@ text is one word, so `echo "gh pr merge"` matches nothing. The script of a
 `sh`, `bash`, or `zsh -c` wrapper is checked one level deep. A command counts
 only when the input has no `||` and only `&&` follows it, so a zero exit proves
 it succeeded: `gh pr merge 5 || true`, `| tail`, and `; git pull` count as
-nothing. The hook reads past two command substitutions, each as one word:
+nothing. A secret read follows looser rules, described below. The hook reads past two command substitutions, each as one word:
 `$(cat <<'EOF'` with its body up to the first `EOF` line and a `)` on the next,
 and a one-line `$(…)` without quotes, parentheses, `$`, redirects, or
 separators. A heredoc body is never a command, and the rest of the input is
 checked as usual, so `"$(date)" || echo failed` counts as nothing. Any other
-heredoc, substitution, or backtick, a `#` comment, a parenthesis, a wrapper
+heredoc, substitution, or backtick (except one that reads a secret, below), a `#` comment, a parenthesis, a wrapper
 with a `-n` or `-o` option or a word before `-c`, a `GH_REPO=` or `GH_HOST=`
 anywhere in the input, `--help`, `--dry-run`, `--web`, and `--disable-auto`
 also count as nothing. So do an attached or `=` spelling such as `-Ro/r`,
@@ -236,14 +236,30 @@ whichever secret it reads: its key is the event alone, and nothing from the
 command, such as an `op://` reference, reaches session state or the hook log.
 Other events inject every time.
 
-The hook reads a secret-read command only when `op` and its subcommand are the
-first words after any prefixes, so `op --account x read`, with a global option
-before the subcommand, counts as nothing. So do `op signin`, `op whoami`,
-`op item list`, and other subcommands that read no secret. A read inside a
-command substitution, such as `TOKEN=$(op read op://…) gh api user`, is one
-word to the hook and counts as nothing, as does a read piped on, such as
-`op item get … | jq`. A read outside a Git repository injects nothing, as
-every event does.
+A secret read is `op` followed by `read`, `item get`, `inject`, or `run`. Global
+options may come first, so `op --account x read`, `op --format json item get`,
+and `op --vault v item get` count. `op signin`, `op whoami`, `op item list`,
+`op vault list`, and other subcommands that read no secret count as nothing.
+Because a missed read costs more than one extra reminder, the hook counts a
+read in three places a zero exit does not prove it succeeded:
+
+- Piped on, as in `op read op://… | gh auth login --with-token`. Only `&&` or
+  `|` may follow the read.
+- Inside a `$(…)` or backtick substitution anywhere in the command, as in
+  `TOKEN=$(op read op://…)`, `export TOKEN="$(op read …)"`, or
+  `curl -H "Authorization: Bearer $(op read …)"`. The substitution's own
+  script follows the same rules, so `$(op read … | tr -d '\n')` counts and
+  `$(op read … || echo none)` does not. Only a substitution with no
+  parentheses or backticks inside is read.
+- Inside a `zsh -i -c '…'` or other wrapper's script, with either of the above.
+
+`||` anywhere in the input, `;` or a newline after the read, a trailing `&`,
+and `--help` still count as nothing. The hook reads a substitution without
+regard to quotes, so a single-quoted literal such
+as `echo '$(op read op://…)'` counts as a read; a quoted `"op read"` with no
+substitution, a grep pattern, and a heredoc body do not. A here-string
+(`<<< "$(op read …)"`) and a process substitution (`<(op read …)`) count as
+nothing. A read outside a Git repository injects nothing, as every event does.
 
 The hook injects nothing, and changes no state, when:
 

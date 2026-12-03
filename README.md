@@ -157,7 +157,7 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
   `PostToolUse` lifecycle hooks. `PostToolUse` injects guidance you tagged for a
   merge, new PR, or 1Password secret read after a successful `gh pr merge`,
   `gh pr create`, or `op read`, `op item get`, `op inject`, or `op run` in the
-  main thread.
+  main thread, including a 1Password read piped on or inside `$(…)`.
 - Workflow does not invoke or depend on Field Guide. Your current instructions,
   live code, and repository contracts always outrank stored guidance.
 - To confirm a stored record yourself, send `confirm fg:<id>` as the entire

@@ -220,8 +220,8 @@ const management = [
       secret read, or handoff. After a successful, recognized main-thread
       <code>gh pr merge</code> (once per named PR per session),
       <code>gh pr create</code>, or 1Password <code>op read</code>,
-      <code>op item get</code>, <code>op inject</code>, or <code>op run</code>
-      (once per session), the hook injects
+      <code>op item get</code>, <code>op inject</code>, or <code>op run</code>,
+      also piped or inside <code>$(…)</code> (once per session), the hook injects
       up to three tagged records not already shown, from a separate amount, so
       it still fits after a long conversation. Before handoff, the agent looks
       them up. Tags grant no extra authority.

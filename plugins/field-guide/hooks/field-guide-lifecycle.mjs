@@ -316,7 +316,8 @@ const sessionStartOutput = (input) => {
 // The two command substitutions the hook reads past: `$(cat <<'EOF'` with its body up to the
 // first delimiter line and a `)` on the next, and a one-line `$(…)` with no quotes, parentheses,
 // expansions, redirects, or separators. Each becomes the word `$_`, which is never a literal
-// path or PR; any other heredoc, substitution, or backtick makes the command unrecognized.
+// path or PR. A substitution that reads a secret becomes `secretReadMark` (see `markSecretReads`);
+// any other heredoc, substitution, or backtick makes the command unrecognized.
 const heredocSubstitution = /\$\([^\S\n]*cat[^\S\n]+<<[^\S\n]*(['"]?)([A-Za-z_]\w*)\1[^\S\n]*\n(?:(?!\2\n)[^\n]*\n)*\2\n[^\S\n]*\)/gu
 const plainSubstitution = /\$\([^'"()`$<>;&|\n]*\)/gu
 // One separator run or one word. A word joins plain characters, escapes, quoted spans, and a
@@ -335,7 +336,7 @@ const unquote = (word) => word.replace(
  * commands; it is not a shell parser.
  */
 const simpleCommands = (command) => {
-  const text = command.replace(heredocSubstitution, '$$_').replace(plainSubstitution, '$$_')
+  const text = markSecretReads(command.replace(heredocSubstitution, '$$_')).replace(plainSubstitution, '$$_')
   if (/<<|\$\(|`/u.test(text)) return null
   const commands = [{ words: [], next: null }]
   let end = 0
@@ -404,7 +405,7 @@ const chainOf = ({ script, cwd, nested = false }) => {
       chain.push(...innerChain)
       continue
     }
-    chain.push({ command, next, dir })
+    chain.push({ command, words, next, dir })
     dir = directoryAfter({ command, next, dir })
   }
   return chain
@@ -415,9 +416,10 @@ const mayNameEvent = /\b(?:gh|op)\b|field-guide\.(?:sh|mjs)/u
 const fieldGuideScript = /^field-guide\.(?:sh|mjs)$/u
 const hashOf = (text) => createHash('sha256').update(text).digest('hex')
 const ghEvents = new Map([['pr merge', 'pr-merged'], ['stack merge', 'pr-merged'], ['pr create', 'pr-created']])
-// The 1Password CLI subcommands that read a secret. A global option before the subcommand, as in
-// `op --account x read`, hides it.
+// The 1Password CLI subcommands that read a secret, and the global options that take a separate
+// value, from `op --help`. `--vault` is not global, but `op --vault x item get` is a read too.
 const secretReads = ['read', 'inject', 'run', 'item get']
+const opValueOptions = ['--account', '--config', '--encoding', '--format', '--session', '--vault']
 // Help, a dry run, a browser form, and turning off auto-merge create or merge nothing.
 const nonActions = ['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto']
 const pullRequestUrl = /^https?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/u
@@ -472,23 +474,52 @@ const retrieveEventFor = ({ command, dir }) => {
   return { event, dir: root, pullRequest: null, queuedMerge: false, echo: true }
 }
 
-// A secret read names no PR or repository; it acts on the directory it runs in.
-const opEventFor = ({ command, dir }) => ([command[1], command.slice(1, 3).join(' ')].some((name) => secretReads.includes(name))
-  ? { event: 'secret-read', dir, repo: null, pullRequest: null, queuedMerge: false }
-  : null)
-
-// Returns the Field Guide event a simple command stands for, or null.
+// Returns the Field Guide event a simple command stands for, other than a secret read, or null.
 const eventFor = ({ command, dir }) => {
   if (command.length === 0 || command.some((word) => nonActions.includes(word))) return null
-  const program = basename(command[0])
-  if (program === 'gh') return ghEventFor({ command, dir })
-  return program === 'op' ? opEventFor({ command, dir }) : retrieveEventFor({ command, dir })
+  return basename(command[0]) === 'gh' ? ghEventFor({ command, dir }) : retrieveEventFor({ command, dir })
 }
+
+// Whether every separator from a chain entry on is `&&`, one of `extra`, or the end.
+const onlyAfter = ({ chain, index, extra = [] }) => chain.slice(index).every(({ next }) => next === null || ['&&', ...extra].includes(next))
+
+// Whether a simple command reads a secret: `op` with a read subcommand after any global options,
+// or any word holding a substitution that `markSecretReads` marked, such as `TOKEN=$(op read …)`.
+const readsSecret = ({ command, words }) => {
+  if (words.some((word) => word.includes(secretReadMark))) return true
+  if (basename(command[0] ?? '') !== 'op' || command.some((word) => nonActions.includes(word))) return false
+  const [name, next] = command.slice(1).filter((word, index, rest) => !word.startsWith('-') && !opValueOptions.includes(rest[index - 1]))
+  return secretReads.includes(name) || secretReads.includes(`${name} ${next}`)
+}
+
+// The entries of a chain that read a secret, with no `||` anywhere and only `&&` or `|` after
+// them. A pipe hides the read's exit status; the read counts anyway, because a missed read costs
+// more than one extra reminder.
+const secretReadsIn = (chain) => (chain.some(({ next }) => next === '||') ? []
+  : chain.filter((entry, index) => readsSecret(entry) && onlyAfter({ chain, index, extra: ['|'] })))
+
+// The word that stands for a `$(…)` or backtick substitution that reads a secret. It starts with
+// `$`, so it is never a literal path or PR, and holds a NUL, which no shell command contains.
+const secretReadMark = '$\0secret-read'
+// A `$(…)` with no parentheses or backticks inside, or a backtick span.
+const shellSubstitution = /\$\(([^()`]*)\)|`([^`]*)`/gu
+
+/**
+ * Replaces each substitution whose script reads a secret with `secretReadMark`, wherever it is,
+ * including in an assignment or a double-quoted argument. Like `plainSubstitution`, this ignores
+ * quotes, so a shell wrapper's single-quoted script keeps its mark, and so does a single-quoted
+ * literal such as `echo '$(op read …)'`.
+ */
+const markSecretReads = (text) => text.replace(shellSubstitution, (match, dollar, backtick) => {
+  const chain = chainOf({ script: dollar ?? backtick, cwd: null })
+  return chain !== null && secretReadsIn(chain).length > 0 ? secretReadMark : match
+})
 
 /**
  * Lists the Field Guide events in a PostToolUse Bash call that a zero exit proves ran and
- * succeeded: no `||` anywhere, and only `&&` after the event's command. Returns none when the
- * events' repository is unknown or differs. Loads no module.
+ * succeeded: no `||` anywhere, and only `&&` after the event's command. A secret read may also
+ * be piped on or inside a substitution; see `secretReadsIn`. Returns none when the events'
+ * repository is unknown or differs. Loads no module.
  */
 const toolEvents = (input) => {
   const command = input.tool_input?.command
@@ -499,8 +530,13 @@ const toolEvents = (input) => {
   if (/\bGH_(?:REPO|HOST)=/u.test(command)) return []
   const chain = chainOf({ script: command, cwd: input.cwd }) ?? []
   if (chain.some(({ next }) => next === '||')) return []
+  const reads = secretReadsIn(chain)
+  // A secret read names no PR or repository; it acts on the directory it runs in.
   const events = chain
-    .map((entry, index) => (chain.slice(index).every(({ next }) => next === '&&' || next === null) ? eventFor(entry) : null))
+    .flatMap((entry, index) => [
+      onlyAfter({ chain, index }) ? eventFor(entry) : null,
+      reads.includes(entry) ? { event: 'secret-read', dir: entry.dir, repo: null, pullRequest: null, queuedMerge: false } : null,
+    ])
     .filter(Boolean)
   return events.every(({ dir }) => dir !== null && dir === events[0].dir) ? events : []
 }
