@@ -14,7 +14,7 @@ import {
   recoverDispatches, storedResponse,
 } from './dream-model.mjs'
 import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
-import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
+import { auditRows, dailyRow, hookSessions, ledgerFloor, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
 import { dreamPaths } from './dream-state.mjs'
@@ -181,14 +181,13 @@ const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) =>
 
 /**
  * Writes ledger rows for every batch with a stored response, then marks it scored. A stored result
- * is never requested again. Returns the activity dates that got rows.
+ * is never requested again.
  */
 const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes }) => {
   const records = new Map(snapshot.guidance.map((record) => [record.id, record]))
   const targetKeys = new Set(themes.map(({ key }) => key))
   const denyTerms = allDenyTerms(config)
   const scrub = (text) => scrubField({ text, guideRoot: paths.guideRoot, denyTerms })
-  const dates = new Set()
   for (const batch of Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')) {
     const stored = storedResponse({ paths, batch })
     if (!stored) continue
@@ -203,15 +202,11 @@ const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes
       return [promptRow({ item: meta, result: mapped, meta: { ...meta, night: batch.night, host: batch.host, source, scrub, denyTerms }, records, hooks, targetKeys })]
     })
     appendJsonl({ path: paths.ledger, rows })
-    rows.forEach(({ id, date }) => {
-      ledgerIds.add(id)
-      dates.add(date)
-    })
+    rows.forEach(({ id }) => ledgerIds.add(id))
     batch.status = 'scored'
     batch.scored = rows.length
     saveState({ paths, state })
   }
-  return dates
 }
 
 const qualifiedPr = ({ pr, session }) => {
@@ -234,10 +229,13 @@ const dayReviewRows = ({ sessions, date, night, config, ledgerIds }) => sessions
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
-// Earlier dates whose results came in late get their row again, with the scored fields recomputed.
-const lateRows = ({ metrics, ledger, dates, date }) => latestRows(metrics.filter((row) => row.instrument === 'nightly'))
-  .filter((row) => row.date !== date && dates.has(row.date))
-  .map((row) => rescoredRow({ row, scored: ledger.filter((entry) => entry.kind === 'prompt' && entry.date === row.date) }))
+// Each earlier date the ledger keeps gets its row again when its scored fields no longer match the
+// ledger: after late results, or after a crash between the ledger write and the metrics write.
+const staleRows = ({ metrics, ledger, date, night }) => latestRows(metrics.filter((row) => row.instrument === 'nightly'))
+  .filter((row) => row.date !== date && row.date >= ledgerFloor(night))
+  .map((row) => [row, rescoredRow({ row, scored: ledger.filter((entry) => entry.kind === 'prompt' && entry.date === row.date) })])
+  .filter(([row, fresh]) => JSON.stringify(fresh) !== JSON.stringify(row))
+  .map(([, fresh]) => fresh)
 
 const weekSoFar = ({ metrics, date }) => {
   const rows = latestRows(metrics.filter((row) => row.instrument === 'nightly' && row.week === isoWeek(date)))
@@ -303,14 +301,14 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const { key, problem: keyProblem } = readKey(config)
   planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
   await dispatchOpen({ paths, config, state, night, key, keyProblem })
-  const scoredDates = scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
+  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
   appendJsonl({ path: paths.ledger, rows: dayReviewRows({ sessions, date, night, config, ledgerIds }) })
   const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
   const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }) })
-  appendJsonl({ path: paths.metrics, rows: [row, ...lateRows({ metrics: readJsonl(paths.metrics), ledger, dates: scoredDates, date })] })
+  appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date, night })] })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
   writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired } })
   const metrics = readJsonl(paths.metrics)

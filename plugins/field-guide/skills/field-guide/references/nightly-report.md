@@ -253,9 +253,10 @@ host and typed-prompt bucket 1, 2-5, 6+, summed over a session's hook events
 on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
 personal counts), `store`, `changes`, `model` (dispatches, the probes among
 them, body bytes, output tokens, unknown, over-cap), and `yield`. Correction
-counts cover scored prompts only. When results for an earlier date arrive on a
-later night, that date's row is written again with its scored fields
-recomputed; the latest row for a date counts. A probe is sent only by the `probe` command
+counts cover scored prompts only. Every run recomputes the scored fields of
+each earlier date the ledger keeps, and writes that date's row again when they
+no longer match, such as after late results or a crash between the ledger and
+metrics writes; the latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 

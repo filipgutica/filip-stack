@@ -352,6 +352,24 @@ test('a day sends at most four dispatches with bodies under the cap, a rerun sen
   })
 })
 
+test('every run rewrites an earlier date whose row lags its ledger rows, as after a crash between the two writes', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night } = await simpleNight(endpoint)
+    const [prompt] = readLedger(machine).filter(({ kind }) => kind === 'prompt')
+    const ledgerRows = Array.from({ length: 200 }, (_, index) => ({ ...prompt, id: `${prompt.id}-${index}` }))
+    writeFileSync(join(machine.guideRoot, 'dream', 'ledger.jsonl'), ledgerRows.map((row) => JSON.stringify(row)).join('\n'))
+    const metricsPath = join(machine.guideRoot, 'dream', 'metrics.jsonl')
+    const readMetrics = () => readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.date === prompt.date)
+    writeFileSync(metricsPath, `${JSON.stringify({ ...readMetrics().at(-1), scored_prompts: 160 })}\n`)
+    const tomorrow = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    json(await dream(machine, ['run', '--night', tomorrow]))
+    assert.equal(readMetrics().at(-1).scored_prompts, 200)
+    const written = readMetrics().length
+    json(await dream(machine, ['run', '--night', tomorrow]))
+    assert.equal(readMetrics().length, written, 'a row that matches its ledger is not written again')
+  })
+})
+
 test('a body built before the sources or deny terms changed is dropped, never sent, and the night\'s prompts are batched again', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const { machine, night } = await busyNight({ endpoint, word: 'Initech ' })
