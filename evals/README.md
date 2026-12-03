@@ -96,6 +96,7 @@ promptfoo scores each answer alone. Comparing two prompts takes a step after the
    - the working tree passes fewer attempts than the base, or
    - the scenario is marked `needsNewGuidance`, does not gain over the base, and the working tree misses an attempt.
 4. Without a base, a row fails when the working tree misses any attempt. The base column shows a dash.
+   Replay rows are the exception: a `catch` row fails on any missed attempt, with or without a base, and `churn` rows never fail alone. Instead, each model's table reports rounds saved (each churn row's `roundsAfter`, weighted by its passing attempts), and a comparison fails when that total drops below the base.
 5. Any regressed or failing row makes the run exit 1.
 
 ## Environment

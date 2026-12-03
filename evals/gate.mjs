@@ -39,14 +39,22 @@ const scoreRow = ({ provider, scenario, attempts, expected, noBase }) => {
   const base = noBase ? null : passes(versions.base)
   const { expects, needsNewGuidance, replay } = attempts[0]
   // A replay row is a decision point from a real review loop. A missed catch lost a real bug,
-  // so it fails the run; a churn row feeds the rounds-saved total and fails only on a drop.
-  const regressed = replay?.kind === 'churn' ? !noBase && head < base
+  // so it fails the run. Churn rows are scored together as rounds saved (see `gate`).
+  const regressed = replay?.kind === 'churn' ? false
     : replay?.kind === 'catch' ? head < expected
       : noBase ? head < expected : head < base || (needsNewGuidance && head <= base && head < expected)
   return { scenario, expects: typeof expects === 'string' ? expects : expects[provider.label], base, head, regressed, replay, answers: of(versions.head).map(({ answers }) => answers.join(' / ')) }
 }
 
+// Rounds a stop would have saved across a table's churn replay rows: each row's later rounds,
+// weighted by its passing attempts. Null without a base.
+const roundsSaved = ({ rows, key, attempts }) => {
+  const churn = rows.filter(({ replay }) => replay?.kind === 'churn' && replay.roundsAfter)
+  return churn[0]?.[key] === null ? null : churn.reduce((sum, row) => sum + row.replay.roundsAfter * row[key], 0) / attempts
+}
+
 // Returns one table per provider, with a row per scenario, and the number of regressed rows.
+// A table whose rounds saved drop below the base also counts as one regression.
 export const gate = ({ results, attempts: expected, noBase = false }) => {
   const groups = new Map()
   for (const attempt of collectAttempts(results)) {
@@ -58,7 +66,8 @@ export const gate = ({ results, attempts: expected, noBase = false }) => {
     provider,
     rows: [...rows.values()].map(({ scenario, attempts }) => scoreRow({ provider, scenario, attempts, expected, noBase })),
   }))
-  return { tables, regressions: tables.flatMap(({ rows }) => rows).filter(({ regressed }) => regressed).length }
+  const fewerRoundsSaved = tables.filter(({ rows }) => roundsSaved({ rows, key: 'head', attempts: expected }) < roundsSaved({ rows, key: 'base', attempts: expected })).length
+  return { tables, regressions: tables.flatMap(({ rows }) => rows).filter(({ regressed }) => regressed).length + fewerRoundsSaved }
 }
 
 // Summarizes replay rows: catches that continued the loop on every attempt, and the rounds a
@@ -69,7 +78,10 @@ const replaySummary = ({ rows, attempts }) => {
   if (catches.length + churn.length === 0) return []
   const caught = (key) => (catches[0]?.[key] === null ? '-' : `${catches.filter((row) => row[key] === attempts).length}/${catches.length}`)
   const rounds = churn.reduce((sum, { replay }) => sum + replay.roundsAfter, 0)
-  const saved = (key) => (churn[0]?.[key] === null ? '-' : `${(churn.reduce((sum, row) => sum + row.replay.roundsAfter * row[key], 0) / attempts).toFixed(1)}/${rounds}`)
+  const saved = (key) => {
+    const value = roundsSaved({ rows, key, attempts })
+    return value === null ? '-' : `${value.toFixed(1)}/${rounds}`
+  }
   return [`Replay catches: base ${caught('base')}, working tree ${caught('head')}. Rounds saved: base ${saved('base')}, working tree ${saved('head')}`]
 }
 
