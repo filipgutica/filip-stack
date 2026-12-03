@@ -1,3 +1,10 @@
+# [6.51.0](https://github.com/filipgutica/filip-stack/compare/v6.50.1...v6.51.0) (2026-12-03)
+
+
+### Features
+
+* remove the bundled fleet updater ([#330](https://github.com/filipgutica/filip-stack/issues/330)) ([655bea5](https://github.com/filipgutica/filip-stack/commit/655bea562594c5ecbfac24c180ebad43d1b88f2c))
+
 ## [6.50.1](https://github.com/filipgutica/filip-stack/compare/v6.50.0...v6.50.1) (2026-12-03)
 
 
