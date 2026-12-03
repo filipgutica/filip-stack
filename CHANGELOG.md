@@ -1,3 +1,10 @@
+## [6.50.1](https://github.com/filipgutica/filip-stack/compare/v6.50.0...v6.50.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **marketplace:** remove the devchat plugin, which now ships from filipgutica/devchat ([#333](https://github.com/filipgutica/filip-stack/issues/333)) ([b9d7a70](https://github.com/filipgutica/filip-stack/commit/b9d7a70ddf7bfeff5d191e94026b938098672d5f))
+
 # [6.50.0](https://github.com/filipgutica/filip-stack/compare/v6.49.0...v6.50.0) (2026-12-03)
 
 
