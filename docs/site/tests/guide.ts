@@ -1,5 +1,17 @@
 import { expect, type Page } from "@playwright/test";
 
+// In-page jumps glide unless the reader asks for reduced motion. Wait until the page holds still for three
+// reads 50ms apart before measuring it or clicking, which would otherwise chase a moving target. It polls from
+// here, because a page without JavaScript runs no animation frames for a script to wait on.
+export const settleScroll = async (page: Page) => {
+  for (let still = 0, last = -1; still < 3; ) {
+    await page.waitForTimeout(50);
+    const y = await page.evaluate(() => scrollY);
+    still = y === last ? still + 1 : 0;
+    last = y;
+  }
+};
+
 // Steps shared by the hydrated and no-JavaScript tests of the lesson.
 export const openGuideFromOverview = async (page: Page) => {
   await page
@@ -26,6 +38,7 @@ export const followPillarFromMap = async (
     .getByRole("link", { name: link, exact: true })
     .click();
   await expect(page).toHaveURL(new RegExp(`#${anchor}$`));
+  await settleScroll(page);
   await expect(
     page.getByRole("heading", { name: heading, exact: true }),
   ).toBeInViewport();
@@ -58,6 +71,7 @@ export const openMaintenanceFromContents = async (page: Page) => {
   });
   await maintenance.click();
   await expect(page).toHaveURL(/#maintenance$/);
+  await settleScroll(page);
   await expect(
     page.getByRole("heading", { name: "Keeping guidance current", exact: true }),
   ).toBeInViewport();

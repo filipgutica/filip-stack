@@ -14,6 +14,7 @@ import {
   followPillarFromMap,
   openGuideFromOverview,
   openMaintenanceFromContents,
+  settleScroll,
 } from "./guide";
 
 test("the lesson's figures and links work after hydration", async ({
@@ -136,6 +137,22 @@ test("the lesson's unrevealed slides show for print and keyboard focus", async (
   expect(await rowAndListOpacity(true)).toBe("1,1");
 });
 
+test("a jump down the lesson shows the slides it glides past at once", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/filip-stack/agent-ready-environments/");
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+  // Read in the same task as the click, before the glide has passed any slide.
+  const hidden = await page.locator('main a[href="#maintenance"]').first().evaluate((link: HTMLElement) => {
+    link.click();
+    const target = document.getElementById("maintenance")!;
+    return [...document.querySelectorAll(".reveal")]
+      .filter((slide) => slide.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .flatMap((slide) => [...slide.children])
+      .filter((child) => getComputedStyle(child).opacity !== "1").length;
+  });
+  expect(hidden).toBe(0);
+});
+
 test("the page and section navigation follow their reading orders", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/filip-stack/guides/");
@@ -199,10 +216,12 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   await expect(page.getByRole("group", { name: "Color theme" })).toBeVisible();
   const storyLink = page.locator('.story a[href="#who-does-what"]').first();
   await storyLink.scrollIntoViewIfNeeded();
+  await settleScroll(page);
   const start = await scrollY();
   await storyLink.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#who-does-what$/);
+  await settleScroll(page);
   await page.keyboard.press("Tab");
   await expect(back).toBeFocused();
   await page.keyboard.press("Enter");

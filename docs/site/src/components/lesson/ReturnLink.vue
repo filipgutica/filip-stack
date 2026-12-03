@@ -8,7 +8,7 @@ import { UiButton } from "@filipgutica/ui";
 // returns too. The button follows the destination in the focus order, so Tab
 // from the destination reaches it. The destination's slides show at once
 // instead of sliding in, since a slide's reveal transform would also move the
-// fixed button. Browser Back still works the same way. While the button shows,
+// fixed button, and so do the slides the jump glides past. Browser Back still works the same way. While the button shows,
 // the page gains room at its end, as tall as the button and its gaps, so the
 // button never covers the footer, and the button goes away once the reader
 // scrolls back to where they were.
@@ -50,6 +50,15 @@ const placeSlot = (target: Element) => {
   slot.value = element;
   for (let slide = target.closest(".reveal"); slide; slide = slide.parentElement?.closest(".reveal") ?? null)
     slide.classList.add("arrived");
+  // The jump glides past every slide between the screen and the destination,
+  // too fast for each to fade in, so those show at once as well; the glide
+  // would reveal them all by the time it lands anyway.
+  const top = target.getBoundingClientRect().top;
+  const [from, to] = [Math.min(0, top), Math.max(window.innerHeight, top)];
+  for (const slide of within!.querySelectorAll(".reveal")) {
+    const { top: start, bottom: end } = slide.getBoundingClientRect();
+    if (end > from && start < to) slide.classList.add("arrived");
+  }
 };
 const remember = (event: MouseEvent) => {
   if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -130,8 +139,8 @@ const focusOrigin = ({ link, fallback }: Origin) => {
   }
 };
 const restore = (jump: Origin) => {
-  // Instant, like the jump out: a smooth scroll back through the pinned
-  // timeline lands short of where the reader was.
+  // Instant, even though in-page jumps glide: a smooth scroll back through the
+  // pinned timeline lands short of where the reader was.
   window.scrollTo({ top: jump.y, behavior: "instant" });
   focusOrigin(jump);
 };
