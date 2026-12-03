@@ -239,7 +239,7 @@ test('a run held by a live process\'s lock sends nothing, and the since floor re
   })
 })
 
-test('a night sends at most four dispatches with bodies under the cap, a rerun sends nothing, and the rest wait for the next night', async () => {
+test('a day sends at most four dispatches with bodies under the cap, a rerun sends nothing, and the rest wait for the next day', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, at } = nightDates()
@@ -256,6 +256,13 @@ test('a night sends at most four dispatches with bodies under the cap, a rerun s
     json(await dream(machine, ['run', '--night', night]))
     assert.equal(endpoint.requests.length, 4, 'the night\'s cap is spent')
     const tomorrow = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    json(await dream(machine, ['run', '--night', tomorrow]))
+    assert.equal(endpoint.requests.length, 4, 'another night run on the same day shares the day\'s cap')
+    // A day passes: every dispatch so far was sent the day before.
+    const statePath = join(machine.guideRoot, 'dream', 'state.json')
+    const shifted = readState(machine)
+    for (const entry of allDispatches(shifted)) entry.at = new Date(Date.parse(entry.at) - 86400000).toISOString()
+    writeFileSync(statePath, JSON.stringify(shifted))
     json(await dream(machine, ['run', '--night', tomorrow]))
     assert.equal(endpoint.requests.length, 6)
     json(await dream(machine, ['run', '--night', tomorrow]))

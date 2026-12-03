@@ -1,10 +1,11 @@
 // The nightly job's one model request path: an HTTP request to the OpenAI-compatible endpoint in
 // config.json, with no tools field and a max_tokens value. Every dispatch is a reservation made
-// durable in state.json before it is sent, charged to the night it is sent.
+// durable in state.json before it is sent, and counts against the cap of the local date it is
+// sent on, whichever night it serves.
 import { existsSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { cutToJsonBytes, jsonBytes, scrubField, sha256Hex } from './dream-text.mjs'
-import { readJsonFile, saveState, writeDurably, writeJsonDurably } from './dream-state.mjs'
+import { localDate, readJsonFile, saveState, writeDurably, writeJsonDurably } from './dream-state.mjs'
 
 export const caps = Object.freeze({
   dispatchesPerNight: 4,
@@ -99,13 +100,20 @@ export const packBatches = ({ model, records, themes, items }) => {
 
 const batchIdFor = ({ host, items }) => `batch:${host}:${sha256Hex(items.map(({ id }) => id).sort().join('\n')).slice(0, 24)}`
 
-/** What the night has spent: dispatches, body bytes, and reserved output tokens. */
+/**
+ * Dispatches sent on a local date, probes included. The daily cap counts these, so a catch-up
+ * night or a repeated `--night` run shares the day's dispatches.
+ */
+export const dispatchesSentOn = ({ state, day }) => Object.values(state.batches)
+  .flatMap(({ dispatches }) => dispatches).filter(({ at }) => localDate(Date.parse(at)) === day).length
+
+/** What the night's run spent: dispatches, body bytes, and reserved output tokens. */
 export const nightSpend = ({ state, night }) => {
   const dispatches = Object.values(state.batches).flatMap((batch) => batch.dispatches.map((dispatch) => ({ ...dispatch, kind: batch.kind })))
     .filter((dispatch) => dispatch.night === night)
   return {
     dispatches: dispatches.length,
-    // Provider probes from the probe command; they count against the night's cap like any request.
+    // Provider probes from the probe command; they count against the day's cap like any request.
     probes: dispatches.filter(({ kind }) => kind === 'probe').length,
     bodyBytes: dispatches.reduce((sum, { bodyBytes }) => sum + bodyBytes, 0),
     outputTokens: dispatches.reduce((sum, dispatch) => sum + (dispatch.status === 'ok' ? dispatch.outputTokens : dispatch.maxTokens), 0),

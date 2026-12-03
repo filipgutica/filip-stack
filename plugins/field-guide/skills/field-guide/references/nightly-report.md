@@ -28,7 +28,8 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 - `probe` sends one small request to each provider and stores whether it
   passed: a reply with usage, no tool call, and output within the probe's
   `max_tokens`. Text from a provider that has not passed stays report-only:
-  counted, not classified. A probe is a dispatch and counts against the night.
+  counted, not classified. A probe is a dispatch and counts against the day's
+  cap.
 - `run` processes one night. The night's activity date is the day before it.
   `--if-due` exits at once unless local time is past `reportHour` (default 3)
   and tonight is unfinished. `--night` runs a given night.
@@ -162,8 +163,9 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 
 - One request path: an HTTP POST with no `tools` field, `temperature` 0, and
   `max_tokens` 4,000.
-- Per night: at most 4 dispatches, each with a complete body of at most
-  192,000 bytes. A batch holds at most 40 prompts.
+- Per local day: at most 4 dispatches, probes included, each with a complete
+  body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
+  a catch-up night or another `--night` run that day shares the same 4. A batch holds at most 40 prompts.
 - The response is read through a 64 KiB ceiling. A response over it, without
   usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
@@ -240,7 +242,7 @@ on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
 personal counts), `store`, `changes`, `model` (dispatches, the probes among
 them, body bytes, output tokens, unknown, over-cap), and `yield`. Correction
 counts cover scored prompts only. A probe is sent only by the `probe` command
-and counts against the night's cap, so a night with nothing eligible can still
+and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 
 A week is an ISO week. It is complete with 7 days of rows, at least 150

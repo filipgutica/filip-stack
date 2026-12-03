@@ -10,7 +10,7 @@ import {
   saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
-  batchBody, caps, createBatch, dispatch, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody,
+  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody,
   recoverDispatches, storedResponse,
 } from './dream-model.mjs'
 import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
@@ -138,7 +138,7 @@ const markOverCap = ({ state, host, entry }) => {
   if (entry.status === 'over-cap') state.providers[host] = { ok: false, reason: entry.reason, at: entry.at }
 }
 
-/** Dispatches open batches, oldest first, within the night's caps. Each batch gets at most two dispatches ever. */
+/** Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two dispatches ever. */
 const dispatchOpen = async ({ paths, config, state, night, key }) => {
   const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open').sort((a, b) => a.night.localeCompare(b.night))
   for (const batch of open) {
@@ -148,7 +148,7 @@ const dispatchOpen = async ({ paths, config, state, night, key }) => {
         saveState({ paths, state })
         break
       }
-      if (providerProblem({ config, state, host: batch.host }) || nightSpend({ state, night }).dispatches >= caps.dispatchesPerNight) break
+      if (providerProblem({ config, state, host: batch.host }) || dispatchesSentOn({ state, day: localDate(Date.now()) }) >= caps.dispatchesPerNight) break
       const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
       markOverCap({ state, host: batch.host, entry })
       saveState({ paths, state })
@@ -357,7 +357,7 @@ const probeOk = ({ entry, stored }) => entry.status === 'ok' && /\bok\b/iu.test(
 /**
  * Probes each provider once through the nightly request path and stores whether it passed: a
  * reply with usage, no tool call, and output within the probe's max_tokens. A probe is a dispatch
- * and counts against tonight's caps.
+ * and counts against today's caps.
  */
 export const probeProviders = async ({ guideRoot, now = Date.now() }) => {
   const paths = dreamPaths(guideRoot)
@@ -374,8 +374,8 @@ export const probeProviders = async ({ guideRoot, now = Date.now() }) => {
       for (const host of hosts) {
         if (problem) {
           state.providers[host] = { ok: false, reason: problem, at: new Date().toISOString() }
-        } else if (nightSpend({ state, night }).dispatches >= caps.dispatchesPerNight) {
-          results[host] = { ok: false, reason: 'tonight\'s dispatch cap is spent' }
+        } else if (dispatchesSentOn({ state, day: localDate(now) }) >= caps.dispatchesPerNight) {
+          results[host] = { ok: false, reason: 'today\'s dispatch cap is spent' }
           continue
         } else {
           const batch = state.batches[`probe:${host}:${night}`] ?? createBatch({ paths, state, host, kind: 'probe', date: night, night, items: [], body: probeBody({ model: config.models[host] }), maxTokens: caps.probeMaxTokens })
