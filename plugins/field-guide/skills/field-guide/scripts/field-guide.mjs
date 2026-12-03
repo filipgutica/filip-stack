@@ -2610,8 +2610,9 @@ export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainT
 }
 
 /**
- * Selects up to three active records tagged with any of the event triggers, project records
- * first, that are not in excludeIds, within maxChars (1,536 by default). queuedMerge adds that an
+ * Selects up to three active records tagged with any of the event triggers that are not in
+ * excludeIds, within maxChars (1,536 by default): records tagged for another event before those
+ * tagged only `secret-read`, and project records first within each. queuedMerge adds that an
  * `--auto` merge may only be queued. Returns null outside a repository, when no trigger is known,
  * or when nothing new is tagged and fits. Lines carry annotation markers only when mainThread is
  * true.
@@ -2624,7 +2625,11 @@ export const eventInjection = ({ repoRoot, guideRoot, events, queuedMerge = fals
   const { paths, annotations, applicable, lineFor } = loaded
   // An event acts on a repository; one the hook cannot resolve gets nothing.
   if (paths.identity === null) return null
+  // A record tagged for none of the call's events but a secret read comes after the others, so a
+  // read in the same call never takes a merge's or a PR creation's place.
+  const readOnly = (guidance) => annotationMarkers({ annotations, guidance }).triggers.every((trigger) => trigger === 'secret-read' || !known.includes(trigger))
   const tagged = eventTagged({ applicable, annotations, events: known }).filter(({ id }) => !excludeIds.includes(id))
+    .sort((left, right) => Number(readOnly(left)) - Number(readOnly(right)))
   const queued = queuedMerge ? ' The merge used --auto, so it may only be queued: confirm the PR merged before acting on this guidance.' : ''
   const header = `Field Guide: stored user guidance tagged ${known.map((event) => `[${event}]`).join(' or ')}. Follow it when it applies.${queued}`
   const fitted = fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
