@@ -113,7 +113,7 @@
         "triggers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/trigger" } }
       }
     },
-    "trigger": { "enum": ["handoff", "pr-created", "pr-merged"] },
+    "trigger": { "enum": ["handoff", "pr-created", "pr-merged", "secret-read"] },
     "candidate": {
       "type": "object",
       "additionalProperties": false,

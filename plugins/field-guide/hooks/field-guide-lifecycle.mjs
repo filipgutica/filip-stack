@@ -40,9 +40,9 @@ const sessionStatePath = (sessionId) => join(
   `${createHash('sha256').update(sessionId).digest('hex')}.json`,
 )
 
-// Characters of prompt-matched and of PR-event guidance a session may receive in total, across
-// compactions. The start block has its own fixed sections, and a `retrieve --event` echo is
-// counted in echoChars but never refused.
+// Characters of prompt-matched and of `gh` and `op` event guidance a session may receive in
+// total, across compactions. The start block has its own fixed sections, and a `retrieve --event`
+// echo is counted in echoChars but never refused.
 const promptAllowanceChars = 768
 const eventAllowanceChars = 512
 
@@ -410,11 +410,14 @@ const chainOf = ({ script, cwd, nested = false }) => {
   return chain
 }
 
-// A cheap check that runs before any parsing: every recognized command names gh or the CLI.
-const mayNameEvent = /\bgh\b|field-guide\.(?:sh|mjs)/u
+// A cheap check that runs before any parsing: every recognized command names gh, op, or the CLI.
+const mayNameEvent = /\b(?:gh|op)\b|field-guide\.(?:sh|mjs)/u
 const fieldGuideScript = /^field-guide\.(?:sh|mjs)$/u
 const hashOf = (text) => createHash('sha256').update(text).digest('hex')
 const ghEvents = new Map([['pr merge', 'pr-merged'], ['stack merge', 'pr-merged'], ['pr create', 'pr-created']])
+// The 1Password CLI subcommands that read a secret. A global option before the subcommand, as in
+// `op --account x read`, hides it.
+const secretReads = ['read', 'inject', 'run', 'item get']
 // Help, a dry run, a browser form, and turning off auto-merge create or merge nothing.
 const nonActions = ['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto']
 const pullRequestUrl = /^https?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/u
@@ -469,10 +472,17 @@ const retrieveEventFor = ({ command, dir }) => {
   return { event, dir: root, pullRequest: null, queuedMerge: false, echo: true }
 }
 
+// A secret read names no PR or repository; it acts on the directory it runs in.
+const opEventFor = ({ command, dir }) => ([command[1], command.slice(1, 3).join(' ')].some((name) => secretReads.includes(name))
+  ? { event: 'secret-read', dir, repo: null, pullRequest: null, queuedMerge: false }
+  : null)
+
 // Returns the Field Guide event a simple command stands for, or null.
 const eventFor = ({ command, dir }) => {
   if (command.length === 0 || command.some((word) => nonActions.includes(word))) return null
-  return basename(command[0]) === 'gh' ? ghEventFor({ command, dir }) : retrieveEventFor({ command, dir })
+  const program = basename(command[0])
+  if (program === 'gh') return ghEventFor({ command, dir })
+  return program === 'op' ? opEventFor({ command, dir }) : retrieveEventFor({ command, dir })
 }
 
 /**
@@ -513,10 +523,10 @@ const codexSucceeded = (response) => (typeof response === 'string'
 
 /**
  * Injects one block of event-tagged guidance in a main thread only. A merge that names its PR
- * injects once per PR per session; other events inject every time. A PR event skips records
- * already in context and spends the session's event allowance. A `retrieve --event` echo shows
- * every tagged record the agent asked for, within the old per-call limit, and is counted but
- * never refused.
+ * injects once per PR per session, a secret read once per session, and other events every time.
+ * A `gh` or `op` event skips records already in context and spends the session's event
+ * allowance. A `retrieve --event` echo shows every tagged record the agent asked for, within the
+ * old per-call limit, and is counted but never refused.
  */
 const toolOutput = ({ input, events }) => {
   if (typeof input.session_id !== 'string' || !mainThreadFor(input) || !hasGuide()) return {}
@@ -526,23 +536,28 @@ const toolOutput = ({ input, events }) => {
     // A PR URL or `--repo` outside the directory's origin leaves the project unknown.
     if (events.some(({ repo }) => repo && repo.toLowerCase() !== origin)) return {}
     const state = readSessionState(input.session_id)
-    // The key names the PR as host/owner/repo#number, so its number and URL forms match.
-    // A queued merge has not happened yet, so it leaves the PR pending.
-    const keyed = events.map((event) => ({ ...event, key: event.pullRequest && origin && !event.queuedMerge ? hashOf(`${event.event}\0${origin}#${event.pullRequest.number}`) : null }))
+    // A PR's key names it as host/owner/repo#number, so its number and URL forms match. A queued
+    // merge has not happened yet, so it leaves the PR pending. A secret read's key is the event
+    // alone, because the state is per session; nothing about the secret reaches it.
+    const keyFor = (event) => {
+      if (event.event === 'secret-read') return hashOf(event.event)
+      return event.pullRequest && origin && !event.queuedMerge ? hashOf(`${event.event}\0${origin}#${event.pullRequest.number}`) : null
+    }
+    const keyed = events.map((event) => ({ ...event, key: keyFor(event) }))
     const pending = keyed.filter(({ key }, index) => key === null || (!state.eventKeys.includes(key) && keyed.findIndex((other) => other.key === key) === index))
     if (pending.length === 0) return {}
-    const { pr, echo, prEvents } = eventInjections({ repoRoot, state, pending })
+    const { action, echo, actionEvents } = eventInjections({ repoRoot, state, pending })
     // With nothing tagged, the event records nothing, so a later one can still inject.
-    if (!pr && !echo) return {}
-    const shown = [pr, echo].filter(Boolean)
+    if (!action && !echo) return {}
+    const shown = [action, echo].filter(Boolean)
     // Write state before returning text so a failed write never repeats injection. Only an
-    // injected PR event records its key, so a PR with nothing new stays pending.
+    // injected `gh` or `op` event records its key, so a target with nothing new stays pending.
     writeSessionState(input.session_id, {
       ...state,
       injectedIds: unique([...state.injectedIds, ...shown.flatMap(({ guidanceIds }) => guidanceIds)]),
-      eventKeys: [...state.eventKeys, ...(pr ? prEvents.map(({ key }) => key).filter(Boolean) : [])],
+      eventKeys: [...state.eventKeys, ...(action ? actionEvents.map(({ key }) => key).filter(Boolean) : [])],
       sharedIds: unique([...state.sharedIds, ...shown.flatMap(({ sharedIds }) => sharedIds)]),
-      eventChars: state.eventChars + (pr?.text.length ?? 0),
+      eventChars: state.eventChars + (action?.text.length ?? 0),
       echoChars: state.echoChars + (echo?.text.length ?? 0),
     })
     noteLoggedIds(shown.flatMap(({ guidanceIds }) => guidanceIds))
@@ -554,9 +569,9 @@ const toolOutput = ({ input, events }) => {
 }
 
 /**
- * Fits `gh` events and `retrieve --event` echoes in one command separately. The echo shows every
- * tagged record it asks for and is counted apart; a PR event skips records already in context or
- * in the echo, and fits the event allowance left.
+ * Fits `gh` and `op` events and `retrieve --event` echoes in one command separately. The echo
+ * shows every tagged record it asks for and is counted apart; a `gh` or `op` event skips records
+ * already in context or in the echo, and fits the event allowance left.
  */
 const eventInjections = ({ repoRoot, state, pending }) => {
   const inject = (events, limits) => (events.length === 0 ? null : fieldGuide.eventInjection({
@@ -567,12 +582,12 @@ const eventInjections = ({ repoRoot, state, pending }) => {
     ...limits,
   }))
   const echo = inject(pending.filter((event) => event.echo), {})
-  const prEvents = pending.filter((event) => !event.echo)
+  const actionEvents = pending.filter((event) => !event.echo)
   const remaining = eventAllowanceChars - state.eventChars
-  const pr = remaining > 0
-    ? inject(prEvents, { excludeIds: [...state.injectedIds, ...(echo?.guidanceIds ?? [])], maxChars: remaining })
+  const action = remaining > 0
+    ? inject(actionEvents, { excludeIds: [...state.injectedIds, ...(echo?.guidanceIds ?? [])], maxChars: remaining })
     : null
-  return { pr, echo, prEvents }
+  return { action, echo, actionEvents }
 }
 
 const outputFor = async (input) => {

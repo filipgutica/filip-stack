@@ -1423,7 +1423,7 @@ const appendTransition = ({ guidance, to, reason, source, now, replacementId, re
 // lists in seen the revocations its machine knew; it counts only while it has seen them all, so a
 // revocation also covers confirmations it has not seen, and a concurrent revocation wins.
 // Only the UserPromptSubmit hook adds a confirmation; agent commands can only remove one.
-const annotationTriggers = ['handoff', 'pr-created', 'pr-merged']
+const annotationTriggers = ['handoff', 'pr-created', 'pr-merged', 'secret-read']
 const annotationIdPattern = /^annotation:v1:[0-9a-f]{64}$/
 const supportedSchemaVersion = 1
 

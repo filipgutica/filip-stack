@@ -312,8 +312,8 @@ records by guidance fingerprint and keeps two kinds of entries per record:
   entry ID, the time, the host (`claude` or `codex`), and `seen`: the
   record's revocation and retirement IDs known when the user confirmed. It stores no prompt
   text, hostname, user name, or path.
-- A **trigger** tags a record for an event: `pr-merged`, `pr-created`, or
-  `handoff`. An agent adds one with `annotate --id <id> --triggers <list>` and
+- A **trigger** tags a record for an event: `pr-merged`, `pr-created`,
+  `secret-read`, or `handoff`. An agent adds one with `annotate --id <id> --triggers <list>` and
   removes one with `annotate --id <id> --remove-trigger <trigger>`. Triggers
   choose when guidance is retrieved; they carry no authority.
 

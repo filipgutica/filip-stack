@@ -60,7 +60,7 @@
       "required": ["id", "trigger", "at"],
       "properties": {
         "id": { "$ref": "#/$defs/entryId" },
-        "trigger": { "enum": ["handoff", "pr-created", "pr-merged"] },
+        "trigger": { "enum": ["handoff", "pr-created", "pr-merged", "secret-read"] },
         "at": { "type": "string", "format": "date-time" }
       }
     }

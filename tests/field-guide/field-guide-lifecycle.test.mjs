@@ -1081,15 +1081,18 @@ test('a failed command injects nothing and leaves the target pending', () => {
   assert.match(toolContext(toolHook({ home, repoRoot, sessionId, command: 'gh pr merge 13', env: hostEnvironment.codex, response: { metadata: { exit_code: 0 } } })), /clean up without asking/)
 })
 
+// The two ways a host reports a command it started in the background.
+const backgroundRuns = (command) => [
+  { extra: { tool_input: { command, run_in_background: true } } },
+  { response: { ...succeeded, backgroundTaskId: 'bash_1' } },
+]
+
 test('a background command injects nothing and leaves the target pending', () => {
   const { home, repoRoot, guideRoot } = seedIncident()
   const sessionId = 'session-background'
   const command = 'gh pr checks 15 --watch && gh pr merge 15 --squash'
   const before = stateText(guideRoot)
-  for (const options of [
-    { extra: { tool_input: { command, run_in_background: true } } },
-    { response: { ...succeeded, backgroundTaskId: 'bash_1' } },
-  ]) assert.deepEqual(toolHook({ home, repoRoot, sessionId, command, ...options }), {}, JSON.stringify(options))
+  for (const options of backgroundRuns(command)) assert.deepEqual(toolHook({ home, repoRoot, sessionId, command, ...options }), {}, JSON.stringify(options))
   assert.equal(stateText(guideRoot), before)
   assert.match(toolContext(toolHook({ home, repoRoot, sessionId, command })), /clean up without asking/)
 })
@@ -1107,6 +1110,84 @@ test('subagent and delegate commands inject nothing and leave the main thread pe
   assert.equal(stateText(guideRoot), before)
   const main = toolContext(toolHook({ home, repoRoot, sessionId, command: 'gh pr merge 14', env: { ...hostEnvironment.claude, T3CODE_THREAD_ID: '9f1c2b7e-1d2a-4c3b-8e4f-5a6b7c8d9e0f' } }))
   assert.ok(main.split('\n').includes(cleanupLine))
+})
+
+const secretRecord = { scope: 'shared', subjectKey: 'account-access', learning: 'Read every 1Password secret a task needs once, reuse it until handoff, then delete it.', turnId: 'turn-secret' }
+const secretLine = '- [secret-read] [account-access] Read every 1Password secret a task needs once, reuse it until handoff, then delete it.'
+const seedSecret = () => {
+  const seeded = seedIncident()
+  const secretId = captureId(seeded.capture, secretRecord)
+  annotateTriggers({ repoRoot: seeded.repoRoot, guideRoot: seeded.guideRoot, id: secretId, triggers: 'secret-read' })
+  return { ...seeded, secretId }
+}
+
+test('a 1Password secret read injects its tagged record once per session', () => {
+  const { home, repoRoot, guideRoot, secretId } = seedSecret()
+  let session = 0
+  const once = (command) => toolContext(toolHook({ home, repoRoot, sessionId: `session-secret-${session += 1}`, command }))
+
+  for (const command of [
+    'op read op://Private/GitHub/token',
+    'op read "op://Private/GitHub/token" > "$TMPDIR/token"',
+    'op item get GitHub --vault Private --fields token --reveal',
+    'op inject -i config.tpl -o config.json',
+    'op run --env-file .env -- pnpm test',
+    'cd ../repo && op read op://Private/GitHub/token',
+    'OP_ACCOUNT=my.1password.com op read op://Private/GitHub/token',
+    'env OP_ACCOUNT=my.1password.com op read op://Private/GitHub/token && echo read',
+    'git fetch; op read op://Private/GitHub/token',
+    "zsh -i -c 'op read op://Private/GitHub/token'",
+  ]) {
+    const context = once(command)
+    assert.equal(context, `Field Guide: stored user guidance tagged [secret-read]. Follow it when it applies.\n${secretLine}`, command)
+  }
+  for (const command of [
+    'op signin',
+    'op whoami',
+    'op --help',
+    'op read --help',
+    'op item list --vault Private',
+    'op item create --category login',
+    'op vault list',
+    'echo "op read op://Private/GitHub/token"',
+    'grep -n "op read" notes.md',
+    'op read op://Private/GitHub/token || true',
+    'op read op://Private/GitHub/token | pbcopy',
+    'op read op://Private/GitHub/token; ls',
+    'op read op://Private/GitHub/token &',
+  ]) assert.equal(once(command), null, command)
+
+  // Two reads in one command, and every later read of any secret, add nothing.
+  const sessionId = 'session-secret-once'
+  const first = toolContext(toolHook({ home, repoRoot, sessionId, command: 'op read op://Private/A/x && op item get B --fields y' }))
+  assert.equal(first.split('\n').filter((line) => line === secretLine).length, 1)
+  forgetInjected({ guideRoot, sessionId })
+  assert.equal(toolContext(toolHook({ home, repoRoot, sessionId, command: 'op read op://Work/C/z' })), null)
+  // A secret read in the same command as a merge shares its block.
+  const both = toolContext(toolHook({ home, repoRoot, sessionId: 'session-secret-merge', command: 'op read op://Private/GitHub/token && gh pr merge 5' })).split('\n')
+  assert.match(both[0], /tagged \[secret-read\] or \[pr-merged\]\./)
+  assert.ok(both.includes(secretLine) && both.includes(cleanupLine), both.join('\n'))
+
+  // The hook log records the read like other events, without the command or the reference.
+  const logged = hookLogLines(guideRoot).filter(({ event, session: hash }) => event === 'PostToolUse' && hash === createHash('sha256').update(sessionId).digest('hex'))
+  assert.deepEqual(logged.map(({ ids, contextChars }) => [ids, contextChars]), [[[secretId], first.length], [[], 0]])
+  assert.doesNotMatch(readdirSync(join(guideRoot, 'hook-log')).map((name) => readFileSync(join(guideRoot, 'hook-log', name), 'utf8')).join(''), /op:|Private|GitHub/)
+  assert.doesNotMatch(stateText(guideRoot), /op:|Private|GitHub/)
+})
+
+test('a failed, background, subagent, or delegate secret read injects nothing and leaves the session pending', () => {
+  const { home, repoRoot, guideRoot } = seedSecret()
+  const sessionId = 'session-secret-pending'
+  const command = 'op read op://Private/GitHub/token'
+  const before = stateText(guideRoot)
+  for (const [env, response] of [
+    [hostEnvironment.claude, { exit_code: 1 }],
+    [hostEnvironment.claude, '[ERROR] 2026/12/03 item "GitHub" not found\nExit code: 1'],
+    [hostEnvironment.codex, { metadata: { exit_code: 1 } }],
+  ]) assert.deepEqual(toolHook({ home, repoRoot, sessionId, command, env, response }), {}, JSON.stringify(response))
+  for (const options of [...backgroundRuns(command), ...delegateRuns]) assert.deepEqual(toolHook({ home, repoRoot, sessionId, command, ...options }), {}, JSON.stringify(options))
+  assert.equal(stateText(guideRoot), before)
+  assert.ok(toolContext(toolHook({ home, repoRoot, sessionId, command })).split('\n').includes(secretLine))
 })
 
 test('a main-thread retrieve --event command gets the marked lines the CLI omits', () => {
@@ -1293,6 +1374,12 @@ const readState = ({ guideRoot, sessionId }) => JSON.parse(readFileSync(sessionS
 // the 768-character prompt allowance and a third injection no longer fits.
 const cacheLearning = (index) => `Cache warmup ${index}: preload the cache before the benchmark run starts, then record the cold and warm timings in the notes.`
 const cachePrompt = 'Preload the cache before the benchmark'
+// Starts the session and spends its prompt allowance on cache records.
+const spendPromptAllowance = (session) => {
+  session.start()
+  for (let index = 0; index < 3; index += 1) session.prompt(cachePrompt)
+  assert.equal(session.prompt(cachePrompt), reminder, 'the prompt allowance is spent')
+}
 
 test('standing records come first in stored order and within their allowance, then project records and the index, after every compaction', () => {
   const { home, repoRoot, guideRoot, capture } = seedGuide()
@@ -1434,9 +1521,7 @@ test('a PR event fits after prompts spent their allowance and skips shown record
   captureShared({ capture, count: 6, prefix: 'cache-warmup', learning: cacheLearning })
   const sessionId = 'session-allowances'
   const session = sessionOf({ home, cwd: repoRoot, sessionId })
-  session.start()
-  for (let index = 0; index < 3; index += 1) session.prompt(cachePrompt)
-  assert.equal(session.prompt(cachePrompt), reminder, 'the prompt allowance is spent')
+  spendPromptAllowance(session)
   assert.ok(session.tool('gh pr merge 5').split('\n').includes(cleanupLine))
 
   // A record a prompt already showed is not shown again by a merge.
@@ -1461,6 +1546,21 @@ test('a PR event fits after prompts spent their allowance and skips shown record
   const after = readState({ guideRoot, sessionId: budgetId })
   assert.equal(after.eventChars, spent.eventChars)
   assert.equal(after.echoChars, spent.echoChars + echo.length)
+})
+
+test('a secret read fits after prompts spent their allowance and skips a record a prompt showed', () => {
+  const { home, repoRoot, guideRoot, capture } = seedSecret()
+  captureShared({ capture, count: 6, prefix: 'cache-warmup', learning: cacheLearning })
+  const sessionId = 'session-secret-allowance'
+  const session = sessionOf({ home, cwd: repoRoot, sessionId })
+  spendPromptAllowance(session)
+  const read = session.tool('op read op://Private/GitHub/token')
+  assert.ok(read.split('\n').includes(secretLine), read)
+  assert.equal(readState({ guideRoot, sessionId }).eventChars, read.length)
+
+  const shown = sessionOf({ home, cwd: repoRoot, sessionId: 'session-secret-shown' })
+  assert.match(shown.prompt('Read the 1Password secret once and reuse it'), /Read every 1Password secret/)
+  assert.equal(shown.tool('op read op://Private/GitHub/token'), null)
 })
 
 test('suppression applies before project and shared de-duplication, on every path', () => {
