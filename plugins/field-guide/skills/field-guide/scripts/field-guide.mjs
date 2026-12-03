@@ -62,6 +62,8 @@ const optionNames = new Map([
   ['--triggers', 'triggers'],
   ['--remove-trigger', 'remove-trigger'],
   ['--approval', 'approval'],
+  ['--source', 'source'],
+  ['--reason', 'reason'],
 ])
 // Options that only some commands accept.
 const commandOptions = {
@@ -71,6 +73,8 @@ const commandOptions = {
   triggers: ['annotate'],
   'remove-trigger': ['annotate'],
   approval: ['consolidate'],
+  source: ['suppress'],
+  reason: ['suppress'],
 }
 const parseOptions = (args) => {
   const options = {}
@@ -100,10 +104,26 @@ const validateCommandOptions = ({ command, options }) => {
   }
 }
 
+// A guide command acts on the guide alone: an action, then guidance IDs, then options.
+const parseGuideCommand = ({ command, rest }) => {
+  const [action, ...more] = rest
+  const { actions } = guideCommands[command]
+  if (!actions.includes(action)) fail(`Usage: field-guide.mjs ${command} <${actions.join('|')}> [<guidance-id>...] [--guide-root <path>]`)
+  const firstOption = more.findIndex((arg) => arg.startsWith('--'))
+  const ids = firstOption < 0 ? more : more.slice(0, firstOption)
+  const options = parseOptions(firstOption < 0 ? [] : more.slice(firstOption))
+  const allowed = command === 'suppress' && action === 'add' ? ['guide-root', 'source', 'reason'] : ['guide-root']
+  const unsupported = Object.keys(options).find((option) => !allowed.includes(option))
+  if (unsupported) fail(`--${unsupported} is not supported for ${command} ${action}`)
+  if (['list', 'clear'].includes(action) && ids.length > 0) fail(`${command} ${action} takes no guidance IDs`)
+  return { command, action, ids, options }
+}
+
 const parseArgs = (argv) => {
   const [command, ...rest] = argv
+  if (Object.hasOwn(guideCommands, command ?? '')) return parseGuideCommand({ command, rest })
   if (!Object.hasOwn(commandHandlers, command ?? '')) {
-    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]')
+    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|standing|submit|suppress|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]')
   }
   const options = parseOptions(rest)
   if (!options['repo-root']) fail('--repo-root is required')
@@ -175,6 +195,9 @@ const guideFilesFor = (guideRoot) => ({
   annotationsWatermarkFile: join(guideRoot, 'annotations-watermark.json'),
   operationsFile: join(guideRoot, 'operations.jsonl'),
   proposalsFile: join(guideRoot, 'proposals.json'),
+  retrievalFile: join(guideRoot, 'retrieval.json'),
+  suppressedFile: join(guideRoot, 'suppressed.json'),
+  configFile: join(guideRoot, 'config.json'),
 })
 
 const readIdentity = (projectIndex) => {
@@ -1057,9 +1080,9 @@ const renderMemoryIndex = (memory) => {
     + '```\n'
 }
 
-const writeTextAtomically = ({ path, content }) => {
+const writeTextAtomically = ({ path, content, mode }) => {
   const temporaryPath = `${path}.tmp-${process.pid}`
-  writeFileSync(temporaryPath, content, { flag: 'wx' })
+  writeFileSync(temporaryPath, content, { flag: 'wx', ...(mode === undefined ? {} : { mode }) })
   renameSync(temporaryPath, path)
 }
 
@@ -1639,6 +1662,23 @@ export const isMainThread = ({ agentId, env }) => (
     && !delegateThreadPrefixes.some((prefix) => (env.T3CODE_THREAD_ID ?? '').startsWith(prefix))
 )
 
+// Prompts a host or an agent wrote, not the user: T3 Code delegate completions, pull request watch
+// notices, and server notices, and Claude agent hand-backs and task notifications. Prompt matching
+// and the capture reminder skip them. Keep this list short, generic, and here only.
+const machinePromptPatterns = [
+  /^Delegated task\b/u,
+  /^Update on pull request\b/u,
+  /^Pull request #\d+ \(https?:\/\//u,
+  /^Note: the T3 server restarted\b/u,
+  /^Your turn ended while\b/u,
+  /^Another Claude session sent a message:/u,
+  /^\[SYSTEM NOTIFICATION - NOT USER INPUT\]/u,
+  /^<task-notification>/u,
+]
+
+/** Reports whether a prompt was written by a host or an agent rather than typed by the user. */
+export const isMachinePrompt = (prompt) => machinePromptPatterns.some((pattern) => pattern.test(prompt.trimStart()))
+
 const confirmPromptPattern = /^confirm fg:(\S+)$/u
 const confirmationMessage = ({ exact, text }) => ({ exact, systemMessage: text, context: text })
 const notConfirmed = (reason) => confirmationMessage({ exact: true, text: `Field Guide: nothing confirmed; ${reason}.` })
@@ -1648,6 +1688,7 @@ const confirmUnlocked = ({ files, reference, host }) => {
   if (!memory) return notConfirmed('no Field Guide memory exists')
   const { guidance, problem } = findGuidance({ memory, reference })
   if (problem) return notConfirmed(problem)
+  if (suppressedFingerprints(files).has(guidance.fingerprint)) return notConfirmed('that guidance is under review because it conflicts with live guidance')
   if (guidance.status !== 'active') return notConfirmed(`that guidance is ${guidance.status}, not active`)
   const annotations = readAnnotations(files.annotationsFile)
   const record = annotationRecordFor({ annotations, fingerprint: guidance.fingerprint })
@@ -2195,10 +2236,30 @@ const hiddenSharedRecords = ({ records, projectLearnings }) => {
   return records.filter(({ scope, learning }) => scope.kind === 'shared' && repeated.has(normalizeLearning(learning)))
 }
 
-/** Returns active guidance for the repository, without shared records that a project record repeats. */
+// The user's suppression list: records under review because they conflict with a live guidance
+// file. Retrieval and confirmation read it, so a suppressed record is never shown or confirmed.
+const sha256Pattern = /^[0-9a-f]{64}$/u
+const readSuppressed = (files) => {
+  if (!existsSync(files.suppressedFile)) return { schemaVersion: 1, entries: [] }
+  const store = JSON.parse(readFileSync(files.suppressedFile, 'utf8'))
+  if (store?.schemaVersion !== 1 || !Array.isArray(store.entries)) fail('suppressed.json is not a version 1 suppression list')
+  const valid = (entry) => fingerprintPattern.test(entry?.fingerprint ?? '') && sha256Pattern.test(entry.sourceSha256 ?? '') && isString(entry.sourcePath)
+  if (!store.entries.every(valid)) fail('suppressed.json has an invalid entry')
+  return store
+}
+const suppressedFingerprints = (files) => new Set(readSuppressed(files).entries.map(({ fingerprint }) => fingerprint))
+
+/**
+ * Returns active guidance for the repository, without suppressed records and without shared
+ * records that a project record repeats. Suppression applies first, so a suppressed project copy
+ * never hides its shared copy. Outside a repository, paths.identity is null and only shared
+ * records apply.
+ */
 const applicableGuidance = ({ memory, paths }) => {
-  const relevantActive = memory.guidance.filter(({ status, scope }) => (
-    status === 'active' && (scope.kind === 'shared' || scope.repositoryIdentity === paths.identity)
+  const suppressed = suppressedFingerprints(paths)
+  const relevantActive = memory.guidance.filter(({ status, scope, fingerprint }) => (
+    status === 'active' && !suppressed.has(fingerprint)
+      && (scope.kind === 'shared' || (paths.identity !== null && scope.repositoryIdentity === paths.identity))
   ))
   const hidden = new Set(hiddenSharedRecords({
     records: relevantActive,
@@ -2352,10 +2413,21 @@ const injectionLine = ({ guidance, markers }) => {
   return `- ${prefix}${subject} ${learning}`
 }
 
+// Paths for hook retrieval. Outside a Git repository, or where Git cannot resolve one, only the
+// guide's own files apply: identity and projectKey are null, so only shared guidance is applicable.
+const injectionPathsFor = ({ repoRoot, guideRoot }) => {
+  try {
+    return resolvePaths({ repoRoot, guideRoot })
+  } catch {
+    const root = guideRootFor(guideRoot)
+    return { guideRoot: root, ...guideFilesFor(root), projectKey: null, identity: null }
+  }
+}
+
 const readInjectionMemory = ({ repoRoot, guideRoot, mainThread }) => {
   // Hooks run on every session; skip Git work when no guide exists.
   if (!existsSync(join(guideRootFor(guideRoot), 'memory.md'))) return null
-  const paths = resolvePaths({ repoRoot, guideRoot })
+  const paths = injectionPathsFor({ repoRoot, guideRoot })
   const memory = readMemory(paths)
   if (!memory) return null
   // After an older plugin wrote memory, no confirmation counts until a current write reconciles.
@@ -2370,74 +2442,110 @@ const readInjectionMemory = ({ repoRoot, guideRoot, mainThread }) => {
   return { paths, annotations, applicable: applicableGuidance({ memory, paths }), lineFor }
 }
 
-// Fits whole lines after the header and reports which records they show. Returns null when none fits.
-const fittedInjection = ({ paths, header, candidates, lineFor, maxRecords, maxBytes }) => {
-  const fittedLines = fitWholeRecords({ records: candidates.map(lineFor), maxRecords, maxBytes: maxBytes - byteLength(header) })
-  if (fittedLines.records.length === 0) return null
-  const injected = candidates.filter((guidance) => fittedLines.records.includes(lineFor(guidance)))
+/**
+ * Fits whole lines after the header within maxChars of rendered text, header and newlines
+ * included, as the hook log counts it. A line that does not fit is skipped and a later, shorter
+ * one may still fit. Returns null when none fits.
+ */
+const fittedInjection = ({ paths, header, candidates, lineFor, maxRecords, maxChars }) => {
+  const injected = []
+  const lines = []
+  let chars = header.length
+  for (const guidance of candidates) {
+    const line = lineFor(guidance)
+    if (injected.length >= maxRecords || chars + 1 + line.length > maxChars) continue
+    injected.push(guidance)
+    lines.push(line)
+    chars += 1 + line.length
+  }
+  if (injected.length === 0) return null
   return {
     projectKey: paths.projectKey,
     guidanceIds: injected.map(({ id }) => id),
     sharedIds: injected.filter(({ scope }) => scope.kind === 'shared').map(({ id }) => id),
-    text: [header, ...fittedLines.records].join('\n'),
+    text: [header, ...lines].join('\n'),
   }
 }
 
+// Session-start sections, in emitted order. Sizes are characters of rendered text.
+const standingMaxRecords = 6
+const standingChars = { repository: 1280, outside: 512 }
+const projectSection = { maxRecords: 3, maxChars: 512 }
+// Restored records already spent the prompt and event allowances once, so they get that much again.
+const restoreSection = { maxRecords: 8, maxChars: 768 + 512 }
+const indexMaxChars = 512
+const standingHeader = 'Field Guide: standing user guidance. Follow it when it applies.'
+const projectHeader = 'Field Guide: stored user guidance for this repository. Follow it when it applies.'
+const restoreHeader = 'Field Guide: shared guidance this session received before compaction. Follow it when it applies.'
+
+// The standing allowance: config.json `standingChars` replaces the repository default, and
+// outside a repository the allowance is at most the smaller default. An unreadable or invalid
+// config keeps the defaults.
+const configuredStandingChars = (configFile) => {
+  let configured
+  try {
+    configured = JSON.parse(readFileSync(configFile, 'utf8')).standingChars
+  } catch {
+    // config.json is optional and belongs to the user; a missing or broken file keeps the defaults.
+  }
+  const repository = Number.isSafeInteger(configured) && configured >= 0 ? configured : standingChars.repository
+  return { repository, outside: Math.min(repository, standingChars.outside) }
+}
+const standingCharsFor = ({ paths }) => configuredStandingChars(paths.configFile)[paths.identity === null ? 'outside' : 'repository']
+
+const subjectIndexLine = (subjects) => {
+  const prefix = 'Other stored Field Guide subjects: '
+  const suffix = '. Retrieve one with $field-guide:field-guide when the task touches it.'
+  const line = (shown, more) => `${prefix}${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}${suffix}`
+  const shown = []
+  for (const subject of subjects) {
+    if (line([...shown, subject], subjects.length - shown.length - 1).length <= indexMaxChars) shown.push(subject)
+  }
+  return line(shown, subjects.length - shown.length)
+}
+
 /**
- * Selects session-start context: this repository's newest project guidance, then
- * the active shared records named by restoreIds (those a session received before
- * compaction) in the room left, and an index of the other applicable subjects.
- * Returns null when nothing applies. Lines carry annotation markers only when
- * mainThread is true.
+ * Selects session-start context, in order: the user's standing records (retrieval.json, in its
+ * order), this repository's newest project records, the active shared records named by
+ * restoreIds (those a session received before compaction) that are not standing, and an index of
+ * the other applicable subjects. Outside a repository, only standing and restored records apply,
+ * standing within the smaller allowance, and no index. Every section draws on the applicable set,
+ * so a retired or suppressed record never appears. Returns null when nothing applies. Lines carry
+ * annotation markers only when mainThread is true.
  */
 export const sessionStartInjection = ({ repoRoot, guideRoot, mainThread = false, restoreIds = [] }) => {
   const loaded = readInjectionMemory({ repoRoot, guideRoot, mainThread })
   if (!loaded) return null
   const { paths, applicable, lineFor } = loaded
+  const inRepository = paths.identity !== null
   const newestFirst = (left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)
-  const project = applicable.filter(({ scope }) => scope.kind === 'project').sort(newestFirst)
-  // Retired records are not applicable, so a restored record has its current text and status.
-  const restored = applicable.filter(({ scope, id }) => scope.kind === 'shared' && restoreIds.includes(id)).sort(newestFirst)
-  // JSON-array bytes are an upper bound for the rendered lines, so fitting to the
-  // budget minus the framing text keeps each rendered section within budget.
-  const projectHeader = restored.length > 0
-    ? 'Field Guide: stored user guidance for this repository, and shared guidance this session received before compaction. Follow it when it applies.'
-    : 'Field Guide: stored user guidance for this repository. Follow it when it applies.'
-  const candidates = [...project, ...restored]
-  const fittedLines = fitWholeRecords({
-    records: candidates.map(lineFor),
-    maxRecords: 8,
-    maxBytes: 1536 - byteLength(projectHeader),
-  })
-  const injected = candidates.filter((guidance) => fittedLines.records.includes(lineFor(guidance)))
-  const injectedIds = injected.map(({ id }) => id)
-  const otherSubjects = [...new Set(
-    applicable.filter(({ id }) => !injectedIds.includes(id)).map(({ subjectKey }) => subjectKey),
-  )].sort()
-  if (injected.length === 0 && otherSubjects.length === 0) return null
-  const indexPrefix = 'Other stored Field Guide subjects: '
-  const indexSuffix = '. Retrieve one with $field-guide:field-guide when the task touches it.'
-  const moreText = (count) => (count > 0 ? ` and ${count} more` : '')
-  const fittedSubjects = fitWholeRecords({
-    records: otherSubjects,
-    maxRecords: 64,
-    maxBytes: 1024 - byteLength(`${indexPrefix}${moreText(otherSubjects.length)}${indexSuffix}`),
-  })
-
-  const sections = []
-  if (injected.length > 0) sections.push([projectHeader, ...fittedLines.records].join('\n'))
-  if (otherSubjects.length > 0) {
-    sections.push(`${indexPrefix}${fittedSubjects.records.join(', ')}${moreText(fittedSubjects.omittedCount)}${indexSuffix}`)
-  }
-  return { projectKey: paths.projectKey, guidanceIds: injectedIds, text: sections.join('\n\n') }
+  const standingIds = readStanding(paths).standing
+  const shared = applicable.filter(({ scope }) => scope.kind === 'shared')
+  const fit = (header, candidates, limits) => fittedInjection({ paths, header, candidates, lineFor, ...limits })
+  const sections = [
+    fit(standingHeader, standingIds.map((id) => shared.find((guidance) => guidance.id === id)).filter(Boolean), {
+      maxRecords: standingMaxRecords, maxChars: standingCharsFor({ paths }),
+    }),
+    fit(projectHeader, applicable.filter(({ scope }) => scope.kind === 'project').sort(newestFirst), projectSection),
+    fit(restoreHeader, shared.filter(({ id }) => restoreIds.includes(id) && !standingIds.includes(id)).sort(newestFirst), restoreSection),
+  ].filter(Boolean)
+  const injectedIds = sections.flatMap(({ guidanceIds }) => guidanceIds)
+  const otherSubjects = inRepository
+    ? [...new Set(applicable.filter(({ id }) => !injectedIds.includes(id)).map(({ subjectKey }) => subjectKey))].sort()
+    : []
+  if (sections.length === 0 && otherSubjects.length === 0) return null
+  const texts = sections.map(({ text }) => text)
+  if (otherSubjects.length > 0) texts.push(subjectIndexLine(otherSubjects))
+  return { projectKey: paths.projectKey, guidanceIds: injectedIds, text: texts.join('\n\n') }
 }
 
 /**
- * Selects up to three applicable records that match the user's prompt and were
- * not already injected. Returns null when nothing new matches. Lines carry
- * annotation markers only when mainThread is true.
+ * Selects up to two applicable records that match the user's prompt and were not already
+ * injected, within maxChars, the session's remaining prompt allowance. Outside a repository only
+ * shared records match. Returns null when nothing new matches or fits. Lines carry annotation
+ * markers only when mainThread is true.
  */
-export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainThread = false }) => {
+export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainThread = false, maxChars }) => {
   // Match on the prompt's distinct terms: the whole prompt counts, but a long
   // paste costs no more than its vocabulary.
   const query = [...relevanceTerms(prompt)].join(' ')
@@ -2449,25 +2557,171 @@ export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainT
     .map(({ guidance }) => guidance)
     .filter(({ id }) => !excludeIds.includes(id))
   const header = 'Field Guide: stored user guidance that may apply to this request. Follow it when it applies.'
-  return fittedInjection({ paths, header, candidates, lineFor, maxRecords: 3, maxBytes: 2048 })
+  return fittedInjection({ paths, header, candidates, lineFor, maxRecords: 2, maxChars })
 }
 
 /**
- * Selects up to three active records tagged with any of the event triggers,
- * project records first, within 1.5 KB. queuedMerge adds that an `--auto`
- * merge may only be queued. Returns null when no trigger is known or nothing
- * is tagged. Lines carry annotation markers only when mainThread is true.
+ * Selects up to three active records tagged with any of the event triggers, project records
+ * first, that are not in excludeIds, within maxChars (1,536 by default). queuedMerge adds that an
+ * `--auto` merge may only be queued. Returns null outside a repository, when no trigger is known,
+ * or when nothing new is tagged and fits. Lines carry annotation markers only when mainThread is
+ * true.
  */
-export const eventInjection = ({ repoRoot, guideRoot, events, queuedMerge = false, mainThread = false }) => {
+export const eventInjection = ({ repoRoot, guideRoot, events, queuedMerge = false, mainThread = false, excludeIds = [], maxChars = 1536 }) => {
   const known = events.filter((event) => annotationTriggers.includes(event))
   if (known.length === 0) return null
   const loaded = readInjectionMemory({ repoRoot, guideRoot, mainThread })
   if (!loaded) return null
   const { paths, annotations, applicable, lineFor } = loaded
-  const tagged = eventTagged({ applicable, annotations, events: known })
+  // An event acts on a repository; one the hook cannot resolve gets nothing.
+  if (paths.identity === null) return null
+  const tagged = eventTagged({ applicable, annotations, events: known }).filter(({ id }) => !excludeIds.includes(id))
   const queued = queuedMerge ? ' The merge used --auto, so it may only be queued: confirm the PR merged before acting on this guidance.' : ''
   const header = `Field Guide: stored user guidance tagged ${known.map((event) => `[${event}]`).join(' or ')}. Follow it when it applies.${queued}`
-  return fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxBytes: 1536 })
+  return fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
+}
+
+const retractionSnippetChars = 60
+
+/**
+ * Returns the IDs among ids that are now suppressed, with one line telling the agent not to
+ * follow those earlier lines, or null when none is. Reads memory only when one is suppressed.
+ */
+export const retractionFor = ({ guideRoot, ids }) => {
+  const files = guideFilesFor(guideRootFor(guideRoot))
+  const suppressed = suppressedFingerprints(files)
+  const retracted = ids.filter((id) => suppressed.has(fingerprintOfId(id)))
+  if (retracted.length === 0) return null
+  const memory = readMarkdownMemory(files)
+  const named = (memory?.guidance ?? []).filter(({ id }) => retracted.includes(id)).map(({ subjectKey, learning }) => {
+    const snippet = learning.length > retractionSnippetChars ? `${learning.slice(0, retractionSnippetChars)}…` : learning
+    return injectionLine({ guidance: { subjectKey, learning: snippet }, markers: { confirmed: false, triggers: [] } }).slice(2)
+  })
+  return {
+    ids: retracted,
+    text: `Field Guide: these stored guidance lines you received earlier are under review because they conflict with live guidance; do not follow them: ${named.join('; ')}`,
+  }
+}
+
+// The standing list: shared records the session-start hook emits first. retrieval.json holds the
+// current list and the one it replaced, written in one atomic rename.
+const readStanding = (files) => {
+  if (!existsSync(files.retrievalFile)) return { schemaVersion: 1, standing: [], previous: [] }
+  const store = JSON.parse(readFileSync(files.retrievalFile, 'utf8'))
+  const validList = (list) => Array.isArray(list) && list.every(isGuidanceId)
+  if (store?.schemaVersion !== 1 || !validList(store.standing) || !validList(store.previous)) fail('retrieval.json is not a version 1 standing list')
+  return store
+}
+
+const writePrivateJson = ({ path, value }) => writeTextAtomically({ path, content: `${JSON.stringify(value, null, 2)}\n`, mode: 0o600 })
+
+const standingProblem = ({ guidance, suppressed }) => {
+  if (guidance.scope.kind !== 'shared') return 'is project guidance; only shared guidance can be standing'
+  if (guidance.status !== 'active') return `is ${guidance.status}, not active`
+  return suppressed.has(guidance.fingerprint) ? 'is under review' : null
+}
+
+const setStandingUnlocked = ({ files, references }) => {
+  if (references.length === 0 || references.length > standingMaxRecords) fail(`standing set takes 1 to ${standingMaxRecords} guidance IDs`)
+  const memory = readInitializedMemory(files)
+  const suppressed = suppressedFingerprints(files)
+  const ids = [...new Set(references.map((reference) => {
+    const guidance = requireGuidance({ memory, reference })
+    const problem = standingProblem({ guidance, suppressed })
+    if (problem) fail(`guidance ${shortId(guidance.id)} ${problem}`)
+    return guidance.id
+  }))]
+  const current = readStanding(files)
+  writePrivateJson({ path: files.retrievalFile, value: { schemaVersion: 1, standing: ids, previous: current.standing, updatedAt: new Date().toISOString() } })
+  return { standing: ids, previous: current.standing }
+}
+
+const clearStandingUnlocked = ({ files }) => {
+  const current = readStanding(files)
+  writePrivateJson({ path: files.retrievalFile, value: { schemaVersion: 1, standing: [], previous: current.standing, updatedAt: new Date().toISOString() } })
+  return { standing: [], previous: current.standing }
+}
+
+// Lists the standing records with the state the hook sees: shown, or why it is skipped.
+const listStanding = ({ files }) => {
+  const { standing, previous } = readStanding(files)
+  const memory = readMarkdownMemory(files) ?? emptyMemory()
+  const suppressed = suppressedFingerprints(files)
+  return {
+    standing: standing.map((id) => {
+      const guidance = memory.guidance.find((record) => record.id === id)
+      if (!guidance) return { id, state: 'missing' }
+      const problem = standingProblem({ guidance, suppressed })
+      return { id, subjectKey: guidance.subjectKey, learning: guidance.learning, state: problem ? `skipped: ${problem}` : 'shown' }
+    }),
+    previous,
+    standingChars: configuredStandingChars(files.configFile),
+  }
+}
+
+const standingCommand = ({ files, action, ids }) => {
+  if (action === 'list') return listStanding({ files })
+  const run = action === 'set' ? () => setStandingUnlocked({ files, references: ids }) : () => clearStandingUnlocked({ files })
+  return withMemoryLock({ paths: files, action: run, reconcile: false })
+}
+
+const sourceDigest = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
+
+const addSuppressionUnlocked = ({ files, reference, source, reason }) => {
+  const guidance = requireGuidance({ memory: readInitializedMemory(files), reference })
+  const sourcePath = resolve(source)
+  if (!existsSync(sourcePath) || !statSync(sourcePath).isFile()) fail('--source must name a readable file')
+  requireString({ value: reason, label: 'reason', maxBytes: 512 })
+  const store = readSuppressed(files)
+  const entry = {
+    fingerprint: guidance.fingerprint,
+    scope: guidance.scope,
+    sourcePath,
+    sourceSha256: sourceDigest(sourcePath),
+    reason,
+    at: new Date().toISOString(),
+  }
+  const replaced = store.entries.some(({ fingerprint }) => fingerprint === guidance.fingerprint)
+  store.entries = [...store.entries.filter(({ fingerprint }) => fingerprint !== guidance.fingerprint), entry]
+  writePrivateJson({ path: files.suppressedFile, value: store })
+  return { outcome: replaced ? 'updated' : 'suppressed', targetId: guidance.id }
+}
+
+const removeSuppressionUnlocked = ({ files, reference }) => {
+  const guidance = requireGuidance({ memory: readInitializedMemory(files), reference })
+  const store = readSuppressed(files)
+  const kept = store.entries.filter(({ fingerprint }) => fingerprint !== guidance.fingerprint)
+  if (kept.length === store.entries.length) return { outcome: 'not-suppressed', targetId: guidance.id }
+  writePrivateJson({ path: files.suppressedFile, value: { ...store, entries: kept } })
+  return { outcome: 'removed', targetId: guidance.id }
+}
+
+// Lists suppressions. An entry whose source file changed or is gone needs a re-check; it stays
+// suppressed until the user removes it.
+const listSuppressions = ({ files }) => {
+  const memory = readMarkdownMemory(files) ?? emptyMemory()
+  return readSuppressed(files).entries.map((entry) => {
+    const guidance = memory.guidance.find(({ fingerprint }) => fingerprint === entry.fingerprint)
+    const current = existsSync(entry.sourcePath) ? sourceDigest(entry.sourcePath) : null
+    return {
+      id: guidance?.id ?? null,
+      subjectKey: guidance?.subjectKey ?? null,
+      learning: guidance?.learning ?? null,
+      ...entry,
+      sourcePath: displayPath(entry.sourcePath),
+      recheck: current !== entry.sourceSha256,
+    }
+  })
+}
+
+const suppressCommand = ({ files, action, ids, options }) => {
+  if (action === 'list') return listSuppressions({ files })
+  if (ids.length !== 1) fail(`suppress ${action} takes one guidance ID`)
+  if (action === 'add' && (!options.source || !options.reason)) fail('suppress add requires --source and --reason')
+  const run = action === 'add'
+    ? () => addSuppressionUnlocked({ files, reference: ids[0], source: options.source, reason: options.reason })
+    : () => removeSuppressionUnlocked({ files, reference: ids[0] })
+  return withMemoryLock({ paths: files, action: run, reconcile: false })
 }
 
 const candidateMatches = ({ paths, subjectKey, scope: scopeKind }) => {
@@ -4881,8 +5135,21 @@ const commandHandlers = {
   validate: ({ paths }) => validate(paths),
 }
 
+// Commands that need no repository: `standing list|set <ids...>|clear` and
+// `suppress add <id> --source <file> --reason <text>|list|remove <id>`.
+const guideCommands = {
+  standing: { actions: ['list', 'set', 'clear'], run: standingCommand },
+  suppress: { actions: ['add', 'list', 'remove'], run: suppressCommand },
+}
+
 const main = () => {
-  const { command, options } = parseArgs(process.argv.slice(2))
+  const { command, action, ids, options } = parseArgs(process.argv.slice(2))
+  if (action !== undefined) {
+    const guideRoot = guideRootFor(options['guide-root'])
+    const result = guideCommands[command].run({ files: guideFilesFor(guideRoot), action, ids, options })
+    process.stdout.write(`${JSON.stringify({ guideRoot, result }, null, 2)}\n`)
+    return
+  }
   const paths = resolvePaths({ repoRoot: options['repo-root'], guideRoot: options['guide-root'] })
   const result = commandHandlers[command]({ paths, options })
   process.stdout.write(`${JSON.stringify({ ...paths, ...(result ? { result } : {}) }, null, 2)}\n`)

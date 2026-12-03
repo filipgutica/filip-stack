@@ -2,9 +2,9 @@
 
 ## Purpose
 
-The Field Guide plugin injects bounded stored guidance at session start, the
-first prompt, and the events that guidance is tagged for, and adds a short
-lifecycle instruction for Claude and Codex agents.
+The Field Guide plugin injects bounded stored guidance at session start, on
+each typed prompt, and at the events that guidance is tagged for, and adds a
+short lifecycle instruction for Claude and Codex agents.
 Command details remain in the field-guide skill and do not appear in hook output.
 The adapter reads only the event fields listed under Privacy boundary.
 
@@ -21,41 +21,94 @@ no output.
 ## Lifecycle behavior
 
 Claude and Codex register the `SessionStart`, `UserPromptSubmit`, and
-`PostToolUse` hooks. The `UserPromptSubmit` hook instructs the agent to
-evaluate `capture`, `ask`, or `skip` before its final response. The
-`PostToolUse` hook matches `Bash` and injects event-tagged guidance; see
-[Event injection](#event-injection).
+`PostToolUse` hooks. On a prompt the user typed in a main thread, the
+`UserPromptSubmit` hook instructs the agent to evaluate `capture`, `ask`, or
+`skip` before its final response. Prompts in delegates and subagents, and
+prompts a host or agent wrote, get no such instruction; see
+[Typed prompts](#typed-prompts). The `PostToolUse` hook matches `Bash` and
+injects event-tagged guidance; see [Event injection](#event-injection).
 
 ## Guidance injection
 
 The `SessionStart` hook matches `startup`, `clear`, and `compact`. It skips
 `resume` and `fork` because their transcripts already hold earlier injections.
-For the session's working repository, it injects:
+It injects these sections, in order. Sizes are characters of the rendered
+section, header included, as the hook log counts them:
 
-- Up to eight active project records, newest first, within 1.5 KB.
-- One line that lists the subjects of the other applicable active records,
-  within 1 KB, so the agent can retrieve one when a task needs it.
+1. **Standing guidance**: up to six active shared records from
+   `retrieval.json`, in the order the user set with `standing set`, within
+   1,280 characters. `config.json` `standingChars` replaces that allowance; 0
+   turns the section off. The section exists for rules that share no words
+   with the tasks they govern, so prompt matching would never find them.
+2. **Project guidance**: up to three of this repository's newest active
+   project records, within 512 characters.
+3. **Restored guidance**, after a compaction only: the active shared records
+   the session received from prompts, events, or an earlier restore, that are
+   not standing, within 1,280 characters (the prompt and event allowances
+   together), at their current text and markers. A retired or suppressed
+   record is skipped.
+4. **Subject index**: one line that lists the subjects of the other applicable
+   active records, within 512 characters, so the agent can retrieve one when a
+   task needs it. A record that did not fit its section is listed here.
 
-The first `UserPromptSubmit` after a session start uses the prompt as a
-retrieval query. It injects up to three matching active records within 2 KB
-that are not already in context. Later prompts receive only the lifecycle
-instruction until the next session start. A prompt with no session start, such
-as one in a session that began before the plugin was installed, is treated as
-the first prompt.
+Outside a Git repository, or in a directory Git cannot resolve, only shared
+records apply: the standing section within at most 512 characters, and the
+restored section after a compaction. No project section or index is injected.
 
-After compaction, the session start also restores the active shared records
-the session received from the hooks before it: from the first prompt, an
-event, or an earlier restore. They follow the project records in the same
-eight-record, 1.5 KB section, at their current text and markers; a retired
-record is skipped, and a record that does not fit goes to the subject index.
-The next prompt does not inject a restored record again.
+Every `UserPromptSubmit` for a typed prompt uses the prompt as a retrieval
+query. It injects up to two matching active records that are not already in
+context. A session may receive at most 768 characters of prompt-matched
+guidance in total, header lines included; a record that no longer fits is not
+injected. Outside a repository, prompts match shared records only. A prompt
+with no session start, such as one in a session that began before the plugin
+was installed, is matched the same way. A failed retrieval injects nothing and
+the next prompt tries again.
+
+The allowances belong to the session. Session state carries the characters
+spent, and a compaction keeps them, so a compaction re-emits the start
+sections but restores no prompt or event allowance. A subagent prompt, which
+carries `agent_id`, keeps its own state under the session ID and agent ID:
+Codex subagents reuse the parent's session ID, and a child's matches must not
+count as in the parent's context or spend its allowance.
+
+### Typed prompts
+
+The hook treats a prompt as written by a host or an agent, not typed by the
+user, when it starts with one of these, after leading whitespace:
+
+- `Delegated task` (a T3 Code delegate completion)
+- `Update on pull request` or `Pull request #<n> (http` (a T3 Code pull
+  request notice)
+- `Note: the T3 server restarted` or `Your turn ended while` (T3 Code notices)
+- `Another Claude session sent a message:` (a Claude agent hand-back)
+- `[SYSTEM NOTIFICATION - NOT USER INPUT]` or `<task-notification>` (Claude
+  task notifications)
+
+Such a prompt gets no matched guidance and no lifecycle instruction. The list
+lives in `machinePromptPatterns` in `field-guide.mjs` and stays short: a typed
+prompt that the list misreads loses its match and its reminder. A delegate's
+brief is matched even when it starts with a line that names the sending
+thread. Scheduled-task prompts have no fixed prefix, so they count as typed.
+
+### Suppressed guidance
+
+`suppressed.json` lists records under review because they conflict with live
+guidance; see [storage](storage.md#standing-guidance-and-suppression). Every
+path leaves them out: session start, prompts, events, the `retrieve --event`
+echo, the CLI's `retrieve`, and confirmation. Suppression applies before the
+rule that hides a shared record whose text a project record repeats, so
+suppressing the project copy shows the shared copy, and hiding both needs both
+listed. A session that already received a record that is now suppressed gets
+one line at its next prompt, typed or not, saying those lines are under review
+and not to be followed. The record then leaves the session state, so the line
+appears once.
 
 A `startup` event for a session that already has state injects nothing and keeps
 that state. Codex subagent hooks reuse the parent's session ID, so this stops a
 subagent start from resetting the parent session.
 
 Each injected record is one line: its subject and its learning. Injection never
-includes evidence. Without an initialized guide, both hooks inject nothing.
+includes evidence. Without an initialized guide, the hooks inject nothing.
 
 In a main thread, a line starts with markers from `annotations.json`:
 `[confirmed]` for a user confirmation, then one `[<trigger>]` per event trigger,
@@ -134,10 +187,15 @@ each `cd <literal path> &&` before the command, or a retrieve's `--repo-root`.
 Any other `cd`, a PR URL or `--repo` outside that repository's `origin`, or
 events in different repositories inject nothing. All events in one command
 share one block of up to three active records tagged with any of them, project
-records first, then shared, within 1.5 KB, with the markers described above. A
+records first, then shared, with the markers described above. A `gh` event
+skips records already in context and draws on its own session allowance of 512
+characters, so a later PR event still fits after prompts spent theirs. A
 `retrieve --event` command gets these lines because the CLI never reports
 confirmation, so a footer that retrieves `handoff` guidance sees which of the
-first three records are confirmed. For `gh pr merge --auto`, the text says the merge may only be
+first three records are confirmed. That echo shows every tagged record within
+1,536 characters, even ones already in context, every time; its characters are
+counted in session state apart from the event allowance, and it is never
+refused. For `gh pr merge --auto`, the text says the merge may only be
 queued and to confirm that the PR merged before acting on the guidance.
 
 A `gh pr merge` that names its PR by number or URL as its positional argument
@@ -163,8 +221,9 @@ The hook injects nothing, and changes no state, when:
 - The call runs in a subagent or a T3 Code delegate. See
   [Main-thread detection](#main-thread-detection). A delegate's merge leaves
   the main thread's event pending.
-- No guide exists, the repository is unknown, or nothing is tagged with the
-  event.
+- No guide exists, the repository is unknown, nothing is tagged with the
+  event, or, for a `gh` event, every tagged record is already in context or
+  none fits the event allowance left.
 
 The hook does not see a merge done through a GitHub tool or MCP server instead
 of a shell command; the skill tells the agent to retrieve the event's guidance
@@ -201,13 +260,14 @@ as context, which the model sees. Both hosts support `systemMessage` on
 `UserPromptSubmit` and `SessionStart`.
 
 Anything else confirms nothing: extra text, a quoted ID, several IDs, a pasted
-report, an unknown or ambiguous ID, a record that is not active, and every
-prompt in a delegate or subagent. A prompt in that exact shape gets one short
+report, an unknown or ambiguous ID, a record that is not active, a suppressed
+record, which the hook reports as under review, and every prompt in a delegate
+or subagent. A prompt in that exact shape gets one short
 reason. Any other prompt in a main thread that mentions `confirm fg:` keeps
 its normal output and gains one context line, for the model only, that says nothing was
 confirmed; the user sees no message. A confirm prompt gets no
-lifecycle instruction and neither receives nor consumes the first-prompt
-guidance match, so the next prompt still gets it.
+lifecycle instruction and no prompt-matched guidance, and spends none of the
+prompt allowance.
 
 A prompt that, trimmed, is exactly `confirm fg:proposal:<id>` in a main thread
 approves one stored proposal in `proposals.json`, by the same rules. `<id>` is
@@ -239,9 +299,11 @@ it.
 Besides `hook_event_name`, the adapter reads only the `session_id`, `cwd`, `source`,
 `prompt`, `agent_id`, `tool_input.command`, and `tool_response` fields, and the
 `T3CODE_THREAD_ID` environment variable. It runs Git in `cwd`, or the directory a command's `cd` or `--repo-root` names, to identify the repository and reads the
-local guidance store. It does not access source files or files referenced by
-the event. It uses the prompt only as an in-memory retrieval query and to
-recognize a confirmation prompt, and never emits or persists it. It uses the
+local guidance store, including `retrieval.json`, `suppressed.json`, and
+`config.json`. It does not access source files or files referenced by
+the event. It uses the prompt only as an in-memory retrieval query, to
+recognize a confirmation prompt, and to tell a typed prompt from one a host
+wrote, and never emits or persists it. It uses the
 Bash command only in memory to recognize an event and its target, and reads
 `tool_response` only to detect a failure; it never emits or persists either. A
 confirmation stores an entry ID, the time, the host, and the revocation IDs it
@@ -249,9 +311,11 @@ saw, some derived from retirement IDs, keyed by the record's fingerprint. Hook
 output contains static text and stored guidance only.
 
 Session state lives in `~/.field-guide/sessions/`, one file per SHA-256 hash of
-the session ID. It holds only injected guidance IDs, whether the next prompt
-should receive matched guidance, the IDs of shared records the session received,
-and SHA-256 hashes of the events and targets already injected. The adapter writes the state before it returns
+the session ID, or of the session ID and agent ID for a subagent prompt. It
+holds only injected guidance IDs, the IDs of shared records the session
+received, SHA-256 hashes of the events and targets already injected, and the
+characters spent on prompt guidance, event guidance, and `retrieve --event`
+echoes. The adapter writes the state before it returns
 guidance, so a failed write prevents repeated injection. It writes each state
 file to a new temporary file and renames it into place, so it never follows a
 symlink at the state path. If `sessions/` is not a local directory, for example a
@@ -263,7 +327,9 @@ month) for each session-start, prompt, and recognized event call that runs past
 host and input checks, including calls that return no guidance. A line holds
 the time, the SHA-256 hash of the session ID, the host, whether the thread is a
 main thread, the event, the character counts of the model context and the
-visible message, and the IDs of records retrieval injected. A session-start
+visible message, the IDs of records retrieval injected, and, for a prompt,
+whether the user typed it. A retraction line counts toward the character
+counts but adds no ID. A session-start
 event names its source only when it is `startup`, `resume`, `clear`, or
 `compact`. Text a confirmation prompt returns counts toward the character
 counts but adds no ID. A line never holds prompt text, commands, paths, or

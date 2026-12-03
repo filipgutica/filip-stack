@@ -16,6 +16,7 @@ Use these terms:
 ├── .obsidian/          # Optional client-owned vault settings
 ├── annotations.json    # Optional user confirmations and event triggers
 ├── annotations-watermark.json  # Memory revision and fingerprints of the last annotation-aware write
+├── config.json         # Optional local settings, such as standingChars
 ├── hook-log/          # Hook output sizes by UTC month; the current and two previous kept
 ├── init.md
 ├── memory.lock         # Present only while a write runs
@@ -23,8 +24,10 @@ Use these terms:
 ├── memory.json         # Validated machine cache
 ├── operations.jsonl    # Local write-ahead journal of reversible operations
 ├── proposals.json      # Local proposals that wait for the user's approval
+├── retrieval.json      # Standing guidance: the current list and the one it replaced
 ├── sessions/           # Hook session state; pruned after seven days
 ├── shared/
+├── suppressed.json     # Records under review because they conflict with live guidance
 └── projects/
     └── <repo-key>/
         ├── init.md
@@ -412,8 +415,9 @@ single meaningful term requires one complete-term match. Applicability results
 with more matching terms rank first. Do not use generic wording or broaden a
 query to force a result.
 
-A current-project record suppresses an identical shared statement. Candidates
-and records for other repositories are excluded. Confidence and evidence count
+A current-project record hides an identical shared statement. Records in
+`suppressed.json` are left out first, so a suppressed project record hides
+nothing. Candidates and records for other repositories are excluded. Confidence and evidence count
 do not affect rank. Updated time breaks ties after scope and subject rank.
 
 Routing output is at most 2 KB and reports a null subject when no hint was used.
@@ -436,6 +440,45 @@ Retrieved records never report confirmation; only hook-injected lines carry
 `[confirmed]`. In a main thread, retrieved records carry `triggers` from
 `annotations.json`. A command in a T3 Code delegate thread gets records
 without them.
+
+## Standing guidance and suppression
+
+These commands act on the guide alone and take no `--repo-root`; they accept
+`--guide-root`. Each write runs under `memory.lock`, writes a new file with mode
+0600, and renames it into place. Both files are local and never synced.
+
+```text
+field-guide.mjs standing list
+field-guide.mjs standing set <guidance-id>...
+field-guide.mjs standing clear
+field-guide.mjs suppress add <guidance-id> --source <live-guidance-file> --reason <text>
+field-guide.mjs suppress list
+field-guide.mjs suppress remove <guidance-id>
+```
+
+`standing set` takes one to six active shared records, by full ID or a hex
+prefix of at least eight characters, in the order the session-start hook shows
+them. It refuses project records, retired records, and suppressed records.
+`retrieval.json` holds `schemaVersion` 1, `standing` (the current IDs),
+`previous` (the list this write replaced), and `updatedAt`. `standing clear`
+empties the list and keeps the old one as `previous`. `standing list` shows
+each record with the state the hook sees, `shown` or why it is skipped, and the
+standing allowance: 1,280 characters in a repository and 512 outside one by
+default, or `standingChars` from `config.json`, a non-negative integer, capped
+at 512 outside a repository. An invalid or unreadable `config.json` keeps the
+defaults.
+
+`suppress add` puts a record under review because it conflicts with live
+guidance, such as a host guidance file. `suppressed.json` holds
+`schemaVersion` 1 and `entries`, each with the record's `fingerprint` and
+`scope`, the absolute `sourcePath` of the live file, its `sourceSha256`, the
+`reason`, and the time `at`. Adding a record again replaces its entry.
+`suppress list` shows each entry with the record's ID, subject, and learning,
+and `recheck: true` when the source file changed or is gone. Such an entry
+stays suppressed until `suppress remove`. A suppressed record is left out of
+every retrieval path, and `confirm fg:<id>` for it confirms nothing; see
+[hook lifecycle](lifecycle-hooks.md#suppressed-guidance). Suppression does not
+remove an earlier confirmation; use `unconfirm` for that.
 
 ## Audit and maintenance
 

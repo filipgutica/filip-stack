@@ -13,9 +13,11 @@ let fieldGuide
 const loadFieldGuide = async () => {
   const { appendAnalyticsEvent } = await import('../skills/field-guide/scripts/field-guide-analytics.mjs')
   const {
-    confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, sessionStartInjection, storeVersionNotice,
+    confirmFromPrompt, eventInjection, isMachinePrompt, isMainThread, originOf, promptInjection, retractionFor, sessionStartInjection, storeVersionNotice,
   } = await import('../skills/field-guide/scripts/field-guide.mjs')
-  fieldGuide = { appendAnalyticsEvent, confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, sessionStartInjection, storeVersionNotice }
+  fieldGuide = {
+    appendAnalyticsEvent, confirmFromPrompt, eventInjection, isMachinePrompt, isMainThread, originOf, promptInjection, retractionFor, sessionStartInjection, storeVersionNotice,
+  }
 }
 
 const isSupportedHost = () => Boolean(process.env.PLUGIN_ROOT || process.env.CLAUDE_PLUGIN_ROOT)
@@ -25,9 +27,9 @@ const mainThreadFor = (input) => fieldGuide.isMainThread({ agentId: input.agent_
 
 const promptContext = 'Before your final response, privately choose capture, ask, or skip for durable learning. Capture a clear, durable user preference, correction, or independently repeated miss, as a short paraphrase in your own words. Ask when the intended behavior, durability, scope, or relationship to stored guidance is unclear. Skip temporary or task-specific details, rules already in current instructions, and sensitive content such as credentials, personal data, or proprietary code, even when asked to remember it. Preserve the normal task response for every decision. Skip uses no tools, writes nothing, and adds nothing. If capture is warranted, follow $field-guide:field-guide and append only its concise change notice. If ask is warranted, append one focused learning question and write no memory while awaiting the answer. Learning must not delay or replace the task result. Add no other lifecycle or storage text.'
 
-// Per-session state records which guidance is already in context and whether
-// the next prompt should get prompt-matched guidance. It lives in the user's
-// own guide, never in a shared temporary directory.
+// Per-session state records which guidance is already in context and how much of each
+// session allowance is spent. It lives in the user's own guide, never in a shared temporary
+// directory.
 const sessionsRoot = () => join(guideRoot(), 'sessions')
 const sessionStateMaxAgeMs = 7 * 24 * 60 * 60 * 1000
 const hasGuide = () => existsSync(join(guideRoot(), 'memory.md'))
@@ -38,18 +40,30 @@ const sessionStatePath = (sessionId) => join(
   `${createHash('sha256').update(sessionId).digest('hex')}.json`,
 )
 
+// Characters of prompt-matched and of PR-event guidance a session may receive in total, across
+// compactions. The start block has its own fixed sections, and a `retrieve --event` echo is
+// counted in echoChars but never refused.
+const promptAllowanceChars = 768
+const eventAllowanceChars = 512
+
 // eventKeys hold SHA-256 hashes of each injected event and target; sharedIds name the shared
-// records the session received, which a compaction injects again. State from an older plugin
-// lacks both.
-const newSessionState = () => ({ injectedIds: [], promptPending: true, eventKeys: [], sharedIds: [] })
+// records the session received, which a compaction injects again. The counters hold the
+// characters spent. State from an older plugin lacks some fields and may carry promptPending,
+// which nothing reads now.
+const newSessionState = () => ({ injectedIds: [], eventKeys: [], sharedIds: [], promptChars: 0, eventChars: 0, echoChars: 0 })
+const listOr = (value) => (Array.isArray(value) ? value : [])
+const countOr = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0)
 const readSessionState = (sessionId) => {
   try {
     const state = JSON.parse(readFileSync(sessionStatePath(sessionId), 'utf8'))
-    if (Array.isArray(state.injectedIds) && typeof state.promptPending === 'boolean') {
+    if (Array.isArray(state.injectedIds)) {
       return {
-        ...state,
-        eventKeys: Array.isArray(state.eventKeys) ? state.eventKeys : [],
-        sharedIds: Array.isArray(state.sharedIds) ? state.sharedIds : [],
+        injectedIds: state.injectedIds,
+        eventKeys: listOr(state.eventKeys),
+        sharedIds: listOr(state.sharedIds),
+        promptChars: countOr(state.promptChars),
+        eventChars: countOr(state.eventChars),
+        echoChars: countOr(state.echoChars),
       }
     }
   } catch {
@@ -58,6 +72,12 @@ const readSessionState = (sessionId) => {
   return newSessionState()
 }
 const unique = (values) => [...new Set(values)]
+
+// A subagent prompt carries agent_id and may reuse the parent's session ID, so it keeps its own
+// state: its matches never count as in the parent's context or spend the parent's allowance.
+const promptStateKey = (input) => (typeof input.agent_id === 'string' && input.agent_id.length > 0
+  ? `${input.session_id}\0agent:${input.agent_id}`
+  : input.session_id)
 
 const writeSessionState = (sessionId, state) => {
   mkdirSync(sessionsRoot(), { recursive: true, mode: 0o700 })
@@ -97,6 +117,8 @@ const hookLogIds = []
 const noteLoggedIds = (ids) => {
   hookLogIds.push(...(ids ?? []))
 }
+// Whether a prompt was typed by the user rather than written by a host or agent; prompts only.
+let hookLogTyped
 
 // Only known session-start sources are logged, so no other input text reaches the log.
 const sessionStartSources = ['startup', 'resume', 'clear', 'compact']
@@ -120,6 +142,7 @@ const appendHookLog = ({ input, output }) => {
       contextChars: output.hookSpecificOutput?.additionalContext?.length ?? 0,
       messageChars: output.systemMessage?.length ?? 0,
       ids: unique(hookLogIds),
+      ...(hookLogTyped === undefined ? {} : { typed: hookLogTyped }),
     }
     const path = join(hookLogRoot(), `${now.toISOString().slice(0, 7)}.jsonl`)
     // O_NOFOLLOW refuses a planted symlink at the log path, and O_NONBLOCK keeps a planted
@@ -152,14 +175,16 @@ const pruneHookLog = (now) => {
   }
 }
 
-const recordInjection = ({ trigger, injection }) => fieldGuide.appendAnalyticsEvent({
+// Analytics events name a project, so an injection outside a repository records none.
+const recordInjection = ({ trigger, injection }) => injection.projectKey && fieldGuide.appendAnalyticsEvent({
   guideRoot: guideRoot(),
   event: { type: 'injection', projectKey: injection.projectKey, trigger, guidanceIds: injection.guidanceIds },
 })
 
 /**
- * Injects project guidance and the subject index at startup, clear, and after compaction.
- * A compaction also injects the shared records the session received, and keeps the event keys.
+ * Injects standing guidance, project guidance, and the subject index at startup, clear, and
+ * after compaction. A compaction also injects the shared records the session received, and keeps
+ * the event keys and the spent allowances.
  */
 const sessionStartContext = (input) => {
   if (typeof input.session_id !== 'string' || typeof input.cwd !== 'string' || !hasGuide()) return null
@@ -175,12 +200,7 @@ const sessionStartContext = (input) => {
       // Failed retrieval still starts the session and permits state pruning.
     }
     // Write state before returning text so a failed write never repeats injection.
-    writeSessionState(input.session_id, {
-      injectedIds: injection?.guidanceIds ?? [],
-      promptPending: true,
-      eventKeys: kept.eventKeys,
-      sharedIds: kept.sharedIds,
-    })
+    writeSessionState(input.session_id, { ...kept, injectedIds: injection?.guidanceIds ?? [] })
     pruneSessionStates()
     if (!injection) return null
     noteLoggedIds(injection.guidanceIds)
@@ -192,29 +212,43 @@ const sessionStartContext = (input) => {
   }
 }
 
-/** Injects prompt-matched guidance once per session start; later prompts get none. */
-const promptGuidanceContext = (input) => {
+/**
+ * Returns one line about guidance in context that is now suppressed, and prompt-matched guidance
+ * for a typed prompt within the session's remaining prompt allowance. Retracted records leave the
+ * session state, so the line appears once.
+ */
+const promptGuidanceContext = ({ input, typed }) => {
   if (typeof input.session_id !== 'string' || typeof input.cwd !== 'string' || typeof input.prompt !== 'string') return null
   if (!hasGuide()) return null
   try {
-    const state = readSessionState(input.session_id)
-    if (!state.promptPending) return null
+    const key = promptStateKey(input)
+    const state = readSessionState(key)
+    const retraction = fieldGuide.retractionFor({ guideRoot: guideRoot(), ids: state.injectedIds })
+    const kept = (ids) => ids.filter((id) => !(retraction?.ids ?? []).includes(id))
+    const remaining = promptAllowanceChars - state.promptChars
     let injection = null
-    try {
-      injection = fieldGuide.promptInjection({ repoRoot: input.cwd, prompt: input.prompt, excludeIds: state.injectedIds, mainThread: mainThreadFor(input) })
-    } catch {
-      // Failed retrieval consumes this attempt so later prompts do not retry.
+    if (typed && remaining > 0) {
+      try {
+        injection = fieldGuide.promptInjection({
+          repoRoot: input.cwd, prompt: input.prompt, excludeIds: kept(state.injectedIds), mainThread: mainThreadFor(input), maxChars: remaining,
+        })
+      } catch {
+        // A failed retrieval injects nothing; a later prompt tries again.
+      }
     }
-    writeSessionState(input.session_id, {
+    if (!retraction && !injection) return null
+    // Write state before returning text so a failed write never repeats injection.
+    writeSessionState(key, {
       ...state,
-      injectedIds: [...state.injectedIds, ...(injection?.guidanceIds ?? [])],
-      promptPending: false,
-      sharedIds: unique([...state.sharedIds, ...(injection?.sharedIds ?? [])]),
+      injectedIds: [...kept(state.injectedIds), ...(injection?.guidanceIds ?? [])],
+      sharedIds: unique([...kept(state.sharedIds), ...(injection?.sharedIds ?? [])]),
+      promptChars: state.promptChars + (injection?.text.length ?? 0),
     })
-    if (!injection) return null
-    noteLoggedIds(injection.guidanceIds)
-    recordInjection({ trigger: 'prompt', injection })
-    return injection.text
+    if (injection) {
+      noteLoggedIds(injection.guidanceIds)
+      recordInjection({ trigger: 'prompt', injection })
+    }
+    return [retraction?.text, injection?.text].filter(Boolean).join('\n\n')
   } catch {
     // A state-read or state-write failure suppresses guidance and never blocks the prompt.
     return null
@@ -239,14 +273,22 @@ const confirmation = (input) => {
   }
 }
 
+/**
+ * Answers a prompt. A typed prompt gets matched guidance, and in a main thread the capture
+ * reminder; a prompt a host or agent wrote gets neither. Any prompt may carry the retraction line.
+ */
 const promptOutput = (input) => {
   fieldGuide.appendAnalyticsEvent({ guideRoot: guideRoot(), event: { type: 'hook_invoked', host: hostName() } })
+  const typed = typeof input.prompt !== 'string' || !fieldGuide.isMachinePrompt(input.prompt)
+  hookLogTyped = typed
   const confirmed = confirmation(input)
   const systemMessage = confirmed?.systemMessage ? { systemMessage: confirmed.systemMessage } : {}
-  const parts = confirmed?.exact ? [confirmed.context] : [promptGuidanceContext(input), confirmed?.context, promptContext]
+  const reminder = typed && mainThreadFor(input) ? promptContext : null
+  const parts = confirmed?.exact ? [confirmed.context] : [promptGuidanceContext({ input, typed }), confirmed?.context, reminder]
+  const additionalContext = parts.filter(Boolean).join('\n\n')
   return {
     ...systemMessage,
-    hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: parts.filter(Boolean).join('\n\n') },
+    ...(additionalContext ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } } : {}),
   }
 }
 
@@ -412,7 +454,7 @@ const retrieveEventFor = ({ command, dir }) => {
   const repoRoot = valueOf('--repo-root')
   if (typeof event !== 'string' || repoRoot === null) return null
   const root = repoRoot === undefined ? dir : dir !== null && literalPath(repoRoot) ? resolve(dir, repoRoot) : null
-  return { event, dir: root, pullRequest: null, queuedMerge: false }
+  return { event, dir: root, pullRequest: null, queuedMerge: false, echo: true }
 }
 
 // Returns the Field Guide event a simple command stands for, or null.
@@ -459,7 +501,10 @@ const codexSucceeded = (response) => (typeof response === 'string'
 
 /**
  * Injects one block of event-tagged guidance in a main thread only. A merge that names its PR
- * injects once per PR per session; other events inject every time.
+ * injects once per PR per session; other events inject every time. A PR event skips records
+ * already in context and spends the session's event allowance. A `retrieve --event` echo shows
+ * every tagged record the agent asked for, within the old per-call limit, and is counted but
+ * never refused.
  */
 const toolOutput = ({ input, events }) => {
   if (typeof input.session_id !== 'string' || !mainThreadFor(input) || !hasGuide()) return {}
@@ -474,11 +519,15 @@ const toolOutput = ({ input, events }) => {
     const keyed = events.map((event) => ({ ...event, key: event.pullRequest && origin && !event.queuedMerge ? hashOf(`${event.event}\0${origin}#${event.pullRequest.number}`) : null }))
     const pending = keyed.filter(({ key }, index) => key === null || (!state.eventKeys.includes(key) && keyed.findIndex((other) => other.key === key) === index))
     if (pending.length === 0) return {}
+    const echo = pending.some((event) => event.echo)
+    const remaining = eventAllowanceChars - state.eventChars
+    if (!echo && remaining <= 0) return {}
     const injection = fieldGuide.eventInjection({
       repoRoot,
       events: unique(pending.map(({ event }) => event)),
       queuedMerge: pending.some(({ queuedMerge }) => queuedMerge),
       mainThread: true,
+      ...(echo ? {} : { excludeIds: state.injectedIds, maxChars: remaining }),
     })
     // With nothing tagged, the event records nothing, so a later one can still inject.
     if (!injection) return {}
@@ -488,6 +537,8 @@ const toolOutput = ({ input, events }) => {
       injectedIds: unique([...state.injectedIds, ...injection.guidanceIds]),
       eventKeys: [...state.eventKeys, ...pending.map(({ key }) => key).filter(Boolean)],
       sharedIds: unique([...state.sharedIds, ...injection.sharedIds]),
+      eventChars: state.eventChars + (echo ? 0 : injection.text.length),
+      echoChars: state.echoChars + (echo ? injection.text.length : 0),
     })
     noteLoggedIds(injection.guidanceIds)
     return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: injection.text } }
