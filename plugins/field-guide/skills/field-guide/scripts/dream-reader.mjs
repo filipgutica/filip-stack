@@ -2,9 +2,9 @@
 // its text may enter a model payload. Everything here is read-only and stays in memory; callers
 // persist only counts and scrubbed fields.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { promptSource } from './field-guide.mjs'
 import { sha256Hex } from './dream-text.mjs'
 
@@ -51,8 +51,11 @@ const textOf = (content) => {
 const claudeBlockRows = ({ row, block }) => {
   const base = { id: row.uuid, at: row.timestamp }
   if (block.type === 'text' && row.type === 'assistant') return [{ ...base, kind: 'assistant', text: block.text }]
-  if (block.type === 'tool_use' || block.type === 'server_tool_use') return [{ ...base, kind: 'tool', name: block.name, input: block.input ?? {}, toolUseId: block.id }]
+  // Any tool block, including kinds this reader does not know, such as `mcp_tool_use`.
+  if (/tool_use$/u.test(String(block.type))) return [{ ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id }]
   if (block.type === 'tool_result') return [{ ...base, kind: 'result', toolUseId: block.tool_use_id, text: textOf(block.content) }]
+  // Other blocks in a user row, such as text or an image, come from the host or a paste.
+  if (row.type === 'user') return [{ ...base, kind: 'injected' }]
   return []
 }
 
@@ -107,8 +110,9 @@ const codexPayloadEvents = ({ payload, id, at }) => {
   }
   if (payload.type === 'function_call') return [{ ...base, kind: 'tool', name: codexToolName(payload), input: parseArguments(payload.arguments), toolUseId: payload.call_id }]
   if (payload.type === 'custom_tool_call') return [{ ...base, kind: 'tool', name: payload.name, input: { command: String(payload.input ?? '') }, toolUseId: payload.call_id }]
-  if (payload.type === 'web_search_call') return [{ ...base, kind: 'tool', name: 'web_search', input: {} }]
   if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return [{ ...base, kind: 'result', toolUseId: payload.call_id, text: textOf(payload.output) }]
+  // Any other call, such as a web search or a kind this reader does not know, is an unknown tool.
+  if (/(?:_call|_tool_use)$/u.test(String(payload.type))) return [{ ...base, kind: 'tool', name: payload.name ?? payload.type, input: {}, toolUseId: payload.call_id }]
   return []
 }
 
@@ -166,24 +170,27 @@ export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(
 
 /**
  * The typed prompts of a session, in order, each with the end of the assistant message before it.
- * `before` is null when the turn that wrote that message brought in outside text, since the
- * message may repeat it. With a scope (see scopeFor), a read outside the roots counts as outside
- * text, and once the work moves into a repository outside the sources, every later prompt is
- * dropped. A prompt that holds a pasted marker or is longer than maxTurnChars is dropped too; a
- * dropped prompt still counts as a typed prompt.
+ * `before` is null unless, since the previous typed prompt, the assistant used no tool or only
+ * file tools whose real paths stay inside the session's own roots (see scopeFor), no other
+ * user-role message arrived, and the previous prompt was not dropped. Once the work moves into a
+ * repository outside the sources, every later prompt is dropped. A prompt that holds a pasted
+ * marker or is longer than maxTurnChars is dropped too; a dropped prompt still counts as a typed
+ * prompt.
  */
 export const typedPrompts = (session, scope = null) => {
   let before = ''
-  let turnReadOutside = false
+  let withheld = false
   let left = false
   return session.events.flatMap((event) => {
-    const effect = scope?.effectOf(event) ?? { reads: false, leaves: false }
-    turnReadOutside ||= readsOutside(event) || effect.reads
-    left ||= effect.leaves
-    if (event.kind === 'assistant') before = turnReadOutside ? null : event.text
-    if (!isTypedPrompt(event)) return []
-    turnReadOutside = false
+    left ||= Boolean(scope?.leaves(event))
+    if (event.kind === 'assistant') before = event.text
+    if (!isTypedPrompt(event)) {
+      withheld ||= bringsOutsideText({ event, scope })
+      return []
+    }
+    if (withheld) before = null
     const prompt = typedPrompt({ session, event, before })
+    withheld = prompt.dropped !== null
     return [left ? { ...prompt, dropped: 'left-sources' } : prompt]
   })
 }
@@ -191,10 +198,15 @@ export const typedPrompts = (session, scope = null) => {
 /** A delegate's or subagent's result as it reaches the main thread. */
 export const agentHandback = /^(?:<task-notification>|Delegated task node:)/u
 
-const readsOutside = (event) => (event.kind === 'tool' && bringsOutsideText(String(event.name)))
-  || (event.kind === 'user' && agentHandback.test(event.text.trim()))
-
 const isTypedPrompt = (event) => event.kind === 'user' && userSource(event.text) === 'typed'
+
+// Whether an event other than a typed prompt may carry text from outside the session's own roots
+// into the next assistant message: any other user-role message, and any tool except a file tool
+// whose paths all stay inside the roots.
+const bringsOutsideText = ({ event, scope }) => {
+  if (event.kind === 'user' || event.kind === 'injected') return true
+  return event.kind === 'tool' && !scope?.insideFileTool(event)
+}
 
 const typedPrompt = ({ session, event, before }) => {
   const text = typedText(event.text)
@@ -204,69 +216,48 @@ const typedPrompt = ({ session, event, before }) => {
 
 // The input fields of a file tool that name a path.
 const pathFields = ['file_path', 'path', 'notebook_path']
-const localTools = new Set([
-  'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', 'Bash', 'BashOutput', 'KillShell', 'Monitor',
-  'TodoWrite', 'Task', 'Agent', 'SendMessage', 'ListAgents', 'TaskStop', 'ToolSearch', 'Skill', 'AskUserQuestion',
-  'EnterPlanMode', 'ExitPlanMode', 'advisor', 'ScheduleWakeup', 'PushNotification',
-  'exec', 'exec_command', 'shell', 'local_shell', 'apply_patch', 'update_plan', 'write_stdin', 'spawn_agent', 'send_input', 'wait', 'close_agent',
-])
-// T3 Code's own tools count as local. The ones below return text from another thread, GitHub, CI,
-// another machine, or another agent, so the assistant message after them is never sent. A
-// subagent's result is outside text too: its transcript is never read, so nothing checked where
-// it read.
-const t3Tool = /^mcp__t3-code__/u
-const outsideTextTools = new Set([
-  ...['t3_thread_read', 't3_thread_search', 't3_thread_wait', 't3_thread_send', 'pull_request_read', 'ci_logs', 't3_environment_read', 't3_project_list',
-    'delegate_task', 'task_status'].map((name) => `mcp__t3-code__${name}`),
-  'Agent', 'Task', 'wait',
-])
-const webTools = new Set(['WebFetch', 'WebSearch', 'web_search', 'web_fetch'])
-
-/** `local`, `connector` (a web tool or any MCP tool other than T3 Code's), or `unknown`. */
-export const toolKind = (name) => {
-  if (localTools.has(name) || t3Tool.test(name)) return 'local'
-  if (webTools.has(name) || /^mcp(?:__|\.)/u.test(name) || name.startsWith('mcp_')) return 'connector'
-  return 'unknown'
-}
-
-// Any tool that is not local may return outside text: a connector, a web tool, or one this list
-// does not know, which fails closed here.
-const bringsOutsideText = (name) => outsideTextTools.has(name) || toolKind(name) !== 'local'
-
-// Binaries and device files that carry no private content.
-const neutralPaths = ['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/stdin', '/dev/tty']
-const neutralPrefixes = ['/usr/bin/', '/bin/', '/usr/local/bin/', '/opt/homebrew/bin/', '/usr/sbin/', '/sbin/']
-const isNeutral = (path) => neutralPaths.includes(path) || neutralPrefixes.some((prefix) => path.startsWith(prefix))
-
 /** Whether path is a root or inside one. */
 const insideAny = ({ path, roots }) => roots.some((root) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`))
-
-// A word names a path when it starts at the file system root, at home, or climbs with `..`. A
-// variable other than HOME at the start cannot be resolved, so it fails closed.
-const pathWord = (word) => /^(?:~|\$\{?HOME\}?)?\/(?!\/)/u.test(word) || /^\$\{?\w+\}?\//u.test(word) || /(?:^|\/)\.\.(?:\/|$)/u.test(word)
-
-/** The path-like words of a command or brief, as written. */
-export const pathWords = (text) => text.split(/[\s;|&<>()`'"=,]+/u).filter((word) => word && pathWord(word))
 
 const resolveWord = ({ word, cwd }) => {
   if (/^\$\{?(?!HOME\b)\w+\}?\//u.test(word)) return null
   return resolve(cwd, expandHome(word))
 }
 
-// Outside means not inside a root of the session's kind; a path that cannot be resolved, such as
-// one that starts with a variable, fails closed.
-const outsidePath = ({ path, roots }) => path === null || (!isNeutral(path) && !insideAny({ path, roots }))
-
 const patchPaths = (text) => [...text.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gmu)].map((match) => match[1].trim())
 
-// Rule 2 per event. A read outside the roots brings outside text in; a write adds none to the
-// payload. Paths in text an agent wrote, such as a brief or a message, are not reads: the reply
-// that comes back already withholds the excerpt.
-const readTools = new Set(['Read', 'Grep', 'Glob', 'LS', 'NotebookRead', 'view_image', 'read_file', 'list_dir', 'grep_files'])
+// The only tools after which the excerpt can be kept: their paths say everything they read.
+const fileTools = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob', 'NotebookEdit', 'apply_patch'])
 const writeTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'apply_patch'])
 const shellTools = new Set(['Bash', 'exec', 'exec_command', 'shell', 'local_shell'])
-// Shell programs that read no file content.
-const nonReading = new Set(['mkdir', 'rm', 'rmdir', 'touch', 'chmod', 'chown', 'ln', 'echo', 'printf', 'true', 'test', 'sleep', 'which', 'type'])
+
+// The paths a file tool names, as written. A search with no path searches its working directory,
+// and a glob pattern can name a folder of its own.
+const fileToolPaths = (event) => {
+  const input = event.input ?? {}
+  if (event.name === 'apply_patch') return patchPaths(String(input.input ?? input.command ?? ''))
+  const named = pathFields.map((field) => input[field]).filter((value) => typeof value === 'string')
+  if (event.name === 'Glob' && typeof input.pattern === 'string') {
+    const pattern = expandHome(input.pattern)
+    named.push(isAbsolute(pattern) ? pattern : `${named[0] ?? '.'}${sep}${pattern}`)
+  }
+  return named.length || event.name !== 'Grep' ? named : ['.']
+}
+
+// The path the file system opens: each existing prefix has its symlinks resolved, so a `..` after
+// a link climbs from the link's target. A relative path without a working directory is null.
+const realPath = ({ path, cwd }) => {
+  const expanded = expandHome(path)
+  if (!isAbsolute(expanded) && !cwd) return null
+  return (isAbsolute(expanded) ? expanded : `${cwd}${sep}${expanded}`).split(sep).filter(Boolean).reduce((dir, part) => {
+    const next = part === '..' ? dirname(dir) : part === '.' ? dir : join(dir, part)
+    try {
+      return realpathSync(next)
+    } catch {
+      return next
+    }
+  }, sep)
+}
 
 const gitRun = ({ cwd, args }) => {
   const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 10000 })
@@ -297,64 +288,49 @@ const repoOf = (path) => {
 }
 
 /**
- * The rule 2 scope of a session: its own kind's roots, and whether a path lies in a repository
- * outside them. A clone of an opted-in repository, such as a checkout of a source repository in
- * another folder, counts as inside: its origin matches a root or a folder of the same name in one.
+ * The rule 2 scope of a session: its own kind's roots, whether a file tool stays inside them, and
+ * whether an event moves the work into a repository outside the sources. A clone of an opted-in
+ * repository, such as a checkout of a source repository in another folder, counts as inside: its
+ * origin matches a root or a folder of the same name in one.
  */
 export const scopeFor = ({ sources, source }) => {
   const roots = sources.filter(({ work }) => work === source.work).map(({ root }) => root)
+  const realRoots = roots.map((root) => realPath({ path: root, cwd: null }))
   const optedIn = (repo) => roots.some((root) => [root, join(root, basename(repo.top))].some((dir) => repoOf(dir)?.identity === repo.identity && insideAny({ path: repoOf(dir).top, roots })))
   const leavesFor = (path) => {
-    if (!outsidePath({ path, roots }) || path === null) return false
+    if (path === null || insideAny({ path, roots })) return false
     const repo = repoOf(path)
     return Boolean(repo) && !insideAny({ path: repo.top, roots }) && !optedIn(repo)
   }
-  return { roots, effectOf: (event) => eventEffect({ event, roots, leavesFor }) }
+  const insideFileTool = (event) => {
+    if (!fileTools.has(event.name)) return false
+    const paths = fileToolPaths(event).map((path) => realPath({ path, cwd: event.cwd }))
+    return paths.length > 0 && paths.every((path) => path !== null && insideAny({ path, roots: realRoots }))
+  }
+  return { roots, insideFileTool, leaves: (event) => eventLeaves({ event, leavesFor }) }
 }
 
-const fileToolEffect = ({ event, roots, leavesFor }) => {
-  const input = event.input ?? {}
-  const named = [...pathFields.map((field) => input[field]).filter((value) => typeof value === 'string'),
-    ...(event.name === 'apply_patch' ? patchPaths(String(input.input ?? input.command ?? '')) : [])]
-  const paths = named.map((path) => resolve(event.cwd ?? '/', expandHome(path)))
-  if (writeTools.has(event.name)) return { reads: false, leaves: paths.some(leavesFor) }
-  // A search with no path reads its working directory.
-  return { reads: (paths.length ? paths : [event.cwd]).some((path) => outsidePath({ path, roots })), leaves: false }
-}
+const fileToolLeaves = ({ event, leavesFor }) => writeTools.has(event.name)
+  && fileToolPaths(event).some((path) => leavesFor(resolve(event.cwd ?? '/', expandHome(path))))
 
-// One shell segment: `cd` or `git -C` into a repository outside the sources leaves them; any other
-// path outside the roots is a read unless the program reads nothing or the path is a redirect target.
-const segmentEffect = ({ segment, cwd, roots, leavesFor }) => {
+// One shell segment: `cd` or `git -C` into a repository outside the sources leaves them.
+const segmentLeaves = ({ segment, cwd, leavesFor }) => {
   const words = segment.trim().split(/\s+/u)
   const target = words[0] === 'cd' ? words[1] : words[0] === 'git' && words[1] === '-C' ? words[2] : null
-  if (target) {
-    const path = resolveWord({ word: target, cwd })
-    if (path !== null && leavesFor(path)) return { reads: false, leaves: true }
-    return { reads: outsidePath({ path, roots }), leaves: false }
-  }
-  if (nonReading.has(basename(words[0] ?? ''))) return { reads: false, leaves: false }
-  const read = pathWords(segment.replace(/\d?>>?\s*\S+/gu, ' ')).some((word) => outsidePath({ path: resolveWord({ word, cwd }), roots }))
-  return { reads: read, leaves: false }
+  return Boolean(target) && leavesFor(resolveWord({ word: target, cwd }))
 }
 
-const shellEffect = ({ event, roots, leavesFor }) => {
+const shellLeaves = ({ event, leavesFor }) => {
   const input = event.input ?? {}
   const command = Array.isArray(input.command) ? input.command.join(' ') : String(input.command ?? input.cmd ?? '')
   const cwd = resolve(event.cwd ?? '/', expandHome(String(input.workdir ?? input.cwd ?? '.')))
-  if (outsidePath({ path: cwd, roots })) return leavesFor(cwd) ? { reads: false, leaves: true } : { reads: true, leaves: false }
-  const effects = command.split(/&&|\|\||[;|\n]/u).map((segment) => segmentEffect({ segment, cwd, roots, leavesFor }))
-  return { reads: effects.some(({ reads }) => reads), leaves: effects.some(({ leaves }) => leaves) }
+  return leavesFor(cwd) || command.split(/&&|\|\||[;|\n]/u).some((segment) => segmentLeaves({ segment, cwd, leavesFor }))
 }
 
-const eventEffect = ({ event, roots, leavesFor }) => {
-  // A working directory that moved into a repository outside the sources leaves them.
-  const moved = Boolean(event.cwd) && leavesFor(event.cwd)
-  if (event.kind !== 'tool') return { reads: false, leaves: moved }
-  const effect = shellTools.has(event.name) ? shellEffect({ event, roots, leavesFor })
-    : readTools.has(event.name) || writeTools.has(event.name) ? fileToolEffect({ event, roots, leavesFor })
-      : { reads: false, leaves: false }
-  return { reads: effect.reads, leaves: moved || effect.leaves }
-}
+// A working directory that moved into a repository outside the sources leaves them, and so does a
+// tool that moves or writes there.
+const eventLeaves = ({ event, leavesFor }) => (Boolean(event.cwd) && leavesFor(event.cwd))
+  || (event.kind === 'tool' && (shellTools.has(event.name) ? shellLeaves({ event, leavesFor }) : fileToolLeaves({ event, leavesFor })))
 
 const sourceFor = ({ cwd, sources }) => sources.find(({ root }) => insideAny({ path: cwd, roots: [root] })) ?? null
 

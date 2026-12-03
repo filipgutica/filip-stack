@@ -2,10 +2,10 @@
 // review metrics, queue rules, and the audit import.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { eligibility, pathWords, scopeFor, sessionKind, toolKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
+import { eligibility, readSession, scopeFor, sessionKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
@@ -30,48 +30,82 @@ test('eligibility rule 1: the working directory must be inside an opted-in sourc
   assert.equal(decide([], join(homedir(), 'elsewhere')).reason, 'outside-sources')
 })
 
-test('rule 2 works per event: a read outside the roots withholds the excerpt after it; writes and text that reads nothing do not', () => {
-  const cwd = join(root, 'app')
-  const scope = scopeFor({ sources, source: sources[0] })
-  const excerpts = (calls) => {
-    const events = [typed('Start'), ...calls.flatMap((input, index) => [
-      { ...tool(input.name, input.input), cwd }, { kind: 'assistant', id: `a${index}`, at, text: `After ${index}`, cwd }, { ...typed(`no, ${index}`), id: `u${index}`, cwd },
-    ])]
-    return typedPrompts({ ...session({ events }), cwds: [cwd] }, scope).slice(1).map(({ before }) => before !== null)
+// A temporary source with a symlink that points out of it.
+const allowScope = () => {
+  const base = mkdtempSync(join(tmpdir(), 'fg-allow-'))
+  const own = join(base, 'code')
+  mkdirSync(join(own, 'app', 'src'), { recursive: true })
+  mkdirSync(join(base, 'private'))
+  symlinkSync(join(base, 'private'), join(own, 'app', 'link'))
+  const local = [{ root: own, work: false, denyTerms: [] }, { root: join(base, 'work'), work: true, denyTerms: [] }]
+  return { base, cwd: join(own, 'app'), scope: scopeFor({ sources: local, source: local[0] }) }
+}
+
+test('before survives only after no tools, or only file tools whose real paths stay inside the roots', () => {
+  const { base, cwd, scope } = allowScope()
+  const kept = (span) => {
+    const events = [typed('Start'), ...span, { kind: 'assistant', id: 'a', at, text: 'After' }, { ...typed('no'), id: 'u2' }].map((event) => ({ cwd, ...event }))
+    return typedPrompts(session({ cwd, events }), scope).at(-1).before !== null
   }
-  const reads = [
-    { name: 'Read', input: { file_path: join(homedir(), '.field-guide', 'memory.md') } },
-    { name: 'Read', input: { file_path: '../../secrets.txt' } },
-    { name: 'Grep', input: { pattern: 'x', path: join(homedir(), '.claude') } },
-    { name: 'Bash', input: { command: 'cat $TMPDIR/notes.txt' } },
-    { name: 'Bash', input: { command: 'cd /tmp && cat notes.txt' } },
-    { name: 'Read', input: { file_path: join(work, 'svc', 'a.js') } },
+  assert.equal(kept([]), true, 'no tools')
+  const allowed = [
+    tool('Read', { file_path: 'src/a.js' }), tool('Edit', { file_path: join(cwd, 'src', 'a.js') }), tool('Write', { file_path: 'src/new/b.js' }),
+    tool('MultiEdit', { file_path: 'src/a.js' }), tool('Grep', { pattern: 'x' }), tool('Glob', { pattern: '**/*.js', path: 'src' }),
+    tool('NotebookEdit', { notebook_path: 'n.ipynb' }), tool('apply_patch', { command: '*** Begin Patch\n*** Update File: src/a.js\n*** End Patch' }),
   ]
-  assert.deepEqual(excerpts(reads), reads.map(() => false), 'each read outside the roots withholds the next excerpt')
-  const kept = [
-    { name: 'Read', input: { file_path: join(root, 'app', 'a.js') } },
-    { name: 'Write', input: { file_path: '/tmp/fg-scratch/out.txt', content: 'x' } },
-    { name: 'Bash', input: { command: 'mkdir -p /tmp/fg-scratch && echo done > /tmp/fg-scratch/log' } },
-    { name: 'Bash', input: { command: 'ls src > /dev/null && /usr/bin/env node -v' } },
-    { name: 'Bash', input: { command: 'node build.js > /tmp/fg-scratch/build.log 2>&1' } },
-    { name: 'Bash', input: { command: `echo "see ${join(homedir(), 'private', 'notes.md')}"` } },
+  for (const event of allowed) assert.equal(kept([event]), true, event.name)
+  assert.equal(kept(allowed), true, 'all file tools together')
+  const withheld = [
+    tool('Read', { file_path: 'link/secret.txt' }), tool('Read', { file_path: '../../private/x' }), tool('Read', { file_path: join(base, 'work', 'a.js') }),
+    tool('Read', {}), tool('Grep', { pattern: 'x', path: '/etc' }), tool('Glob', { pattern: '/etc/**' }), tool('Glob', { pattern: '../../**' }),
+    tool('apply_patch', { command: '*** Begin Patch\n*** Add File: ../../private/y\n*** End Patch' }),
+    ...['Bash', 'BashOutput', 'Monitor', 'write_stdin', 'local_shell', 'exec_command'].map((name) => tool(name, { command: 'ls src' })),
+    ...['mcp__t3-code__t3_thread_read', 'mcp__t3-code__pull_request_merge', 'mcp__t3-code__tool_call', 'mcp__claude_ai_Slack__slack_read_channel',
+      'WebSearch', 'web_search', 'Agent', 'TodoWrite', 'Artifact', 'SomeNewTool'].map((name) => tool(name)),
   ]
-  assert.deepEqual(excerpts(kept), kept.map(() => true), 'writes and text that reads nothing keep the excerpt')
-  // Rule 2 no longer excludes a whole session.
-  assert.equal(decide([tool('Read', { file_path: join(homedir(), '.ssh', 'config') })]).eligible, true)
+  for (const event of withheld) assert.equal(kept([event]), false, `${event.name} ${JSON.stringify(event.input)}`)
+  assert.equal(kept([...allowed, withheld[0]]), false, 'one outside read among inside ones')
 })
 
-test('tool kinds: no tool kind excludes a session; connector, web, and unknown tools only withhold the excerpt after them', () => {
-  for (const name of ['mcp__claude_ai_Slack__slack_read_channel', 'mcp__atlassian-2__getJiraIssue', 'mcp__claude_ai_Google_Drive__read_file_content', 'mcp__github__get_issue', 'mcp__other__tool', 'WebFetch']) {
-    assert.equal(toolKind(name), 'connector', name)
+test('before is withheld after any user message that was not typed, or after a dropped prompt', () => {
+  const assistant = { kind: 'assistant', id: 'a', at, text: 'After' }
+  const lastBefore = (events) => typedPrompts(session({ events: [typed('Start'), ...events, assistant, { ...typed('no'), id: 'u2' }] })).at(-1).before
+  assert.equal(lastBefore([]), 'After')
+  for (const text of ['<task-notification>\nresult', '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDone', 'Field Guide: note', '<system-reminder>x</system-reminder>']) {
+    assert.equal(lastBefore([{ kind: 'user', id: 'h', at, text }]), null, text)
   }
-  for (const name of ['mcp__t3-code__delegate_task', 'mcp__t3-code__t3_thread_read', 'mcp__t3-code__pull_request_read', 'mcp__t3-code__ci_logs']) assert.equal(toolKind(name), 'local', name)
-  assert.equal(decide([tool('mcp__t3-code__t3_thread_read'), tool('mcp__t3-code__pull_request_merge', { number: 3 })]).eligible, true)
-  for (const name of ['WebSearch', 'web_search', 'mcp__claude_ai_Slack__slack_read_channel', 'Artifact', 'ArtifactData', 'mcp__other__tool', 'SomeNewTool']) {
-    assert.equal(decide([tool(name, { query: 'x' })]).eligible, true, name)
+  const afterDropped = (text) => typedPrompts(session({ events: [{ ...typed(text), id: 'p' }, assistant, { ...typed('no'), id: 'u2' }] })).at(-1).before
+  assert.equal(afterDropped('Look at this [Pasted text #1]'), null)
+  assert.equal(afterDropped('x'.repeat(1501)), null)
+  assert.equal(afterDropped('Look at this'), 'After')
+})
+
+test('an unknown Codex call or Claude tool block is read as an unknown tool, so it withholds before', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fg-unknown-'))
+  const codexPath = join(dir, 'codex.jsonl')
+  const codexRows = [
+    { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } },
+    ...[{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Start' }] }, { type: 'image_generation_call', id: 'x' },
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'After' }] }, { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'no' }] }]
+      .map((payload) => ({ type: 'response_item', payload })),
+  ]
+  writeFileSync(codexPath, codexRows.map((row) => JSON.stringify(row)).join('\n'))
+  assert.equal(readSession({ host: 'codex', path: codexPath, sources }).prompts.at(-1).before, null)
+  const claudePath = join(dir, 'claude.jsonl')
+  const claudeRows = [
+    { type: 'user', uuid: 'u1', message: { content: 'Start' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'mcp_tool_use', id: 't', name: 'x', input: {} }] } },
+    { type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: 'After' }] } },
+    { type: 'user', uuid: 'u2', message: { content: 'no' } },
+  ].map((row) => ({ ...row, sessionId: 'c2', cwd: root }))
+  writeFileSync(claudePath, claudeRows.map((row) => JSON.stringify(row)).join('\n'))
+  assert.equal(readSession({ host: 'claude', path: claudePath, sources }).prompts.at(-1).before, null)
+})
+
+test('no tool makes a session ineligible', () => {
+  for (const name of ['mcp__t3-code__t3_thread_read', 'mcp__claude_ai_Slack__slack_read_channel', 'WebSearch', 'Artifact', 'SomeNewTool', 'Bash']) {
+    assert.equal(decide([tool(name, { file_path: join(homedir(), '.ssh', 'config') })]).eligible, true, name)
   }
-  // An unknown tool that names a path outside the roots is still eligible; its excerpt is withheld.
-  assert.equal(decide([tool('SomeNewTool', { file_path: join(homedir(), 'elsewhere', 'x') })]).eligible, true)
 })
 
 test('eligibility rule 3: only an interactive main thread is eligible', () => {
@@ -99,27 +133,6 @@ test('typed prompts drop system reminders, skip host text, and mark long and pas
   assert.deepEqual(prompts.map(({ text, dropped }) => [text.slice(0, 9), dropped]), [['Add tests', null], ['xxxxxxxxx', 'long'], ['Look at t', 'pasted']])
   assert.equal(prompts[0].before, 'Earlier answer')
   assert.equal(userSource('<system-reminder>only</system-reminder>'), 'host')
-})
-
-test('before is left out when the turn that wrote it read outside text, and kept otherwise', () => {
-  const result = (name) => [tool(name), { kind: 'result', id: `r-${name}`, at, text: 'OUTSIDE thread text' }]
-  const assistant = (text) => ({ kind: 'assistant', id: `a-${text}`, at, text })
-  const events = [
-    typed('Start'), ...result('mcp__t3-code__t3_thread_read'), assistant('The other thread said OUTSIDE'), typed('no, after a thread read'),
-    ...result('Bash'), assistant('Tests pass'), typed('no, after a local tool'),
-    ...result('mcp__t3-code__t3_thread_send'), assistant('Sent; it answered OUTSIDE'), typed('no, after a thread send'),
-    ...result('mcp__t3-code__pull_request_merge'), assistant('Merged'), typed('no, after a merge'),
-    ...result('Agent'), assistant('The subagent found OUTSIDE'), typed('no, after a subagent'),
-    { kind: 'user', id: 'n1', at, text: '<task-notification>\nOUTSIDE delegate result' }, assistant('The delegate says OUTSIDE'), typed('no, after a hand-back'),
-    ...['mcp__claude_ai_Slack__slack_read_channel', 'WebSearch', 'Artifact', 'mcp__other__tool', 'SomeNewTool']
-      .flatMap((name) => [...result(name), assistant(`After ${name} OUTSIDE`), typed(`no, after ${name}`)]),
-  ]
-  const items = typedPrompts(session({ events })).map((prompt) => payloadItem({ prompt, guideRoot: '/tmp/guide', denyTerms: [] }))
-  assert.deepEqual(items.map((item) => ('before' in item ? item.before : null)), ['', null, 'Tests pass', null, 'Merged', null, null, null, null, null, null, null])
-})
-
-test('pathWords finds absolute, home, variable, and climbing paths only', () => {
-  assert.deepEqual(pathWords('cat /etc/hosts ~/x $HOME/y ${TMPDIR}/z ../up src/ok https://example.test/a --file=/abs'), ['/etc/hosts', '~/x', '$HOME/y', '${TMPDIR}/z', '../up', '/abs'])
 })
 
 test('a field is scrubbed whole before its cut, so a code block that crosses the cut never leaks', () => {

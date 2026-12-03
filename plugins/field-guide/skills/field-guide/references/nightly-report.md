@@ -90,17 +90,8 @@ A session's prompts may enter a model payload only when both of these hold:
 What the session did afterwards is judged event by event, against the roots of
 its own kind (work or personal):
 
-- A read outside those roots, by a file tool or a shell command, brings outside
-  text in: the excerpt after it is withheld (see [Payload](#payload)). A shell
-  word that starts at `/`, `~`, or `$HOME`, climbs with `..`, or starts with
-  another variable counts as a path; a few binary and device paths are exempt.
-  A command run from a folder outside the roots counts as a read.
-- A write, anywhere, adds no outside text and counts for nothing. Neither do
-  shell programs that read no file, such as `mkdir` or `echo`, or a redirect
-  target.
-- Paths named in text an agent wrote, such as a delegate brief or a thread
-  message, count for nothing: the reply that comes back already withholds the
-  excerpt.
+- The excerpt before a prompt is kept only when the turn used file tools
+  inside those roots, or no tools at all (see [Payload](#payload)).
 - When the work moves into a git repository outside the sources, by `cd`,
   `git -C`, a working directory, or a file edit there, every later prompt of
   the session is dropped. A clone of an opted-in repository counts as inside:
@@ -114,8 +105,8 @@ hash, host, and reason.
 The tools a session used do not decide its eligibility, because the only text a
 request takes from a session is the user's own typed prompt, scrubbed, without
 pastes, and cut to length, and an excerpt of the assistant message before it.
-The excerpt is the only path for outside text, so it is withheld after any
-event that may bring outside text in. A request also holds the user's stored
+The excerpt is the only path for outside text, so it is kept only after turns
+that can be checked to have read nothing outside the roots. A request also holds the user's stored
 guidance and the target themes, described below; review findings never leave
 the machine.
 
@@ -125,15 +116,19 @@ A request holds fixed instructions, the target theme names from the local
 themes file, a record index, and the items.
 
 Each item holds the typed prompt, without host system reminders, and the last
-300 characters of the assistant message before it. That message is left out
-when its turn brought in outside text: a read outside the roots; a T3 Code tool
-that reads, searches, waits on, or messages another thread, delegates a task or
-reads its status, reads a pull request or CI logs, or reads another environment
-or the project list; a subagent's result or a delegate's hand-back; or any tool
-that is not local, such as a connector (Slack, Atlassian, Google Drive, Gmail,
-Calendar, a GitHub connector), web fetch or search, Artifact, or a tool this
-version does not know. Codex names T3 Code's tools by their server's namespace;
-they count the same.
+300 characters of the assistant message before it. That excerpt is kept only
+when, between the previous typed prompt and this one:
+
+- the assistant used no tools, or only `Read`, `Edit`, `Write`, `MultiEdit`,
+  `Grep`, `Glob`, `NotebookEdit`, or `apply_patch`, and every path they name,
+  with symlinks resolved, is inside the roots of the session's kind;
+- no other message arrived in the user role, such as a host notice, an
+  agent's message, or a delegate's hand-back;
+- the previous prompt was not dropped as pasted or long.
+
+Any other tool withholds it: every shell tool, every T3 Code tool, every
+connector, web, or MCP tool, a subagent, and any tool or call this version does
+not know.
 
 Each field is scrubbed whole before its cut: code blocks removed, unsafe lines
 redacted, and home paths shortened to `~`. Then, for every source, emails,

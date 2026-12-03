@@ -254,8 +254,8 @@ const management = [
         identifiers are removed from all text before it leaves the machine.
         Only your typed prompts from sessions that start in those folders are
         sent, with a short excerpt of the reply before each. The excerpt is
-        left out after a read outside the folders or a connector or web tool,
-        and prompts stop once the work moves into another repository. A small
+        kept only when that turn used no tools, or only file tools inside the
+        folders, and prompts stop once the work moves into another repository. A small
         model on your own OpenAI-compatible endpoint classifies them, within a
         fixed nightly cap. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
