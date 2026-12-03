@@ -1,3 +1,10 @@
+# [6.55.0](https://github.com/filipgutica/filip-stack/compare/v6.54.0...v6.55.0) (2026-12-03)
+
+
+### Features
+
+* skip review rounds for test, docs, and narrowed-claim fixes ([#340](https://github.com/filipgutica/filip-stack/issues/340)) ([c31594b](https://github.com/filipgutica/filip-stack/commit/c31594bf1898d3e776e445328e1512a84fcca50e))
+
 # [6.54.0](https://github.com/filipgutica/filip-stack/compare/v6.53.0...v6.54.0) (2026-12-03)
 
 
