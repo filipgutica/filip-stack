@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/filipgutica/filip-stack/compare/cli-v1.1.0...cli-v1.2.0) (2026-12-03)
+
+
+### Features
+
+* remove the bundled fleet updater ([#330](https://github.com/filipgutica/filip-stack/issues/330)) ([655bea5](https://github.com/filipgutica/filip-stack/commit/655bea562594c5ecbfac24c180ebad43d1b88f2c))
+
 ## [1.1.0](https://github.com/filipgutica/filip-stack/compare/cli-v1.0.0...cli-v1.1.0) (2026-11-07)
 
 
