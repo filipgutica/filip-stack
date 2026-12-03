@@ -10,7 +10,7 @@ import {
   ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
-  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody,
+  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
   recoverDispatches, storedResponse,
 } from './dream-model.mjs'
 import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
@@ -384,7 +384,7 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
   })
 }
 
-const probeOk = ({ entry, stored }) => entry.status === 'ok' && /\bok\b/iu.test(stored?.content ?? '')
+const probeOk = ({ entry, stored }) => entry.status === 'ok' && stored?.content?.trim().toLowerCase() === probeReply
 
 /**
  * Probes each provider once through the nightly request path and stores whether it passed: a
@@ -410,7 +410,7 @@ export const probeProviders = async ({ guideRoot, now = Date.now() }) => {
           results[host] = { ok: false, reason: 'today\'s dispatch cap is spent' }
           continue
         } else {
-          const batch = state.batches[`probe:${host}:${night}`] ?? createBatch({ paths, state, host, kind: 'probe', date: night, night, items: [], body: probeBody({ model: config.models[host] }), maxTokens: caps.probeMaxTokens })
+          const batch = createBatch({ paths, state, host, kind: 'probe', date: night, night, items: [], body: probeBody({ model: config.models[host] }), maxTokens: caps.probeMaxTokens })
           const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
           batch.status = 'scored'
           const ok = probeOk({ entry, stored: storedResponse({ paths, batch }) })

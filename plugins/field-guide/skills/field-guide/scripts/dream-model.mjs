@@ -43,12 +43,12 @@ export const payloadItem = ({ prompt, guideRoot, denyTerms, work = false }) => (
   ...(work ? { work: true } : {}),
 })
 
-const requestBody = ({ model, maxTokens, content }) => JSON.stringify({
+const requestBody = ({ model, maxTokens, content, system = instructions }) => JSON.stringify({
   model,
   max_tokens: maxTokens,
   temperature: 0,
   messages: [
-    { role: 'system', content: instructions },
+    { role: 'system', content: system },
     { role: 'user', content },
   ],
 })
@@ -223,7 +223,9 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
 
 /** Stores a new batch: its exact request body under runs/<night>/, and its record in state. */
 export const createBatch = ({ paths, state, host, kind, date, night, items, body, maxTokens, fingerprint = null }) => {
-  const id = kind === 'probe' ? `probe:${host}:${night}` : batchIdFor({ host, items, fingerprint })
+  // Each probe attempt is its own batch, so it is judged only by its own response.
+  const attempt = Object.keys(state.batches).filter((key) => key.startsWith(`probe:${host}:${night}:`)).length + 1
+  const id = kind === 'probe' ? `probe:${host}:${night}:${attempt}` : batchIdFor({ host, items, fingerprint })
   const file = id.replace(/[^a-z0-9-]/giu, '-')
   const path = join(paths.runs, night, `${file}.request.json`)
   // The stored request is the body sent, byte for byte, so a retry sends what was reserved.
@@ -284,4 +286,8 @@ export const parseClassification = ({ content, itemIds, recordIds, themeKeys }) 
 }
 
 /** The tiny request a probe sends, through the same path and caps as a batch. */
-export const probeBody = ({ model }) => requestBody({ model, maxTokens: caps.probeMaxTokens, content: 'Reply with the single word ok.' })
+// The probe has its own instructions, since the classifier's ask for JSON would contradict it.
+export const probeReply = 'ok'
+export const probeBody = ({ model }) => requestBody({
+  model, maxTokens: caps.probeMaxTokens, system: 'This is a connectivity check. Reply with exactly the word ok, in lower case, and nothing else.', content: 'Reply now.',
+})

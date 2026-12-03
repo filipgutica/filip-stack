@@ -25,9 +25,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 /bin/sh <field-guide-skill-directory>/scripts/field-guide.sh history
 ```
 
-- `probe` sends one small request to each provider and stores whether it
-  passed: a reply with usage, no tool call, and output within the probe's
-  `max_tokens`. Text from a provider that has not passed stays report-only:
+- `probe` sends one small request to each provider, with its own instructions
+  rather than the classifier's, and stores whether it passed: a reply of
+  exactly `ok`, with usage, no tool call, and output within the probe's
+  `max_tokens`. Each attempt is its own batch, judged only by its own reply. Text from a provider that has not passed stays report-only:
   counted, not classified. A probe is a dispatch and counts against the day's
   cap.
 - `run` processes one night. The night's activity date is the day before it.
