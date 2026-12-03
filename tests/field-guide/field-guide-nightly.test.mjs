@@ -278,6 +278,10 @@ test('a day sends at most four dispatches with bodies under the cap, a rerun sen
     assert.equal(endpoint.requests.length, 6)
     json(await dream(machine, ['run', '--night', tomorrow]))
     assert.equal(endpoint.requests.length, 6, 'a rerun sends nothing')
+    // The first night's row is recomputed once its late results are scored.
+    const firstRows = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((row) => row.night === night)
+    assert.deepEqual([firstRows.at(-1).scored_prompts, firstRows.at(-1).eligible_prompts], [220, 220])
+    assert.equal(firstRows.at(-1).corrections, 220)
     assert.equal(new Set(readLedger(machine).map(({ id }) => id)).size, readLedger(machine).length)
   })
 })

@@ -29,7 +29,7 @@ const sourceNote = (row) => (row.by_source.work.prompts > 0
   : '')
 
 const yesterdayLine = ({ row, week }) => `Yesterday: ${plural({ n: row.corrections, one: 'correction' })}, ${row.target_theme_corrections} on target themes${sourceNote(row)}. `
-  + `This week so far: ${week.target} on target themes in ${plural({ n: week.eligible, one: 'eligible prompt' })}.`
+  + `This week so far: ${week.target} on target themes in ${plural({ n: week.scored, one: 'scored prompt' })} (${week.eligible} eligible).`
 
 const perRound = (value) => (value === null || value === undefined ? '–' : String(value))
 

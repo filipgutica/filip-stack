@@ -485,7 +485,7 @@ test('ISO weeks and local date steps', () => {
 
 test('the dashboard names each tile\'s week, separates thousands, writes lone points as text, and keys charts with swatches', () => {
   const row = {
-    instrument: 'nightly', date: '2026-12-02', week: '2026-W49', night: '2026-12-03', target_theme_corrections: 1200, eligible_prompts: 40, scored_prompts: 40,
+    instrument: 'nightly', date: '2026-12-02', week: '2026-W49', night: '2026-12-03', target_theme_corrections: 1200, eligible_prompts: 50, scored_prompts: 40,
     captured: 1, capture_base: 2, hook_chars: [{ host: 'claude', bucket: '6+', sessions: 1, median: 55810 }], model: { dispatches: 4, probes: 2, body_bytes: 192000 },
   }
   const yieldOf = ({ first, share }) => ({ rounds: { 1: { perRound: first }, 2: { perRound: null }, '3+': { perRound: null } }, round1PreventableShare: share })
@@ -503,7 +503,9 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')
   for (const label of ['Target-theme corrections, W49 so far 1,200', 'Capture share, W49 so far 50%', 'Hook characters per session, all events, W49 so far 55,810',
     'median of 1 Claude session with 6+ prompts', 'Sol rounds per run, W49 so far 1.33 3 runs', '192,000']) assert.ok(text.includes(label), label)
-  assert.ok(text.includes('Classify requests Probes Request bytes') && text.includes('finished 40 of 40 2 2 192,000'), 'the nights table splits classify requests from probes')
+  assert.ok(text.includes('3,000 per 100 scored prompts (80% scored)'), 'the rate divides by scored prompts and shows coverage')
+  assert.ok(text.includes('Target-theme corrections per 100 scored prompts'))
+  assert.ok(text.includes('Classify requests Probes Request bytes') && text.includes('finished 40 of 50 2 2 192,000'), 'the nights table splits classify requests from probes')
   assert.ok(text.includes('1.33 in W49'), 'a series with one point is written out')
   assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
   assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')

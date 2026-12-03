@@ -129,6 +129,28 @@ const sourceSplit = ({ sessions, prompts, scored }) => Object.fromEntries(['work
   ...correctionCounts(scored.filter((row) => row.source === kind)),
 }]))
 
+// The fields of a daily row that come from the date's scored prompts.
+const scoredFields = (scored) => {
+  const durableNoPrior = scored.filter((row) => row.durable && !row.priorRecord)
+  const misses = scored.filter((row) => row.miss)
+  return {
+    ...correctionCounts(scored),
+    corrections_per_100_prompts: per100({ part: count(scored, (row) => row.correction), whole: scored.length }),
+    r10_misses: { shown: count(misses, (row) => row.miss === 'shown'), not_shown: count(misses, (row) => row.miss === 'not_shown'), unknown: count(misses, (row) => row.miss === 'unknown') },
+    captured: count(scored, (row) => row.captured),
+    capture_share: durableNoPrior.length ? Number((count(durableNoPrior, (row) => row.captured) / durableNoPrior.length).toFixed(2)) : null,
+    capture_base: durableNoPrior.length,
+    scored_prompts: scored.length,
+  }
+}
+
+/** A daily row again after late results for its date: the scored fields are recomputed, the rest kept. */
+export const rescoredRow = ({ row, scored }) => ({
+  ...row,
+  ...scoredFields(scored),
+  by_source: Object.fromEntries(Object.entries(row.by_source).map(([kind, split]) => [kind, { ...split, ...correctionCounts(scored.filter((entry) => entry.source === kind)) }])),
+})
+
 /**
  * The daily row, with the audit's metric names, for the activity date. `sessions` are the
  * interactive sessions with a typed prompt that day, `prompts` their eligible prompts, and
@@ -136,8 +158,6 @@ const sourceSplit = ({ sessions, prompts, scored }) => Object.fromEntries(['work
  */
 export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, store, model }) => {
   const { sessions, prompts, scheduledRuns, typedPrompts, excluded, unjoined } = deterministic
-  const durableNoPrior = scored.filter((row) => row.durable && !row.priorRecord)
-  const misses = scored.filter((row) => row.miss)
   return {
     instrument: 'nightly',
     date,
@@ -146,16 +166,10 @@ export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, s
     interactive_sessions: sessions.length,
     scheduled_runs: scheduledRuns,
     user_prompts: typedPrompts,
-    ...correctionCounts(scored),
-    corrections_per_100_prompts: per100({ part: count(scored, (row) => row.correction), whole: scored.length }),
-    r10_misses: { shown: count(misses, (row) => row.miss === 'shown'), not_shown: count(misses, (row) => row.miss === 'not_shown'), unknown: count(misses, (row) => row.miss === 'unknown') },
-    captured: count(scored, (row) => row.captured),
-    capture_share: durableNoPrior.length ? Number((count(durableNoPrior, (row) => row.captured) / durableNoPrior.length).toFixed(2)) : null,
-    capture_base: durableNoPrior.length,
+    ...scoredFields(scored),
     ...reviewSummary(reviews),
     eligible_sessions: count(sessions, (session) => session.eligible),
     eligible_prompts: prompts.length,
-    scored_prompts: scored.length,
     hook_chars: hookChars({ hooks, date }),
     unjoined_sessions: unjoined,
     excluded,

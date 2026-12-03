@@ -247,7 +247,9 @@ host and typed-prompt bucket 1, 2-5, 6+, summed over a session's hook events
 on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
 personal counts), `store`, `changes`, `model` (dispatches, the probes among
 them, body bytes, output tokens, unknown, over-cap), and `yield`. Correction
-counts cover scored prompts only. A probe is sent only by the `probe` command
+counts cover scored prompts only. When results for an earlier date arrive on a
+later night, that date's row is written again with its scored fields
+recomputed; the latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 
@@ -307,7 +309,8 @@ week, or says it was not measured when the job recorded no night that week.
 
 The report starts with the night and "Nothing was changed.", then the new
 proposals, yesterday's corrections (with work and personal counts when a work
-source had prompts), this week's target-theme corrections, the review line,
+source had prompts), this week's target-theme corrections out of its scored
+prompts, the review line,
 excluded sessions by reason, unscored prompts and report-only providers, and
 the history and dashboard paths.
 
@@ -321,7 +324,8 @@ catch-up night adds to the history without replacing the latest report.
 
 `dashboard.html` is one self-contained local page, regenerated each run: tiles
 for the done numbers, each for the latest week with data and naming it; weekly
-lines for 12 weeks with audit rows dashed; daily eligible and scored prompts
+lines for 12 weeks with audit rows dashed; target-theme corrections are per 100
+scored prompts, with the share of eligible prompts that were scored; daily eligible and scored prompts
 for 28 days; review-loop charts; a theme table; guidance candidates; the
 queue; and the last 14 nights. Each chart has a legend with each series's
 latest value, and a series with fewer than two points is written as its value.

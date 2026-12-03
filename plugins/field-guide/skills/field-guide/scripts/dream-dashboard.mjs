@@ -121,9 +121,16 @@ const weeksBack = ({ today, count }) => Array.from({ length: count }, (_, index)
 
 const sum = (rows, pick) => rows.reduce((total, row) => total + (pick(row) ?? 0), 0)
 
+// Only scored prompts can count as corrections, so they are the rate's base; coverage says how
+// many eligible prompts that is.
 const weekRate = (rows) => {
+  const scored = sum(rows, (row) => row.scored_prompts)
+  return scored ? Number(((100 * sum(rows, (row) => row.target_theme_corrections)) / scored).toFixed(2)) : null
+}
+
+const weekCoverage = (rows) => {
   const eligible = sum(rows, (row) => row.eligible_prompts)
-  return eligible ? Number(((100 * sum(rows, (row) => row.target_theme_corrections)) / eligible).toFixed(2)) : null
+  return eligible ? Math.round((100 * sum(rows, (row) => row.scored_prompts)) / eligible) : null
 }
 
 const auditRate = (row) => (row && row.user_prompts ? Number(((100 * (row.durable ?? 0)) / row.user_prompts).toFixed(2)) : null)
@@ -155,7 +162,7 @@ const tiles = ({ weekly, review, today }) => {
   const sol = (review?.weeks ?? []).findLast((entry) => entry.sol_loop_runs > 0)
   const name = weekTitle({ week: week?.week, today })
   const items = [
-    { label: `Target-theme corrections, ${name}`, value: week ? formatNumber(week.target) : '–', note: finite(week?.rate) ? `${formatNumber(week.rate)} per 100 eligible prompts` : '' },
+    { label: `Target-theme corrections, ${name}`, value: week ? formatNumber(week.target) : '–', note: finite(week?.rate) ? `${formatNumber(week.rate)} per 100 scored prompts (${week.coverage}% scored)` : '' },
     { label: `Capture share, ${name}`, value: base ? `${Math.round((100 * sum(rows, (row) => row.captured)) / base)}%` : '–', note: 'durable corrections captured within a day' },
     { label: `Hook characters per session, all events, ${name}`, value: formatNumber(hook?.value), note: hook?.note ?? '' },
     { label: `Sol rounds per run, ${weekTitle({ week: sol?.week, today })}`, value: formatNumber(sol?.rounds_per_run.mean), note: sol ? `${formatNumber(sol.sol_loop_runs)} runs` : '' },
@@ -165,7 +172,7 @@ const tiles = ({ weekly, review, today }) => {
 
 const weeklyRows = ({ metrics, weeks }) => weeks.map((week) => {
   const rows = latestByDate(metrics.filter((row) => row.instrument === 'nightly' && row.week === week))
-  return { week, rows, target: sum(rows, (row) => row.target_theme_corrections), rate: weekRate(rows), complete: completeWeek(rows) }
+  return { week, rows, target: sum(rows, (row) => row.target_theme_corrections), rate: weekRate(rows), coverage: weekCoverage(rows), complete: completeWeek(rows) }
 })
 
 const auditByWeek = ({ metrics, weeks }) => {
@@ -230,7 +237,7 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }
     `<header><h1>Field Guide</h1><p class="muted">Night of ${escapeHtml(today)}: ${escapeHtml(status)}. The nightly job changes nothing in the store.</p></header>`,
     tiles({ weekly, review, today }),
     `<section><h2>Corrections</h2><div class="charts">${[
-      figure({ title: 'Target-theme corrections per 100 eligible prompts', chart: lineChart({ labels: weeks, series: [{ label: 'this job', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Audit figures count durable corrections per 100 prompts: context only, never a gate.' }),
+      figure({ title: 'Target-theme corrections per 100 scored prompts', chart: lineChart({ labels: weeks, series: [{ label: 'this job', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Audit figures count durable corrections per 100 prompts: context only, never a gate.' }),
       figure({ title: 'Eligible and scored prompts, last 28 days', chart: lineChart({ labels: days, series: [{ label: 'eligible', className: 'audit', values: daily.map((row) => row.eligible_prompts) }, { label: 'scored', className: '', values: daily.map((row) => row.scored_prompts) }] }) }),
     ].join('')}</div></section>`,
     `<section><h2>Review loops</h2><div class="charts">${reviewCharts({ review, weeks }).join('')}</div></section>`,
