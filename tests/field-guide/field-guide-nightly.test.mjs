@@ -367,6 +367,7 @@ test('the timer finishes today first, catches up one night of the last three, an
     assert.deepEqual(Object.keys(days).sort(), [day(-6), day(-5), day(-4), day(-3), day(0)])
     assert.deepEqual([day(-6), day(-5), day(-4)].map((night) => days[night].status), ['skipped', 'skipped', 'skipped'])
     assert.match(first.results[0].text, /Skipped: Dec 4, Dec 5, Dec 6 \(older than 3 days\)\./u)
+    assert.match(first.results[0].text, /Reviews last week: not measured \(no nights recorded that week\)\./u, 'a week the job never read is not reported as zero')
     assert.deepEqual(await runJob({ guideRoot: machine.guideRoot, ifDue: true, now: at(0, 5) }), { status: 'not-due' })
     const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
     assert.equal(report.night, day(0), 'the catch-up night does not replace today\'s report')

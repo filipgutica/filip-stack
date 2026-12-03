@@ -88,8 +88,9 @@ A session's text may enter a model payload only when all of these hold:
    starts at `/`, `~`, or `$HOME`, climbs with `..`, or starts with another
    variable counts as a path; a few binary and device paths are exempt.
 3. It used no connector or web tool: any MCP tool except the T3 Code tools that
-   start, watch, or link work, and web fetch or search. An unknown tool also
-   excludes it.
+   delegate and manage tasks, wait on background work, set the thread title,
+   message the user, or link issues and PRs, and web fetch or search. An unknown
+   tool also excludes it.
 4. It is an interactive main thread: its first message was typed by the user,
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.
@@ -179,8 +180,8 @@ and is logged.
   with ready `submit` input. A theme the user withdrew in the last 30 days is
   not proposed. A personal source proposes shared scope. A work source proposes
   shared scope only when the classifier judged the preference `general` and
-  the paraphrase names no deny term, ticket key, URL, or email; otherwise
-  project scope. Each proposal names its source kind and generality.
+  neither the paraphrase nor the theme key names a deny term, ticket key, URL,
+  or email, or holds a scrub placeholder; otherwise project scope. Each proposal names its source kind and generality.
 - A **standing proposal** names a shared record missed while not shown in two
   distinct sessions in 30 days. A work session's miss counts only when it was
   judged `general`.
@@ -223,7 +224,7 @@ hand-backs that follow, without settled ones.
   files with `gh pr list`; when `gh` fails, the numbers are `unmeasured`.
 
 `review-value.json` holds both per week. The report gives one line for last
-week.
+week, or says it was not measured when the job recorded no night that week.
 
 ## Report and dashboard
 

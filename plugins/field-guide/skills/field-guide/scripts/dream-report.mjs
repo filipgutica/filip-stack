@@ -35,6 +35,7 @@ const perRound = (value) => (value === null || value === undefined ? '–' : Str
 
 const reviewsLine = (review) => {
   if (!review) return null
+  if (!review.recorded) return 'Reviews last week: not measured (no nights recorded that week).'
   if (review.yield.rounds['1'].rounds === 0 && review.escaped.reviewed === 0) {
     return review.escaped.status === 'measured' ? 'Reviews last week: no sol-loop or council rounds found.' : 'Reviews last week: none found; escaped fixes not measured (gh unavailable).'
   }

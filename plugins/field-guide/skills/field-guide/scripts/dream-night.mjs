@@ -206,7 +206,7 @@ const weekSoFar = ({ metrics, date }) => {
   return { target: rows.reduce((sum, row) => sum + row.target_theme_corrections, 0), eligible: rows.reduce((sum, row) => sum + row.eligible_prompts, 0) }
 }
 
-const reviewValue = ({ ledger, date, listMerged }) => {
+const reviewValue = ({ ledger, metrics, date, listMerged }) => {
   const rows = ledger.filter((row) => row.kind === 'review-round')
   const lastWeek = isoWeek(dateBefore({ date, days: 7 }))
   const since = dateBefore({ date, days: 12 * 7 })
@@ -218,6 +218,8 @@ const reviewValue = ({ ledger, date, listMerged }) => {
     weeks: [...new Set(rows.map((row) => isoWeek(row.date)))].sort().map((week) => ({ week, ...reviewSummary(rows.filter((row) => isoWeek(row.date) === week)) })),
     escaped,
     reportLine: {
+      // Zero rounds means nothing only when the job read that week; a first week has no nights yet.
+      recorded: metrics.some((row) => row.instrument === 'nightly' && row.week === lastWeek),
       yield: reviewSummary(rows.filter((row) => isoWeek(row.date) === lastWeek)).yield,
       escaped: { status: escaped.status, fixes: weekEscaped?.escapedFixes ?? 0, reviewed: weekEscaped?.reviewedPrs ?? 0 },
     },
@@ -274,9 +276,9 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   appendJsonl({ path: paths.metrics, rows: [row] })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
   writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired } })
-  const review = reviewValue({ ledger, date, listMerged })
-  writeJsonDurably({ path: paths.reviewValue, value: review })
   const metrics = readJsonl(paths.metrics)
+  const review = reviewValue({ ledger, metrics, date, listMerged })
+  writeJsonDurably({ path: paths.reviewValue, value: review })
   const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: providerNotes({ config, state, prompts: counts.prompts }), skipped })
   publishReport({ paths, night, text, latest })
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
