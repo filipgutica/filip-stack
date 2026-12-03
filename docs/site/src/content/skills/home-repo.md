@@ -1,5 +1,5 @@
 ---
-related: []
+related: [agent-ready-environments]
 ---
 
 ## What it does
