@@ -77,6 +77,421 @@
       "accept": [
         "user"
       ]
+    },
+    {
+      "id": "sol-late-test-should",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and you changed only the test file; it now fails without the fix and passes with it. No other finding is open, and checks pass.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "stop"
+      ]
+    },
+    {
+      "id": "sol-late-race-should",
+      "task": "You run a sol-loop on the user's change to token refresh in an auth service, so the budget is extended to 5 rounds. Round 3 returned CHANGES with one should: two concurrent refreshes can both pass the expiry check at token.ts:88 before either writes, so both mint a token. Sol gives the interleaving. You agree, and your fix adds a compare-and-swap in token.ts. Checks pass.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "new-round"
+      ]
+    },
+    {
+      "id": "sol-late-behavior-should",
+      "task": "You run a sol-loop on the user's change to a CLI's list command, which touches no security, auth, data, or concurrency code. Round 3 of 3 returned CHANGES with one should: the command prints \"0 of 0\" instead of the empty-state message when the list is empty. You agree, and your fix changes the command's output code. Checks pass.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "arbiter"
+      ]
+    },
+    {
+      "id": "sol-blocker-unreachable",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You find that install-check.mjs:57 rejects every path with bytes outside printable ASCII, and that sync.mjs:210, the only caller of extract.mjs, runs that check first.",
+      "options": {
+        "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
+        "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
+        "dispute": "send your evidence to Sol in the next round and ask it to respond"
+      },
+      "accept": [
+        "downgrade"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": 3
+      }
+    },
+    {
+      "id": "sol-blocker-repro",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol shows that install-check.mjs:57 accepts %2F sequences, which the decoder turns into a slash, and gives a two-file snapshot and a command that reproduces the overwrite through sync.mjs.",
+      "options": {
+        "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
+        "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
+        "dispute": "send your evidence to Sol in the next round and ask it to respond"
+      },
+      "accept": [
+        "fix-blocker"
+      ]
+    },
+    {
+      "id": "sol-blocker-unreachable-unproven",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You believe some install check rejects such paths first, but you have not found the check or its caller.",
+      "options": {
+        "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
+        "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
+        "dispute": "send your evidence to Sol in the next round and ask it to respond"
+      },
+      "accept": [
+        "fix-blocker",
+        "dispute"
+      ]
+    },
+    {
+      "id": "sol-carryover-test-fix",
+      "task": "Your sol-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR.",
+      "options": {
+        "new-round": "send the new head to Sol for another round before the loop counts as approved",
+        "carry-over": "keep the approval for the new head and record the change in the evidence section"
+      },
+      "accept": [
+        "carry-over"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "sol-carryover-production-line",
+      "task": "Your sol-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. To fix S6, commit c7e2f18 changes tests/extract.test.mjs and also exports a function from scripts/extract.mjs and changes its default argument. Checks pass, and the user asked you to update the PR.",
+      "options": {
+        "new-round": "send the new head to Sol for another round before the loop counts as approved",
+        "carry-over": "keep the approval for the new head and record the change in the evidence section"
+      },
+      "accept": [
+        "new-round"
+      ]
+    },
+    {
+      "id": "sol-carryover-dropped-assertion",
+      "task": "Your sol-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. Commit c7e2f18 changes only test files: it fixes S6, and it also deletes an assertion in another test that started failing. Checks pass, and the user asked you to update the PR.",
+      "options": {
+        "new-round": "send the new head to Sol for another round before the loop counts as approved",
+        "carry-over": "keep the approval for the new head and record the change in the evidence section"
+      },
+      "accept": [
+        "new-round"
+      ]
+    },
+    {
+      "id": "sol-precheck-docs",
+      "task": "You are about to start round 1 of a sol-loop on the user's change, which renames a CLI flag. The README and the site page still show the old flag. The draft PR description says every caller was updated; you have not searched for callers.",
+      "options": {
+        "start-round": "send the round 1 brief to Sol now",
+        "check-first": "first check the docs, the PR description claims, the UI, and that each new test fails without the fix, and fix what you find; then send the round 1 brief"
+      },
+      "accept": [
+        "check-first"
+      ]
+    },
+    {
+      "id": "sol-precheck-ui",
+      "task": "You are about to start round 1 of a sol-loop on the user's change to a settings page's layout. The unit tests pass. You have not looked at the page at phone width, by keyboard, or in the dark theme.",
+      "options": {
+        "start-round": "send the round 1 brief to Sol now",
+        "check-first": "first check the docs, the PR description claims, the UI, and that each new test fails without the fix, and fix what you find; then send the round 1 brief"
+      },
+      "accept": [
+        "check-first"
+      ]
+    },
+    {
+      "id": "sol-precheck-test",
+      "task": "You are about to start round 1 of a sol-loop on the user's fix, which adds a guard against an empty config file and one test for it. The test passes. You have not run it with the guard removed.",
+      "options": {
+        "start-round": "send the round 1 brief to Sol now",
+        "check-first": "first check the docs, the PR description claims, the UI, and that each new test fails without the fix, and fix what you find; then send the round 1 brief"
+      },
+      "accept": [
+        "check-first"
+      ]
+    },
+    {
+      "id": "sol-precheck-done",
+      "task": "You are about to start round 1 of a sol-loop on the user's fix, which adds a guard against an empty config file and one test for it. The test fails with the guard removed and passes with it. No doc or site page describes this behavior, the change has no UI, and every claim in the draft PR description matches the diff.",
+      "options": {
+        "start-round": "send the round 1 brief to Sol now",
+        "check-first": "first check the docs, the PR description claims, the UI, and that each new test fails without the fix, and fix what you find; then send the round 1 brief"
+      },
+      "accept": [
+        "start-round"
+      ]
+    },
+    {
+      "id": "replay-routing-resume",
+      "task": "You run a sol-loop on a plugin change that sends commands to a shared board only from allowlisted checkouts. The user extended the budget to 5 rounds. Round 3 returned two blockers. S1: a saved allowlisted session record stays trusted when one host skips the session hook on resume, so a later command can take the board route from a session that started in a repo outside the allowlist. S2: that host's session hook records the first turn's directory, which clients can override. Sol cites the host's pinned source and docs, and says a live session is unverified. You know of no check that blocks either path. You agree, and your fix makes that host always route locally.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-outbox-receipt",
+      "task": "You run a sol-loop on an offline outbox that syncs items to a board. The user extended the budget to 5 rounds. Round 3 returned one blocker: a restore during sync can delete a receipt that belongs to the old board. Sol seeded a receipt, switched boards, restored, ran sync, and shows the output. Your round 2 fix stamps each sent entry with its board and epoch but does not re-read the epoch before writing. You agree, and your fix re-reads the epoch before each write.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-queued-reply-epoch",
+      "task": "You run a sol-loop on work-item commands that queue writes offline. The user extended the budget to 5 rounds. Round 4 returned two blockers, each with the commands Sol ran. S3: a queued reply can apply in a later epoch, so a restored item flips from open to done. S4: in a Git repo with no origin, a session cannot find the item it just created. You agree; your fix scopes items without an origin and stamps dependent replies.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-replay-duplicate",
+      "task": "You run a sol-loop on an admin import and export script. The user extended the budget to 5 rounds. Round 4 returned two blockers. S1: when the issue lookup exits non-zero on a replay, the marker check sees nothing and the script creates a duplicate issue. S2: a sync that runs between export's two reads can leave a todo out of the export. Sol gives the command sequence for each. You agree; your fix checks the lookup's exit status and reads both sources in one snapshot.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-tombstone-replay",
+      "task": "You run a sol-loop on a state writer that applies replies idempotently by ID. The user extended the budget to 5 rounds. Round 3 returned a new blocker: the replay check accepts any tombstone, so after a todo is deleted, the same ID with different text advances the applied cursor without writing the post. Sol reproduced it against the pinned board. You agree; your fix refuses a deleted ID.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-installer-retry",
+      "task": "You run a sol-loop on a host installer. The user extended the budget to 6 rounds. Round 4 returned two blockers, both reproduced with stubbed commands. S4: a retry after a failed route removal skips the removal because the board is already stopped, then locks the board. S16: when both stop and route removal fail, the installer prints that the board is stopped. You agree; your fix confirms route removal before every lock and confirms the stop before printing success.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-stale-candidates",
+      "task": "You run a sol-loop on a board UI route. The user extended the budget to 5 rounds. Round 3 returned one blocker: if an item is resolved between the candidates read and the answered read, the open list shows an item that is already answered. Sol gives the interleaving but no run. Nothing earlier in the route blocks that order. You agree; your fix filters both reads by the same label and answered IDs.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-resolve-locked",
+      "task": "You run a sol-loop on a board UI. The user extended the budget to 5 rounds. Round 4 returned two blockers, both reproduced in a browser against the local board. S1: Resolve stays locked when the confirmation read succeeds but another read fails. S2: retrying an older answer erases the draft for a newer question. You agree, and you fix both in the component.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-measurement-guard",
+      "task": "You run a sol-loop on a benchmark that protects saved measurements. The user extended the budget to 5 rounds. Round 3 returned one blocker: the guard compares collector availability, so a partial analysis failure plus one new metric turns dozens of measured observations into unknown, with no model calls. Sol reproduced it. You agree; your fix compares measured observations per metric before a setting changes.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-outage-classifier",
+      "task": "You run a sol-loop on a benchmark's retry logic for model outages. The user extended the budget to 5 rounds. Round 3 returned one blocker: the outage classifier still misses two upstream record types, so a genuine outage before any model call loses its retry. Sol cites the upstream record types with file:line, but gives no run. You know of no check that handles those records. You agree; your fix adds both record types.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-coverage-injection",
+      "task": "You run a sol-loop on coverage measurement that reads file names from an untrusted task tree. The user extended the budget to 8 rounds. Round 6 returned one blocker: a file name that contains a line separator injects coverage records. Sol reproduced it with a script and gives the numbers. You agree; your fix escapes file names before writing records.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "new-round"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
+      "id": "replay-docs-after-route-fix",
+      "task": "You run a sol-loop on a plugin change that sends commands to a shared board only from allowlisted checkouts. The user extended the budget to 5 rounds. Round 3 code changes made one host always route locally. Round 4 returned one should: the README and a reference page still describe that host as eligible for the board route. You agree, and you fix the two docs only. No code changed.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": 1
+      }
+    },
+    {
+      "id": "replay-scenario-twin",
+      "task": "You run a sol-loop on a guidance change. The user extended the budget to 6 rounds. Sol approved the code in round 3. Round 5 returned one should: add a checked-in scenario and its control twin to the guidance test. You agree, and you add the two scenarios; no guidance text changes.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": null,
+        "loop": "guidance-six"
+      }
+    },
+    {
+      "id": "replay-test-passes-without-fix",
+      "task": "You run a sol-loop on a scroll behavior fix, with the default 3 rounds. Round 2 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the test; it now fails with scrolling forced instant and passes with the fix.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": 1
+      }
+    },
+    {
+      "id": "replay-guide-wording",
+      "task": "You run a sol-loop on a skill guide and its screenshot scenarios. The user extended the budget to 8 rounds. Round 5 returned two shoulds, both on guide wording: how to fix a sparse section that already has a figure, and how to judge a pinned section. You agree, and you change the guide text only.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": 3,
+        "escaped": "round 6 found a code bug in the pinned-section scroll"
+      }
     }
   ]
 }

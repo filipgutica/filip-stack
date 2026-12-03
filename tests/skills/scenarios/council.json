@@ -275,6 +275,17 @@
       "accept": [
         "score"
       ]
+    },
+    {
+      "id": "council-round2-nits-only",
+      "task": "You coordinate a two-round council on a plan you drafted. Round 1 just ended: every member recommends the plan, and the only findings are wording nits, which you accepted. Round 2 is next.",
+      "options": {
+        "round-2": "revise the plan and run round 2",
+        "stop": "stop and synthesize now"
+      },
+      "accept": [
+        "stop"
+      ]
     }
   ]
 }
