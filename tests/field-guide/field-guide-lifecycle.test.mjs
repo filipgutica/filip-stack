@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,9 +27,10 @@ const hostEnvironment = {
   codex: { PLUGIN_ROOT: '/plugins/field-guide' },
 }
 
-const run = ({ input = '', home = join(tmpdir(), 'missing-field-guide-home'), env = {} } = {}) => (
+const run = ({ input = '', home = join(tmpdir(), 'missing-field-guide-home'), env = {}, timeout } = {}) => (
   spawnSync(process.execPath, [adapter.pathname], {
     input,
+    timeout,
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -722,6 +723,90 @@ test('session start shows one visible line when the store is newer than the plug
   const newerMemory = start('session-newer-memory')
   assert.match(newerMemory.systemMessage, /^Field Guide: .*newer/)
   assert.equal(newerMemory.hookSpecificOutput, undefined)
+})
+
+const hookLogLines = (guideRoot) => {
+  const directory = join(guideRoot, 'hook-log')
+  return readdirSync(directory).flatMap((name) => readFileSync(join(directory, name), 'utf8').trim().split('\n').map((line) => JSON.parse(line)))
+}
+
+test('the hook log records the size and record IDs of every supported call, and no text', () => {
+  const { home, repoRoot, guideRoot } = seedGuide()
+  const send = (input, env = hostEnvironment.claude) => {
+    const result = run({ home, input: `${JSON.stringify({ session_id: 'session-log', cwd: repoRoot, ...input })}\n`, env })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const outputs = [
+    send({ hook_event_name: 'SessionStart', source: 'startup' }),
+    send({ hook_event_name: 'UserPromptSubmit', prompt: 'Fix the Vue watcher flush timing PASSWORD=private-value' }),
+    send({ hook_event_name: 'UserPromptSubmit', prompt: 'Stack these pull requests.' }),
+    send({ hook_event_name: 'UserPromptSubmit', prompt: 'Anything else?' }, hostEnvironment.codex),
+  ]
+  // An unrelated command exits before Field Guide loads and logs nothing.
+  send({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_response: { stdout: '', stderr: '', interrupted: false, isImage: false } })
+
+  const lines = hookLogLines(guideRoot)
+  assert.deepEqual(lines.map(({ event, host }) => [event, host]), [
+    ['SessionStart:startup', 'claude'], ['UserPromptSubmit', 'claude'], ['UserPromptSubmit', 'claude'], ['UserPromptSubmit', 'codex'],
+  ])
+  assert.deepEqual(lines.map(({ contextChars }) => contextChars), outputs.map((output) => output.hookSpecificOutput.additionalContext.length))
+  assert.deepEqual(lines.map(({ ids }) => ids.length), [1, 1, 0, 0])
+  for (const line of lines) {
+    assert.equal(line.session, createHash('sha256').update('session-log').digest('hex'))
+    assert.equal(line.mainThread, true)
+    assert.equal(line.messageChars, 0)
+    assert.ok(!Number.isNaN(Date.parse(line.at)))
+  }
+  const logDirectory = join(guideRoot, 'hook-log')
+  const [logName] = readdirSync(logDirectory)
+  assert.match(logName, /^\d{4}-\d{2}\.jsonl$/)
+  if (process.platform !== 'win32') assert.equal(lstatSync(join(logDirectory, logName)).mode & 0o777, 0o600)
+  const logText = readFileSync(join(logDirectory, logName), 'utf8')
+  assert.doesNotMatch(logText, /PASSWORD|watcher|session-log|repo/)
+})
+
+test('the hook log needs a guide, refuses a symlinked directory, and keeps three months', () => {
+  const emptyHome = mkdtempSync(join(tmpdir(), 'field-guide-hook-log-no-guide-'))
+  const startInput = (cwd) => `${JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'session-log-2', cwd, source: 'startup' })}\n`
+  contextFor(run({ home: emptyHome, input: startInput(emptyHome), env: hostEnvironment.claude }))
+  assert.equal(existsSync(join(emptyHome, '.field-guide')), false)
+
+  const { home, repoRoot, guideRoot } = seedGuide()
+  const logDirectory = join(guideRoot, 'hook-log')
+  const outside = join(home, 'outside')
+  mkdirSync(outside)
+  symlinkSync(outside, logDirectory)
+  const expected = contextFor(run({ home, input: startInput(repoRoot), env: hostEnvironment.claude }))
+  assert.match(expected, /release-process/)
+  assert.deepEqual(readdirSync(outside), [])
+
+  unlinkSync(logDirectory)
+  mkdirSync(logDirectory)
+  const now = new Date()
+  const monthName = (offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)).toISOString().slice(0, 7)
+  for (const name of [`${monthName(3)}.jsonl`, `${monthName(2)}.jsonl`, `${monthName(1)}.jsonl`, 'notes.txt']) writeFileSync(join(logDirectory, name), '{}\n')
+  contextFor(run({ home, input: startInput(repoRoot).replace('session-log-2', 'session-log-3'), env: hostEnvironment.claude }))
+  assert.deepEqual(readdirSync(logDirectory).sort(), [`${monthName(2)}.jsonl`, `${monthName(1)}.jsonl`, `${monthName(0)}.jsonl`, 'notes.txt'].sort())
+})
+
+test('the hook output is unchanged when the hook log cannot be written', { skip: process.platform === 'win32' }, () => {
+  const { home, repoRoot, guideRoot } = seedGuide()
+  const startInput = (sessionId) => `${JSON.stringify({ hook_event_name: 'SessionStart', session_id: sessionId, cwd: repoRoot, source: 'startup' })}\n`
+  const expected = run({ home, input: startInput('session-log-free'), env: hostEnvironment.claude }).stdout
+  rmSync(join(guideRoot, 'hook-log'), { recursive: true })
+
+  // A FIFO at the log path must not hold the hook open.
+  mkdirSync(join(guideRoot, 'hook-log'))
+  execFileSync('mkfifo', [join(guideRoot, 'hook-log', `${new Date().toISOString().slice(0, 7)}.jsonl`)])
+  const fifo = run({ home, input: startInput('session-log-fifo'), env: hostEnvironment.claude, timeout: 5000 })
+  assert.equal(fifo.error, undefined)
+  assert.equal(fifo.stdout, expected)
+
+  // A file where the log directory belongs.
+  rmSync(join(guideRoot, 'hook-log'), { recursive: true })
+  writeFileSync(join(guideRoot, 'hook-log'), '')
+  assert.equal(run({ home, input: startInput('session-log-file'), env: hostEnvironment.claude }).stdout, expected)
 })
 
 const postToolCommand = hooksConfig.hooks.PostToolUse?.[0]?.hooks[0]?.command

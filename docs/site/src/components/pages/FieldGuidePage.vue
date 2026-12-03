@@ -213,6 +213,11 @@ const management = [
       Local analytics are off by default and log metadata only, never prompts or
       guidance text.
     </p>
+    <p class="hint">
+      The hook also logs how much text it adds to each session, as character
+      counts and record IDs, so you can see what Field Guide costs. The log stays
+      on your machine and keeps three months.
+    </p>
   </section>
 
   <section aria-labelledby="sync">
