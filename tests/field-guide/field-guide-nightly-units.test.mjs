@@ -9,7 +9,7 @@ import { eligibility, pathWords, sessionKind, toolKind, typedPrompts, userSource
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 import { batchBody, caps, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
-import { auditRows, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
+import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 
@@ -386,4 +386,15 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
   assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')
   assert.ok(!/<text\b/u.test(html), 'no text inside an SVG, where it would shrink with the chart')
+})
+
+test('hook characters count only the activity date\'s events, so a session that continues later does not change a past night', () => {
+  const line = ({ at: time, event = 'UserPromptSubmit', chars }) => ({ at: time, host: 'claude', mainThread: true, event, typed: event === 'UserPromptSubmit', contextChars: chars })
+  const hooks = new Map([['s1', [
+    line({ at: '2026-12-02T09:00:00Z', event: 'SessionStart', chars: 2000 }), line({ at: '2026-12-02T09:01:00Z', chars: 500 }),
+    line({ at: '2026-12-03T09:00:00Z', chars: 9000 }),
+  ]]])
+  const deterministic = { sessions: [], prompts: [], scheduledRuns: 0, typedPrompts: 0, excluded: {}, unjoined: 0 }
+  const row = dailyRow({ date: '2026-12-02', night: '2026-12-03', deterministic, scored: [], reviews: [], hooks, store: {}, model: {} })
+  assert.deepEqual(row.hook_chars.map(({ bucket, median }) => [bucket, median]), [['1', 2500]])
 })

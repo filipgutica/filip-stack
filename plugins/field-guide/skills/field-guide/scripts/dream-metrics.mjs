@@ -94,12 +94,14 @@ const percentile = ({ values, share }) => {
 
 /**
  * Hook characters given to the model per main-thread session whose first hook call fell on the date and that
- * had at least one typed prompt: median and p90 by host and typed-prompt bucket.
+ * had at least one typed prompt: median and p90 by host and typed-prompt bucket. Only the date's
+ * events count, so a session that continues later never changes a past night's row.
  */
 const hookChars = ({ hooks, date }) => {
   const groups = new Map()
-  for (const lines of hooks.values()) {
-    if (localDate(lines[0].at) !== date || !lines.some((line) => line.mainThread)) continue
+  for (const session of hooks.values()) {
+    if (localDate(session[0].at) !== date || !session.some((line) => line.mainThread)) continue
+    const lines = session.filter((line) => localDate(line.at) === date)
     const typed = lines.filter((line) => line.event === 'UserPromptSubmit' && line.typed === true).length
     if (typed === 0) continue
     const key = `${lines[0].host}\0${bucketOf(typed)}`

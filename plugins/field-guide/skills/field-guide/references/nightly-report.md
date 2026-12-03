@@ -202,8 +202,8 @@ names: `interactive_sessions`, `scheduled_runs`, `user_prompts`,
 `prs_reviewed`, and `review_rounds_per_pr`. It adds `eligible_sessions`,
 `eligible_prompts`, `scored_prompts`, `target_theme_corrections`,
 `capture_share` and its base `capture_base`, `hook_chars` (median and p90 by
-host and typed-prompt bucket 1, 2-5, 6+, summed over every hook event of a
-session), `unjoined_sessions`, `excluded`, `by_source` (work and personal
+host and typed-prompt bucket 1, 2-5, 6+, summed over a session's hook events
+on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and personal
 counts), `store`, `changes`, `model` (dispatches, body bytes, output tokens,
 unknown, over-cap), and `yield`. Correction counts cover scored prompts only.
 
