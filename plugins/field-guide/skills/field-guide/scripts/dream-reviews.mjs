@@ -2,7 +2,7 @@
 // labelled findings in their hand-backs, finding yield per round, and fix PRs that followed a
 // reviewed PR (escaped bugs), read from GitHub through `gh`.
 import { spawnSync } from 'node:child_process'
-import { eventIdFor } from './dream-reader.mjs'
+import { agentHandback, eventIdFor } from './dream-reader.mjs'
 import { isoWeek, localDate } from './dream-state.mjs'
 import { sha256Hex } from './dream-text.mjs'
 
@@ -20,13 +20,16 @@ export const reviewKindOf = ({ text }) => {
   return /\bsol[- ]loop\b/iu.test(text) || /\bround \d+\b/iu.test(text) ? 'sol-loop' : null
 }
 
+// "r2" in a title, but not a workstream code such as R2.1.
+const shortRound = /\br(\d+)(?![\w.])/iu
+
 // "Round 2 of a sol-loop", "round 2/3", or "round 2 of 3": the brief says it belongs to a loop.
 const roundMarker = /\bround (\d+)(?: of (?:a |the )?sol[- ]loop\b|\s*(?:\/|of)\s*\d+)/iu
 
 // The round a brief states, or null. The title comes first: a later round's text often quotes an
 // earlier one ("the round 1 findings").
 const roundOf = ({ text, title }) => {
-  const number = (title.match(/\bround (\d+)\b/iu) ?? title.match(/\br(\d+)\b/iu) ?? text.match(roundMarker) ?? text.match(/\bround (\d+)\b/iu))?.[1]
+  const number = (title.match(/\bround (\d+)\b/iu) ?? title.match(shortRound) ?? text.match(roundMarker) ?? text.match(/\bround (\d+)\b/iu))?.[1]
   return number ? Number(number) : null
 }
 
@@ -46,7 +49,7 @@ const pullRequestOf = (text) => {
   return short ? `#${short[1]}` : null
 }
 
-const stemOf = (text) => text.split('\n')[0].replace(/\(.*?\)/gu, '').replace(/\bround \d+\b|\br\d+\b/giu, '').replace(/[^a-z0-9]+/giu, ' ').trim().toLowerCase().slice(0, 60)
+const stemOf = (text) => text.split('\n')[0].replace(/\(.*?\)/gu, '').replace(/\bround \d+\b|\br\d+(?![\w.])/giu, '').replace(/[^a-z0-9]+/giu, ' ').trim().toLowerCase().slice(0, 60)
 
 const findingLine = /^\s*(?:[-*]\s+|\d+[.)]\s+)?(?:\*\*)?(?:([A-Za-z]{0,3}\d+)\s*[:.)-]?\s*)?(?:\*\*)?\s*[[(]?(blocker|should|nit)\b[\])]?/iu
 const settledLine = /\b(?:resolved|fixed|still open|declined|addressed|withdrawn)\b/iu
@@ -81,7 +84,7 @@ const verdictOf = (text) => {
   return match ? (match[1].toUpperCase() === 'APPROVE' ? 'approve' : 'changes') : null
 }
 
-const handbackEvent = (event) => event.kind === 'result' || (event.kind === 'user' && /^(?:<task-notification>|Delegated task node:)/u.test(event.text.trim()))
+const handbackEvent = (event) => event.kind === 'result' || (event.kind === 'user' && agentHandback.test(event.text.trim()))
 
 // A T3 Code brief names its role; only a review role is a review round, so the brief that fixes
 // a round's findings is not one. An arbiter or designer is not a round either.
@@ -110,7 +113,8 @@ const runKeysOf = (call) => {
   const number = call.pr?.match(/#(\d+)$/u)?.[1]
   return [
     ...(roundMarker.test(call.text) && repo && branch ? [{ type: 'branch', key: `${repo}:${branch}`, shared: true }] : []),
-    ...(number ? [{ type: 'pr', key: `${repo ?? ''}#${number}`, shared: Boolean(repo), firm: call.prInTitle }] : []),
+    // Only an owner/repo#n or URL names a pull request across sessions; a bare #n's repo is a guess.
+    ...(number ? [{ type: 'pr', key: `${repo ?? ''}#${number}`, shared: call.pr.includes('/'), firm: call.prInTitle }] : []),
     ...(repo && branch ? [{ type: 'branch', key: `${repo}:${branch}`, shared: false }] : []),
     { type: 'title', key: call.stem, shared: false },
   ]

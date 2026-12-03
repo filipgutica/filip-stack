@@ -121,7 +121,8 @@ test('private text in every excluded place reaches neither the request body nor 
     for (const session of excluded) writeClaudeSession({ machine, ...session })
     writeClaudeSession({ machine, id: 'child', cwd: machine.personal, subagent: true, rows: [claude.user({ text: 'no, PLANTSUBAGENT', at: at(10) })] })
     writeCodexSession({ machine, id: 'codex-sub', cwd: machine.personal, at: at(10), source: { subagent: 'review' }, items: [codex.user('no, PLANTCODEXSUB')] })
-    writeCodexSession({ machine, id: 'codex-main', cwd: machine.personal, at: at(12), items: [codex.assistant('Done.'), codex.user('no, explain simply CODEXOK')] })
+    // Codex names a T3 Code tool by namespace; the session stays eligible.
+    writeCodexSession({ machine, id: 'codex-main', cwd: machine.personal, at: at(12), items: [codex.call({ namespace: 'mcp__t3_code_direct', name: 'delegate_task', args: { title: 'x' } }), codex.assistant('Done.'), codex.user('no, explain simply CODEXOK')] })
     // A personal session that used only T3 Code tools: eligible, its identifiers scrubbed, and the
     // assistant text after the thread read left out.
     const threadRead = 'toolu_thread'

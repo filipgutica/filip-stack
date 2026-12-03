@@ -92,9 +92,11 @@ test('before is left out when the turn that wrote it read outside text, and kept
     ...result('Bash'), assistant('Tests pass'), typed('no, after a local tool'),
     ...result('mcp__t3-code__t3_thread_send'), assistant('Sent; it answered OUTSIDE'), typed('no, after a thread send'),
     ...result('mcp__t3-code__pull_request_merge'), assistant('Merged'), typed('no, after a merge'),
+    ...result('Agent'), assistant('The subagent found OUTSIDE'), typed('no, after a subagent'),
+    { kind: 'user', id: 'n1', at, text: '<task-notification>\nOUTSIDE delegate result' }, assistant('The delegate says OUTSIDE'), typed('no, after a hand-back'),
   ]
   const items = typedPrompts(session({ events })).map((prompt) => payloadItem({ prompt, guideRoot: '/tmp/guide', denyTerms: [] }))
-  assert.deepEqual(items.map((item) => ('before' in item ? item.before : null)), ['', null, 'Tests pass', null, 'Merged'])
+  assert.deepEqual(items.map((item) => ('before' in item ? item.before : null)), ['', null, 'Tests pass', null, 'Merged', null, null])
 })
 
 test('pathWords finds absolute, home, variable, and climbing paths only', () => {
@@ -203,6 +205,17 @@ test('sol-loop rounds with an explicit marker join one run by repo and branch, a
 })
 
 test('sol-loop rounds without a marker join by pull request, then by repo and branch within a session', () => {
+  // A workstream code such as R2.1 is neither a round nor dropped from the title.
+  const codes = runsOf([['s1', [
+    brief({ id: 'w1', title: 'R2.1 Sol review', text: 'sol-loop review of the R2.1 change' }),
+    brief({ id: 'w2', title: 'R2.2 Sol review', text: 'sol-loop review of the R2.2 change' }),
+  ]]])
+  assert.deepEqual(codes.map(({ round }) => round), [1, 1])
+  assert.notEqual(codes[0].run, codes[1].run)
+  // A bare #n with a guessed repository joins only within its session.
+  const bare = runsOf([['s1', [brief({ id: 'n1', title: 'apps PR #20 round 1', text: 'Review PR #20 in workspace/app.' })]],
+    ['s2', [brief({ id: 'n2', title: 'apps PR #20 round 2', text: 'Review PR #20 in workspace/app.' })]]])
+  assert.notEqual(bare[0].run, bare[1].run)
   const byPr = runsOf([['s1', [
     brief({ id: 'p1', title: 'Sol review: rectangular buttons', text: 'Review example/app#54, round 1.' }),
     brief({ id: 'p2', title: 'Sol review r2: PR #54 buttons', text: 'Recheck PR #54 in workspace/app, round 2.' }),

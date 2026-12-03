@@ -119,7 +119,7 @@ export const writeCodexSession = ({ machine, id, cwd, at, items, source = 'vscod
 export const codex = {
   user: (text) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }),
   assistant: (text) => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }),
-  call: ({ name, args }) => ({ type: 'function_call', name, arguments: JSON.stringify(args), call_id: `call_${nextId()}` }),
+  call: ({ name, args, namespace }) => ({ type: 'function_call', ...(namespace ? { namespace } : {}), name, arguments: JSON.stringify(args), call_id: `call_${nextId()}` }),
 }
 
 /** Runs a CLI without blocking this process, so a fake server in it can answer. */

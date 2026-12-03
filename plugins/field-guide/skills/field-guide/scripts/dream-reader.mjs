@@ -91,13 +91,20 @@ const parseArguments = (value) => {
   }
 }
 
+// Codex names an MCP tool by its server's namespace and the bare tool name. T3 Code's server
+// becomes the name Claude uses, so one list covers both hosts.
+const codexToolName = ({ namespace, name }) => {
+  if (!namespace) return name
+  return /^mcp__t3[_-]code(?:_\w+)?$/u.test(namespace) ? `mcp__t3-code__${name}` : `${namespace}__${name}`
+}
+
 const codexPayloadEvents = ({ payload, id, at }) => {
   const base = { id, at }
   if (payload.type === 'message' && (payload.role === 'user' || payload.role === 'assistant')) {
     return (Array.isArray(payload.content) ? payload.content : []).map((part) => part?.text).filter((text) => typeof text === 'string')
       .map((text) => ({ ...base, kind: payload.role, text }))
   }
-  if (payload.type === 'function_call') return [{ ...base, kind: 'tool', name: payload.name, input: parseArguments(payload.arguments), toolUseId: payload.call_id }]
+  if (payload.type === 'function_call') return [{ ...base, kind: 'tool', name: codexToolName(payload), input: parseArguments(payload.arguments), toolUseId: payload.call_id }]
   if (payload.type === 'custom_tool_call') return [{ ...base, kind: 'tool', name: payload.name, input: { command: String(payload.input ?? '') }, toolUseId: payload.call_id }]
   if (payload.type === 'web_search_call') return [{ ...base, kind: 'tool', name: 'web_search', input: {} }]
   if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return [{ ...base, kind: 'result', toolUseId: payload.call_id, text: textOf(payload.output) }]
@@ -165,13 +172,19 @@ export const typedPrompts = (session) => {
   let before = ''
   let turnReadOutside = false
   return session.events.flatMap((event) => {
-    if (event.kind === 'tool') turnReadOutside ||= bringsOutsideText(String(event.name))
+    turnReadOutside ||= readsOutside(event)
     if (event.kind === 'assistant') before = turnReadOutside ? null : event.text
     if (!isTypedPrompt(event)) return []
     turnReadOutside = false
     return [typedPrompt({ session, event, before })]
   })
 }
+
+/** A delegate's or subagent's result as it reaches the main thread. */
+export const agentHandback = /^(?:<task-notification>|Delegated task node:)/u
+
+const readsOutside = (event) => (event.kind === 'tool' && bringsOutsideText(String(event.name)))
+  || (event.kind === 'user' && agentHandback.test(event.text.trim()))
 
 const isTypedPrompt = (event) => event.kind === 'user' && userSource(event.text) === 'typed'
 
@@ -192,10 +205,15 @@ const localTools = new Set([
   'exec', 'exec_command', 'shell', 'local_shell', 'apply_patch', 'update_plan', 'write_stdin', 'spawn_agent', 'send_input', 'wait', 'close_agent',
 ])
 // T3 Code's own tools count as local. The ones below return text from another thread, GitHub, CI,
-// or another machine, so the assistant message after them is never sent.
+// another machine, or another agent, so the assistant message after them is never sent. A
+// subagent's result is outside text too: its transcript is never read, so nothing checked where
+// it read.
 const t3Tool = /^mcp__t3-code__/u
-const outsideTextTools = new Set(['t3_thread_read', 't3_thread_search', 't3_thread_wait', 't3_thread_send', 'pull_request_read', 'ci_logs', 't3_environment_read', 't3_project_list']
-  .map((name) => `mcp__t3-code__${name}`))
+const outsideTextTools = new Set([
+  ...['t3_thread_read', 't3_thread_search', 't3_thread_wait', 't3_thread_send', 'pull_request_read', 'ci_logs', 't3_environment_read', 't3_project_list',
+    'delegate_task', 'task_status'].map((name) => `mcp__t3-code__${name}`),
+  'Agent', 'Task', 'wait',
+])
 const webTools = new Set(['WebFetch', 'WebSearch', 'web_search', 'web_fetch'])
 
 /** `local`, `connector` (a web tool or any MCP tool other than T3 Code's), or `unknown`. */

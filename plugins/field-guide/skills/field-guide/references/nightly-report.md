@@ -89,7 +89,8 @@ A session's text may enter a model payload only when all of these hold:
    variable counts as a path; a few binary and device paths are exempt.
 3. It used no connector or web tool: any MCP tool other than T3 Code's own,
    such as Slack, Atlassian, Google Drive, Gmail, Calendar, or a GitHub
-   connector, and web fetch or search. An unknown tool also excludes it.
+   connector, and web fetch or search. Codex names T3 Code's tools by their
+   server's namespace; they count the same. An unknown tool also excludes it.
 4. It is an interactive main thread: its first message was typed by the user,
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.
@@ -103,9 +104,10 @@ hash, host, and reason.
 
 Each item holds the typed prompt, without host system reminders, and the last
 300 characters of the assistant message before it. That message is left out
-when its turn called a tool that brings in outside text: the T3 Code tools
-that read, search, wait on, or message another thread, read a pull request or
-CI logs, or read another environment or the project list, or any connector.
+when its turn brought in outside text: a T3 Code tool that reads, searches,
+waits on, or messages another thread, delegates a task or reads its status,
+reads a pull request or CI logs, or reads another environment or the project
+list; a subagent's result or a delegate's hand-back; or any connector.
 
 Each field is scrubbed whole before its cut: code blocks removed, unsafe lines
 redacted, and home paths shortened to `~`. Then, for every source, emails,
@@ -220,7 +222,7 @@ Rounds join a run by the first rule that applies:
 | Kind | Rule | Joins across sessions |
 | --- | --- | --- |
 | sol-loop | A round marker (`Round 2 of a sol-loop`, `round 2/3`, `round 2 of 3`) with the same repository and branch | Yes |
-| sol-loop | The same pull request, qualified by the brief's repository | Yes, when the repository is known |
+| sol-loop | The same pull request; a bare `#n` takes the brief's repository | Yes, when written `owner/repo#n` or as a URL |
 | sol-loop | The same repository and branch | No |
 | sol-loop | The same title, without round words | No |
 | council | The same council run ID (`council run <id>`) | Yes |
@@ -228,7 +230,8 @@ Rounds join a run by the first rule that applies:
 
 The repository is the `workspace/<repo>` folder or the pull request's
 repository; the branch follows the word `branch`. A round takes the number the
-brief states, from its title first (`round 2` or `r2`), then its text; a
+brief states, from its title first (`round 2` or `r2`, but not a code such as
+`R2.1`), then its text; a
 sol-loop round with none follows the last. A stated number below the open
 run's last starts a new run; the same number repeats the round, as a retry or
 another council member does. A title that names another pull request starts a
