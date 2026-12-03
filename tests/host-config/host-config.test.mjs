@@ -329,6 +329,7 @@ test('update syncs the Field Guide dotfile only when it already exists', () => {
   const fresh = mkdtempSync(join(tmpdir(), 'host-config-update-fresh-'))
   run({ ...options, home: fresh, command: 'update' })
   assert.equal(existsSync(join(fresh, '.config/filip-stack/field-guide.json')), false)
+  assert.equal(existsSync(join(fresh, '.field-guide/runner')), false, 'no nightly timer, so no runner copy')
 
   // Guidance saved on this machine reaches the dotfile alongside another machine's.
   const home = mkdtempSync(join(tmpdir(), 'host-config-update-home-'))
@@ -337,7 +338,12 @@ test('update syncs the Field Guide dotfile only when it already exists', () => {
   writeFileSync(path, JSON.stringify(portableGuidance('Name tests after behavior.')))
   run({ ...options, home, command: 'apply' })
   writeFileSync(path, JSON.stringify(portableGuidance('Keep tests focused.')))
+  // A machine with the nightly timer gets the pulled scripts in its runner copy.
+  const timer = join(home, '.config/systemd/user/field-guide-nightly.timer')
+  mkdirSync(dirname(timer), { recursive: true })
+  writeFileSync(timer, '[Timer]\n')
   run({ ...options, home, command: 'update' })
+  if (process.platform === 'linux') assert.ok(existsSync(join(home, '.field-guide/runner/scripts/field-guide-dream.mjs')))
   assert.deepEqual(JSON.parse(read(path)).active.map(({ learning }) => learning), [
     'Keep tests focused.', 'Name tests after behavior.',
   ])
