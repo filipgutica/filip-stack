@@ -97,8 +97,9 @@ const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms
 const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped')
   .flatMap(({ items }) => items.map(({ id }) => id)))
 
-// What decides a request body: the sources, their kinds and deny terms, and the scrub version.
-const payloadFingerprint = (config) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), scrubVersion }))
+// What decides a request body: the sources, their kinds and deny terms, the since date, and the
+// scrub version.
+const payloadFingerprint = (config) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), since: config.since ?? null, scrubVersion }))
 
 /**
  * Drops each open batch built under another fingerprint that has no answer, and deletes its body,

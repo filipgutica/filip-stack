@@ -585,6 +585,24 @@ test('a scheduled run prints one status line; the report and error detail stay u
   })
 })
 
+test('a body built before the since date changed is dropped and never sent', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night } = await busyNight({ endpoint })
+    const unsent = Object.values(readState(machine).batches).filter(({ status }) => status === 'open')
+    assert.equal(unsent.length, 2)
+    writeConfig({ machine, endpoint: endpoint.url, extra: { since: night } })
+    json(await dream(machine, ['run', '--night', night]))
+    const state = readState(machine)
+    for (const { id, request } of unsent) {
+      assert.equal(state.batches[id].status, 'dropped', id)
+      assert.equal(existsSync(join(machine.guideRoot, 'dream', request)), false, request)
+    }
+    passADay({ machine, state })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(endpoint.requests.length, 4, 'nothing from before the since date is sent')
+  })
+})
+
 test('a run refuses a dream folder that resolves outside the guide root', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
