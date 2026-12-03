@@ -61,6 +61,7 @@ test('before survives only after no tools, or only file tools whose real paths s
     tool('Read', { file_path: 'link/secret.txt' }), tool('Read', { file_path: '../../private/x' }), tool('Read', { file_path: join(base, 'work', 'a.js') }),
     tool('Read', {}), tool('Grep', { pattern: 'x', path: '/etc' }), tool('Glob', { pattern: '/etc/**' }), tool('Glob', { pattern: '../../**' }),
     tool('apply_patch', { command: '*** Begin Patch\n*** Add File: ../../private/y\n*** End Patch' }),
+    tool('apply_patch', { command: '*** Begin Patch\n*** Update File: src/a.js\n*** Move to: ../../private/a.js\n*** End Patch' }),
     ...['Bash', 'BashOutput', 'Monitor', 'write_stdin', 'local_shell', 'exec_command'].map((name) => tool(name, { command: 'ls src' })),
     ...['mcp__t3-code__t3_thread_read', 'mcp__t3-code__pull_request_merge', 'mcp__t3-code__tool_call', 'mcp__claude_ai_Slack__slack_read_channel',
       'WebSearch', 'web_search', 'Agent', 'TodoWrite', 'Artifact', 'SomeNewTool'].map((name) => tool(name)),

@@ -225,7 +225,8 @@ const pathFields = ['file_path', 'path', 'notebook_path']
 /** Whether path is a root or inside one. */
 const insideAny = ({ path, roots }) => roots.some((root) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`))
 
-const patchPaths = (text) => [...text.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gmu)].map((match) => match[1].trim())
+// Every path a patch names, including the new name of a moved file.
+const patchPaths = (text) => [...text.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gmu)].map((match) => match[1].trim())
 
 // The only tools after which the excerpt can be kept: their paths say everything they read.
 const fileTools = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob', 'NotebookEdit', 'apply_patch'])
