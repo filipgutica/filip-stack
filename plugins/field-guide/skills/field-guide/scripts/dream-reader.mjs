@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { promptSource } from './field-guide.mjs'
+import { originOf, promptSource } from './field-guide.mjs'
 import { sha256Hex } from './dream-text.mjs'
 
 export const claudeRoot = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
@@ -219,11 +219,6 @@ const pathFields = ['file_path', 'path', 'notebook_path']
 /** Whether path is a root or inside one. */
 const insideAny = ({ path, roots }) => roots.some((root) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`))
 
-const resolveWord = ({ word, cwd }) => {
-  if (/^\$\{?(?!HOME\b)\w+\}?\//u.test(word)) return null
-  return resolve(cwd, expandHome(word))
-}
-
 const patchPaths = (text) => [...text.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gmu)].map((match) => match[1].trim())
 
 // The only tools after which the excerpt can be kept: their paths say everything they read.
@@ -273,16 +268,15 @@ const existingDir = (path) => {
   return dir
 }
 
-// The repository a path is in, as its top folder and its origin remote reduced to owner/repo.
+// The repository a path is in, as its top folder and its origin remote as host/owner/repo, or
+// the top folder when it has no origin.
 const repoCache = new Map()
 const repoOf = (path) => {
   const dir = existingDir(path)
   if (!dir) return null
   if (!repoCache.has(dir)) {
     const top = gitRun({ cwd: dir, args: ['rev-parse', '--show-toplevel'] })
-    const remote = top ? gitRun({ cwd: top, args: ['remote', 'get-url', 'origin'] }) : null
-    const identity = remote ? remote.replace(/\.git$/u, '').match(/[:/]([^:/]+\/[^:/]+)$/u)?.[1]?.toLowerCase() ?? remote : top
-    repoCache.set(dir, top ? { top, identity } : null)
+    repoCache.set(dir, top ? { top, identity: originOf({ repoRoot: top }) || top } : null)
   }
   return repoCache.get(dir)
 }
@@ -296,41 +290,119 @@ const repoOf = (path) => {
 export const scopeFor = ({ sources, source }) => {
   const roots = sources.filter(({ work }) => work === source.work).map(({ root }) => root)
   const realRoots = roots.map((root) => realPath({ path: root, cwd: null }))
-  const optedIn = (repo) => roots.some((root) => [root, join(root, basename(repo.top))].some((dir) => repoOf(dir)?.identity === repo.identity && insideAny({ path: repoOf(dir).top, roots })))
+  const allRoots = [...new Set([...roots, ...realRoots])]
+  const optedIn = (repo) => roots.some((root) => [root, join(root, basename(repo.top))].some((dir) => repoOf(dir)?.identity === repo.identity && insideAny({ path: repoOf(dir).top, roots: allRoots })))
   const leavesFor = (path) => {
-    if (path === null || insideAny({ path, roots })) return false
+    if (insideAny({ path, roots: allRoots })) return false
     const repo = repoOf(path)
-    return Boolean(repo) && !insideAny({ path: repo.top, roots }) && !optedIn(repo)
+    return Boolean(repo) && !insideAny({ path: repo.top, roots: allRoots }) && !optedIn(repo)
   }
+  // A folder the work moves to leaves the sources when it cannot be known, no longer exists
+  // outside the roots, or is in a repository outside them.
+  const movesOut = (path) => path === null || (!insideAny({ path, roots: allRoots }) && (!existsSync(path) || leavesFor(path)))
   const insideFileTool = (event) => {
     if (!fileTools.has(event.name)) return false
     const paths = fileToolPaths(event).map((path) => realPath({ path, cwd: event.cwd }))
     return paths.length > 0 && paths.every((path) => path !== null && insideAny({ path, roots: realRoots }))
   }
-  return { roots, insideFileTool, leaves: (event) => eventLeaves({ event, leavesFor }) }
+  return { roots, insideFileTool, leaves: (event) => eventLeaves({ event, leavesFor, movesOut }) }
 }
 
 const fileToolLeaves = ({ event, leavesFor }) => writeTools.has(event.name)
   && fileToolPaths(event).some((path) => leavesFor(resolve(event.cwd ?? '/', expandHome(path))))
 
-// One shell segment: `cd` or `git -C` into a repository outside the sources leaves them.
-const segmentLeaves = ({ segment, cwd, leavesFor }) => {
-  const words = segment.trim().split(/\s+/u)
-  const target = words[0] === 'cd' ? words[1] : words[0] === 'git' && words[1] === '-C' ? words[2] : null
-  return Boolean(target) && leavesFor(resolveWord({ word: target, cwd }))
+// Shell words: whitespace, an operator, a parenthesis, a quoted string, an escaped character, or
+// a run of other characters. A redirect such as `2>&1` stays one word.
+const shellToken = /(\s+)|(&&|\|\||[;|&\n()])|'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)|((?:[<>]&|[^\s;|&()'"\\])+)/gsu
+const homeVariable = /^\$(?:HOME|\{HOME\})(?=\/|$)/u
+
+// One part of a word, and whether its value is unknown: it holds a variable other than a leading
+// HOME, a command substitution, or, unquoted, a glob.
+const wordPart = ({ match, first }) => {
+  const [, , , single, double, escaped, bare] = match
+  if (single !== undefined || escaped !== undefined) return { text: single ?? escaped, unknown: false }
+  const raw = double ?? bare
+  const home = first ? raw.replace(bare === undefined ? homeVariable : /^(?:~|\$(?:HOME|\{HOME\}))(?=\/|$)/u, () => homedir()) : raw
+  return { text: home, unknown: /[$`\\]/u.test(home) || (bare !== undefined && /[*?[]/u.test(home)) }
 }
 
-const shellLeaves = ({ event, leavesFor }) => {
+/** The simple commands of a shell command line, each a list of words; an unknown word is null. */
+const shellCommands = (command) => {
+  const commands = [[]]
+  let word = null
+  const finish = () => {
+    if (word) commands.at(-1).push(word.unknown ? null : word.text)
+    word = null
+  }
+  for (const match of command.matchAll(shellToken)) {
+    if (match[1] || match[2]) finish()
+    if (match[2]) commands.push([])
+    if (match[1] || match[2]) continue
+    const part = wordPart({ match, first: word === null })
+    word = word ? { text: word.text + part.text, unknown: word.unknown || part.unknown } : part
+  }
+  finish()
+  // A brace group, a negation, and variable assignments come before the program.
+  return commands.map((words) => words.slice(Math.max(0, words.findIndex((value) => !['{', '!'].includes(value) && !/^\w+=/u.test(value ?? '')))))
+    .filter((words) => words.length > 0)
+}
+
+const folderAt = ({ dir, word }) => (word === null || word === undefined ? null : realPath({ path: word, cwd: dir }))
+
+// Every folder `git -C` names, each relative to the one before.
+const gitFolders = ({ words, dir }) => {
+  const folders = []
+  for (let index = 1; index < words.length && words[index]?.startsWith('-'); index += 1) {
+    if (words[index] === '-C') folders.push(dir = folderAt({ dir, word: words[index + 1] }))
+    if (['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(words[index])) index += 1
+  }
+  return folders
+}
+
+// The folder `cd` or `pushd` moves to: a bare `cd` goes home, `-` goes back.
+const cdFolder = ({ words, dir, previous }) => {
+  const args = words.slice(1).filter((word) => word === null || !/^-[LPe@]+$|^--$/u.test(word))
+  if (args.length === 0) return words[0] === 'cd' ? homedir() : null
+  return args[0] === '-' ? previous : folderAt({ dir, word: args[0] })
+}
+
+// What one simple command names and where later commands run from. `state` holds the current
+// folder, the one before it, and the pushd stack.
+const commandFolders = ({ words, state }) => {
+  const program = basename(words[0] ?? '')
+  if (['bash', 'sh', 'zsh'].includes(program) && /^-\w*c$/u.test(words[1] ?? '')) return shellFolders({ command: words[2] ?? '', cwd: state.dir })
+  if (program === 'git') return gitFolders({ words, dir: state.dir })
+  if (program === 'popd') state.dir = state.stack.pop() ?? state.dir
+  if (program !== 'cd' && program !== 'pushd') return []
+  const next = cdFolder({ words, dir: state.dir, previous: state.previous })
+  if (program === 'pushd') state.stack.push(state.dir)
+  ;[state.previous, state.dir] = [state.dir, next]
+  return [next]
+}
+
+/**
+ * The folders a shell command line moves to, in order: every `cd` or `pushd` target, which later
+ * commands run from, and every `git -C` folder. A shell started with `-c` is read too. null is a
+ * folder that cannot be known.
+ */
+const shellFolders = ({ command, cwd }) => {
+  const state = { dir: cwd, previous: null, stack: [] }
+  return shellCommands(command).flatMap((words) => commandFolders({ words, state }))
+}
+
+const shellLeaves = ({ event, movesOut }) => {
   const input = event.input ?? {}
-  const command = Array.isArray(input.command) ? input.command.join(' ') : String(input.command ?? input.cmd ?? '')
-  const cwd = resolve(event.cwd ?? '/', expandHome(String(input.workdir ?? input.cwd ?? '.')))
-  return leavesFor(cwd) || command.split(/&&|\|\||[;|\n]/u).some((segment) => segmentLeaves({ segment, cwd, leavesFor }))
+  // An argument list, such as `["bash", "-lc", "cd x && ls"]`, is quoted back into one line.
+  const command = Array.isArray(input.command) ? input.command.map((arg) => `'${String(arg).replaceAll("'", "'\\''")}'`).join(' ') : String(input.command ?? input.cmd ?? '')
+  const workdir = input.workdir ?? input.cwd
+  const cwd = workdir === undefined ? event.cwd : realPath({ path: String(workdir), cwd: event.cwd })
+  return (workdir !== undefined && movesOut(cwd)) || shellFolders({ command, cwd }).some(movesOut)
 }
 
-// A working directory that moved into a repository outside the sources leaves them, and so does a
-// tool that moves or writes there.
-const eventLeaves = ({ event, leavesFor }) => (Boolean(event.cwd) && leavesFor(event.cwd))
-  || (event.kind === 'tool' && (shellTools.has(event.name) ? shellLeaves({ event, leavesFor }) : fileToolLeaves({ event, leavesFor })))
+// A working directory that moved out of the sources leaves them, and so does a shell command that
+// moves there or a file tool that writes into a repository outside them.
+const eventLeaves = ({ event, leavesFor, movesOut }) => (Boolean(event.cwd) && movesOut(event.cwd))
+  || (event.kind === 'tool' && (shellTools.has(event.name) ? shellLeaves({ event, movesOut }) : fileToolLeaves({ event, leavesFor })))
 
 const sourceFor = ({ cwd, sources }) => sources.find(({ root }) => insideAny({ path: cwd, roots: [root] })) ?? null
 

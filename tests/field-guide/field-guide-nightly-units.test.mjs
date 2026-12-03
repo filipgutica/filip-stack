@@ -2,6 +2,7 @@
 // review metrics, queue rules, and the audit import.
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +13,7 @@ import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, 
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
+import { createGitRepo } from './nightly-fixture.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
@@ -100,6 +102,40 @@ test('an unknown Codex call or Claude tool block is read as an unknown tool, so 
   ].map((row) => ({ ...row, sessionId: 'c2', cwd: root }))
   writeFileSync(claudePath, claudeRows.map((row) => JSON.stringify(row)).join('\n'))
   assert.equal(readSession({ host: 'claude', path: claudePath, sources }).prompts.at(-1).before, null)
+})
+
+test('moving into a repository outside the sources drops later prompts; the parser fails closed', () => {
+  const base = mkdtempSync(join(tmpdir(), 'fg-leave-'))
+  const own = join(base, 'code')
+  const cwd = createGitRepo(join(own, 'app'))
+  for (const dir of ['other', 'mirror-gh/app', 'mirror-gl/app']) createGitRepo(join(base, dir))
+  execFileSync('git', ['-C', join(base, 'mirror-gl', 'app'), 'remote', 'set-url', 'origin', 'git@gitlab.com:example/app.git'])
+  mkdirSync(join(base, 'plain'))
+  mkdirSync(join(cwd, 'src'))
+  const local = [{ root: own, work: false, denyTerms: [] }]
+  const scope = scopeFor({ sources: local, source: local[0] })
+  const leaves = (input, name = 'Bash') => {
+    const events = [typed('Start'), tool(name, input), { ...typed('next'), id: 'u2' }].map((event) => ({ cwd, ...event }))
+    return typedPrompts(session({ cwd, events }), scope).at(-1).dropped === 'left-sources'
+  }
+  const leaving = [
+    'cd ../../other', `cd "${base}/other" && ls`, `(cd '${base}/other' && git status)`, `pushd ${base}/other`, `git -C ${base}/other status`,
+    `git -c core.pager=cat -C "${base}/other" log`, `cd ${base} && cd other`, `cd ${base}; git -C other status`, `cd ${base}/gone`,
+    'cd $SOMEWHERE', 'cd "$(git rev-parse --show-toplevel)"', `cd ${base}/mirror-gl/app`,
+  ]
+  for (const command of leaving) assert.equal(leaves({ command }), true, command)
+  assert.equal(leaves({ cmd: 'git -C ../other status', workdir: join(base, 'plain') }, 'exec_command'), true, 'scans on from a workdir outside the roots')
+  assert.equal(leaves({ command: ['bash', '-lc', `cd ${base}/other && ls`] }, 'local_shell'), true, 'an argument list runs its script')
+  assert.equal(leaves({ command: ['bash', '-lc', 'cd src && ls'] }, 'local_shell'), false, 'an argument list that stays inside')
+  const home = process.env.HOME
+  process.env.HOME = join(base, 'other')
+  try {
+    assert.equal(leaves({ command: 'cd && ls' }), true, 'a bare cd goes home')
+  } finally {
+    process.env.HOME = home
+  }
+  const staying = ['cd src && ls', `cd ${base}/plain`, `cd ${base}/mirror-gh/app`, `echo "cd ${base}/other"`, 'git log -C --stat', 'cd -P src']
+  for (const command of staying) assert.equal(leaves({ command }), false, command)
 })
 
 test('no tool makes a session ineligible', () => {

@@ -93,9 +93,13 @@ its own kind (work or personal):
 - The excerpt before a prompt is kept only when the turn used file tools
   inside those roots, or no tools at all (see [Payload](#payload)).
 - When the work moves into a git repository outside the sources, by `cd`,
-  `git -C`, a working directory, or a file edit there, every later prompt of
-  the session is dropped. A clone of an opted-in repository counts as inside:
-  its origin matches a source root, or a folder of the same name in one.
+  `pushd`, `git -C`, a working directory, or a file edit there, every later
+  prompt of the session is dropped. A `cd` carries to the commands after it,
+  and a bare `cd` goes home. A folder outside the roots that no longer exists,
+  or that the job cannot work out, such as one built from a variable or a
+  command, counts as leaving. A clone of an opted-in repository counts as
+  inside: its origin, host included, matches a source root's, or a folder of
+  the same name in one.
 
 Inside an eligible session, a prompt longer than 1,500 characters or with a
 pasted-content marker is dropped too. Excluded sessions still count in the
