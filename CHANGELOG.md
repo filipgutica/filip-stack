@@ -1,3 +1,10 @@
+# [6.53.0](https://github.com/filipgutica/filip-stack/compare/v6.52.0...v6.53.0) (2026-12-03)
+
+
+### Features
+
+* **field-guide:** standing guidance, every-prompt matching, conflict suppression ([#338](https://github.com/filipgutica/filip-stack/issues/338)) ([c9f6dc5](https://github.com/filipgutica/filip-stack/commit/c9f6dc53428f48f6f3956540ed8f2827b63bbc10))
+
 # [6.52.0](https://github.com/filipgutica/filip-stack/compare/v6.51.0...v6.52.0) (2026-12-03)
 
 
