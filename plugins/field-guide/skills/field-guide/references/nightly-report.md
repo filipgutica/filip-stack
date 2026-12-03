@@ -109,8 +109,9 @@ root that holds it is of that kind:
   `pushd`, `git -C`, a working directory, or a file edit there, every later
   prompt of the session is dropped. A `cd` carries to the commands after it,
   and a bare `cd` goes home. A folder outside the roots that no longer exists,
-  or that the job cannot work out, such as one built from a variable or a
-  command, counts as leaving. A clone of an opted-in repository counts as
+  or that the job cannot work out, such as one built from a command or from a
+  variable the same command line does not set (HOME aside), counts as
+  leaving. A clone of an opted-in repository counts as
   inside: its origin, host included, matches a source root's, or a folder of
   the same name in one.
 

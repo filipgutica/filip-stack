@@ -322,79 +322,144 @@ const fileToolLeaves = ({ event, leavesFor }) => writeTools.has(event.name)
 // Shell words: whitespace, an operator, a parenthesis, a quoted string, an escaped character, or
 // a run of other characters. A redirect such as `2>&1` stays one word.
 const shellToken = /(\s+)|(&&|\|\||[;|&\n()])|'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)|((?:[<>]&|[^\s;|&()'"\\])+)/gsu
-const homeVariable = /^\$(?:HOME|\{HOME\})(?=\/|$)/u
 
-// One part of a word, and whether its value is unknown: it holds a variable other than a leading
-// HOME, a command substitution, or, unquoted, a glob.
-const wordPart = ({ match, first }) => {
-  const [, , , single, double, escaped, bare] = match
-  if (single !== undefined || escaped !== undefined) return { text: single ?? escaped, unknown: false }
-  const raw = double ?? bare
-  const home = first ? raw.replace(bare === undefined ? homeVariable : /^(?:~|\$(?:HOME|\{HOME\}))(?=\/|$)/u, () => homedir()) : raw
-  return { text: home, unknown: /[$`\\]/u.test(home) || (bare !== undefined && /[*?[]/u.test(home)) }
+// The parts of quoted or bare text: literal text and variable references, or null when it holds
+// anything else that expands, such as a command substitution, an escape, or, unquoted, a glob.
+const textParts = ({ raw, bare }) => {
+  if (/[`\\]|\$\(|\$(?![\w{])|\$\{\w*[^\w}]/u.test(raw) || (bare && /[*?[]/u.test(raw))) return null
+  const parts = []
+  let last = 0
+  for (const match of raw.matchAll(/\$(?:\{(\w+)\}|(\w+))/gu)) {
+    if (match.index > last) parts.push({ text: raw.slice(last, match.index) })
+    parts.push({ variable: match[1] ?? match[2] })
+    last = match.index + match[0].length
+  }
+  return last < raw.length ? [...parts, { text: raw.slice(last) }] : parts
 }
 
-/** The simple commands of a shell command line, each a list of words; an unknown word is null. */
+// One quoted or bare piece of a word as parts; a bare `~` at the start of a word is home.
+const wordParts = ({ match, first }) => {
+  const [, , , single, double, escaped, bare] = match
+  if (single !== undefined || escaped !== undefined) return [{ text: single ?? escaped }]
+  if (double !== undefined) return textParts({ raw: double, bare: false })
+  return textParts({ raw: first && /^~(?=\/|$)/u.test(bare) ? `${homedir()}${bare.slice(1)}` : bare, bare: true })
+}
+
+/** The simple commands of a shell command line, each a list of words; a word is a list of parts, or null when unknown. */
 const shellCommands = (command) => {
   const commands = [[]]
-  let word = null
+  let word
   const finish = () => {
-    if (word) commands.at(-1).push(word.unknown ? null : word.text)
-    word = null
+    if (word !== undefined) commands.at(-1).push(word)
+    word = undefined
   }
   for (const match of command.matchAll(shellToken)) {
     if (match[1] || match[2]) finish()
     if (match[2]) commands.push([])
     if (match[1] || match[2]) continue
-    const part = wordPart({ match, first: word === null })
-    word = word ? { text: word.text + part.text, unknown: word.unknown || part.unknown } : part
+    const parts = wordParts({ match, first: word === undefined })
+    word = word === undefined ? parts : word && parts && [...word, ...parts]
   }
   finish()
-  // A brace group, a negation, and variable assignments come before the program.
-  return commands.map((words) => words.slice(Math.max(0, words.findIndex((value) => !['{', '!'].includes(value) && !/^\w+=/u.test(value ?? '')))))
-    .filter((words) => words.length > 0)
+  return commands.filter((words) => words.length > 0)
 }
 
-const folderAt = ({ dir, word }) => (word === null || word === undefined ? null : realPath({ path: word, cwd: dir }))
+// A word's text when it holds no variable, else null.
+const literal = (word) => (word && word.every((part) => 'text' in part) ? word.map(({ text }) => text).join('') : null)
+
+/** A word's possible values with the variables known so far, or null when any part is unknown. */
+const expand = ({ word, vars }) => {
+  if (!word) return null
+  let values = ['']
+  for (const part of word) {
+    const options = 'text' in part ? [part.text] : vars.get(part.variable)
+    if (!options) return null
+    values = values.flatMap((value) => options.map((option) => value + option))
+  }
+  return values
+}
+
+const assignment = (word) => (word?.[0] && 'text' in word[0] ? word[0].text.match(/^(\w+)=/u)?.[1] ?? null : null)
+
+// Sets each NAME=value word for the rest of the line; a value that cannot be known unsets it.
+const assign = ({ words, vars }) => words.forEach((word) => {
+  const name = assignment(word)
+  if (!name) return
+  const values = expand({ word, vars })
+  if (values) vars.set(name, values.map((value) => value.slice(name.length + 1)))
+  else vars.delete(name)
+})
+
+// `for NAME in words`: the loop variable takes each word's value.
+const bindLoop = ({ words, vars }) => {
+  const values = words.slice(3).map((word) => expand({ word, vars }))
+  if (values.every(Boolean)) vars.set(literal(words[1]), values.flat())
+  else vars.delete(literal(words[1]))
+}
+
+const folderAt = ({ state, word }) => {
+  const values = expand({ word, vars: state.vars })
+  return values ? values.map((value) => realPath({ path: value, cwd: state.dir })) : [null]
+}
 
 // Every folder `git -C` names, each relative to the one before.
-const gitFolders = ({ words, dir }) => {
+const gitFolders = ({ words, state }) => {
   const folders = []
-  for (let index = 1; index < words.length && words[index]?.startsWith('-'); index += 1) {
-    if (words[index] === '-C') folders.push(dir = folderAt({ dir, word: words[index + 1] }))
-    if (['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(words[index])) index += 1
+  const local = { ...state }
+  for (let index = 1; index < words.length && literal(words[index])?.startsWith('-'); index += 1) {
+    const option = literal(words[index])
+    if (option === '-C') folders.push(...folderAt({ state: local, word: words[index + 1] }))
+    if (option === '-C') local.dir = folders.at(-1)
+    if (['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(option)) index += 1
   }
   return folders
 }
 
-// The folder `cd` or `pushd` moves to: a bare `cd` goes home, `-` goes back.
-const cdFolder = ({ words, dir, previous }) => {
-  const args = words.slice(1).filter((word) => word === null || !/^-[LPe@]+$|^--$/u.test(word))
-  if (args.length === 0) return words[0] === 'cd' ? homedir() : null
-  return args[0] === '-' ? previous : folderAt({ dir, word: args[0] })
+// The folders `cd` or `pushd` may move to: a bare `cd` goes home, `-` goes back.
+const cdFolders = ({ words, state }) => {
+  const args = words.slice(1).filter((word) => !/^-[LPe@]+$|^--$/u.test(literal(word) ?? ''))
+  if (args.length === 0) return [literal(words[0]) === 'cd' ? homedir() : null]
+  return literal(args[0]) === '-' ? [state.previous] : folderAt({ state, word: args[0] })
 }
 
+const keywords = new Set(['{', '}', '!', 'do', 'done', 'then', 'else', 'elif', 'fi', 'if', 'while', 'until', 'time'])
+const declarations = new Set(['export', 'readonly', 'local', 'declare', 'typeset'])
+
 // What one simple command names and where later commands run from. `state` holds the current
-// folder, the one before it, and the pushd stack.
-const commandFolders = ({ words, state }) => {
-  const program = basename(words[0] ?? '')
-  if (['bash', 'sh', 'zsh'].includes(program) && /^-\w*c$/u.test(words[1] ?? '')) return shellFolders({ command: words[2] ?? '', cwd: state.dir })
-  if (program === 'git') return gitFolders({ words, dir: state.dir })
+// folder, the one before it, the pushd stack, and the variables set so far. When a loop gives
+// `cd` several folders, each is checked and later commands run from the first.
+const commandFolders = ({ words: all, state }) => {
+  const words = all.slice(all.findIndex((word) => !keywords.has(literal(word))))
+  const first = literal(words[0])
+  if (keywords.has(first)) return []
+  if (first === 'for' && literal(words[2]) === 'in') return bindLoop({ words, vars: state.vars }) ?? []
+  if (words.every(assignment) || declarations.has(first)) return assign({ words, vars: state.vars }) ?? []
+  // Assignments before a program apply to that program only.
+  return programFolders({ words: words.slice(words.findIndex((word) => !assignment(word))), state })
+}
+
+const programFolders = ({ words, state }) => {
+  const program = basename(literal(words[0]) ?? '')
+  if (['bash', 'sh', 'zsh'].includes(program) && /^-\w*c$/u.test(literal(words[1]) ?? '')) {
+    return (expand({ word: words[2], vars: state.vars }) ?? [null]).flatMap((script) => (script === null ? [null] : shellFolders({ command: script, cwd: state.dir })))
+  }
+  if (program === 'git') return gitFolders({ words, state })
   if (program === 'popd') state.dir = state.stack.pop() ?? state.dir
   if (program !== 'cd' && program !== 'pushd') return []
-  const next = cdFolder({ words, dir: state.dir, previous: state.previous })
+  const next = cdFolders({ words, state })
   if (program === 'pushd') state.stack.push(state.dir)
-  ;[state.previous, state.dir] = [state.dir, next]
-  return [next]
+  ;[state.previous, state.dir] = [state.dir, next[0]]
+  return next
 }
 
 /**
  * The folders a shell command line moves to, in order: every `cd` or `pushd` target, which later
  * commands run from, and every `git -C` folder. A shell started with `-c` is read too. null is a
- * folder that cannot be known.
+ * folder that cannot be known: one built from a command, or from a variable the line never set
+ * other than HOME.
  */
 const shellFolders = ({ command, cwd }) => {
-  const state = { dir: cwd, previous: null, stack: [] }
+  const state = { dir: cwd, previous: null, stack: [], vars: new Map([['HOME', [homedir()]]]) }
   return shellCommands(command).flatMap((words) => commandFolders({ words, state }))
 }
 

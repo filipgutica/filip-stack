@@ -122,6 +122,7 @@ test('moving into a repository outside the sources drops later prompts; the pars
     'cd ../../other', `cd "${base}/other" && ls`, `(cd '${base}/other' && git status)`, `pushd ${base}/other`, `git -C ${base}/other status`,
     `git -c core.pager=cat -C "${base}/other" log`, `cd ${base} && cd other`, `cd ${base}; git -C other status`, `cd ${base}/gone`,
     'cd $SOMEWHERE', 'cd "$(git rev-parse --show-toplevel)"', `cd ${base}/mirror-gl/app`,
+    `D=${base}/other; cd "$D"`, `for d in src ${base}/other; do (cd $d && git status); done`, 'X=$(pwd); cd $X', 'S=src cd $S',
   ]
   for (const command of leaving) assert.equal(leaves({ command }), true, command)
   assert.equal(leaves({ cmd: 'git -C ../other status', workdir: join(base, 'plain') }, 'exec_command'), true, 'scans on from a workdir outside the roots')
@@ -134,7 +135,9 @@ test('moving into a repository outside the sources drops later prompts; the pars
   } finally {
     process.env.HOME = home
   }
-  const staying = ['cd src && ls', `cd ${base}/plain`, `cd ${base}/mirror-gh/app`, `echo "cd ${base}/other"`, 'git log -C --stat', 'cd -P src']
+  const staying = ['cd src && ls', `cd ${base}/plain`, `cd ${base}/mirror-gh/app`, `echo "cd ${base}/other"`, 'git log -C --stat', 'cd -P src',
+    // A variable set earlier in the same command line is known.
+    'S=src; cd $S && ls', 'export S=src && cd "${S}"', 'for d in src .; do cd $d; cd -; done', `R=${cwd}; git -C "$R/src" status`]
   for (const command of staying) assert.equal(leaves({ command }), false, command)
 })
 
