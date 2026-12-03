@@ -31,7 +31,7 @@ node tests/workflow/validate-contracts.mjs
 | `test:workflow-contracts`, `test:skills` | Skill inventories, activation policy, budgets, links, and skill script tests |
 | `test:field-guide*`, `test:guardrails` | Field Guide boundary, schemas, hooks, storage, dreaming, and Guardrails rules |
 | `test:plugin-payload`, `validate-plugins` | Runtime payload exclusions and Claude, Codex, and Antigravity manifests |
-| `test:host-config` | Host config apply, helper scripts, design-system migration, CLI, and sync |
+| `test:host-config` | Host config apply, helper scripts, design-system migration, and CLI |
 | `test:evals` | Guidance test dry runs, gate logic, and a stubbed end-to-end run |
 | `test:static` | Fallow dead-code, complexity health, and duplicate checks |
 
@@ -52,7 +52,7 @@ host-config/                      Global guidance, models.json, agents, rules, a
 .agents/skills/                   Repository development skills (linked from .claude/skills)
 tests/                            Unit, contract, hook, CLI, and scenario tests by component
 evals/                            promptfoo guidance tests run by pnpm eval:<name>
-scripts/                          Version, validation, host-config, and sync scripts
+scripts/                          Version, validation, and host-config scripts
 docs/                             Evaluation lab notebook, evidence, and GitHub Pages site (docs/site/)
 ```
 
@@ -201,7 +201,7 @@ The zero-dependency launcher in `cli/` releases separately via `release-please`:
 - `cli/package.json` and `.release-please-manifest.json` own the version;
   merging the **Release** workflow's PR tags `cli-vX.Y.Z` (the bootstrap SHA in
   `release-please-config.json` excludes older plugin history).
-- The launcher runs `scripts/host-config.mjs` (or `scripts/sync.mjs` for `sync`)
+- The launcher runs `scripts/host-config.mjs`
   from `~/code/filip-stack` or `--repo <dir>`, with no build step.
 - Enable GitHub's **Allow GitHub Actions to create and approve pull requests**
   setting. Bot release PRs do not trigger PR workflows, so dispatch `ci.yml` and

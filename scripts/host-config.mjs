@@ -18,8 +18,7 @@ const sharedAnnotationsPath = (home) => join(dirname(sharedGuidancePath(home)), 
 const retiredDesignFolders = ['design-system', 'design-language']
 const designPluginNotice = 'The design system now ships as the design-system plugin. Install it with '
   + '`claude plugin marketplace add filipgutica/design-system && claude plugin install design-system@design-system` and '
-  + '`codex plugin marketplace add filipgutica/design-system && codex plugin add design-system@design-system`, '
-  + 'or run `filip-stack sync` when your fleet baseline lists it.'
+  + '`codex plugin marketplace add filipgutica/design-system && codex plugin add design-system@design-system`.'
 const fieldGuideScript = join(repoRoot, 'plugins', 'field-guide', 'skills', 'field-guide', 'scripts', 'field-guide.mjs')
 const manifestTarget = '.agents/.filip-stack-host-config.json'
 const blockStart = '<!-- filip-stack:host-config:begin (managed by filip-stack; edit host-config/ there) -->'
@@ -199,7 +198,7 @@ const printDiff = ({ target, current, content }) => {
   rmSync(directory, { recursive: true, force: true })
 }
 
-// The header stays two lines because sync.mjs reads the target states after them.
+// An external fleet updater reads the target states after exactly two header lines.
 const status = ({ home }) => {
   const { manifest, entries } = plan({ home })
   process.stdout.write(`applied: ${manifest.commit ?? 'never'}\nrepository: ${sourceCommit()}\n`)

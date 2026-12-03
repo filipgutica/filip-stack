@@ -109,9 +109,7 @@ const tables = {
   <section aria-labelledby="install">
     <h2 id="install">Install the plugin</h2>
     <p class="section-intro">
-      Host config does not install this plugin. Add it on machines that do
-      visual work, or list design-system in your fleet plugin baseline before
-      running filip-stack sync.
+      Add the plugin on machines where your agents do visual work.
     </p>
     <HostCommands :claude="commands.claude" :codex="commands.codex" />
     <p class="hint">In Codex, restart to load the plugin.</p>

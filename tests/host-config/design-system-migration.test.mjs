@@ -79,7 +79,7 @@ const assertMigrated = (home) => {
   assert.deepEqual(snapshot(home), before)
 }
 
-const pluginNotice = /design-system plugin.*claude plugin install design-system@design-system.*codex plugin add design-system@design-system.*filip-stack sync/
+const pluginNotice = /design-system plugin.*claude plugin install design-system@design-system.*codex plugin add design-system@design-system/
 
 for (const folder of ['design-system', 'design-language']) {
   test(`apply removes an unchanged ~/${folder} install, its empty folders, and the version record`, (t) => {
