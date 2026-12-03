@@ -517,8 +517,8 @@ test('escaped fixes come from gh for reviewed PRs, and a missing gh leaves them 
   writeClaudeSession({
     machine, id: 'review', cwd: machine.personal, rows: [
       claude.user({ text: 'Ship it', at: lastWeekAt(0) }),
-      claude.tool({ name: 'mcp__t3-code__delegate_task', input: { title: 'sol-loop example/app#10 round 1', task: 'Review example/app#10, round 1', target: { model: 'gpt-6.2-sol' } }, at: lastWeekAt(1) }),
-      claude.user({ text: '<task-notification>\nB1 [blocker] README still describes the old flag; docs stale\nVERDICT: CHANGES', at: lastWeekAt(2) }),
+      claude.tool({ id: 'toolu_review1', name: 'mcp__t3-code__delegate_task', input: { title: 'sol-loop example/app#10 round 1', task: 'Review example/app#10, round 1', target: { model: 'gpt-6.2-sol' } }, at: lastWeekAt(1) }),
+      claude.user({ text: '<task-notification>\n<tool-use-id>toolu_review1</tool-use-id>\nB1 [blocker] README still describes the old flag; docs stale\nVERDICT: CHANGES', at: lastWeekAt(2) }),
       claude.user({ text: 'Thanks', at: at(0) }),
     ],
   })

@@ -263,6 +263,10 @@ names sol-loop or a round number, and a council round when it names a council
 (not its designer, arbiter, or fix implementer). A brief that fixes a round's
 findings has another role and is not a round.
 
+A round's findings come only from results that name its call: the call's own
+tool result, and later hand-backs whose task id, tool-use ID, or delegate task
+node matches it. A hand-back that names no call stays unmeasured.
+
 Rounds join a run by the first rule that applies:
 
 | Kind | Rule | Joins across sessions |

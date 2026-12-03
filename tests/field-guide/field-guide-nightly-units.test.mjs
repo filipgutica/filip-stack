@@ -270,16 +270,16 @@ test('a theme the model returns survives only when it is a configured theme key'
 })
 
 const brief = ({ text, model = 'gpt-6.2-sol', id, title = text.split('\n')[0], role = 'review' }) => ({ kind: 'tool', id, at, name: 'mcp__t3-code__delegate_task', input: { title, role, task: text, target: { model } }, toolUseId: id })
-const handback = (text) => ({ kind: 'user', id: `h-${text.length}`, at, text: `<task-notification>\n${text}` })
+const handback = (text, callId) => ({ kind: 'user', id: `h-${text.length}`, at, text: `<task-notification>\n<task-id>task-${callId}</task-id>\n<tool-use-id>${callId}</tool-use-id>\n${text}` })
 
 test('review rounds group into runs, and yield counts only new blocker and should findings per round', () => {
   const events = [
     brief({ id: 'b1', text: 'sol-loop review of example/app#12 round 1' }),
-    handback('B1 [blocker] README still says the old flag; docs stale\nS1 [should] add a test\nN1 [nit] rename'),
+    handback('B1 [blocker] README still says the old flag; docs stale\nS1 [should] add a test\nN1 [nit] rename', 'b1'),
     brief({ id: 'b2', text: 'sol-loop review of example/app#12 round 2' }),
-    handback('B1 [blocker] README still says the old flag; docs stale\nS2 [should] the PR description claims a check that did not run\nS1 [should] add a test - fixed'),
+    handback('B1 [blocker] README still says the old flag; docs stale\nS2 [should] the PR description claims a check that did not run\nS1 [should] add a test - fixed', 'b2'),
     brief({ id: 'b3', text: 'sol-loop review of example/app#12 round 3' }),
-    handback('VERDICT: APPROVE'),
+    handback('VERDICT: APPROVE', 'b3'),
     brief({ id: 'c1', text: 'council on the storage design', model: 'claude-opus-5-5' }),
   ]
   const rows = reviewRows({ session: { host: 'claude', id: 's1', hash: 'h', events }, night: '2026-12-03' })
@@ -295,6 +295,21 @@ test('review rounds group into runs, and yield counts only new blocker and shoul
   assert.equal(summary.council_runs, 1)
   assert.equal(summary.share_hit_budget, 0)
   assert.equal(summary.prs_reviewed, 1)
+})
+
+test('a round reads only results that name its call; a hand-back that names no call stays unmeasured', () => {
+  const node = 'delegate-task:thread%3Amcp%3A1234abcd%3Adelegate-task%3Aexport-r1'
+  const events = [
+    brief({ id: 'd1', text: 'sol-loop review of example/app#5 round 1' }),
+    { kind: 'result', id: 'r-d1', at, toolUseId: 'd1', text: JSON.stringify({ nodeId: node, status: 'running' }) },
+    brief({ id: 'd2', text: 'sol-loop review of example/app#6 round 1' }),
+    // Round 1 of #5 hands back after the brief for #6 went out.
+    { kind: 'user', id: 'h1', at, text: `Delegated task node: ${node} (sol-loop r1) [completed]:\nB1 [blocker] the docs are stale` },
+    { kind: 'user', id: 'h2', at, text: '<task-notification>\n<task-id>other</task-id>\nS1 [should] a finding from some other task' },
+    handback('S1 [should] add a test', 'd2'),
+  ]
+  const rows = reviewRows({ session: { host: 'claude', id: 's1', hash: 'h', events }, night: '2026-12-03' })
+  assert.deepEqual(rows.map(({ pr, findings }) => [pr, findings.blocker, findings.should]), [['example/app#5', 1, 0], ['example/app#6', 0, 1]])
 })
 
 // Run IDs of the rows of several sessions, each given as [session id, events].

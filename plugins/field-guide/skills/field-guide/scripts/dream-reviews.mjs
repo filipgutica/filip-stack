@@ -84,7 +84,6 @@ const verdictOf = (text) => {
   return match ? (match[1].toUpperCase() === 'APPROVE' ? 'approve' : 'changes') : null
 }
 
-const handbackEvent = (event) => event.kind === 'result' || (event.kind === 'user' && agentHandback.test(event.text.trim()))
 
 // A T3 Code brief names its role; only a review role is a review round, so the brief that fixes
 // a round's findings is not one. An arbiter or designer is not a round either.
@@ -154,7 +153,27 @@ const groupRuns = ({ calls, sessionId }) => {
   })
 }
 
-const handbacksBetween = ({ session, from, to }) => session.events.slice(from + 1, to).filter(handbackEvent).map(({ text }) => text).join('\n')
+// The ids a hand-back names: a Claude task notification's task and tool-use ids, or the node of a
+// T3 Code delegate.
+const handbackIds = (text) => [
+  ...[...text.matchAll(/<(?:task-id|tool-use-id)>([^<]+)</gu)].map((match) => match[1].trim()),
+  ...[...text.matchAll(/^Delegated task node:\s*(\S+)/gmu)].map((match) => match[1]),
+]
+
+/**
+ * The text a review call got back: its own tool result, and each later hand-back that names the
+ * call or an id its result named. A hand-back that names no call stays unmeasured.
+ */
+const callResults = ({ session, call }) => {
+  const toolUseId = call.event.toolUseId
+  if (!toolUseId) return ''
+  const later = session.events.slice(call.index + 1)
+  const own = later.filter((event) => event.kind === 'result' && event.toolUseId === toolUseId).map(({ text }) => text)
+  // A short id could appear in any result by chance, so only a long one is matched inside it.
+  const names = (id) => id === toolUseId || (id.length >= 8 && own.some((text) => text.includes(id)))
+  const handbacks = later.filter((event) => event.kind === 'user' && agentHandback.test(event.text.trim()) && handbackIds(event.text).some(names))
+  return [...own, ...handbacks.map(({ text }) => text)].join('\n')
+}
 
 const severityCounts = (findings) => ({
   blocker: findings.filter(({ severity }) => severity === 'blocker').length,
@@ -170,8 +189,8 @@ const severityCounts = (findings) => ({
 export const reviewRows = ({ session, night }) => {
   const calls = groupRuns({ calls: reviewCalls(session), sessionId: session.id })
   const seenByRun = new Map()
-  return calls.map((call, position) => {
-    const text = handbacksBetween({ session, from: call.index, to: calls[position + 1]?.index ?? session.events.length })
+  return calls.map((call) => {
+    const text = callResults({ session, call })
     const findings = findingsIn(text)
     const seen = seenByRun.get(call.run) ?? new Set()
     const fresh = findings.filter(({ key, severity }) => severity !== 'nit' && !seen.has(key))
