@@ -2,7 +2,8 @@
 // review metrics, queue rules, and the audit import.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homedir } from 'node:os'
+import { mkdtempSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, pathWords, sessionKind, toolKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
@@ -10,6 +11,7 @@ import { batchBody, caps, packBatches, parseClassification, payloadItem } from '
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
@@ -358,4 +360,30 @@ test('ISO weeks and local date steps', () => {
   assert.equal(isoWeek('2027-01-01'), '2026-W53')
   assert.equal(isoWeek('2026-01-01'), '2026-W01')
   assert.equal(dateBefore({ date: '2026-03-01', days: 1 }), '2026-02-28')
+})
+
+test('the dashboard names each tile\'s week, separates thousands, writes lone points as text, and keys charts with swatches', () => {
+  const row = {
+    instrument: 'nightly', date: '2026-12-02', week: '2026-W49', night: '2026-12-03', target_theme_corrections: 1200, eligible_prompts: 40, scored_prompts: 40,
+    captured: 1, capture_base: 2, hook_chars: [{ host: 'claude', bucket: '6+', sessions: 1, median: 55810 }], model: { dispatches: 4, body_bytes: 192000 },
+  }
+  const yieldOf = ({ first, share }) => ({ rounds: { 1: { perRound: first }, 2: { perRound: null }, '3+': { perRound: null } }, round1PreventableShare: share })
+  const review = {
+    weeks: [
+      { week: '2026-W48', sol_loop_runs: 0, rounds_per_run: { mean: null }, yield: yieldOf({ first: 2, share: 0.5 }) },
+      { week: '2026-W49', sol_loop_runs: 3, rounds_per_run: { mean: 1.33 }, yield: yieldOf({ first: 1.3, share: 0.25 }) },
+    ],
+    escaped: { status: 'unmeasured', weeks: [] },
+  }
+  const html = renderDashboard({
+    paths: { dashboard: join(mkdtempSync(join(tmpdir(), 'fg-dashboard-')), 'dashboard.html') },
+    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], ledger: [], queue: { items: [] }, review,
+  })
+  const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')
+  for (const label of ['Target-theme corrections, W49 so far 1,200', 'Capture share, W49 so far 50%', 'Hook characters per session, all events, W49 so far 55,810',
+    'median of 1 Claude session with 6+ prompts', 'Sol rounds per run, W49 so far 1.33 3 runs', '192,000']) assert.ok(text.includes(label), label)
+  assert.ok(text.includes('1.33 in W49'), 'a series with one point is written out')
+  assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
+  assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')
+  assert.ok(!/<text\b/u.test(html), 'no text inside an SVG, where it would shrink with the chart')
 })

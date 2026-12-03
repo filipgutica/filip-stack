@@ -149,6 +149,7 @@ export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, s
     r10_misses: { shown: count(misses, (row) => row.miss === 'shown'), not_shown: count(misses, (row) => row.miss === 'not_shown'), unknown: count(misses, (row) => row.miss === 'unknown') },
     captured: count(scored, (row) => row.captured),
     capture_share: durableNoPrior.length ? Number((count(durableNoPrior, (row) => row.captured) / durableNoPrior.length).toFixed(2)) : null,
+    capture_base: durableNoPrior.length,
     ...reviewSummary(reviews),
     eligible_sessions: count(sessions, (session) => session.eligible),
     eligible_prompts: prompts.length,

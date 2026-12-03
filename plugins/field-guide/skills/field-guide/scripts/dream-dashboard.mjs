@@ -25,7 +25,16 @@ figure{margin:0;background:var(--color-surface-raised);border:1px solid transpar
 figcaption{font-weight:600;margin-bottom:.5rem}
 svg{display:block;width:100%;height:auto;overflow:visible}
 .axis{stroke:var(--color-border-subtle)}
-.label{fill:var(--color-muted);font-size:11px}
+.plot{display:grid;grid-template-columns:auto 1fr;column-gap:.5rem}
+.y,.x{color:var(--color-muted);font-size:var(--text-xs);line-height:1}
+.y{display:flex;flex-direction:column;justify-content:space-between;text-align:right}
+.x{grid-column:2;display:flex;justify-content:space-between;margin-top:.375rem}
+.legend{display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin:.75rem 0 0;padding:0;list-style:none;font-size:var(--text-sm)}
+.swatch{display:inline-block;width:1rem;border-top:2px solid var(--color-accent);vertical-align:middle;margin-right:.375rem}
+.swatch.audit{border-top:2px dashed var(--color-muted)}
+.swatch.second{border-color:var(--color-success)}
+.swatch.third{border-color:var(--color-warning)}
+.single{font-size:var(--text-xl);font-weight:600}
 .line{fill:none;stroke:var(--color-accent);stroke-width:2}
 .line.audit{stroke:var(--color-muted);stroke-dasharray:4 3}
 .line.second{stroke:var(--color-success)}
@@ -34,7 +43,7 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .dot.audit{fill:var(--color-muted)}
 .dot.second{fill:var(--color-success)}
 .dot.third{fill:var(--color-warning)}
-.key{color:var(--color-muted);font-size:var(--text-xs);margin-top:.5rem}
+.key{color:var(--color-muted);font-size:var(--text-sm);margin-top:.5rem}
 .table{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
 th,td{text-align:left;padding:.375rem .5rem;border-bottom:1px solid var(--color-border-subtle);vertical-align:top}
@@ -45,30 +54,63 @@ ul{margin:0;padding-left:1.25rem}
 `
 
 const chartWidth = 320
-const chartHeight = 140
-const pad = { left: 32, right: 8, top: 8, bottom: 22 }
+const chartHeight = 120
+const pad = 6
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
 
-// A line chart on shared x labels. Each series is { label, values, className }; null values leave a gap.
-const lineChart = ({ labels, series }) => {
-  const values = series.flatMap(({ values: list }) => list.filter(finite))
-  if (values.length === 0) return '<p class="muted">No data yet.</p>'
-  const max = Math.max(...values, 1)
-  const x = (index) => pad.left + ((chartWidth - pad.left - pad.right) * index) / Math.max(1, labels.length - 1)
-  const y = (value) => pad.top + (chartHeight - pad.top - pad.bottom) * (1 - value / max)
-  const paths = series.map(({ values: list, className }) => {
+/** A number with thousands separators and at most two decimals, or a dash. */
+const formatNumber = (value) => (finite(value) ? value.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '–')
+
+const formatValue = ({ value, percent }) => (percent ? `${formatNumber(Math.round(value))}%` : formatNumber(value))
+
+// "2026-W49" becomes "W49"; a day label is already short.
+const shortLabel = (label) => String(label).replace(/^\d{4}-(W\d+)$/u, '$1')
+
+const lastPoint = ({ labels, values }) => {
+  const index = values.findLastIndex(finite)
+  return index < 0 ? null : { value: values[index], label: shortLabel(labels[index]) }
+}
+
+// Each series's colour and latest value, so no prose has to name the colours.
+const legend = ({ labels, series, percent }) => `<ul class="legend">${series.map(({ label, values, className }) => {
+  const last = lastPoint({ labels, values })
+  return `<li><span class="swatch ${className}"></span>${escapeHtml(label)}${last ? ` ${escapeHtml(formatValue({ value: last.value, percent }))}` : ''}</li>`
+}).join('')}</ul>`
+
+// With fewer than two points in every series a line says nothing, so each value is written out.
+const singleValues = ({ labels, series, percent }) => series.map(({ label, values }) => ({ label, last: lastPoint({ labels, values }) }))
+  .filter(({ last }) => last)
+  .map(({ label, last }) => `<p><span class="single">${escapeHtml(formatValue({ value: last.value, percent }))}</span> <span class="muted">${escapeHtml(series.length > 1 ? `${label}, ` : '')}${/^W\d/u.test(last.label) ? 'in' : 'on'} ${escapeHtml(last.label)}</span></p>`)
+  .join('')
+
+// The plotted lines. Text stays outside the SVG, so it renders at the page's text sizes.
+const plotLines = ({ labels, series, max }) => {
+  const x = (index) => pad + ((chartWidth - 2 * pad) * index) / Math.max(1, labels.length - 1)
+  const y = (value) => pad + (chartHeight - 2 * pad) * (1 - value / max)
+  return series.map(({ values: list, className }) => {
     const parts = list.map((value, index) => (finite(value) ? `${x(index).toFixed(1)},${y(value).toFixed(1)}` : null))
     const d = parts.reduce((path, point, index) => (point ? `${path}${index === 0 || !parts[index - 1] ? 'M' : 'L'}${point}` : path), '')
     // A dot on each point, so a week with no neighbour still shows.
     const dots = list.map((value, index) => (finite(value) ? `<circle class="dot ${className}" cx="${x(index).toFixed(1)}" cy="${y(value).toFixed(1)}" r="2.5"/>` : '')).join('')
     return `<path class="line ${className}" d="${d}"/>${dots}`
-  }).join('')
-  const ticks = [labels[0], labels.at(-1)].map((label, index) => `<text class="label" x="${index === 0 ? pad.left : chartWidth - pad.right}" y="${chartHeight - 6}" text-anchor="${index === 0 ? 'start' : 'end'}">${escapeHtml(label)}</text>`).join('')
-  return `<svg viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="${escapeHtml(series.map(({ label }) => label).join(', '))}">`
-    + `<line class="axis" x1="${pad.left}" x2="${chartWidth - pad.right}" y1="${y(0)}" y2="${y(0)}"/>`
-    + `<text class="label" x="${pad.left - 4}" y="${y(max) + 4}" text-anchor="end">${escapeHtml(Number(max.toFixed(1)))}</text>`
-    + `<text class="label" x="${pad.left - 4}" y="${y(0) + 4}" text-anchor="end">0</text>${paths}${ticks}</svg>`
+  }).join('') + `<line class="axis" x1="${pad}" x2="${chartWidth - pad}" y1="${y(0)}" y2="${y(0)}"/>`
+}
+
+/**
+ * A line chart on shared x labels with a legend. Each series is { label, values, className }; null
+ * values leave a gap. `percent` plots a 0-1 share on a 0-100% scale.
+ */
+const lineChart = ({ labels, series: input, percent = false }) => {
+  const series = percent ? input.map((entry) => ({ ...entry, values: entry.values.map((value) => (finite(value) ? value * 100 : value)) })) : input
+  const values = series.flatMap(({ values: list }) => list.filter(finite))
+  if (values.length === 0) return '<p class="muted">No data yet.</p>'
+  if (series.every(({ values: list }) => list.filter(finite).length < 2)) return singleValues({ labels, series, percent })
+  const max = percent ? 100 : Math.max(...values, 1)
+  return `<div class="plot"><div class="y" aria-hidden="true"><span>${escapeHtml(formatValue({ value: max, percent }))}</span><span>${percent ? '0%' : '0'}</span></div>`
+    + `<svg viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="${escapeHtml(series.map(({ label }) => label).join(', '))}">${plotLines({ labels, series, max })}</svg>`
+    + `<div class="x" aria-hidden="true"><span>${escapeHtml(shortLabel(labels[0]))}</span><span>${escapeHtml(shortLabel(labels.at(-1)))}</span></div></div>`
+    + legend({ labels, series, percent })
 }
 
 const figure = ({ title, chart, key }) => `<figure><figcaption>${escapeHtml(title)}</figcaption>${chart}${key ? `<p class="key">${escapeHtml(key)}</p>` : ''}</figure>`
@@ -92,15 +134,31 @@ const completeWeek = (rows) => {
   return rows.length >= 7 && eligible >= 150 && sum(rows, (row) => row.scored_prompts) >= 0.9 * eligible
 }
 
-const tiles = ({ daily, weekly, review }) => {
-  const thisWeek = weekly.at(-1)
-  const claudeChars = daily.at(-1)?.hook_chars?.filter(({ host }) => host === 'claude') ?? []
-  const medianChars = claudeChars.length ? Math.max(...claudeChars.map(({ median }) => median ?? 0)) : null
+// Every tile shows the latest week that has data and names it; the current week is "so far".
+const weekTitle = ({ week, today }) => (week ? `${shortLabel(week)}${week === isoWeek(today) ? ' so far' : ''}` : 'no data yet')
+
+// The median Claude session in the bucket with the most sessions, weighting each night's median by its sessions.
+const hookCharsOf = (rows) => {
+  const entries = rows.flatMap((row) => row.hook_chars ?? []).filter(({ host, median }) => host === 'claude' && finite(median))
+  const buckets = Object.entries(Object.groupBy(entries, ({ bucket }) => bucket))
+    .map(([bucket, list]) => ({ bucket, sessions: sum(list, (entry) => entry.sessions), values: list.flatMap(({ median, sessions }) => Array(sessions).fill(median)).sort((a, b) => a - b) }))
+    .sort((a, b) => b.sessions - a.sessions)
+  const [top] = buckets
+  return top ? { value: top.values[Math.floor((top.values.length - 1) / 2)], note: `median of ${formatNumber(top.sessions)} Claude ${top.sessions === 1 ? 'session' : 'sessions'} with ${top.bucket} prompts` } : null
+}
+
+const tiles = ({ weekly, review, today }) => {
+  const week = weekly.findLast(({ rows }) => rows.length > 0)
+  const rows = week?.rows ?? []
+  const base = sum(rows, (row) => row.capture_base)
+  const hook = hookCharsOf(rows)
+  const sol = (review?.weeks ?? []).findLast((entry) => entry.sol_loop_runs > 0)
+  const name = weekTitle({ week: week?.week, today })
   const items = [
-    { label: 'Target-theme corrections this week', value: thisWeek ? `${thisWeek.target}` : '–', note: thisWeek?.rate === null || !thisWeek ? '' : `${thisWeek.rate} per 100 eligible prompts${thisWeek.complete ? '' : ', week not complete'}` },
-    { label: 'Capture share, last night', value: daily.at(-1)?.capture_share === null || !daily.length ? '–' : `${Math.round(daily.at(-1).capture_share * 100)}%`, note: 'durable corrections with no prior record' },
-    { label: 'Hook characters per session', value: medianChars === null ? '–' : String(medianChars), note: 'Claude, highest bucket median, last night' },
-    { label: 'Sol rounds per run, last week', value: review?.summary?.rounds_per_run?.mean ?? '–', note: `${review?.summary?.sol_loop_runs ?? 0} runs` },
+    { label: `Target-theme corrections, ${name}`, value: week ? formatNumber(week.target) : '–', note: finite(week?.rate) ? `${formatNumber(week.rate)} per 100 eligible prompts` : '' },
+    { label: `Capture share, ${name}`, value: base ? `${Math.round((100 * sum(rows, (row) => row.captured)) / base)}%` : '–', note: 'durable corrections captured within a day' },
+    { label: `Hook characters per session, all events, ${name}`, value: formatNumber(hook?.value), note: hook?.note ?? '' },
+    { label: `Sol rounds per run, ${weekTitle({ week: sol?.week, today })}`, value: formatNumber(sol?.rounds_per_run.mean), note: sol ? `${formatNumber(sol.sol_loop_runs)} runs` : '' },
   ]
   return `<section class="tiles" aria-label="Done numbers">${items.map(({ label, value, note }) => `<div class="tile"><span class="muted">${escapeHtml(label)}</span><b>${escapeHtml(value)}</b>${note ? `<span class="muted">${escapeHtml(note)}</span>` : ''}</div>`).join('')}</section>`
 }
@@ -126,16 +184,16 @@ const reviewCharts = ({ review, weeks }) => {
   const escaped = new Map((review?.escaped?.weeks ?? []).map((entry) => [entry.week, entry]))
   const yieldSeries = ['1', '2', '3+'].map((bucket, index) => ({ label: `round ${bucket}`, className: ['', 'second', 'third'][index], values: weeks.map((week) => byWeek.get(week)?.yield.rounds[bucket].perRound ?? null) }))
   return [
-    figure({ title: 'New blocker and should findings per round', chart: lineChart({ labels: weeks, series: yieldSeries }), key: 'Solid: round 1. Green: round 2. Amber: round 3 and later.' }),
-    figure({ title: 'Escaped fixes per week', chart: lineChart({ labels: weeks, series: [{ label: 'escaped fixes', className: '', values: weeks.map((week) => escaped.get(week)?.escapedFixes ?? null) }, { label: 'reviewed PRs', className: 'audit', values: weeks.map((week) => escaped.get(week)?.reviewedPrs ?? null) }] }), key: review?.escaped?.status === 'measured' ? 'Solid: fix PRs within 7 days touching a reviewed PR\'s files. Dashed: reviewed PRs.' : 'Not measured: gh was unavailable.' }),
-    figure({ title: 'Round-1 findings an author could prevent', chart: lineChart({ labels: weeks, series: [{ label: 'share', className: '', values: weeks.map((week) => byWeek.get(week)?.yield.round1PreventableShare ?? null) }] }), key: 'Docs drift, unsupported PR claims, viewport and accessibility, tests that pass without the fix.' }),
+    figure({ title: 'New blocker and should findings per round', chart: lineChart({ labels: weeks, series: yieldSeries }) }),
+    figure({ title: 'Escaped fixes per week', chart: lineChart({ labels: weeks, series: [{ label: 'escaped fixes', className: '', values: weeks.map((week) => escaped.get(week)?.escapedFixes ?? null) }, { label: 'reviewed PRs', className: 'audit', values: weeks.map((week) => escaped.get(week)?.reviewedPrs ?? null) }] }), key: review?.escaped?.status === 'measured' ? 'Fix PRs merged within 7 days that touch a reviewed PR\'s files.' : 'Not measured: gh was unavailable.' }),
+    figure({ title: 'Round-1 findings an author could prevent', chart: lineChart({ labels: weeks, percent: true, series: [{ label: 'share', className: '', values: weeks.map((week) => byWeek.get(week)?.yield.round1PreventableShare ?? null) }] }), key: 'Docs drift, unsupported PR claims, viewport and accessibility, tests that pass without the fix.' }),
     figure({ title: 'Sol rounds per run', chart: lineChart({ labels: weeks, series: [{ label: 'rounds per run', className: '', values: weeks.map((week) => byWeek.get(week)?.rounds_per_run.mean ?? null) }] }) }),
   ]
 }
 
 const table = ({ caption, head, rows }) => (rows.length === 0
   ? `<section><h2>${escapeHtml(caption)}</h2><p class="muted">None.</p></section>`
-  : `<section><h2>${escapeHtml(caption)}</h2><div class="table"><table><thead><tr>${head.map(({ label, numeric }) => `<th${numeric ? ' class="n"' : ''}>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, index) => `<td${head[index].numeric ? ' class="n"' : ''}>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`)
+  : `<section><h2>${escapeHtml(caption)}</h2><div class="table"><table><thead><tr>${head.map(({ label, numeric }) => `<th${numeric ? ' class="n"' : ''}>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, index) => `<td${head[index].numeric ? ' class="n"' : ''}>${escapeHtml(finite(cell) ? formatNumber(cell) : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`)
 
 const themeRows = ({ ledger, today }) => {
   const since = dateBefore({ date: today, days: 28 })
@@ -156,7 +214,7 @@ const guidanceCandidates = ({ ledger, today }) => themeRows({ ledger, today }).f
 
 const nightRows = ({ state, metrics }) => Object.entries(state.days).sort(([a], [b]) => b.localeCompare(a)).slice(0, 14).map(([night, day]) => {
   const row = latestByDate(metrics.filter((entry) => entry.instrument === 'nightly' && entry.night === night)).at(-1)
-  return [night, day.status, row ? `${row.scored_prompts} of ${row.eligible_prompts}` : '', row?.model.dispatches ?? '', row?.model.body_bytes ?? '']
+  return [night, day.status, row ? `${formatNumber(row.scored_prompts)} of ${formatNumber(row.eligible_prompts)}` : '', row?.model.dispatches ?? '', row?.model.body_bytes ?? '']
 })
 
 /** Renders the dashboard from the job's files and writes it. */
@@ -169,10 +227,10 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }
   const status = state.days[today]?.status ?? 'not run'
   const body = [
     `<header><h1>Field Guide</h1><p class="muted">Night of ${escapeHtml(today)}: ${escapeHtml(status)}. The nightly job changes nothing in the store.</p></header>`,
-    tiles({ daily, weekly, review }),
+    tiles({ weekly, review, today }),
     `<section><h2>Corrections</h2><div class="charts">${[
-      figure({ title: 'Target-theme corrections per 100 eligible prompts', chart: lineChart({ labels: weeks, series: [{ label: 'nightly', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Solid: this job. Dashed: audit figures (durable corrections per 100 prompts), context only, never a gate.' }),
-      figure({ title: 'Eligible and scored prompts, last 28 days', chart: lineChart({ labels: days, series: [{ label: 'eligible', className: 'audit', values: daily.map((row) => row.eligible_prompts) }, { label: 'scored', className: '', values: daily.map((row) => row.scored_prompts) }] }), key: 'Dashed: eligible. Solid: scored.' }),
+      figure({ title: 'Target-theme corrections per 100 eligible prompts', chart: lineChart({ labels: weeks, series: [{ label: 'this job', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Audit figures count durable corrections per 100 prompts: context only, never a gate.' }),
+      figure({ title: 'Eligible and scored prompts, last 28 days', chart: lineChart({ labels: days, series: [{ label: 'eligible', className: 'audit', values: daily.map((row) => row.eligible_prompts) }, { label: 'scored', className: '', values: daily.map((row) => row.scored_prompts) }] }) }),
     ].join('')}</div></section>`,
     `<section><h2>Review loops</h2><div class="charts">${reviewCharts({ review, weeks }).join('')}</div></section>`,
     table({ caption: 'Themes, last 28 days', head: [{ label: 'Theme' }, { label: 'Target' }, { label: 'Corrections', numeric: true }, { label: 'Shown', numeric: true }, { label: 'Not shown', numeric: true }], rows: themeRows({ ledger, today }) }),

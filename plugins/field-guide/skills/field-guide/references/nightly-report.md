@@ -201,8 +201,9 @@ names: `interactive_sessions`, `scheduled_runs`, `user_prompts`,
 `share_hit_budget`, `findings`, `council_runs`, `council_rounds_mean`,
 `prs_reviewed`, and `review_rounds_per_pr`. It adds `eligible_sessions`,
 `eligible_prompts`, `scored_prompts`, `target_theme_corrections`,
-`capture_share`, `hook_chars` (median and p90 by host and typed-prompt bucket
-1, 2-5, 6+), `unjoined_sessions`, `excluded`, `by_source` (work and personal
+`capture_share` and its base `capture_base`, `hook_chars` (median and p90 by
+host and typed-prompt bucket 1, 2-5, 6+, summed over every hook event of a
+session), `unjoined_sessions`, `excluded`, `by_source` (work and personal
 counts), `store`, `changes`, `model` (dispatches, body bytes, output tokens,
 unknown, over-cap), and `yield`. Correction counts cover scored prompts only.
 
@@ -270,9 +271,11 @@ agent's message, a subagent, and an exact confirm prompt never claim it. A
 catch-up night adds to the history without replacing the latest report.
 
 `dashboard.html` is one self-contained local page, regenerated each run: tiles
-for the done numbers, weekly lines for 12 weeks with audit rows dashed, daily
-eligible and scored prompts for 28 days, review-loop charts, a theme table,
-guidance candidates, the queue, and the last 14 nights.
+for the done numbers, each for the latest week with data and naming it; weekly
+lines for 12 weeks with audit rows dashed; daily eligible and scored prompts
+for 28 days; review-loop charts; a theme table; guidance candidates; the
+queue; and the last 14 nights. Each chart has a legend with each series's
+latest value, and a series with fewer than two points is written as its value.
 
 ## Files
 
