@@ -156,8 +156,11 @@ const back = () => {
 };
 const onPopState = () => {
   if (returning) {
-    restore(returning);
+    // On the next frame: when Back interrupts a glide, the browser's own scroll
+    // for the history step would otherwise land after this one.
+    const jump = returning;
     returning = undefined;
+    requestAnimationFrame(() => restore(jump));
   } else if (origin.value && location.hash !== origin.value.hash) forget();
 };
 onMounted(() => {

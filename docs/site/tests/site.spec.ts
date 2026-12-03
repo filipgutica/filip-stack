@@ -289,6 +289,26 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   await expect(trigger).toBeFocused();
 });
 
+test("the lesson's Back button returns to the start even mid-glide", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/filip-stack/agent-ready-environments/");
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+  await page.evaluate(() => window.scrollTo({ top: 4000, behavior: "instant" }));
+  await settleScroll(page);
+  const start = await page.evaluate(() => Math.round(window.scrollY));
+  await page
+    .getByRole("navigation", { name: "On this page", exact: true })
+    .getByRole("link", { name: "Keeping guidance current", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#maintenance$/);
+  // Press Back while the page is still gliding toward the section.
+  const back = page.getByRole("button", { name: /^Back to / });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(start + 200);
+  await back.evaluate((button: HTMLElement) => button.click());
+  await settleScroll(page);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(start);
+});
+
 test("every route is reachable and marks only its current navigation link", async ({
   page,
 }) => {

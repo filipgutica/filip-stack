@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
-// In-page jumps glide unless the reader asks for reduced motion. Wait until the page holds still for three
-// reads 50ms apart before measuring it or clicking, which would otherwise chase a moving target. It polls from
+// In-page jumps glide unless the reader asks for reduced motion. Wait until the page holds still across three
+// 50ms intervals before measuring it or clicking, which would otherwise chase a moving target. It polls from
 // here, because a page without JavaScript runs no animation frames for a script to wait on.
 export const settleScroll = async (page: Page) => {
   for (let still = 0, last = -1; still < 3; ) {
