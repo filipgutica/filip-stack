@@ -78,9 +78,9 @@ export const promptRow = ({ item, result, meta, records, hooks, targetKeys }) =>
     paraphrase: result.correction ? meta.scrub(result.paraphrase) : null,
     generality: meta.source.work ? result.generality : null,
   }
-  // Scope is decided on the model's own words and theme key, before the scrub replaces what the
-  // guard looks for.
-  const scope = base.durable ? proposalScope({ source: meta.source, generality: base.generality, paraphrase: `${result.paraphrase} ${result.theme ?? ''}` }) : null
+  // The theme key becomes the subject key, so the guard reads it with the paraphrase. The scrub
+  // leaves a placeholder for what it removed, which the guard also counts.
+  const scope = base.durable ? proposalScope({ source: meta.source, generality: base.generality, paraphrase: `${base.paraphrase ?? ''} ${base.theme ?? ''}` }) : null
   return { ...base, scope, ...missAndCapture({ row: base, records, hooks }) }
 }
 

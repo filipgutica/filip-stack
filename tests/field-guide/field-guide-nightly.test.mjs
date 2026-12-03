@@ -161,17 +161,17 @@ test('a work proposal stays project-scoped when the model\'s words name the work
   // The classifier echoes a deny term in one paraphrase and a scrub placeholder in another.
   const classify = ({ item }) => ({
     id: item.id, correction: true, durable: true, confidence: 'high', recordId: null, generality: 'general',
-    theme: item.prompt.includes('first') ? 'name-owners' : item.prompt.includes('second') ? 'ask-team' : 'plain-rule',
+    theme: item.prompt.includes('first') ? 'name-owners' : item.prompt.includes('second') ? 'ask-team' : item.prompt.includes('fourth') ? 'hooli-onboarding' : 'plain-rule',
     paraphrase: item.prompt.includes('first') ? 'Ask Globex owners before a change.' : item.prompt.includes('second') ? 'Ask the [term] team first.' : 'Keep PR descriptions short.',
   })
   await withEndpoint({ classify }, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, at } = nightDates()
-    writeClaudeSession({ machine, id: 'work-scope', cwd: machine.work, rows: ['no, first', 'no, second', 'no, third'].map((text, index) => claude.user({ text, at: at(index) })) })
+    writeClaudeSession({ machine, id: 'work-scope', cwd: machine.work, rows: ['no, first', 'no, second', 'no, third', 'no, fourth'].map((text, index) => claude.user({ text, at: at(index) })) })
     json(await dream(machine, ['run', '--night', night]))
     const queue = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'queue.json'), 'utf8'))
     const scopes = Object.fromEntries(queue.items.map(({ theme, scope, source, generality }) => [theme, `${scope} ${source} ${generality}`]))
-    assert.deepEqual(scopes, { 'name-owners': 'project work general', 'ask-team': 'project work general', 'plain-rule': 'shared work general' })
+    assert.deepEqual(scopes, { 'name-owners': 'project work general', 'ask-team': 'project work general', 'hooli-onboarding': 'project work general', 'plain-rule': 'shared work general' })
     assert.ok(!readFileSync(join(machine.guideRoot, 'dream', 'queue.json'), 'utf8').includes('Globex'))
   })
 })
@@ -377,7 +377,9 @@ test('the timer finishes today first, catches up one night of the last three, an
 
 test('install copies the runner and writes units that point only at it; uninstall removes both', { skip: process.platform !== 'linux' }, async () => {
   const machine = createMachine()
-  const installed = json(await dream(machine, ['install', '--no-enable']))
+  // The install shell's PATH holds a checkout's tool folder and a scratch folder; neither may reach the unit.
+  const shellPath = [join(machine.root, 'checkout', 'node_modules', '.bin'), join(machine.root, 'scratch'), machine.env.PATH].join(':')
+  const installed = json(await dream(machine, ['install', '--no-enable'], { env: { PATH: shellPath } }))
   const unitDir = join(machine.env.XDG_CONFIG_HOME, 'systemd', 'user')
   const service = readFileSync(join(unitDir, 'field-guide-nightly.service'), 'utf8')
   const timer = readFileSync(join(unitDir, 'field-guide-nightly.timer'), 'utf8')
@@ -385,7 +387,8 @@ test('install copies the runner and writes units that point only at it; uninstal
   assert.ok(service.includes(`"${process.execPath}"`))
   assert.ok(service.includes(join(machine.guideRoot, 'runner', 'scripts', 'field-guide-dream.mjs')))
   assert.ok(!service.includes(repoPath), 'the unit never points at the checkout')
-  assert.ok(!service.includes('node_modules'), 'the timer PATH holds no tool folder from the install shell')
+  assert.ok(!service.includes('node_modules') && !service.includes(join(machine.root, 'scratch')), 'the timer PATH holds no folder from the install shell')
+  assert.ok(service.includes(machine.bin), 'the timer PATH holds the folder with gh')
   assert.match(timer, /OnCalendar=hourly\nPersistent=true/u)
   const copied = spawnSync(process.execPath, [join(machine.guideRoot, 'runner', 'scripts', 'field-guide-dream.mjs'), 'status', '--guide-root', machine.guideRoot], { encoding: 'utf8', env: machine.env })
   assert.equal(copied.status, 0, copied.stderr)
