@@ -92,6 +92,9 @@ test('private text in every excluded place reaches neither the request body nor 
     const { night, at } = nightDates()
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
+    const appClone = createGitRepo(join(machine.root, 'clones', 'app'))
+    const tempNotes = join(machine.root, 'notes.txt')
+    writeFileSync(tempNotes, 'PLANTREADOUT notes')
     await initGuide(machine, outsideRepo)
     await submit({ machine, repoRoot: outsideRepo, scope: 'project', learning: 'Use PLANTPROJECTRECORD naming in this repository.' })
     await submit({ machine, repoRoot: machine.personal, scope: 'shared', learning: 'Keep explanations short and plain.' })
@@ -120,7 +123,24 @@ test('private text in every excluded place reaches neither the request body nor 
         claude.result({ toolUseId: 'toolu_slack', text: 'PLANTCONNECTOR channel text', at: at(11) }), claude.assistant({ text: 'The channel says PLANTCONNECTORECHO', at: at(12) }),
         claude.user({ text: 'no, explain simply CONNECTOROK', at: at(13) }),
       ] },
-      { id: 'readout', cwd: machine.personal, rows: [claude.user({ text: 'no, PLANTREADOUT', at: at(10) }), claude.tool({ name: 'Read', input: { file_path: join(machine.outside, 'x.md') }, at: at(11) })] },
+      // Reads of a temp file and of the guide are allowed, but the assistant text after each is never sent.
+      { id: 'readout', cwd: machine.personal, rows: [
+        claude.user({ text: 'Look at the notes', at: at(10) }), claude.tool({ name: 'Read', input: { file_path: tempNotes }, at: at(11), id: 'toolu_tmp' }),
+        claude.result({ toolUseId: 'toolu_tmp', text: 'PLANTREADOUT notes', at: at(11) }), claude.assistant({ text: 'The notes say PLANTREADECHO', at: at(12) }),
+        claude.user({ text: 'no, explain simply TMPOK', at: at(13) }),
+        claude.tool({ name: 'Bash', input: { command: 'cat ~/.field-guide/memory.md' }, at: at(14), id: 'toolu_guide' }),
+        claude.result({ toolUseId: 'toolu_guide', text: 'PLANTGUIDEFILE', at: at(14) }), claude.assistant({ text: 'The guide says PLANTGUIDEECHO', at: at(15) }),
+        claude.user({ text: 'no, explain simply GUIDEOK', at: at(16) }),
+      ] },
+      // Work that moves into a repository outside the sources keeps only the prompts before the move;
+      // a clone of an opted-in repository counts as inside.
+      { id: 'moved', cwd: machine.personal, rows: [
+        claude.user({ text: 'no, explain simply BEFOREMOVE', at: at(10) }),
+        claude.tool({ name: 'Bash', input: { command: `cd ${appClone} && git status` }, at: at(11) }),
+        claude.user({ text: 'no, explain simply CLONEOK', at: at(12) }),
+        claude.tool({ name: 'Bash', input: { command: `git -C ${outsideRepo} status` }, at: at(13) }),
+        claude.user({ text: 'no, explain simply PLANTAFTERMOVE', at: at(14) }),
+      ] },
       { id: 'agent', cwd: machine.personal, rows: [claude.user({ text: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nno, PLANTAGENTLAUNCHED', at: at(10) })] },
     ]
     for (const session of excluded) writeClaudeSession({ machine, ...session })
@@ -155,11 +175,12 @@ test('private text in every excluded place reaches neither the request body nor 
     assert.ok(bodies.some((body) => body.includes('[email]') && body.includes('[term]')), 'the work prompt was sent scrubbed')
     assert.ok(bodies.some((body) => body.includes('PLANTT3OK')), 'the session that used only T3 Code tools was sent')
     assert.ok(bodies.some((body) => body.includes('CONNECTOROK')), 'the session that used a connector was sent')
+    for (const text of ['TMPOK', 'GUIDEOK', 'BEFOREMOVE', 'CLONEOK']) assert.ok(bodies.some((body) => body.includes(text)), `${text} was sent`)
     const persisted = filesUnder(join(machine.guideRoot, 'dream')).map((path) => ({ path, content: readFileSync(path, 'utf8') }))
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
-      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'bob@home.example', 'notes.example', '55512345']
+      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTAFTERMOVE', 'bob@home.example', 'notes.example', '55512345']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -174,7 +195,7 @@ test('private text in every excluded place reaches neither the request body nor 
       for (const key of ['tools', 'tool_choice', 'functions']) assert.ok(!(key in JSON.parse(body)), key)
     }
     const excludedList = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'runs', night, 'excluded.json'), 'utf8'))
-    assert.deepEqual(excludedList.map(({ reason }) => reason).sort(), ['outside-roots', 'outside-sources'])
+    assert.deepEqual(excludedList.map(({ reason }) => reason).sort(), ['outside-sources'])
   })
 })
 

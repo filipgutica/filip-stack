@@ -5,7 +5,7 @@ import test from 'node:test'
 import { mkdtempSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { eligibility, pathWords, sessionKind, toolKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
+import { eligibility, pathWords, scopeFor, sessionKind, toolKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
@@ -30,22 +30,35 @@ test('eligibility rule 1: the working directory must be inside an opted-in sourc
   assert.equal(decide([], join(homedir(), 'elsewhere')).reason, 'outside-sources')
 })
 
-test('eligibility rule 2: a tool call outside the roots excludes the whole session', () => {
-  assert.equal(decide([tool('Read', { file_path: join(root, 'app', 'a.js') })]).eligible, true)
-  assert.equal(decide([tool('Read', { file_path: join(homedir(), '.ssh', 'config') })]).reason, 'outside-roots')
-  assert.equal(decide([tool('Read', { file_path: '../../secrets.txt' })]).reason, 'outside-roots')
-  assert.equal(decide([tool('Bash', { command: 'cat ~/notes/private.md' })]).reason, 'outside-roots')
-  assert.equal(decide([tool('Bash', { command: 'cd ../.. && ls' })]).reason, 'outside-roots')
-  assert.equal(decide([tool('Bash', { command: 'cat $TMPDIR/x' })]).reason, 'outside-roots')
-  assert.equal(decide([tool('Bash', { command: 'ls src > /dev/null && /usr/bin/env node -v' })]).eligible, true)
-  // A personal session may not touch a work source.
-  assert.equal(decide([tool('Read', { file_path: join(work, 'svc', 'a.js') })]).reason, 'outside-roots')
-  // A brief that sends a child outside the roots counts as touching them.
-  assert.equal(decide([tool('Agent', { prompt: `Read ${join(homedir(), 'private', 'notes.md')}` })]).reason, 'outside-roots')
-  // A later working directory outside the roots excludes the session.
-  const moved = session({ events: [typed('Fix it')] })
-  moved.cwds.push(join(homedir(), 'other'))
-  assert.equal(eligibility({ session: moved, kind: 'interactive', sources }).reason, 'outside-roots')
+test('rule 2 works per event: a read outside the roots withholds the excerpt after it; writes and text that reads nothing do not', () => {
+  const cwd = join(root, 'app')
+  const scope = scopeFor({ sources, source: sources[0] })
+  const excerpts = (calls) => {
+    const events = [typed('Start'), ...calls.flatMap((input, index) => [
+      { ...tool(input.name, input.input), cwd }, { kind: 'assistant', id: `a${index}`, at, text: `After ${index}`, cwd }, { ...typed(`no, ${index}`), id: `u${index}`, cwd },
+    ])]
+    return typedPrompts({ ...session({ events }), cwds: [cwd] }, scope).slice(1).map(({ before }) => before !== null)
+  }
+  const reads = [
+    { name: 'Read', input: { file_path: join(homedir(), '.field-guide', 'memory.md') } },
+    { name: 'Read', input: { file_path: '../../secrets.txt' } },
+    { name: 'Grep', input: { pattern: 'x', path: join(homedir(), '.claude') } },
+    { name: 'Bash', input: { command: 'cat $TMPDIR/notes.txt' } },
+    { name: 'Bash', input: { command: 'cd /tmp && cat notes.txt' } },
+    { name: 'Read', input: { file_path: join(work, 'svc', 'a.js') } },
+  ]
+  assert.deepEqual(excerpts(reads), reads.map(() => false), 'each read outside the roots withholds the next excerpt')
+  const kept = [
+    { name: 'Read', input: { file_path: join(root, 'app', 'a.js') } },
+    { name: 'Write', input: { file_path: '/tmp/fg-scratch/out.txt', content: 'x' } },
+    { name: 'Bash', input: { command: 'mkdir -p /tmp/fg-scratch && echo done > /tmp/fg-scratch/log' } },
+    { name: 'Bash', input: { command: 'ls src > /dev/null && /usr/bin/env node -v' } },
+    { name: 'Bash', input: { command: 'node build.js > /tmp/fg-scratch/build.log 2>&1' } },
+    { name: 'Bash', input: { command: `echo "see ${join(homedir(), 'private', 'notes.md')}"` } },
+  ]
+  assert.deepEqual(excerpts(kept), kept.map(() => true), 'writes and text that reads nothing keep the excerpt')
+  // Rule 2 no longer excludes a whole session.
+  assert.equal(decide([tool('Read', { file_path: join(homedir(), '.ssh', 'config') })]).eligible, true)
 })
 
 test('tool kinds: no tool kind excludes a session; connector, web, and unknown tools only withhold the excerpt after them', () => {
@@ -57,8 +70,8 @@ test('tool kinds: no tool kind excludes a session; connector, web, and unknown t
   for (const name of ['WebSearch', 'web_search', 'mcp__claude_ai_Slack__slack_read_channel', 'Artifact', 'ArtifactData', 'mcp__other__tool', 'SomeNewTool']) {
     assert.equal(decide([tool(name, { query: 'x' })]).eligible, true, name)
   }
-  // Rule 2 still reads every tool's input, whatever its kind.
-  assert.equal(decide([tool('SomeNewTool', { file_path: join(homedir(), 'elsewhere', 'x') })]).reason, 'outside-roots')
+  // An unknown tool that names a path outside the roots is still eligible; its excerpt is withheld.
+  assert.equal(decide([tool('SomeNewTool', { file_path: join(homedir(), 'elsewhere', 'x') })]).eligible, true)
 })
 
 test('eligibility rule 3: only an interactive main thread is eligible', () => {

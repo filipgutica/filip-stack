@@ -252,10 +252,11 @@ const management = [
         You choose the folders in <code>~/.field-guide/config.json</code> and
         list names that must not leave work folders. Those names, links, and
         identifiers are removed from all text before it leaves the machine.
-        Sessions that read outside those folders are counted but never sent,
-        and the assistant text after a connector or web tool is left out. A
-        small model
-        on your own OpenAI-compatible endpoint classifies the rest, within a
+        Only your typed prompts from sessions that start in those folders are
+        sent, with a short excerpt of the reply before each. The excerpt is
+        left out after a read outside the folders or a connector or web tool,
+        and prompts stop once the work moves into another repository. A small
+        model on your own OpenAI-compatible endpoint classifies them, within a
         fixed nightly cap. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.

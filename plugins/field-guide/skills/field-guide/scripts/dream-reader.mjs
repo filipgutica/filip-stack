@@ -1,9 +1,10 @@
 // Reads Claude and Codex transcripts for the nightly job and decides, per session, whether any of
 // its text may enter a model payload. Everything here is read-only and stays in memory; callers
 // persist only counts and scrubbed fields.
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promptSource } from './field-guide.mjs'
 import { sha256Hex } from './dream-text.mjs'
 
@@ -75,7 +76,7 @@ const readClaudeSession = (path) => {
     session.id ??= typeof row.sessionId === 'string' ? row.sessionId : null
     if (typeof row.cwd === 'string') session.cwds.push(row.cwd)
     if (row.isSidechain === true) continue
-    session.events.push(...claudeRowEvents(row))
+    session.events.push(...claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
   }
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
   session.cwds = [...new Set(session.cwds)]
@@ -120,7 +121,8 @@ const readCodexSession = (path) => {
   rows.forEach((row, index) => {
     const payload = row.payload ?? {}
     if (row.type === 'turn_context' && typeof payload.cwd === 'string') session.cwds.push(payload.cwd)
-    if (row.type === 'response_item') session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }))
+    if (row.type !== 'response_item') return
+    session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
   })
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
   session.cwds = [...new Set(session.cwds)]
@@ -164,19 +166,25 @@ export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(
 
 /**
  * The typed prompts of a session, in order, each with the end of the assistant message before it.
- * `before` is null when the turn that wrote that message called a tool that brings in outside
- * text, since the message may repeat it. A prompt that holds a pasted marker or is longer than
- * maxTurnChars is marked dropped; it still counts as a typed prompt.
+ * `before` is null when the turn that wrote that message brought in outside text, since the
+ * message may repeat it. With a scope (see scopeFor), a read outside the roots counts as outside
+ * text, and once the work moves into a repository outside the sources, every later prompt is
+ * dropped. A prompt that holds a pasted marker or is longer than maxTurnChars is dropped too; a
+ * dropped prompt still counts as a typed prompt.
  */
-export const typedPrompts = (session) => {
+export const typedPrompts = (session, scope = null) => {
   let before = ''
   let turnReadOutside = false
+  let left = false
   return session.events.flatMap((event) => {
-    turnReadOutside ||= readsOutside(event)
+    const effect = scope?.effectOf(event) ?? { reads: false, leaves: false }
+    turnReadOutside ||= readsOutside(event) || effect.reads
+    left ||= effect.leaves
     if (event.kind === 'assistant') before = turnReadOutside ? null : event.text
     if (!isTypedPrompt(event)) return []
     turnReadOutside = false
-    return [typedPrompt({ session, event, before })]
+    const prompt = typedPrompt({ session, event, before })
+    return [left ? { ...prompt, dropped: 'left-sources' } : prompt]
   })
 }
 
@@ -194,10 +202,8 @@ const typedPrompt = ({ session, event, before }) => {
   return { eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped }
 }
 
-// Tools that touch only the local machine. Each lists the input fields that name a path; every
-// other string field except written content is scanned for path-like words.
-const pathFields = ['file_path', 'path', 'notebook_path', 'workdir', 'cwd']
-const contentFields = new Set(['content', 'old_string', 'new_string', 'edits', 'new_source', 'description'])
+// The input fields of a file tool that name a path.
+const pathFields = ['file_path', 'path', 'notebook_path']
 const localTools = new Set([
   'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', 'Bash', 'BashOutput', 'KillShell', 'Monitor',
   'TodoWrite', 'Task', 'Agent', 'SendMessage', 'ListAgents', 'TaskStop', 'ToolSearch', 'Skill', 'AskUserQuestion',
@@ -247,51 +253,120 @@ const resolveWord = ({ word, cwd }) => {
   return resolve(cwd, expandHome(word))
 }
 
-const outsideWords = ({ text, cwd, roots }) => pathWords(text).some((word) => {
-  const path = resolveWord({ word, cwd })
-  return path === null || (!isNeutral(path) && !insideAny({ path, roots }))
-})
+// Outside means not inside a root of the session's kind; a path that cannot be resolved, such as
+// one that starts with a variable, fails closed.
+const outsidePath = ({ path, roots }) => path === null || (!isNeutral(path) && !insideAny({ path, roots }))
 
 const patchPaths = (text) => [...text.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gmu)].map((match) => match[1].trim())
 
-const stringsOf = (value, key = '') => {
-  if (contentFields.has(key)) return []
-  if (typeof value === 'string') return [value]
-  if (Array.isArray(value)) return value.flatMap((item) => stringsOf(item))
-  if (value !== null && typeof value === 'object') return Object.entries(value).flatMap(([name, child]) => stringsOf(child, name))
-  return []
+// Rule 2 per event. A read outside the roots brings outside text in; a write adds none to the
+// payload. Paths in text an agent wrote, such as a brief or a message, are not reads: the reply
+// that comes back already withholds the excerpt.
+const readTools = new Set(['Read', 'Grep', 'Glob', 'LS', 'NotebookRead', 'view_image', 'read_file', 'list_dir', 'grep_files'])
+const writeTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'apply_patch'])
+const shellTools = new Set(['Bash', 'exec', 'exec_command', 'shell', 'local_shell'])
+// Shell programs that read no file content.
+const nonReading = new Set(['mkdir', 'rm', 'rmdir', 'touch', 'chmod', 'chown', 'ln', 'echo', 'printf', 'true', 'test', 'sleep', 'which', 'type'])
+
+const gitRun = ({ cwd, args }) => {
+  const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 10000 })
+  return result.status === 0 ? result.stdout.trim() : null
 }
 
-/** Whether a local tool call read, wrote, or moved outside roots, as far as its input shows. */
-const toolLeavesRoots = ({ tool, cwd, roots }) => {
-  const input = tool.input ?? {}
-  const fields = pathFields.map((field) => input[field]).filter((value) => typeof value === 'string')
-  const patch = tool.name === 'apply_patch' ? patchPaths(String(input.input ?? input.command ?? '')) : []
-  const named = [...fields, ...patch].map((path) => resolve(cwd, expandHome(path)))
-  if (named.some((path) => !isNeutral(path) && !insideAny({ path, roots }))) return true
-  const texts = tool.name === 'apply_patch' ? [] : stringsOf(input).filter((text) => !fields.includes(text))
-  return texts.some((text) => outsideWords({ text, cwd, roots }))
+const existingDir = (path) => {
+  let dir = path
+  while (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    if (dirname(dir) === dir) return null
+    dir = dirname(dir)
+  }
+  return dir
+}
+
+// The repository a path is in, as its top folder and its origin remote reduced to owner/repo.
+const repoCache = new Map()
+const repoOf = (path) => {
+  const dir = existingDir(path)
+  if (!dir) return null
+  if (!repoCache.has(dir)) {
+    const top = gitRun({ cwd: dir, args: ['rev-parse', '--show-toplevel'] })
+    const remote = top ? gitRun({ cwd: top, args: ['remote', 'get-url', 'origin'] }) : null
+    const identity = remote ? remote.replace(/\.git$/u, '').match(/[:/]([^:/]+\/[^:/]+)$/u)?.[1]?.toLowerCase() ?? remote : top
+    repoCache.set(dir, top ? { top, identity } : null)
+  }
+  return repoCache.get(dir)
+}
+
+/**
+ * The rule 2 scope of a session: its own kind's roots, and whether a path lies in a repository
+ * outside them. A clone of an opted-in repository, such as a checkout of a source repository in
+ * another folder, counts as inside: its origin matches a root or a folder of the same name in one.
+ */
+export const scopeFor = ({ sources, source }) => {
+  const roots = sources.filter(({ work }) => work === source.work).map(({ root }) => root)
+  const optedIn = (repo) => roots.some((root) => [root, join(root, basename(repo.top))].some((dir) => repoOf(dir)?.identity === repo.identity && insideAny({ path: repoOf(dir).top, roots })))
+  const leavesFor = (path) => {
+    if (!outsidePath({ path, roots }) || path === null) return false
+    const repo = repoOf(path)
+    return Boolean(repo) && !insideAny({ path: repo.top, roots }) && !optedIn(repo)
+  }
+  return { roots, effectOf: (event) => eventEffect({ event, roots, leavesFor }) }
+}
+
+const fileToolEffect = ({ event, roots, leavesFor }) => {
+  const input = event.input ?? {}
+  const named = [...pathFields.map((field) => input[field]).filter((value) => typeof value === 'string'),
+    ...(event.name === 'apply_patch' ? patchPaths(String(input.input ?? input.command ?? '')) : [])]
+  const paths = named.map((path) => resolve(event.cwd ?? '/', expandHome(path)))
+  if (writeTools.has(event.name)) return { reads: false, leaves: paths.some(leavesFor) }
+  // A search with no path reads its working directory.
+  return { reads: (paths.length ? paths : [event.cwd]).some((path) => outsidePath({ path, roots })), leaves: false }
+}
+
+// One shell segment: `cd` or `git -C` into a repository outside the sources leaves them; any other
+// path outside the roots is a read unless the program reads nothing or the path is a redirect target.
+const segmentEffect = ({ segment, cwd, roots, leavesFor }) => {
+  const words = segment.trim().split(/\s+/u)
+  const target = words[0] === 'cd' ? words[1] : words[0] === 'git' && words[1] === '-C' ? words[2] : null
+  if (target) {
+    const path = resolveWord({ word: target, cwd })
+    if (path !== null && leavesFor(path)) return { reads: false, leaves: true }
+    return { reads: outsidePath({ path, roots }), leaves: false }
+  }
+  if (nonReading.has(basename(words[0] ?? ''))) return { reads: false, leaves: false }
+  const read = pathWords(segment.replace(/\d?>>?\s*\S+/gu, ' ')).some((word) => outsidePath({ path: resolveWord({ word, cwd }), roots }))
+  return { reads: read, leaves: false }
+}
+
+const shellEffect = ({ event, roots, leavesFor }) => {
+  const input = event.input ?? {}
+  const command = Array.isArray(input.command) ? input.command.join(' ') : String(input.command ?? input.cmd ?? '')
+  const cwd = resolve(event.cwd ?? '/', expandHome(String(input.workdir ?? input.cwd ?? '.')))
+  if (outsidePath({ path: cwd, roots })) return leavesFor(cwd) ? { reads: false, leaves: true } : { reads: true, leaves: false }
+  const effects = command.split(/&&|\|\||[;|\n]/u).map((segment) => segmentEffect({ segment, cwd, roots, leavesFor }))
+  return { reads: effects.some(({ reads }) => reads), leaves: effects.some(({ leaves }) => leaves) }
+}
+
+const eventEffect = ({ event, roots, leavesFor }) => {
+  // A working directory that moved into a repository outside the sources leaves them.
+  const moved = Boolean(event.cwd) && leavesFor(event.cwd)
+  if (event.kind !== 'tool') return { reads: false, leaves: moved }
+  const effect = shellTools.has(event.name) ? shellEffect({ event, roots, leavesFor })
+    : readTools.has(event.name) || writeTools.has(event.name) ? fileToolEffect({ event, roots, leavesFor })
+      : { reads: false, leaves: false }
+  return { reads: effect.reads, leaves: moved || effect.leaves }
 }
 
 const sourceFor = ({ cwd, sources }) => sources.find(({ root }) => insideAny({ path: cwd, roots: [root] })) ?? null
 
 /**
- * Applies the eligibility rules to a session. Returns the matching source and either
- * `eligible: true` or the first reason it fails: its kind, `outside-sources`, or `outside-roots`.
- * A session may stay within every source of its own kind (work or personal); touching a root of
- * the other kind or none excludes it whole.
+ * Applies the session rules: an interactive main thread whose first working directory is inside a
+ * source. Returns the matching source and either `eligible: true` or the reason it fails: its kind
+ * or `outside-sources`. What the session did later is judged per event by its scope (scopeFor).
  */
 export const eligibility = ({ session, kind, sources }) => {
   if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
   const source = session.cwds[0] ? sourceFor({ cwd: session.cwds[0], sources }) : null
-  if (!source) return { eligible: false, reason: 'outside-sources', source: null }
-  const roots = sources.filter(({ work }) => work === source.work).map(({ root }) => root)
-  // A tool's kind never excludes the session; the excerpt after a non-local tool is withheld instead.
-  const tools = session.events.filter((event) => event.kind === 'tool')
-  const cwd = session.cwds[0]
-  const leaves = session.cwds.some((dir) => !insideAny({ path: dir, roots }))
-    || tools.some((tool) => toolLeavesRoots({ tool, cwd, roots }))
-  return leaves ? { eligible: false, reason: 'outside-roots', source } : { eligible: true, reason: null, source }
+  return source ? { eligible: true, reason: null, source } : { eligible: false, reason: 'outside-sources', source: null }
 }
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
@@ -300,5 +375,7 @@ const sessionHash = (sessionId) => sha256Hex(sessionId)
 export const readSession = ({ host, path, sources }) => {
   const session = host === 'claude' ? readClaudeSession(path) : readCodexSession(path)
   const kind = sessionKind(session)
-  return { ...session, kind, hash: sessionHash(session.id), ...eligibility({ session, kind, sources }), prompts: typedPrompts(session) }
+  const decision = eligibility({ session, kind, sources })
+  const scope = decision.eligible ? scopeFor({ sources, source: decision.source }) : null
+  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts: typedPrompts(session, scope) }
 }

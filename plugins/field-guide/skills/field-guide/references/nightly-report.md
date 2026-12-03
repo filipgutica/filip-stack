@@ -80,41 +80,60 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 
 ## Eligibility
 
-A session's text may enter a model payload only when all of these hold:
+A session's prompts may enter a model payload only when both of these hold:
 
 1. Its first working directory is inside a source root.
-2. No working directory, tool path, command, or delegate brief names a path
-   outside the roots of its own kind (work or personal). A command word that
-   starts at `/`, `~`, or `$HOME`, climbs with `..`, or starts with another
-   variable counts as a path; a few binary and device paths are exempt.
-3. It is an interactive main thread: its first message was typed by the user,
+2. It is an interactive main thread: its first message was typed by the user,
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.
 
-Inside an eligible session, a prompt longer than 1,500 characters or with a
-pasted-content marker is dropped.
+What the session did afterwards is judged event by event, against the roots of
+its own kind (work or personal):
 
-The tools a session used do not decide eligibility, because what reaches a
-model is the user's own typed prompt, scrubbed, without pastes, and cut to
-length, plus an excerpt of the assistant message before it. The excerpt is the
-only path for outside text, so it is withheld after any tool that may bring
-outside text in (see [Payload](#payload)).
- Excluded sessions still count in the
+- A read outside those roots, by a file tool or a shell command, brings outside
+  text in: the excerpt after it is withheld (see [Payload](#payload)). A shell
+  word that starts at `/`, `~`, or `$HOME`, climbs with `..`, or starts with
+  another variable counts as a path; a few binary and device paths are exempt.
+  A command run from a folder outside the roots counts as a read.
+- A write, anywhere, adds no outside text and counts for nothing. Neither do
+  shell programs that read no file, such as `mkdir` or `echo`, or a redirect
+  target.
+- Paths named in text an agent wrote, such as a delegate brief or a thread
+  message, count for nothing: the reply that comes back already withholds the
+  excerpt.
+- When the work moves into a git repository outside the sources, by `cd`,
+  `git -C`, a working directory, or a file edit there, every later prompt of
+  the session is dropped. A clone of an opted-in repository counts as inside:
+  its origin matches a source root, or a folder of the same name in one.
+
+Inside an eligible session, a prompt longer than 1,500 characters or with a
+pasted-content marker is dropped too. Excluded sessions still count in the
 deterministic numbers, and `runs/<night>/excluded.json` lists each by session
 hash, host, and reason.
 
+The tools a session used do not decide its eligibility, because the only text a
+request takes from a session is the user's own typed prompt, scrubbed, without
+pastes, and cut to length, and an excerpt of the assistant message before it.
+The excerpt is the only path for outside text, so it is withheld after any
+event that may bring outside text in. A request also holds the user's stored
+guidance and the target themes, described below; review findings never leave
+the machine.
+
 ## Payload
+
+A request holds fixed instructions, the target theme names from the local
+themes file, a record index, and the items.
 
 Each item holds the typed prompt, without host system reminders, and the last
 300 characters of the assistant message before it. That message is left out
-when its turn brought in outside text: a T3 Code tool that reads, searches,
-waits on, or messages another thread, delegates a task or reads its status,
-reads a pull request or CI logs, or reads another environment or the project
-list; a subagent's result or a delegate's hand-back; or any tool that is not
-local, such as a connector (Slack, Atlassian, Google Drive, Gmail, Calendar, a
-GitHub connector), web fetch or search, Artifact, or a tool this version does
-not know. Codex names T3 Code's tools by their server's namespace; they count
-the same.
+when its turn brought in outside text: a read outside the roots; a T3 Code tool
+that reads, searches, waits on, or messages another thread, delegates a task or
+reads its status, reads a pull request or CI logs, or reads another environment
+or the project list; a subagent's result or a delegate's hand-back; or any tool
+that is not local, such as a connector (Slack, Atlassian, Google Drive, Gmail,
+Calendar, a GitHub connector), web fetch or search, Artifact, or a tool this
+version does not know. Codex names T3 Code's tools by their server's namespace;
+they count the same.
 
 Each field is scrubbed whole before its cut: code blocks removed, unsafe lines
 redacted, and home paths shortened to `~`. Then, for every source, emails,
@@ -122,12 +141,13 @@ URLs, UUIDs, IP addresses, digit runs of six or more, and the deny terms of
 every source become placeholders. A cut never splits a block the scrub would
 have removed.
 
-The request also holds the target themes and a record index: active shared
-records and the project records of repositories the batch's sessions worked
-in, each scrubbed the same way and cut to 600 bytes. Suppressed records are left out. Host guidance,
-project instructions, tool output, and audit details never enter a payload.
-Claude-session text goes only to the Claude model and Codex-session text only
-to the Codex model.
+The record index is the user's own active guidance from the store: shared
+records, which the hooks already show in every session, and the project
+records of repositories the batch's sessions started in. Each is scrubbed the
+same way and cut to 600 bytes; suppressed records are left out. Host guidance,
+project instructions, tool output, review findings, and audit details never
+enter a payload. Claude-session text goes only to the Claude model and
+Codex-session text only to the Codex model.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in
@@ -222,7 +242,8 @@ eligible prompts, and at least 90% of them scored.
 
 ### Review loops
 
-Review rows come from main-thread sessions inside a source, with no model.
+Review rows come from main-thread sessions that start inside a source, with no
+model; they hold counts, and no finding text leaves the machine.
 A delegate brief with a review role, or no role, is a sol-loop round when it
 names sol-loop or a round number, and a council round when it names a council
 (not its designer, arbiter, or fix implementer). A brief that fixes a round's
