@@ -2642,10 +2642,12 @@ export const eventInjection = ({ repoRoot, guideRoot, events, queuedMerge = fals
   const combined = inject(known)
   const others = known.filter((event) => event !== 'secret-read')
   if (others.length === 0 || others.length === known.length) return combined
-  // A secret read in the same call never costs a merge or a PR creation a record it would show
-  // alone, such as through the longer header; the read then stays pending.
+  // A secret read in the same call costs a merge or a PR creation nothing: without a secret-read
+  // record to show, or when the longer header drops one of their records, they show alone and
+  // the read stays pending.
   const alone = inject(others)
-  return alone && !alone.guidanceIds.every((id) => combined?.guidanceIds.includes(id)) ? alone : combined
+  if (!combined?.events.includes('secret-read')) return alone
+  return alone && !alone.guidanceIds.every((id) => combined.guidanceIds.includes(id)) ? alone : combined
 }
 
 const retractionSnippetChars = 60

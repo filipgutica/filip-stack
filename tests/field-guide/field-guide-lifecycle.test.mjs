@@ -1359,6 +1359,16 @@ test('a secret read in the same call never costs a merge a record it would show 
   assert.deepEqual(readState({ guideRoot, sessionId }).eventKeys, measured.eventKeys)
 })
 
+test('a secret read with no secret-read record to show adds nothing to a PR creation block', () => {
+  const { home, repoRoot, guideRoot, capture } = seedIncident()
+  annotateTriggers({ repoRoot, guideRoot, id: captureId(capture, { scope: 'project', subjectKey: 'create-rule', learning: 'Link the issue.', turnId: 'turn-create' }), triggers: 'pr-created' })
+  const alone = toolContext(toolHook({ home, repoRoot, sessionId: 'session-create-alone', command: 'gh pr create --fill' }))
+  const sessionId = 'session-create-with-read'
+  const mixed = toolContext(toolHook({ home, repoRoot, sessionId, command: 'GH_TOKEN=$(op read op://Example/Fixture/token) gh pr create --fill' }))
+  assert.equal(mixed, alone)
+  assert.equal(readState({ guideRoot, sessionId }).eventChars, readState({ guideRoot, sessionId: 'session-create-alone' }).eventChars)
+})
+
 test('an automatic secret read leaves a later retrieve --event secret-read echo its markers', () => {
   const { home, repoRoot } = seedSecret()
   const sessionId = 'session-secret-echo'
