@@ -1,3 +1,10 @@
+# [6.50.0](https://github.com/filipgutica/filip-stack/compare/v6.49.0...v6.50.0) (2026-12-03)
+
+
+### Features
+
+* **site:** glide in-page jumps on the docs site ([#332](https://github.com/filipgutica/filip-stack/issues/332)) ([5423dea](https://github.com/filipgutica/filip-stack/commit/5423deadc056f48363570b70b3d347693e8709c2))
+
 # [6.49.0](https://github.com/filipgutica/filip-stack/compare/v6.48.0...v6.49.0) (2026-12-02)
 
 
