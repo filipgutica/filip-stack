@@ -1,3 +1,10 @@
+# [6.54.0](https://github.com/filipgutica/filip-stack/compare/v6.53.0...v6.54.0) (2026-12-03)
+
+
+### Features
+
+* **field-guide:** add secret-read trigger for 1Password reads ([#339](https://github.com/filipgutica/filip-stack/issues/339)) ([d2e98b1](https://github.com/filipgutica/filip-stack/commit/d2e98b166f6dc23520662aad78025d9b34e79251))
+
 # [6.53.0](https://github.com/filipgutica/filip-stack/compare/v6.52.0...v6.53.0) (2026-12-03)
 
 
