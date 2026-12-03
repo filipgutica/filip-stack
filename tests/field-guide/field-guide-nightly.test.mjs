@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -236,6 +236,48 @@ test('a probe sends its own instructions, passes only on the exact reply, and ju
     const probes = Object.values(readState(machine).batches).filter(({ kind }) => kind === 'probe')
     assert.equal(new Set(probes.map(({ id }) => id)).size, 4, 'each attempt is its own batch')
     for (const body of endpoint.requests) assert.ok(!JSON.parse(body).messages[0].content.includes('You classify prompts'), 'the probe has its own instructions')
+  })
+})
+
+test('an unreadable key file holds back only this run, and is never stored as a provider failure', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    const keyFile = join(machine.root, 'key.txt')
+    writeConfig({ machine, endpoint: endpoint.url, extra: { keyFile } })
+    const { night } = nightDates()
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(endpoint.requests.length, 0)
+    assert.deepEqual(readState(machine).providers.claude.ok, true, 'the provider still counts as probed')
+    writeFileSync(keyFile, 'test-key')
+    json(await dream(machine, ['run', '--night', night]))
+    assert.ok(endpoint.requests.length > 0, 'the next run sends once the key can be read')
+  })
+})
+
+test('a reply with negative usage is over the cap and not used', async () => {
+  const respond = () => ({ body: { choices: [{ message: { role: 'assistant', content: '{"items":[]}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: -1 } } })
+  await withEndpoint({ respond }, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    json(await dream(machine, ['run', '--night', nightDates().night]))
+    assert.deepEqual(allDispatches(readState(machine)).map(({ status }) => status), ['over-cap'])
+  })
+})
+
+test('a failed night reports its error with home paths shortened', { skip: process.getuid?.() === 0 }, async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    const themes = join(machine.home, 'themes.json')
+    writeFileSync(themes, '{}')
+    chmodSync(themes, 0o000)
+    writeConfig({ machine, endpoint: endpoint.url, extra: { targetThemes: themes } })
+    const result = json(await dream(machine, ['run', '--night', nightDates().night]))
+    assert.ok(result.results[0].failed)
+    const report = readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8')
+    assert.match(report, /~\/themes\.json/u)
+    assert.ok(!report.includes(machine.home), 'the report names the home folder')
   })
 })
 

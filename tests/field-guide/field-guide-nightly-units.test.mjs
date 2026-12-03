@@ -241,6 +241,9 @@ test('the endpoint must be on a loopback host', () => {
     return readDreamConfig({ config }).endpoint
   }
   for (const url of ['http://127.0.0.1:8317/v1/chat/completions', 'http://localhost:8317/v1', 'http://[::1]:8317/v1', 'https://127.0.0.2/v1']) assert.equal(endpointOf(url), url)
+  // A relative root would resolve against the timer's working folder.
+  writeFileSync(config, JSON.stringify({ dream: { sources: [{ root: 'code' }] } }))
+  assert.throws(() => readDreamConfig({ config }), /absolute/u)
   for (const url of ['https://api.example.com/v1', 'http://10.0.0.5:8317/v1', 'http://localhost.example.com/v1', 'file:///tmp/x', 'not a url']) {
     assert.throws(() => endpointOf(url), /loopback/u, url)
   }

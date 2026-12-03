@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
 import { readSession, sourceFor, transcriptFiles } from './dream-reader.mjs'
-import { cutToJsonBytes, scrubField, scrubVersion, sha256Hex } from './dream-text.mjs'
+import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
   ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
@@ -146,8 +146,10 @@ const readKey = (config) => {
 }
 
 /** Why a host's text stays report-only tonight, or null when it may be classified. */
-export const providerProblem = ({ config, state, host }) => {
+export const providerProblem = ({ config, state, host, keyProblem = null }) => {
   if (!config.endpoint) return 'no endpoint is configured'
+  // A key file that cannot be read holds back only the run that found it.
+  if (keyProblem) return keyProblem
   const provider = state.providers[host]
   if (!provider) return 'its provider has not passed a probe'
   return provider.ok ? null : `its provider failed: ${provider.reason}`
@@ -158,7 +160,7 @@ const markOverCap = ({ state, host, entry }) => {
 }
 
 /** Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two dispatches ever. */
-const dispatchOpen = async ({ paths, config, state, night, key }) => {
+const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) => {
   const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open').sort((a, b) => a.night.localeCompare(b.night))
   for (const batch of open) {
     while (batch.status === 'open' && !batch.dispatches.some(({ status }) => status === 'ok')) {
@@ -167,7 +169,7 @@ const dispatchOpen = async ({ paths, config, state, night, key }) => {
         saveState({ paths, state })
         break
       }
-      if (providerProblem({ config, state, host: batch.host }) || dispatchesSentOn({ state, day: localDate(Date.now()) }) >= caps.dispatchesPerNight) break
+      if (providerProblem({ config, state, host: batch.host, keyProblem }) || dispatchesSentOn({ state, day: localDate(Date.now()) }) >= caps.dispatchesPerNight) break
       const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
       markOverCap({ state, host: batch.host, entry })
       saveState({ paths, state })
@@ -281,8 +283,8 @@ const modelNumbers = ({ state, night }) => {
   return { dispatches: spend.dispatches, probes: spend.probes, body_bytes: spend.bodyBytes, output_tokens: spend.outputTokens, unknown: spend.unknown, over_cap: spend.overCap }
 }
 
-const providerNotes = ({ config, state, prompts }) => hosts.flatMap((host) => {
-  const problem = providerProblem({ config, state, host })
+const providerNotes = ({ config, state, prompts, keyProblem }) => hosts.flatMap((host) => {
+  const problem = providerProblem({ config, state, host, keyProblem })
   return problem && prompts.some(({ session }) => session.host === host) ? [`${host} text is report-only because ${problem}`] : []
 })
 
@@ -297,10 +299,9 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const themes = readThemes({ config, guideRoot: paths.guideRoot })
   const ledgerIds = new Set(readJsonl(paths.ledger).map(({ id }) => id))
   writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions })
-  const { key, problem } = readKey(config)
-  if (problem) hosts.forEach((host) => { state.providers[host] = { ok: false, reason: problem, at: new Date().toISOString() } })
-  planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host })), ledgerIds, snapshot, themes })
-  await dispatchOpen({ paths, config, state, night, key })
+  const { key, problem: keyProblem } = readKey(config)
+  planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
+  await dispatchOpen({ paths, config, state, night, key, keyProblem })
   const scoredDates = scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
   appendJsonl({ path: paths.ledger, rows: dayReviewRows({ sessions, date, night, config, ledgerIds }) })
   const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
@@ -314,7 +315,7 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const metrics = readJsonl(paths.metrics)
   const review = reviewValue({ ledger, metrics, date, listMerged })
   writeJsonDurably({ path: paths.reviewValue, value: review })
-  const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: providerNotes({ config, state, prompts: counts.prompts }), skipped })
+  const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: providerNotes({ config, state, prompts: counts.prompts, keyProblem }), skipped })
   publishReport({ paths, night, text, latest })
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
   pruneRuns({ paths, night })
@@ -344,7 +345,8 @@ const settleOlderNights = ({ state, today }) => {
 }
 
 const failureReport = ({ paths, state, night, error }) => {
-  publishReport({ paths, night, latest: true, text: reportText({ paths, night, failure: error.message.split('\n')[0].slice(0, 200) }) })
+  const failure = scrubPaths({ text: error.message.split('\n')[0], guideRoot: paths.guideRoot }).slice(0, 200)
+  publishReport({ paths, night, latest: true, text: reportText({ paths, night, failure }) })
   state.days[night] = { status: 'failed', at: new Date().toISOString() }
   saveState({ paths, state })
 }
@@ -405,7 +407,8 @@ export const probeProviders = async ({ guideRoot, now = Date.now() }) => {
       const results = {}
       for (const host of hosts) {
         if (problem) {
-          state.providers[host] = { ok: false, reason: problem, at: new Date().toISOString() }
+          results[host] = { ok: false, reason: problem }
+          continue
         } else if (dispatchesSentOn({ state, day: localDate(now) }) >= caps.dispatchesPerNight) {
           results[host] = { ok: false, reason: 'today\'s dispatch cap is spent' }
           continue

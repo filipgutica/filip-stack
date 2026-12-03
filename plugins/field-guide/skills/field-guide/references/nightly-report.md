@@ -72,13 +72,15 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 }
 ```
 
-- `sources` lists the opted-in roots. A source with `work: true` is a work
+- `sources` lists the opted-in roots, each absolute or starting at `~`. A
+  source with `work: true` is a work
   source; `denyTerms` lists names that must not leave it, such as the
   organization, products, repositories, and teams. Matching ignores case.
 - `endpoint` is an OpenAI-compatible chat completions URL on a loopback host
   (`localhost`, `127.0.0.1`, or `[::1]`), such as a local proxy; any other
   host is a config error, and a redirect from it is never followed. `keyFile`
-  holds the bearer key, if the endpoint needs one.
+  holds the bearer key, if the endpoint needs one. A key file that cannot be
+  read holds back only that run; it is not stored as a provider failure.
 - `models` names the fast model for each host's text.
 - `targetThemes` names a JSON file with `themes: [{ "theme": "<text>" }]`, the
   frozen target themes. Each theme's text is scrubbed like a payload field,
@@ -173,9 +175,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   `max_tokens` 4,000.
 - Per local day: at most 4 dispatches, probes included, each with a complete
   body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
-  a catch-up night or another `--night` run that day shares the same 4. A batch holds at most 40 prompts.
+  a catch-up night or another `--night` run that day shares the same 4. A
+  batch holds at most 40 prompts.
 - The response is read through a 64 KiB ceiling. A response over it, without
-  usage, with a tool call, or with more output tokens than `max_tokens` is
+  usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
   report-only until a probe passes.
 - Each batch body is stored with a fingerprint of the sources, their kinds and
@@ -318,7 +321,8 @@ proposals, yesterday's corrections (with work and personal counts when a work
 source had prompts), this week's target-theme corrections out of its scored
 prompts, the review line,
 excluded sessions by reason, unscored prompts and report-only providers, and
-the history and dashboard paths.
+the history and dashboard paths. A night that fails reports the first line of
+its error, with home paths shortened to `~`.
 
 `report.json` holds the latest report and `history.md` every report, newest
 first. On the first typed prompt in a main thread after a report is published,

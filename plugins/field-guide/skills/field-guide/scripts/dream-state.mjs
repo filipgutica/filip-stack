@@ -154,8 +154,10 @@ const stringList = ({ value, label }) => {
 
 const sourceOf = (entry) => {
   if (typeof entry?.root !== 'string' || !entry.root.trim()) throw configError('each source needs a root')
-  const root = resolve(expandHome(entry.root.trim()))
-  if (!isAbsolute(root)) throw configError('a source root must be absolute or start at ~')
+  const written = expandHome(entry.root.trim())
+  // A relative root would resolve against whatever folder the timer runs in.
+  if (!isAbsolute(written)) throw configError('a source root must be absolute or start at ~')
+  const root = resolve(written)
   if (entry.work !== undefined && typeof entry.work !== 'boolean') throw configError('work must be true or false')
   return { root, work: entry.work === true, denyTerms: stringList({ value: entry.denyTerms, label: 'denyTerms' }) }
 }

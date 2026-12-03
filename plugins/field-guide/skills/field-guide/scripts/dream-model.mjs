@@ -194,7 +194,7 @@ const checkedResponse = ({ text, maxTokens }) => {
   }
   const message = parsed?.choices?.[0]?.message
   const outputTokens = parsed?.usage?.completion_tokens
-  if (!Number.isSafeInteger(outputTokens)) return { ok: false, status: 'over-cap', reason: 'no usage returned' }
+  if (!Number.isSafeInteger(outputTokens) || outputTokens < 0) return { ok: false, status: 'over-cap', reason: 'no usable usage returned' }
   if (outputTokens > maxTokens) return { ok: false, status: 'over-cap', reason: 'output over max_tokens' }
   if (message?.tool_calls?.length || message?.function_call) return { ok: false, status: 'over-cap', reason: 'tool call returned' }
   if (typeof message?.content !== 'string') return { ok: false, status: 'failed', reason: 'no message content' }
