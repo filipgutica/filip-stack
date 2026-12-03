@@ -9,6 +9,10 @@ flag changes nothing to undo. Act on any other finding
 with `consolidate`, `transition`, or `maintain`, as for any other change. Read [storage](storage.md#consolidation-and-undo) for
 `consolidate`, `undo-operation`, the journal, and proposals.
 
+The nightly report, which reads sessions and counts corrections and review
+loops without changing the store, is described in
+[nightly report](nightly-report.md).
+
 Run the script with the same Node that runs the utility:
 
 ```text

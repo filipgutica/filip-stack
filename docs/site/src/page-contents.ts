@@ -48,6 +48,7 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
         { href: "#maintain", label: "Keep the guide small" },
         { href: "#decide", label: "What it keeps" },
         { href: "#how", label: "How it works" },
+        { href: "#nightly", label: "Advanced: a nightly report" },
         { href: "#sync", label: "Advanced: share preferences between machines" },
       ],
     },
