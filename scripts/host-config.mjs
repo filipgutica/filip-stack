@@ -338,9 +338,10 @@ const apply = ({ home, force }) => {
 
 // On a machine with the Field Guide nightly timer, copies the pulled scripts into its runner and
 // rewrites its unit; the timer itself stays as it was. A machine without the timer gets nothing.
+// The installed unit keeps the guide root it was installed with.
 const refreshNightlyRunner = ({ home }) => {
   const dreamScript = join(repoRoot, 'plugins', 'field-guide', 'skills', 'field-guide', 'scripts', 'field-guide-dream.mjs')
-  const result = spawnSync(process.execPath, [dreamScript, 'install', '--if-installed', '--no-enable', '--guide-root', join(home, '.field-guide')], { stdio: 'inherit', env: { ...process.env, HOME: home } })
+  const result = spawnSync(process.execPath, [dreamScript, 'install', '--if-installed', '--no-enable'], { stdio: 'inherit', env: { ...process.env, HOME: home } })
   if (result.status !== 0) fail('refreshing the Field Guide nightly runner failed')
 }
 

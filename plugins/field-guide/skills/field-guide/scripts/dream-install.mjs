@@ -2,7 +2,7 @@
 // on macOS. The unit runs a copy of these scripts in <guide-root>/runner, never a checkout or a
 // plugin cache, with absolute paths to Node and that copy.
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -93,13 +93,31 @@ const enable = (platform) => {
   run('systemctl', ['--user', 'enable', '--now', `${unitName}.timer`])
 }
 
+const unescapeXml = (value) => value.replace(/&(amp|lt|gt|quot|apos);/gu, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[name])
+
+// The guide root an installed unit runs with, or null when its unit cannot be read.
+const installedGuideRoot = (platform) => {
+  const [file] = unitFiles(platform)
+  if (!existsSync(file)) return null
+  const text = readFileSync(file, 'utf8')
+  if (platform === 'darwin') {
+    const match = text.match(/<string>--guide-root<\/string>\s*<string>([^<]*)<\/string>/u)
+    return match ? unescapeXml(match[1]) : null
+  }
+  const match = text.match(/"--guide-root" "((?:\\.|[^"\\])*)"/u)
+  return match ? match[1].replace(/\\(.)/gu, '$1') : null
+}
+
 /**
- * Copies the runner and writes the unit. With ifInstalled, does nothing unless a unit exists, so
- * host-config can refresh an installed copy. With enable false, writes files only.
+ * Copies the runner and writes the unit. With ifInstalled, does nothing unless a unit exists, and
+ * then keeps the guide root the unit was installed with, so host-config can refresh an installed
+ * copy without moving it. With enable false, writes files only.
  */
-export const install = ({ guideRoot, platform = process.platform, enable: activate = true, ifInstalled = false }) => {
+export const install = ({ guideRoot: requested, platform = process.platform, enable: activate = true, ifInstalled = false }) => {
   const files = unitFiles(platform)
   if (ifInstalled && !files.some((path) => existsSync(path))) return { installed: false }
+  const guideRoot = ifInstalled ? installedGuideRoot(platform) : requested
+  if (!guideRoot) return { installed: true, refreshed: false, reason: 'the installed unit names no guide root' }
   const paths = dreamPaths(guideRoot)
   const script = copyRunner(paths)
   const unit = { node: process.execPath, script, guideRoot }

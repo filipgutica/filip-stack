@@ -32,14 +32,17 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   cap.
 - `run` processes one night. The night's activity date is the day before it.
   `--if-due` exits at once unless local time is past `reportHour` (default 3)
-  and tonight is unfinished. `--night` runs a given night.
+  and tonight is unfinished; it is the timer's form, so it prints one status
+  line for the system log and writes error detail, scrubbed, to
+  `dream/last-error.txt`. `--night` runs a given night. Every run checks that
+  the `dream` folder resolves inside the guide root before it writes.
 - `install` copies these scripts into `<guide-root>/runner/` through a
   temporary folder and a rename, then writes a systemd user timer on Linux and
   WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd agent on macOS,
   with absolute paths to Node and the copy. A unit never points at a checkout
   or a plugin cache. `--no-enable` writes files only. `--if-installed` does
-  nothing unless a unit exists; `host-config update` uses it to refresh the
-  copy. `uninstall` disables the timer and removes the unit and the copy.
+  nothing unless a unit exists, and then keeps the guide root that unit names;
+  `host-config update` uses it to refresh the copy. `uninstall` disables the timer and removes the unit and the copy.
 - `metrics import` loads audit metrics files in the weekly shape below as rows
   marked `instrument: audit`. A week given as a Monday date becomes its ISO
   week. Importing a machine's file again replaces its rows. Audit rows are

@@ -16,7 +16,7 @@ import { claudeRoot, codexRoot } from './dream-reader.mjs'
 import { installed, install, uninstall } from './dream-install.mjs'
 import { nightSpend } from './dream-model.mjs'
 import { importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
-import { dreamPaths, loadState, localDate, readDreamConfig } from './dream-state.mjs'
+import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, writeDurably } from './dream-state.mjs'
 import { cutToJsonBytes, jsonBytes, scrubPaths } from './dream-text.mjs'
 import { appliesWith, applyDreamRun, audit, dreamState, installedPluginCopies, liveSources, redactUnsafeText, resolvePaths, reviewedRecord, runIfEntryPoint } from './field-guide.mjs'
 
@@ -318,13 +318,31 @@ const jobHandlers = {
   metrics: ({ guideRoot, files }) => importAuditMetrics({ guideRoot, files }),
 }
 
-const jobMain = async (argv) => {
+// A scheduled run writes to a system log, so it prints one status line. The report stays under
+// the guide root, and error detail goes to dream/last-error.txt there, scrubbed.
+const scheduledLine = (result) => `field-guide nightly: ${result.status === 'ran'
+  ? result.results.map(({ night, failed }) => `${night} ${failed ? 'failed' : 'done'}`).join(', ')
+  : result.status}\n`
+
+const keepError = ({ guideRoot, error }) => {
   try {
-    const { command, options } = parseJobArgs(argv)
+    const paths = dreamPaths(guideRoot)
+    ensureDreamFolder(paths)
+    writeDurably({ path: join(paths.dir, 'last-error.txt'), content: `${redactUnsafeText(scrubPaths({ text: error.message, guideRoot }))}\n` })
+  } catch {
+    // The detail stays unwritten rather than leave the guide root.
+  }
+}
+
+const jobMain = async (argv) => {
+  const { command, options } = parseJobArgs(argv)
+  const scheduled = command === 'run' && options.ifDue === true
+  try {
     const result = await jobHandlers[command](options)
-    process.stdout.write(`${scrubPaths({ text: JSON.stringify(result, null, 2), guideRoot: options.guideRoot })}\n`)
+    process.stdout.write(scheduled ? scheduledLine(result) : `${scrubPaths({ text: JSON.stringify(result, null, 2), guideRoot: options.guideRoot })}\n`)
   } catch (error) {
-    process.stderr.write(`field-guide-dream.mjs: ${error.message}\n`)
+    if (scheduled) keepError({ guideRoot: options.guideRoot, error })
+    process.stderr.write(scheduled ? 'field-guide nightly: failed; see dream/last-error.txt under the guide root\n' : `field-guide-dream.mjs: ${error.message}\n`)
     process.exitCode = 1
   }
 }

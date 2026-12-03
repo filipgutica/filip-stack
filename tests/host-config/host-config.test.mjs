@@ -338,10 +338,12 @@ test('update syncs the Field Guide dotfile only when it already exists', () => {
   writeFileSync(path, JSON.stringify(portableGuidance('Name tests after behavior.')))
   run({ ...options, home, command: 'apply' })
   writeFileSync(path, JSON.stringify(portableGuidance('Keep tests focused.')))
-  // A machine with the nightly timer gets the pulled scripts in its runner copy.
+  // A machine with the nightly timer gets the pulled scripts in its runner copy, under the guide
+  // root its unit names.
   const timer = join(home, '.config/systemd/user/field-guide-nightly.timer')
   mkdirSync(dirname(timer), { recursive: true })
   writeFileSync(timer, '[Timer]\n')
+  writeFileSync(join(dirname(timer), 'field-guide-nightly.service'), `[Service]\nExecStart="node" "script" "run" "--if-due" "--guide-root" "${join(home, '.field-guide')}"\n`)
   run({ ...options, home, command: 'update' })
   if (process.platform === 'linux') assert.ok(existsSync(join(home, '.field-guide/runner/scripts/field-guide-dream.mjs')))
   assert.deepEqual(JSON.parse(read(path)).active.map(({ learning }) => learning), [

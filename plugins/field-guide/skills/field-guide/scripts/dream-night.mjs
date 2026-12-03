@@ -7,7 +7,7 @@ import { readSession, sourceFor, transcriptFiles } from './dream-reader.mjs'
 import { cutToJsonBytes, scrubField, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
-  saveState, withRunLock, writeJsonDurably,
+  ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
   batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody,
@@ -427,6 +427,7 @@ export const probeProviders = async ({ guideRoot, now = Date.now() }) => {
 /** Imports audit metrics files as weekly rows marked `instrument: audit`; a file imported again replaces its rows. */
 export const importAuditMetrics = ({ guideRoot, files }) => {
   const paths = dreamPaths(guideRoot)
+  ensureDreamFolder(paths)
   const imported = files.map((file) => {
     const content = JSON.parse(readFileSync(file, 'utf8'))
     return auditRows({ file: content, label: typeof content.machine === 'string' ? content.machine : 'audit' })

@@ -2,9 +2,9 @@
 // writes that the spend rules depend on. All writes are synchronous so a kill leaves either the
 // old file or the new one.
 import {
-  closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeSync,
+  closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeSync,
 } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { readStoreFile } from './field-guide.mjs'
 import { expandHome, parseJsonLines } from './dream-reader.mjs'
 
@@ -115,9 +115,21 @@ const staleLock = (path) => {
   }
 }
 
+/**
+ * Creates the dream folder and checks that it, and its runs folder, resolve inside the guide root:
+ * a link that points elsewhere would carry reports and request bodies out of it.
+ */
+export const ensureDreamFolder = (paths) => {
+  ensureDir(paths.dir)
+  const guide = realpathSync(paths.guideRoot)
+  for (const dir of [paths.dir, paths.runs].filter((path) => existsSync(path))) {
+    if (!realpathSync(dir).startsWith(`${guide}${sep}`)) throw new Error('the dream folder resolves outside the guide root')
+  }
+}
+
 /** Runs action under the runner lock. Returns { locked: true } without running when another run holds it. */
 export const withRunLock = async ({ paths, action }) => {
-  ensureDir(paths.dir)
+  ensureDreamFolder(paths)
   if (!tryLock(paths.lock)) {
     if (!staleLock(paths.lock)) return { locked: true }
     rmSync(paths.lock, { force: true })

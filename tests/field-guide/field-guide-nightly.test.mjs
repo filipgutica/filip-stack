@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -500,6 +500,48 @@ test('install copies the runner and writes units that point only at it; uninstal
   assert.equal(existsSync(join(machine.guideRoot, 'runner')), false)
   assert.deepEqual(json(await dream(machine, ['install', '--if-installed'])), { installed: false })
   assert.equal(existsSync(join(machine.guideRoot, 'runner')), false)
+})
+
+test('a refresh of an installed unit keeps the guide root it was installed with', { skip: process.platform !== 'linux' }, async () => {
+  const machine = createMachine()
+  const custom = join(machine.root, 'guide-elsewhere')
+  json(await runCli({ machine, args: ['install', '--no-enable', '--guide-root', custom] }))
+  json(await dream(machine, ['install', '--if-installed', '--no-enable']))
+  const service = readFileSync(join(machine.env.XDG_CONFIG_HOME, 'systemd', 'user', 'field-guide-nightly.service'), 'utf8')
+  assert.ok(service.includes(`"--guide-root" "${custom}"`), 'the unit still names the installed guide root')
+  assert.equal(existsSync(join(machine.guideRoot, 'runner')), false, 'no runner copy under the default guide root')
+})
+
+test('a scheduled run prints one status line; the report and error detail stay under the guide', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
+    const ran = await runCli({ machine, args: ['run', '--if-due', '--guide-root', machine.guideRoot] })
+    assert.equal(ran.status, 0, ran.stderr)
+    assert.match(ran.stdout, /^field-guide nightly: \d{4}-\d{2}-\d{2} done\n$/u)
+    writeFileSync(join(machine.guideRoot, 'config.json'), JSON.stringify({ dream: { sources: 'not a list' } }))
+    const failed = await runCli({ machine, args: ['run', '--if-due', '--guide-root', machine.guideRoot] })
+    assert.equal(failed.status, 1)
+    assert.equal(failed.stderr, 'field-guide nightly: failed; see dream/last-error.txt under the guide root\n')
+    assert.match(readFileSync(join(machine.guideRoot, 'dream', 'last-error.txt'), 'utf8'), /sources must be a list/u)
+  })
+})
+
+test('a run refuses a dream folder that resolves outside the guide root', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const outside = join(machine.root, 'outside-dream')
+    mkdirSync(outside)
+    rmSync(join(machine.guideRoot, 'dream'), { recursive: true, force: true })
+    symlinkSync(outside, join(machine.guideRoot, 'dream'))
+    simpleSession({ machine })
+    const result = await dream(machine, ['run', '--night', nightDates().night])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /dream folder resolves outside the guide root/u)
+    assert.deepEqual(readdirSync(outside), [], 'nothing was written through the link')
+    assert.equal(endpoint.requests.length, 0)
+  })
 })
 
 test('metrics import loads audit files as dashed audit rows and replaces them on a second import', async () => {
