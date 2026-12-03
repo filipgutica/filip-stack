@@ -14,6 +14,7 @@ import {
   followPillarFromMap,
   openGuideFromOverview,
   openMaintenanceFromContents,
+  settleScroll,
 } from "./guide";
 
 test("the lesson's figures and links work after hydration", async ({
@@ -136,6 +137,22 @@ test("the lesson's unrevealed slides show for print and keyboard focus", async (
   expect(await rowAndListOpacity(true)).toBe("1,1");
 });
 
+test("a jump down the lesson shows the slides it glides past at once", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/filip-stack/agent-ready-environments/");
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+  // Read in the same task as the click, before the glide has passed any slide.
+  const hidden = await page.locator('main a[href="#maintenance"]').first().evaluate((link: HTMLElement) => {
+    link.click();
+    const target = document.getElementById("maintenance")!;
+    return [...document.querySelectorAll(".reveal")]
+      .filter((slide) => slide.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .flatMap((slide) => [...slide.children])
+      .filter((child) => getComputedStyle(child).opacity !== "1").length;
+  });
+  expect(hidden).toBe(0);
+});
+
 test("the page and section navigation follow their reading orders", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/filip-stack/guides/");
@@ -199,10 +216,12 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   await expect(page.getByRole("group", { name: "Color theme" })).toBeVisible();
   const storyLink = page.locator('.story a[href="#who-does-what"]').first();
   await storyLink.scrollIntoViewIfNeeded();
+  await settleScroll(page);
   const start = await scrollY();
   await storyLink.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#who-does-what$/);
+  await settleScroll(page);
   await page.keyboard.press("Tab");
   await expect(back).toBeFocused();
   await page.keyboard.press("Enter");
@@ -268,6 +287,31 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   await back.click();
   await expect(page).toHaveURL(new RegExp(`${lesson}$`));
   await expect(trigger).toBeFocused();
+});
+
+test("the lesson's Back button returns to the start even mid-glide", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/filip-stack/agent-ready-environments/");
+  await expect(page.locator(".story.motion")).toHaveCount(1);
+  await page.evaluate(() => window.scrollTo({ top: 4000, behavior: "instant" }));
+  await settleScroll(page);
+  const start = await page.evaluate(() => Math.round(window.scrollY));
+  await page
+    .getByRole("navigation", { name: "On this page", exact: true })
+    .getByRole("link", { name: "Keeping guidance current", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#maintenance$/);
+  // Press Back once the page has moved 200px. Reading the section's place in the same frame as the press
+  // shows the press came mid-glide: the section is still below the screen.
+  const sectionTopWhenPressed = await page.evaluate(async (start) => {
+    while (window.scrollY <= start + 200) await new Promise((done) => requestAnimationFrame(done));
+    const top = document.getElementById("maintenance")!.getBoundingClientRect().top;
+    document.querySelector<HTMLButtonElement>(".return-link button")!.click();
+    return top;
+  }, start);
+  expect(sectionTopWhenPressed).toBeGreaterThan(800);
+  await settleScroll(page);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(start);
 });
 
 test("every route is reachable and marks only its current navigation link", async ({

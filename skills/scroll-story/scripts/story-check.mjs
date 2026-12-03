@@ -130,7 +130,7 @@ const run = async (opts) => {
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         if (wide > 0) failures.push(`${tag}: page is ${wide}px wider than the viewport`)
         for (let i = 0; i < count; i += 1) {
-          await page.evaluate((n) => document.querySelectorAll('.slide, [data-step]')[n].scrollIntoView({ block: 'center' }), i)
+          await page.evaluate((n) => document.querySelectorAll('.slide, [data-step]')[n].scrollIntoView({ block: 'center', behavior: 'instant' }), i)
           await page.waitForTimeout(opts.settle)
           await page.screenshot({ path: join(out, `${tag}-${String(i + 1).padStart(2, '0')}.png`) })
         }
@@ -143,7 +143,7 @@ const run = async (opts) => {
         if (range) {
           const raw = []
           for (let y = range.start; y <= range.end; y += SWEEP_STEP) {
-            await page.evaluate((top) => window.scrollTo(0, top), y)
+            await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), y)
             await page.waitForTimeout(60)
             const s = await page.evaluate(sample)
             if (s) raw.push(s)
