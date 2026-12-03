@@ -210,11 +210,28 @@ eligible prompts, and at least 90% of them scored.
 ### Review loops
 
 Review rows come from main-thread sessions inside a source, with no model.
-A delegate brief is a sol-loop round when it names sol-loop or a round number,
-or asks a Sol model to review, and a council round when it names a council
-(not its designer, arbiter, or fix implementer). Rounds join a run by pull
-request or title. Findings are lines labelled blocker, should, or nit in the
-hand-backs that follow, without settled ones.
+A delegate brief with a review role, or no role, is a sol-loop round when it
+names sol-loop or a round number, and a council round when it names a council
+(not its designer, arbiter, or fix implementer). A brief that fixes a round's
+findings has another role and is not a round.
+
+Rounds join a run by the first rule that applies:
+
+| Kind | Rule | Joins across sessions |
+| --- | --- | --- |
+| sol-loop | A round marker (`Round 2 of a sol-loop`, `round 2/3`, `round 2 of 3`) with the same repository and branch | Yes |
+| sol-loop | The same pull request, qualified by the brief's repository | Yes, when the repository is known |
+| sol-loop | The same repository and branch | No |
+| sol-loop | The same title, without round words | No |
+| council | The same council run ID (`council run <id>`) | Yes |
+| council | The same question: the title without the member's model | No |
+
+The repository is the `workspace/<repo>` folder or the pull request's
+repository; the branch follows the word `branch`. A round takes the number the
+brief states (`round 2`, or `r2` in its title); a sol-loop round with none
+follows the last. A stated number at or below the open run's last starts a new
+run; council members share their round. Findings are lines labelled blocker,
+should, or nit in the hand-backs that follow, without settled ones.
 
 - **Finding yield per round**: new blocker and should findings per round (1,
   2, 3+), where new means not seen in an earlier round of the run, and the share

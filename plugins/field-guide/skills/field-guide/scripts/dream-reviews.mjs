@@ -20,7 +20,22 @@ export const reviewKindOf = ({ text }) => {
   return /\bsol[- ]loop\b/iu.test(text) || /\bround \d+\b/iu.test(text) ? 'sol-loop' : null
 }
 
-const roundOf = (text) => Number(text.match(/\bround (\d+)\b/iu)?.[1] ?? 1)
+// The round a brief states, as "round 2" in its text or "r2" in its title, or null.
+const roundOf = ({ text, title }) => {
+  const number = text.match(/\bround (\d+)\b/iu)?.[1] ?? title.match(/\br(\d+)\b/iu)?.[1]
+  return number ? Number(number) : null
+}
+
+// "Round 2 of a sol-loop", "round 2/3", or "round 2 of 3": the brief says it belongs to a loop.
+const roundMarker = /\bround \d+(?: of (?:a |the )?sol[- ]loop\b|\s*(?:\/|of)\s*\d+)/iu
+
+const repoOf = (text) => (text.match(/\bworkspace\/([\w-]+(?:\.[\w-]+)*)/u)
+  ?? text.match(/\b[\w.-]+\/([\w-]+(?:\.[\w-]+)*)#\d+\b/u)
+  ?? text.match(/github\.com\/[\w.-]+\/([\w.-]+)\/pull\//u))?.[1] ?? null
+
+const branchOf = (text) => text.match(/\bbranch:?\s+`?([\w.-]+\/[\w./-]*[\w-])`?/iu)?.[1] ?? null
+
+const councilRunOf = (text) => text.match(/\bcouncil run(?: id)?[:\s]+`?([\w-]+)/iu)?.[1] ?? null
 
 /** The pull request a brief names: `owner/repo#n` when it says so, otherwise `#n`. */
 const pullRequestOf = (text) => {
@@ -30,7 +45,7 @@ const pullRequestOf = (text) => {
   return short ? `#${short[1]}` : null
 }
 
-const stemOf = (text) => text.split('\n')[0].replace(/\bround \d+\b/giu, '').replace(/[^a-z0-9]+/giu, ' ').trim().toLowerCase().slice(0, 60)
+const stemOf = (text) => text.split('\n')[0].replace(/\(.*?\)/gu, '').replace(/\bround \d+\b|\br\d+\b/giu, '').replace(/[^a-z0-9]+/giu, ' ').trim().toLowerCase().slice(0, 60)
 
 const findingLine = /^\s*(?:[-*]\s+|\d+[.)]\s+)?(?:\*\*)?(?:([A-Za-z]{0,3}\d+)\s*[:.)-]?\s*)?(?:\*\*)?\s*[[(]?(blocker|should|nit)\b[\])]?/iu
 const settledLine = /\b(?:resolved|fixed|still open|declined|addressed|withdrawn)\b/iu
@@ -67,24 +82,53 @@ const verdictOf = (text) => {
 
 const handbackEvent = (event) => event.kind === 'result' || (event.kind === 'user' && /^(?:<task-notification>|Delegated task node:)/u.test(event.text.trim()))
 
+// A T3 Code brief names its role; only a review role is a review round, so the brief that fixes
+// a round's findings is not one.
+const reviewRole = (input) => typeof input?.role !== 'string' || input.role === 'review'
+
 const reviewCalls = (session) => session.events.flatMap((event, index) => {
-  if (event.kind !== 'tool' || !briefTools.has(event.name)) return []
+  if (event.kind !== 'tool' || !briefTools.has(event.name) || !reviewRole(event.input)) return []
   const text = briefText(event.input)
   const kind = reviewKindOf({ text })
-  return kind ? [{ index, event, text, kind, round: roundOf(text), pr: pullRequestOf(text), stem: stemOf(String(event.input?.title ?? text)) }] : []
+  const title = String(event.input?.title ?? text.split('\n')[0])
+  return kind ? [{ index, event, text, kind, round: roundOf({ text, title }), pr: pullRequestOf(text), stem: stemOf(title) }] : []
 })
 
-// Groups rounds into runs: same kind and pull request (or title stem), and a round number that
-// continues the open run. Round 1, or a number at or below the open run's last, starts a new run.
-const groupRuns = (calls) => {
+// What joins a round to its run, strongest first. A shared key joins runs across sessions and
+// nights; any other key only within one session.
+// - sol-loop: a round marker with repo and branch; then the pull request; then repo and branch.
+// - council: its run ID; then its question, read from the title without the member's model.
+const runKeyOf = (call) => {
+  if (call.kind === 'council') {
+    const id = councilRunOf(call.text)
+    return id ? { key: `run:${id}`, shared: true } : { key: `question:${call.stem}`, shared: false }
+  }
+  const repo = repoOf(call.text)
+  const branch = branchOf(call.text)
+  const number = call.pr?.match(/#(\d+)$/u)?.[1]
+  if (roundMarker.test(call.text) && repo && branch) return { key: `branch:${repo}:${branch}`, shared: true }
+  if (number) return repo ? { key: `pr:${repo}#${number}`, shared: true } : { key: `pr:#${number}`, shared: false }
+  return repo && branch ? { key: `branch:${repo}:${branch}`, shared: false } : { key: `title:${call.stem}`, shared: false }
+}
+
+// A stated round at or below the open run's last starts a new run; a council's members share
+// their round, so only a lower one does. A round with no number follows the open run.
+const restarts = ({ call, run }) => call.round !== null && (call.kind === 'council' ? call.round < run.lastRound : call.round <= run.lastRound)
+
+const nextRound = ({ call, run }) => call.round ?? (call.kind === 'council' || !run ? 1 : run.lastRound + 1)
+
+const groupRuns = ({ calls, sessionId }) => {
   const open = new Map()
   return calls.map((call) => {
-    const key = `${call.kind}\0${call.pr ?? call.stem}`
-    const run = open.get(key)
-    const continues = run && call.round > run.lastRound
-    const next = continues ? { ...run, lastRound: call.round, position: run.position + 1 } : { id: `${key}\0${call.index}`, lastRound: call.round, position: 1 }
-    open.set(key, next)
-    return { ...call, run: next.id, position: next.position }
+    const { key, shared } = runKeyOf(call)
+    const scoped = `${call.kind}\0${key}`
+    const previous = open.get(scoped)
+    const run = previous && !restarts({ call, run: previous }) ? previous : null
+    const instance = previous ? previous.instance + (run ? 0 : 1) : 0
+    const round = nextRound({ call, run })
+    open.set(scoped, { instance, lastRound: round })
+    const identity = shared && instance === 0 ? scoped : `${sessionId}\0${scoped}\0${instance}`
+    return { ...call, run: sha256Hex(identity).slice(0, 16), round }
   })
 }
 
@@ -102,7 +146,7 @@ const severityCounts = (findings) => ({
  * no brief or finding text.
  */
 export const reviewRows = ({ session, night }) => {
-  const calls = groupRuns(reviewCalls(session))
+  const calls = groupRuns({ calls: reviewCalls(session), sessionId: session.id })
   const seenByRun = new Map()
   return calls.map((call, position) => {
     const text = handbacksBetween({ session, from: call.index, to: calls[position + 1]?.index ?? session.events.length })
@@ -120,8 +164,8 @@ export const reviewRows = ({ session, night }) => {
       host: session.host,
       session: session.hash,
       reviewKind: call.kind,
-      run: sha256Hex(`${session.id}\0${call.run}`).slice(0, 16),
-      round: call.position,
+      run: call.run,
+      round: call.round,
       pr: call.pr,
       findings: severityCounts(findings),
       newFindings: { blocker: fresh.filter(({ severity }) => severity === 'blocker').length, should: fresh.filter(({ severity }) => severity === 'should').length },

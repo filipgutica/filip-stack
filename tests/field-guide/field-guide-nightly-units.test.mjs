@@ -159,7 +159,7 @@ test('the model reply is schema-checked: unknown IDs and duplicates are dropped 
   assert.equal(parseClassification({ content: 'not json', itemIds: [], recordIds: new Set() }), null)
 })
 
-const brief = ({ text, model = 'gpt-6.2-sol', id }) => ({ kind: 'tool', id, at, name: 'mcp__t3-code__delegate_task', input: { title: text.split('\n')[0], task: text, target: { model } }, toolUseId: id })
+const brief = ({ text, model = 'gpt-6.2-sol', id, title = text.split('\n')[0], role = 'review' }) => ({ kind: 'tool', id, at, name: 'mcp__t3-code__delegate_task', input: { title, role, task: text, target: { model } }, toolUseId: id })
 const handback = (text) => ({ kind: 'user', id: `h-${text.length}`, at, text: `<task-notification>\n${text}` })
 
 test('review rounds group into runs, and yield counts only new blocker and should findings per round', () => {
@@ -185,6 +185,64 @@ test('review rounds group into runs, and yield counts only new blocker and shoul
   assert.equal(summary.council_runs, 1)
   assert.equal(summary.share_hit_budget, 0)
   assert.equal(summary.prs_reviewed, 1)
+})
+
+// Run IDs of the rows of several sessions, each given as [session id, events].
+const runsOf = (sessions) => sessions.flatMap(([id, events]) => reviewRows({ session: { host: 'claude', id, hash: id, events }, night: '2026-12-03' }))
+  .map(({ run, round, reviewKind }) => ({ run, round, reviewKind }))
+
+test('sol-loop rounds with an explicit marker join one run by repo and branch, across sessions', () => {
+  const rows = runsOf([
+    ['s1', [brief({ id: 'm1', title: 'Review the export', text: 'Round 1 of a sol-loop. Review branch `feat/export` in workspace/app.' })]],
+    ['s2', [brief({ id: 'm2', title: 'Recheck', text: 'Round 2/3. Recheck branch feat/export in workspace/app.' }),
+      brief({ id: 'm3', title: 'Other', text: 'Round 1 of a sol-loop. Review branch `feat/other` in workspace/app.' })]],
+  ])
+  assert.deepEqual(rows.map(({ round }) => round), [1, 2, 1])
+  assert.equal(rows[0].run, rows[1].run, 'the same repo and branch join across sessions')
+  assert.notEqual(rows[2].run, rows[0].run, 'another branch is another run')
+})
+
+test('sol-loop rounds without a marker join by pull request, then by repo and branch within a session', () => {
+  const byPr = runsOf([['s1', [
+    brief({ id: 'p1', title: 'Sol review: rectangular buttons', text: 'Review example/app#54, round 1.' }),
+    brief({ id: 'p2', title: 'Sol review r2: PR #54 buttons', text: 'Recheck PR #54 in workspace/app, round 2.' }),
+  ]]])
+  assert.deepEqual(byPr.map(({ round }) => round), [1, 2])
+  assert.equal(byPr[0].run, byPr[1].run, 'owner/repo#54 and #54 in workspace/app are one pull request')
+  const byBranch = runsOf([
+    ['s1', [brief({ id: 'r1', title: 'Critic r1: spec', text: 'Review round 1 on branch feat/spec in workspace/app.' }),
+      brief({ id: 'r2', title: 'Critique the revised spec r2', text: 'Review round 2 on branch feat/spec in workspace/app.' })]],
+    ['s2', [brief({ id: 'r3', title: 'Critic r3: spec', text: 'Review round 3 on branch feat/spec in workspace/app.' })]],
+  ])
+  assert.deepEqual(byBranch.map(({ round }) => round), [1, 2, 3])
+  assert.equal(byBranch[0].run, byBranch[1].run, 'repo and branch join different titles in one session')
+  assert.notEqual(byBranch[2].run, byBranch[0].run, 'repo and branch alone never join across sessions')
+})
+
+test('a review round needs a review role, and a round 1 after a later round starts a new run', () => {
+  const rows = runsOf([['s1', [
+    brief({ id: 'f0', text: 'sol-loop review of example/app#7 round 1' }),
+    brief({ id: 'f1', role: 'implementation', text: 'Fix the sol-loop round 1 findings on example/app#7' }),
+    brief({ id: 'f2', text: 'sol-loop review of example/app#7 round 2' }),
+    brief({ id: 'f3', text: 'sol-loop review of example/app#7 round 1' }),
+  ]]])
+  assert.deepEqual(rows.map(({ round }) => round), [1, 2, 1])
+  assert.equal(rows[0].run, rows[1].run)
+  assert.notEqual(rows[2].run, rows[0].run)
+})
+
+test('council members of one question share a run and their round; a run id joins across sessions', () => {
+  const member = (id, model, title) => brief({ id, model, title, text: `${title}\nQuestion: which board stack?` })
+  const rows = runsOf([
+    ['s1', [member('c1', 'gpt-6.2-sol', 'Council: board stack (Sol 6.2)'), member('c2', 'claude-opus-5-5', 'Council: board stack (Opus 5.5)'),
+      member('c3', 'gpt-6.2-sol', 'Council: board stack round 2 (Sol 6.2)'), member('c4', 'gpt-6.2-sol', 'Council: export format (Sol 6.2)')]],
+    ['s2', [brief({ id: 'c5', title: 'Council member', text: 'Council run storage-7, round 1.' })]],
+    ['s3', [brief({ id: 'c6', title: 'Council member', text: 'Council run storage-7, round 2.' })]],
+  ])
+  assert.deepEqual(rows.map(({ reviewKind, round }) => [reviewKind, round]), [['council', 1], ['council', 1], ['council', 2], ['council', 1], ['council', 1], ['council', 2]])
+  assert.equal(new Set(rows.slice(0, 3).map(({ run }) => run)).size, 1, 'one question, one run')
+  assert.notEqual(rows[3].run, rows[0].run)
+  assert.equal(rows[4].run, rows[5].run, 'a council run id joins across sessions')
 })
 
 test('finding labels, settled lines, preventable themes, and review kinds', () => {
