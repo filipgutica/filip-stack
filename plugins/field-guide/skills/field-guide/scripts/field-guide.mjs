@@ -2612,7 +2612,8 @@ export const promptInjection = ({ repoRoot, guideRoot, prompt, excludeIds, mainT
 /**
  * Selects up to three active records tagged with any of the event triggers that are not in
  * excludeIds, within maxChars (1,536 by default): records tagged for another event before those
- * tagged only `secret-read`, and project records first within each. queuedMerge adds that an
+ * tagged only `secret-read`, and project records first within each; when that would drop a record
+ * the other events show alone, it returns their block alone. queuedMerge adds that an
  * `--auto` merge may only be queued. Returns null outside a repository, when no trigger is known,
  * or when nothing new is tagged and fits. Lines carry annotation markers only when mainThread is
  * true.
@@ -2625,18 +2626,26 @@ export const eventInjection = ({ repoRoot, guideRoot, events, queuedMerge = fals
   const { paths, annotations, applicable, lineFor } = loaded
   // An event acts on a repository; one the hook cannot resolve gets nothing.
   if (paths.identity === null) return null
-  // A record tagged for none of the call's events but a secret read comes after the others, so a
-  // read in the same call never takes a merge's or a PR creation's place.
-  const readOnly = (guidance) => annotationMarkers({ annotations, guidance }).triggers.every((trigger) => trigger === 'secret-read' || !known.includes(trigger))
-  const tagged = eventTagged({ applicable, annotations, events: known }).filter(({ id }) => !excludeIds.includes(id))
-    .sort((left, right) => Number(readOnly(left)) - Number(readOnly(right)))
   const queued = queuedMerge ? ' The merge used --auto, so it may only be queued: confirm the PR merged before acting on this guidance.' : ''
-  const header = `Field Guide: stored user guidance tagged ${known.map((event) => `[${event}]`).join(' or ')}. Follow it when it applies.${queued}`
-  const fitted = fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
-  if (fitted === null) return null
-  // The events a shown record is tagged with, so the hook spends only those events' keys.
-  const shownTriggers = tagged.filter(({ id }) => fitted.guidanceIds.includes(id)).flatMap((guidance) => annotationMarkers({ annotations, guidance }).triggers)
-  return { ...fitted, events: known.filter((event) => shownTriggers.includes(event)) }
+  const inject = (triggers) => {
+    // A record tagged for none of the call's events but a secret read comes after the others.
+    const readOnly = (guidance) => annotationMarkers({ annotations, guidance }).triggers.every((trigger) => trigger === 'secret-read' || !triggers.includes(trigger))
+    const tagged = eventTagged({ applicable, annotations, events: triggers }).filter(({ id }) => !excludeIds.includes(id))
+      .sort((left, right) => Number(readOnly(left)) - Number(readOnly(right)))
+    const header = `Field Guide: stored user guidance tagged ${triggers.map((event) => `[${event}]`).join(' or ')}. Follow it when it applies.${queued}`
+    const fitted = fittedInjection({ paths, header, candidates: tagged, lineFor, maxRecords: 3, maxChars })
+    if (fitted === null) return null
+    // The events a shown record is tagged with, so the hook spends only those events' keys.
+    const shownTriggers = tagged.filter(({ id }) => fitted.guidanceIds.includes(id)).flatMap((guidance) => annotationMarkers({ annotations, guidance }).triggers)
+    return { ...fitted, events: triggers.filter((event) => shownTriggers.includes(event)) }
+  }
+  const combined = inject(known)
+  const others = known.filter((event) => event !== 'secret-read')
+  if (others.length === 0 || others.length === known.length) return combined
+  // A secret read in the same call never costs a merge or a PR creation a record it would show
+  // alone, such as through the longer header; the read then stays pending.
+  const alone = inject(others)
+  return alone && !alone.guidanceIds.every((id) => combined?.guidanceIds.includes(id)) ? alone : combined
 }
 
 const retractionSnippetChars = 60

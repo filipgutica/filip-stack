@@ -1344,6 +1344,21 @@ test('a secret read and a merge in one call share one block of at most three rec
   }
 })
 
+test('a secret read in the same call never costs a merge a record it would show alone', () => {
+  const { home, repoRoot, guideRoot, capture } = seedIncident()
+  annotateTriggers({ repoRoot, guideRoot, id: captureId(capture, secretRecord), triggers: 'secret-read' })
+  // Leave exactly the room the merge's block needs alone; the combined header is longer.
+  const alone = toolContext(toolHook({ home, repoRoot, sessionId: 'session-merge-measure', command: 'gh pr merge 5' }))
+  assert.ok(alone.split('\n').includes(cleanupLine), alone)
+  const sessionId = 'session-merge-at-limit'
+  const measured = readState({ guideRoot, sessionId: 'session-merge-measure' })
+  writeFileSync(sessionStateFile({ guideRoot, sessionId }), JSON.stringify({ ...measured, eventKeys: [], injectedIds: [], eventChars: 512 - alone.length }))
+  const mixed = toolContext(toolHook({ home, repoRoot, sessionId, command: 'GH_TOKEN=$(op read op://Example/Fixture/token) gh pr merge 5' }))
+  assert.equal(mixed, alone)
+  // Only the merge's key is spent, so the read stays pending.
+  assert.deepEqual(readState({ guideRoot, sessionId }).eventKeys, measured.eventKeys)
+})
+
 test('an automatic secret read leaves a later retrieve --event secret-read echo its markers', () => {
   const { home, repoRoot } = seedSecret()
   const sessionId = 'session-secret-echo'

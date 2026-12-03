@@ -219,7 +219,9 @@ were absent, and the read stays pending for the next one. All events in one
 command share one block of up to three active records tagged with any of them:
 records tagged for a `gh` event first, then records tagged only
 `secret-read`, and within each, project records first, then shared, with the
-markers described above. A `gh` or `op` event
+markers described above. When the shared block, with its longer header, would
+show fewer of the `gh` event's records than that event shows alone, the hook
+shows the `gh` block alone and the read stays pending. A `gh` or `op` event
 skips records already in context and draws on its own session allowance of 512
 characters, so a later PR or secret-read event still fits after prompts spent theirs. A
 `retrieve --event` command gets these lines because the CLI never reports
