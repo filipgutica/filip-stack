@@ -4,7 +4,7 @@ import { closeSync, constants, openSync, readdirSync, rmSync, statSync } from 'n
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readStoreFile } from './field-guide.mjs'
-import { dreamPaths, ensureDirInside, readJsonFile, writeDurably, writeJsonDurably } from './dream-state.mjs'
+import { checkDirInside, dreamPaths, ensureDirInside, readJsonFile, writeDurably, writeJsonDurably } from './dream-state.mjs'
 import { sha256Hex } from './dream-text.mjs'
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -110,6 +110,7 @@ const pruneClaims = (paths) => {
   } catch {
     return
   }
+  checkDirInside({ dir: paths.claims, root: paths.guideRoot })
   const cutoff = Date.now() - claimDays * 24 * 60 * 60 * 1000
   for (const name of names) {
     const path = join(paths.claims, name)

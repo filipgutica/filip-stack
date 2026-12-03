@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -390,15 +390,20 @@ test('a catch-up night leaves alone a date whose ledger rows the current night p
   })
 })
 
+// Sets the first source's deny terms to one term, as a user editing the config would.
+const denyInFirstSource = ({ machine, term }) => {
+  const config = JSON.parse(readFileSync(join(machine.guideRoot, 'config.json'), 'utf8'))
+  config.dream.sources[0].denyTerms = [term]
+  writeFileSync(join(machine.guideRoot, 'config.json'), JSON.stringify(config))
+}
+
 test('a body built before the sources or deny terms changed is dropped, never sent, and the night\'s prompts are batched again', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const { machine, night } = await busyNight({ endpoint, word: 'Initech ' })
     const unsent = Object.values(readState(machine).batches).filter(({ status }) => status === 'open')
     assert.equal(unsent.length, 2)
     // The user adds a deny term; the open bodies still name it.
-    const config = JSON.parse(readFileSync(join(machine.guideRoot, 'config.json'), 'utf8'))
-    config.dream.sources[0].denyTerms = ['Initech']
-    writeFileSync(join(machine.guideRoot, 'config.json'), JSON.stringify(config))
+    denyInFirstSource({ machine, term: 'Initech' })
     json(await dream(machine, ['run', '--night', night]))
     const state = readState(machine)
     for (const { id } of unsent) assert.equal(state.batches[id].status, 'dropped', id)
@@ -670,6 +675,38 @@ test('a run refuses a night folder that resolves outside the guide root, before 
     assert.match(result.failed, /dream folder resolves outside the guide root/u)
     assert.deepEqual(readdirSync(outside), [], 'nothing was written through the link')
     assert.equal(endpoint.requests.length, 0)
+  })
+})
+
+test('a run deletes nothing through a claims folder that resolves outside the guide root', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const outside = join(machine.root, 'outside-claims')
+    mkdirSync(outside)
+    const keep = join(outside, 'keep.txt')
+    writeFileSync(keep, 'outside')
+    const old = new Date(Date.now() - 60 * 86400000)
+    utimesSync(keep, old, old)
+    symlinkSync(outside, join(machine.guideRoot, 'dream', 'claims'))
+    const result = await dream(machine, ['run', '--night', nightDates().night])
+    assert.ok(existsSync(keep), 'the outside file survives')
+    assert.match(result.stdout + result.stderr, /dream folder resolves outside the guide root/u)
+  })
+})
+
+test('dropping a stale body deletes nothing through a night folder that resolves outside the guide root', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night } = await busyNight({ endpoint })
+    const runs = join(machine.guideRoot, 'dream', 'runs')
+    const outside = join(machine.root, 'outside-runs')
+    renameSync(join(runs, night), outside)
+    symlinkSync(outside, join(runs, night))
+    const before = readdirSync(outside).sort()
+    denyInFirstSource({ machine, term: 'Initech' })
+    const tomorrow = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    const [result] = json(await dream(machine, ['run', '--night', tomorrow])).results
+    assert.deepEqual(readdirSync(outside).sort(), before, 'the outside files survive')
+    assert.match(result.failed, /dream folder resolves outside the guide root/u)
   })
 })
 

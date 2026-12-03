@@ -1,13 +1,13 @@
 // One nightly run: read the day's transcripts, count, classify eligible prompts within the spend
 // caps, and publish the ledger, metrics, queue, report, and dashboard. It never writes the store.
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
 import { readSession, sourceFor, transcriptFiles } from './dream-reader.mjs'
 import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
-  ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
+  checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
   batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
@@ -109,8 +109,10 @@ const payloadFingerprint = (config) => sha256Hex(JSON.stringify({ sources: confi
 const dropStaleBatches = ({ paths, state, fingerprint }) => {
   for (const batch of Object.values(state.batches)) {
     if (batch.kind !== 'classify' || batch.status !== 'open' || batch.fingerprint === fingerprint || batch.dispatches.some(({ status }) => status === 'ok')) continue
+    const path = join(paths.dir, batch.request)
+    checkDirInside({ dir: dirname(path), root: paths.guideRoot })
     batch.status = 'dropped'
-    rmSync(join(paths.dir, batch.request), { force: true })
+    rmSync(path, { force: true })
   }
 }
 

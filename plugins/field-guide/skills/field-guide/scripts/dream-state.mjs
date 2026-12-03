@@ -33,18 +33,23 @@ export const dreamPaths = (guideRoot) => {
 const ensureDir = (path) => mkdirSync(path, { recursive: true, mode: 0o700 })
 
 /**
- * Creates a folder the job writes into, after checking that the real path of its nearest existing
- * folder is inside root: a link anywhere on the way would carry the files out of it. A null root
- * skips the check, for files the job owns outside the guide root, such as timer units.
+ * Throws unless the real path of dir's nearest existing folder is inside root: a link anywhere on
+ * the way would carry a write, or a delete, out of it.
+ */
+export const checkDirInside = ({ dir, root }) => {
+  let existing = dir
+  while (!existsSync(existing)) existing = dirname(existing)
+  const real = realpathSync(existing)
+  const guide = realpathSync(root)
+  if (real !== guide && !real.startsWith(`${guide}${sep}`)) throw new Error('a dream folder resolves outside the guide root')
+}
+
+/**
+ * Creates a folder the job writes into, after checkDirInside. A null root skips the check, for
+ * files the job owns outside the guide root, such as timer units.
  */
 export const ensureDirInside = ({ dir, root }) => {
-  if (root !== null) {
-    let existing = dir
-    while (!existsSync(existing)) existing = dirname(existing)
-    const real = realpathSync(existing)
-    const guide = realpathSync(root)
-    if (real !== guide && !real.startsWith(`${guide}${sep}`)) throw new Error('a dream folder resolves outside the guide root')
-  }
+  if (root !== null) checkDirInside({ dir, root })
   ensureDir(dir)
 }
 

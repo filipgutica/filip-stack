@@ -35,9 +35,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   `--if-due` exits at once unless local time is past `reportHour` (default 3)
   and tonight is unfinished; it is the timer's form, so it prints one status
   line for the system log and writes error detail, scrubbed, to
-  `dream/last-error.txt`. `--night` runs a given night. Before each write, the
-  job checks that the real folder the file goes into, such as `runs/<night>`,
-  is inside the guide root; a night whose folder resolves elsewhere fails.
+  `dream/last-error.txt`. `--night` runs a given night. Before each write or
+  delete, the job checks that the real folder of the file, such as
+  `runs/<night>` or `claims`, is inside the guide root; a run whose folder
+  resolves elsewhere fails.
 - `install` copies these scripts into `<guide-root>/runner/` through a
   temporary folder and a rename, then writes a systemd user timer on Linux and
   WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd agent on macOS,
