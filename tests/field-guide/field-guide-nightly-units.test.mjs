@@ -1,0 +1,256 @@
+// Unit tests for the nightly job's pure parts: eligibility, scrubbing, the model reply check,
+// review metrics, queue rules, and the audit import.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { eligibility, pathWords, sessionKind, toolKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
+import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
+import { batchBody, caps, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
+import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
+import { auditRows, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
+import { dateBefore, isoWeek } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+
+const root = join(homedir(), 'code')
+const work = join(homedir(), 'work')
+const sources = [{ root, work: false, denyTerms: [] }, { root: work, work: true, denyTerms: ['Globex'] }]
+const at = '2026-12-02T10:00:00.000Z'
+const session = ({ cwd = join(root, 'app'), events = [], subagent = false } = {}) => ({ host: 'claude', id: 's1', cwds: [cwd], events, subagent })
+const typed = (text) => ({ kind: 'user', id: `u-${text.length}`, at, text })
+const tool = (name, input = {}) => ({ kind: 'tool', id: `t-${name}`, at, name, input })
+const decide = (events, cwd) => {
+  const value = session({ cwd, events: [typed('Fix the bug'), ...events] })
+  return eligibility({ session: value, kind: sessionKind(value), sources })
+}
+
+test('eligibility rule 1: the working directory must be inside an opted-in source', () => {
+  assert.equal(decide([], join(root, 'app')).eligible, true)
+  assert.equal(decide([], join(homedir(), 'elsewhere')).reason, 'outside-sources')
+})
+
+test('eligibility rule 2: a tool call outside the roots excludes the whole session', () => {
+  assert.equal(decide([tool('Read', { file_path: join(root, 'app', 'a.js') })]).eligible, true)
+  assert.equal(decide([tool('Read', { file_path: join(homedir(), '.ssh', 'config') })]).reason, 'outside-roots')
+  assert.equal(decide([tool('Read', { file_path: '../../secrets.txt' })]).reason, 'outside-roots')
+  assert.equal(decide([tool('Bash', { command: 'cat ~/notes/private.md' })]).reason, 'outside-roots')
+  assert.equal(decide([tool('Bash', { command: 'cd ../.. && ls' })]).reason, 'outside-roots')
+  assert.equal(decide([tool('Bash', { command: 'cat $TMPDIR/x' })]).reason, 'outside-roots')
+  assert.equal(decide([tool('Bash', { command: 'ls src > /dev/null && /usr/bin/env node -v' })]).eligible, true)
+  // A personal session may not touch a work source.
+  assert.equal(decide([tool('Read', { file_path: join(work, 'svc', 'a.js') })]).reason, 'outside-roots')
+  // A brief that sends a child outside the roots counts as touching them.
+  assert.equal(decide([tool('Agent', { prompt: `Read ${join(homedir(), 'private', 'notes.md')}` })]).reason, 'outside-roots')
+  // A later working directory outside the roots excludes the session.
+  const moved = session({ events: [typed('Fix it')] })
+  moved.cwds.push(join(homedir(), 'other'))
+  assert.equal(eligibility({ session: moved, kind: 'interactive', sources }).reason, 'outside-roots')
+})
+
+test('eligibility rule 3: a connector or web tool excludes the session, and an unknown tool fails closed', () => {
+  assert.equal(toolKind('mcp__claude_ai_Slack__slack_read_channel'), 'connector')
+  assert.equal(toolKind('mcp__t3-code__pull_request_read'), 'connector')
+  assert.equal(toolKind('WebFetch'), 'connector')
+  assert.equal(toolKind('mcp__t3-code__delegate_task'), 'local')
+  assert.equal(decide([tool('WebSearch', { query: 'x' })]).reason, 'connector')
+  assert.equal(decide([tool('web_search')]).reason, 'connector')
+  assert.equal(decide([tool('SomeNewTool')]).reason, 'unknown-tool')
+})
+
+test('eligibility rule 4: only an interactive main thread is eligible', () => {
+  const kindOf = (text, extra = {}) => sessionKind({ ...session({ events: [typed(text)] }), ...extra })
+  assert.equal(kindOf('Fix the login bug'), 'interactive')
+  assert.equal(kindOf('[T3 Code: scheduled task "x" sent this prompt, not the user typing in this chat.]\nrun'), 'scheduled')
+  assert.equal(kindOf('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nAct as the worker'), 'agent-launched')
+  assert.equal(kindOf('Act as the implementation sub-agent for this task.'), 'delegate')
+  assert.equal(kindOf('Fix it', { subagent: true }), 'subagent')
+  assert.equal(decide([], undefined).eligible, true)
+  const delegate = session({ events: [typed('Role: Reviewer. Review the diff.')] })
+  assert.equal(eligibility({ session: delegate, kind: sessionKind(delegate), sources }).reason, 'delegate')
+})
+
+test('typed prompts drop system reminders, skip host text, and mark long and pasted turns', () => {
+  const events = [
+    { kind: 'assistant', id: 'a1', at, text: 'Earlier answer' },
+    typed('Add tests<system-reminder>host guidance text</system-reminder>'),
+    typed('<task-notification>\n<task-id>x</task-id>'),
+    typed('x'.repeat(1501)),
+    typed('Look at this [Pasted text #1]'),
+  ]
+  const prompts = typedPrompts(session({ events }))
+  assert.deepEqual(prompts.map(({ text, dropped }) => [text.slice(0, 9), dropped]), [['Add tests', null], ['xxxxxxxxx', 'long'], ['Look at t', 'pasted']])
+  assert.equal(prompts[0].before, 'Earlier answer')
+  assert.equal(userSource('<system-reminder>only</system-reminder>'), 'host')
+})
+
+test('pathWords finds absolute, home, variable, and climbing paths only', () => {
+  assert.deepEqual(pathWords('cat /etc/hosts ~/x $HOME/y ${TMPDIR}/z ../up src/ok https://example.test/a --file=/abs'), ['/etc/hosts', '~/x', '$HOME/y', '${TMPDIR}/z', '../up', '/abs'])
+})
+
+test('a field is scrubbed whole before its cut, so a code block that crosses the cut never leaks', () => {
+  const before = `${'a'.repeat(200)}\n\`\`\`\n${'PRIVATE-CODE '.repeat(30)}\n\`\`\`\n${'b'.repeat(150)}`
+  const item = payloadItem({ prompt: { eventId: 'ev:1', text: 'no, simpler', before }, guideRoot: '/tmp/guide', work: null })
+  assert.ok(!item.before.includes('PRIVATE-CODE'))
+  assert.ok(item.before.length <= 300)
+  // Cut first, then scrub, would keep the block's tail: the end of the text is inside the block.
+  assert.ok(before.slice(-300).includes('PRIVATE-CODE') || before.slice(-300).includes('```'))
+})
+
+test('work text loses emails, URLs, UUIDs, IPs, long numbers, and deny terms before any cut', () => {
+  const text = 'Ask ana@globex.example about https://jira.example/T-1 for 123e4567-e89b-12d3-a456-426614174000 on 10.0.0.12 order 12345678 at Globex'
+  const scrubbed = scrubField({ text, guideRoot: '/tmp/guide', work: { denyTerms: ['Globex'] } })
+  for (const secret of ['ana@globex.example', 'https://jira.example', '123e4567', '10.0.0.12', '12345678', 'Globex']) assert.ok(!scrubbed.includes(secret), secret)
+  assert.equal(scrubField({ text: 'order 12345678', guideRoot: '/tmp/guide' }), 'order 12345678')
+  assert.equal(scrubField({ text: `see ${join(homedir(), 'a')}`, guideRoot: '/tmp/guide' }), 'see ~/a')
+})
+
+test('a work proposal stays project-scoped unless it is general and names nothing of the work context', () => {
+  const source = { work: true, denyTerms: ['Globex'] }
+  assert.equal(proposalScope({ source: { work: false, denyTerms: [] }, generality: null, paraphrase: 'x' }), 'shared')
+  assert.equal(proposalScope({ source, generality: 'general', paraphrase: 'Keep PR descriptions short.' }), 'shared')
+  assert.equal(proposalScope({ source, generality: 'repo-specific', paraphrase: 'Keep PR descriptions short.' }), 'project')
+  for (const paraphrase of ['Name the globex owner.', 'Link ABC-123 in the PR.', 'See https://x.example/a.', 'Ask a@b.example first.']) {
+    assert.equal(proposalScope({ source, generality: 'general', paraphrase }), 'project', paraphrase)
+  }
+  assert.equal(namesWorkContext({ text: 'plain words', denyTerms: [] }), false)
+})
+
+test('batches keep every body under the byte cap and at most 40 items', () => {
+  const items = Array.from({ length: 300 }, (_, index) => ({ id: `ev:${index}`, prompt: 'p'.repeat(1400), before: 'b'.repeat(300) }))
+  const { batches } = packBatches({ model: 'm', records: [], themes: [], items })
+  assert.ok(batches.length > 1)
+  for (const list of batches) {
+    assert.ok(list.length <= caps.itemsPerBatch)
+    assert.ok(Buffer.byteLength(batchBody({ model: 'm', records: [], themes: [], items: list })) <= caps.bodyBytes)
+  }
+  const body = JSON.parse(batchBody({ model: 'm', records: [], themes: [], items: batches[0] }))
+  assert.equal(body.max_tokens, caps.maxTokens)
+  for (const key of ['tools', 'tool_choice', 'functions']) assert.ok(!(key in body), key)
+})
+
+test('the model reply is schema-checked: unknown IDs and duplicates are dropped and unknown records become null', () => {
+  const content = '```json\n' + JSON.stringify({
+    items: [
+      { id: 'ev:1', correction: true, durable: true, theme: 'docs', recordId: 'r9', confidence: 'high', paraphrase: 'x'.repeat(400) },
+      { id: 'ev:1', correction: false, durable: false, theme: null, recordId: null, confidence: 'low', paraphrase: '' },
+      { id: 'ev:other', correction: true, durable: true, theme: 'docs', recordId: null, confidence: 'high', paraphrase: 'y' },
+      { id: 'ev:2', correction: 'yes' },
+    ],
+  }) + '\n```'
+  const parsed = parseClassification({ content, itemIds: ['ev:1', 'ev:2'], recordIds: new Set(['r1']) })
+  assert.equal(parsed.length, 1)
+  assert.equal(parsed[0].recordId, null)
+  assert.equal(parsed[0].paraphrase.length, 160)
+  assert.equal(parseClassification({ content: 'not json', itemIds: [], recordIds: new Set() }), null)
+})
+
+const brief = ({ text, model = 'gpt-6.2-sol', id }) => ({ kind: 'tool', id, at, name: 'mcp__t3-code__delegate_task', input: { title: text.split('\n')[0], task: text, target: { model } }, toolUseId: id })
+const handback = (text) => ({ kind: 'user', id: `h-${text.length}`, at, text: `<task-notification>\n${text}` })
+
+test('review rounds group into runs, and yield counts only new blocker and should findings per round', () => {
+  const events = [
+    brief({ id: 'b1', text: 'sol-loop review of example/app#12 round 1' }),
+    handback('B1 [blocker] README still says the old flag; docs stale\nS1 [should] add a test\nN1 [nit] rename'),
+    brief({ id: 'b2', text: 'sol-loop review of example/app#12 round 2' }),
+    handback('B1 [blocker] README still says the old flag; docs stale\nS2 [should] the PR description claims a check that did not run\nS1 [should] add a test - fixed'),
+    brief({ id: 'b3', text: 'sol-loop review of example/app#12 round 3' }),
+    handback('VERDICT: APPROVE'),
+    brief({ id: 'c1', text: 'council on the storage design', model: 'claude-opus-5-5' }),
+  ]
+  const rows = reviewRows({ session: { host: 'claude', id: 's1', hash: 'h', events }, night: '2026-12-03' })
+  assert.deepEqual(rows.map(({ reviewKind, round }) => [reviewKind, round]), [['sol-loop', 1], ['sol-loop', 2], ['sol-loop', 3], ['council', 1]])
+  assert.deepEqual(rows.map(({ newFindings }) => newFindings.blocker + newFindings.should), [2, 1, 0, 0])
+  assert.equal(rows[0].pr, 'example/app#12')
+  const solRows = rows.filter(({ reviewKind }) => reviewKind === 'sol-loop')
+  const yieldValue = findingYield(solRows)
+  assert.deepEqual([yieldValue.rounds['1'].perRound, yieldValue.rounds['2'].perRound, yieldValue.rounds['3+'].perRound], [2, 1, 0])
+  assert.equal(yieldValue.round1PreventableShare, 0.5)
+  const summary = reviewSummary(rows)
+  assert.equal(summary.sol_loop_runs, 1)
+  assert.equal(summary.council_runs, 1)
+  assert.equal(summary.share_hit_budget, 0)
+  assert.equal(summary.prs_reviewed, 1)
+})
+
+test('finding labels, settled lines, preventable themes, and review kinds', () => {
+  assert.deepEqual(findingsIn('S1 (should) fix x\n- [blocker] crash\nB2 [blocker] resolved now\nplain line').map(({ severity }) => severity), ['should', 'blocker'])
+  assert.equal(preventableTheme('Focus ring missing at phone width'), 'viewport-a11y')
+  assert.equal(preventableTheme('The new test would pass without the fix'), 'tests-without-fix')
+  assert.equal(preventableTheme('Off-by-one in the loop'), null)
+  assert.equal(reviewKindOf({ text: 'council designer brief', model: '' }), null)
+  assert.equal(reviewKindOf({ text: 'Review the diff', model: 'gpt-6.2-sol' }), 'sol-loop')
+  assert.equal(reviewKindOf({ text: 'Review the diff', model: 'claude-opus-5-5' }), null)
+})
+
+test('escaped bugs count fix PRs within 7 days that touch a reviewed PR\'s files, per ISO week', () => {
+  const rows = [{ pr: 'example/app#10', reviewKind: 'sol-loop' }, { pr: 'example/app#10', reviewKind: 'sol-loop' }, { pr: 'example/app#20', reviewKind: 'council' }]
+  const list = [
+    { number: 10, title: 'feat: add export', mergedAt: '2026-11-02T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 11, title: 'fix(export): handle empty rows', mergedAt: '2026-11-04T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 12, title: 'fix: unrelated', mergedAt: '2026-11-04T11:00:00Z', files: [{ path: 'src/other.js' }], labels: [] },
+    { number: 13, title: 'chore: tidy', mergedAt: '2026-11-05T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [{ name: 'bug' }] },
+    { number: 14, title: 'fix: too late', mergedAt: '2026-11-12T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 20, title: 'feat: b', mergedAt: '2026-11-03T10:00:00Z', files: [{ path: 'src/b.js' }], labels: [] },
+  ]
+  const result = escapedBugs({ rows, since: '2026-10-01', now: Date.parse('2026-12-01T00:00:00Z'), listMerged: () => list })
+  assert.equal(result.status, 'measured')
+  assert.deepEqual(result.weeks.map(({ week, reviewedPrs, escapedFixes, pending }) => [week, reviewedPrs, escapedFixes, pending]), [['2026-W45', 2, 2, 0]])
+  assert.deepEqual(result.weeks[0].prs.find(({ pr }) => pr === 'example/app#10'), { pr: 'example/app#10', kinds: ['sol-loop'], rounds: 2, fixes: 2 })
+  assert.equal(escapedBugs({ rows, since: '2026-10-01', listMerged: () => null }).status, 'unmeasured')
+})
+
+const record = ({ id, createdAt, scope = { kind: 'shared' }, status = 'active', subjectKey = 'docs' }) => ({ id, createdAt, updatedAt: createdAt, scope, status, subjectKey, fingerprint: `fp-${id}` })
+
+test('a durable correction is a miss when its record predates it, and a capture when the record follows within a day', () => {
+  const records = new Map([
+    ['g:old', record({ id: 'g:old', createdAt: '2026-11-01T00:00:00Z' })],
+    ['g:new', record({ id: 'g:new', createdAt: '2026-12-02T20:00:00Z' })],
+  ])
+  const hooks = new Map([['h-shown', [{ at: '2026-12-02T09:00:00Z', ids: ['g:old'] }]], ['h-plain', [{ at: '2026-12-02T09:00:00Z', ids: [] }]]])
+  const row = (extra) => ({ durable: true, at, host: 'claude', ...extra })
+  assert.equal(missAndCapture({ row: row({ recordId: 'g:old', session: 'h-shown' }), records, hooks }).miss, 'shown')
+  assert.equal(missAndCapture({ row: row({ recordId: 'g:old', session: 'h-plain' }), records, hooks }).miss, 'not_shown')
+  assert.equal(missAndCapture({ row: row({ recordId: 'g:old', session: 'h-none' }), records, hooks }).miss, 'unknown')
+  assert.equal(missAndCapture({ row: row({ recordId: 'g:old', session: 'h-shown', host: 'codex' }), records, hooks }).miss, 'unknown')
+  assert.equal(missAndCapture({ row: row({ recordId: 'g:new', session: 'h-plain' }), records, hooks }).captured, true)
+})
+
+const promptLedgerRow = (extra) => ({ kind: 'prompt', at: '2026-12-02T10:00:00Z', date: '2026-12-02', durable: true, correction: true, recordId: null, captured: false, confidence: 'high', source: 'personal', scope: 'shared', paraphrase: 'Explain simply.', ...extra })
+
+test('the queue holds at most five open items, expires them after 30 days, and skips withdrawn themes', () => {
+  const now = Date.parse('2026-12-03T12:00:00Z')
+  const snapshot = { guidance: [record({ id: 'g:w', createdAt: '2026-11-20T00:00:00Z', status: 'withdrawn', subjectKey: 'withdrawn-theme' })], standing: [], suppressed: new Set() }
+  const ledger = [...Array.from({ length: 7 }, (_, index) => promptLedgerRow({ theme: `theme-${index}` })), promptLedgerRow({ theme: 'withdrawn-theme' })]
+  const old = { id: 'capture:old', kind: 'capture', createdAt: '2026-10-01T00:00:00Z' }
+  const queue = nextQueue({ queue: { schemaVersion: 1, items: [old], expired: [] }, ledger, snapshot, now })
+  assert.equal(queue.items.length, 5)
+  assert.deepEqual(queue.expired.map(({ id }) => id), ['capture:old'])
+  assert.ok(!queue.items.some(({ theme }) => theme === 'withdrawn-theme'))
+  assert.deepEqual(queue.items[0].submission.evidence.pointers, [{ kind: 'manual', sourceLabel: 'Nightly report' }])
+  const again = nextQueue({ queue, ledger, snapshot, now })
+  assert.equal(again.added, 0)
+})
+
+test('a shared record missed while not shown in two sessions becomes a standing proposal; work misses need a general judgment', () => {
+  const now = Date.parse('2026-12-03T12:00:00Z')
+  const shared = record({ id: 'guidance:v1:aaaaaaaaaaaaaaaa', createdAt: '2026-11-01T00:00:00Z' })
+  const snapshot = { guidance: [shared], standing: [], suppressed: new Set() }
+  const miss = (extra) => promptLedgerRow({ recordId: shared.id, miss: 'not_shown', theme: 'docs', ...extra })
+  const proposals = (rows) => nextQueue({ queue: { schemaVersion: 1, items: [], expired: [] }, ledger: rows, snapshot, now }).items.filter(({ kind }) => kind === 'standing')
+  assert.equal(proposals([miss({ session: 'a' })]).length, 0)
+  assert.equal(proposals([miss({ session: 'a' }), miss({ session: 'b' })]).length, 1)
+  assert.equal(proposals([miss({ session: 'a' }), miss({ session: 'b', source: 'work', generality: 'repo-specific' })]).length, 0)
+  assert.equal(proposals([miss({ session: 'a' }), miss({ session: 'b', source: 'work', generality: 'general' })]).length, 1)
+})
+
+test('audit import marks rows and turns Monday dates into ISO weeks', () => {
+  const rows = auditRows({ file: { weeks: [{ week: '2026-W45', durable: 4 }, { week: '2026-10-19', durable: 3 }] }, label: 'laptop' })
+  assert.deepEqual(rows.map(({ week, instrument, machine }) => [week, instrument, machine]), [['2026-W45', 'audit', 'laptop'], ['2026-W43', 'audit', 'laptop']])
+  assert.throws(() => auditRows({ file: { weeks: [{ week: 'soon' }] }, label: 'x' }), /neither an ISO week nor a date/u)
+})
+
+test('ISO weeks and local date steps', () => {
+  assert.equal(isoWeek('2026-12-03'), '2026-W49')
+  assert.equal(isoWeek('2027-01-01'), '2026-W53')
+  assert.equal(isoWeek('2026-01-01'), '2026-W01')
+  assert.equal(dateBefore({ date: '2026-03-01', days: 1 }), '2026-02-28')
+})

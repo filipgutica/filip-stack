@@ -15,8 +15,9 @@ const loadFieldGuide = async () => {
   const {
     confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
   } = await import('../skills/field-guide/scripts/field-guide.mjs')
+  const { claimReport } = await import('../skills/field-guide/scripts/dream-report.mjs')
   fieldGuide = {
-    appendAnalyticsEvent, confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
+    appendAnalyticsEvent, claimReport, confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
   }
 }
 
@@ -282,18 +283,30 @@ const confirmation = (input) => {
   }
 }
 
+// The nightly report's one delivery attempt: the first typed main-thread prompt after a report
+// is published claims it and shows it to the user. Any failure shows nothing; history keeps it.
+const morningReport = () => {
+  try {
+    return fieldGuide.claimReport({ guideRoot: guideRoot() })
+  } catch {
+    return null
+  }
+}
+
 /**
  * Answers a prompt. A prompt the user typed or an agent sent gets matched guidance; a host notice
- * gets none. Only a typed prompt in a main thread gets the capture reminder. An exact confirm
- * prompt gets only its answer. Any prompt may carry the retraction line.
+ * gets none. Only a typed prompt in a main thread gets the capture reminder and may claim the
+ * nightly report. An exact confirm prompt gets only its answer. Any prompt may carry the retraction line.
  */
 const promptOutput = (input) => {
   fieldGuide.appendAnalyticsEvent({ guideRoot: guideRoot(), event: { type: 'hook_invoked', host: hostName() } })
   const source = typeof input.prompt === 'string' ? fieldGuide.promptSource(input.prompt) : 'typed'
   hookLogTyped = source === 'typed'
   const confirmed = confirmation(input)
-  const systemMessage = confirmed?.systemMessage ? { systemMessage: confirmed.systemMessage } : {}
   const exact = confirmed?.exact === true
+  const report = !exact && source === 'typed' && mainThreadFor(input) ? morningReport() : null
+  const message = [confirmed?.systemMessage, report].filter(Boolean).join('\n\n')
+  const systemMessage = message ? { systemMessage: message } : {}
   const guidance = promptGuidanceContext({ input, match: !exact && source !== 'notice', shown: confirmed?.guidanceIds ? confirmed : undefined })
   const reminder = !exact && source === 'typed' && mainThreadFor(input) ? promptContext : null
   const parts = exact ? [guidance, confirmed.context] : [guidance, confirmed?.context, reminder]

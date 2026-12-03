@@ -1,0 +1,79 @@
+// Text scrubbing and byte measures shared by the dream plan and the nightly job. Nothing here
+// reads or writes files.
+import { createHash } from 'node:crypto'
+import { homedir } from 'node:os'
+import { redactUnsafeText } from './field-guide.mjs'
+
+export const sha256Hex = (text) => createHash('sha256').update(text).digest('hex')
+
+export const jsonBytes = (text) => Buffer.byteLength(JSON.stringify(text))
+
+// Replaces the guide root and any home directory with placeholders, so no output names a local
+// path. The text is JSON, so a bare home directory, the form the new-text guard also refuses, ends
+// at a quote or an escape, and a backslash appears escaped. As in the guard, a drive-rooted home,
+// such as C:\users\<name>, /mnt/c/USERS/<name>, or /mnt/c/home/<name>, matches in any case.
+export const scrubPaths = ({ text, guideRoot }) => text
+  .replaceAll(guideRoot, '<guide-root>')
+  .replaceAll(homedir(), '~')
+  .replace(/(?:\/mnt\/[a-z]\/(?:users|home)|[a-z]:(?:\\\\|\/)users)(?:\\\\|\/)[^\\/\s"]+/giu, '~')
+  .replace(/\/(?:Users|home)\/[^/\s"]+\//gu, '~/')
+  .replace(/(?<![\w.-])\/(?:Users|home)\/[^/\s"\\]+/gu, '~')
+
+// The longest start of text whose JSON string fits in maxBytes, never splitting a surrogate pair.
+export const cutToJsonBytes = ({ text, maxBytes }) => {
+  if (jsonBytes(text) <= maxBytes) return text
+  let [low, high] = [0, text.length]
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (jsonBytes(text.slice(0, middle)) <= maxBytes) low = middle
+    else high = middle - 1
+  }
+  return /[\uD800-\uDBFF]$/u.test(text.slice(0, low)) ? text.slice(0, low - 1) : text.slice(0, low)
+}
+
+// A fenced block runs to its closing fence or, when it never closes, to the end of the text.
+const codeBlocks = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu
+
+// Patterns that identify a person, a customer, or a system. They are replaced in text from a
+// source marked as work, before any length cut.
+const workPatterns = [
+  { pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gu, label: '[email]' },
+  { pattern: /\b[a-z][a-z0-9+.-]*:\/\/\S+/giu, label: '[url]' },
+  { pattern: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu, label: '[uuid]' },
+  { pattern: /\b(?:\d{1,3}\.){3}\d{1,3}\b/gu, label: '[ip]' },
+  { pattern: /\b(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{1,4}\b/giu, label: '[ip]' },
+  { pattern: /\d{6,}/gu, label: '[number]' },
+]
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+
+const denyPattern = (denyTerms) => (denyTerms.length === 0
+  ? null
+  : new RegExp(denyTerms.map(escapeRegExp).join('|'), 'giu'))
+
+/** Replaces customer and system identifiers, and each deny term, with placeholders. */
+const scrubWorkText = ({ text, denyTerms }) => {
+  const deny = denyPattern(denyTerms)
+  const scrubbed = workPatterns.reduce((value, { pattern, label }) => value.replace(pattern, label), text)
+  return deny ? scrubbed.replace(deny, '[term]') : scrubbed
+}
+
+/** Whether work text names something a shared record must not: a deny term, a ticket key, a URL, or an email. */
+export const namesWorkContext = ({ text, denyTerms }) => {
+  const deny = denyPattern(denyTerms)
+  return Boolean(deny?.test(text))
+    || /\b[A-Z][A-Z0-9]+-\d+\b/u.test(text)
+    || /\b[a-z][a-z0-9+.-]*:\/\/\S+/iu.test(text)
+    || /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/u.test(text)
+}
+
+/**
+ * Scrubs one payload field whole: code blocks removed, unsafe lines redacted, home paths
+ * shortened, and, for work sources, identifiers replaced. Only then may the caller cut it, so a
+ * cut never splits a block the scrub would have removed.
+ */
+export const scrubField = ({ text, guideRoot, work = null }) => {
+  const redacted = redactUnsafeText(text.replace(codeBlocks, '[code removed]'))
+  const local = scrubPaths({ text: redacted, guideRoot })
+  return work ? scrubWorkText({ text: local, denyTerms: work.denyTerms }) : local
+}
