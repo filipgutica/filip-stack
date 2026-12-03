@@ -216,7 +216,7 @@ const management = [
     <p class="hint">
       The hook also logs how much text it adds to each session, as character
       counts and record IDs, so you can see what Field Guide costs. The log stays
-      on your machine and keeps three months.
+      on your machine and keeps the current month and the two before it.
     </p>
   </section>
 

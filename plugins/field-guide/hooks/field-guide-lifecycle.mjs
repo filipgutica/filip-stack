@@ -98,7 +98,9 @@ const noteLoggedIds = (ids) => {
   hookLogIds.push(...(ids ?? []))
 }
 
-const hookLogEvent = (input) => (input.hook_event_name === 'SessionStart' && typeof input.source === 'string'
+// Only known session-start sources are logged, so no other input text reaches the log.
+const sessionStartSources = ['startup', 'resume', 'clear', 'compact']
+const hookLogEvent = (input) => (input.hook_event_name === 'SessionStart' && sessionStartSources.includes(input.source)
   ? `SessionStart:${input.source}`
   : input.hook_event_name)
 
@@ -125,7 +127,9 @@ const appendHookLog = ({ input, output }) => {
     const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0)
     const descriptor = openSync(path, flags, 0o600)
     try {
-      if (fstatSync(descriptor).isFile()) writeSync(descriptor, `${JSON.stringify(entry)}\n`)
+      // Each line starts with a newline, so a line an earlier write cut short never joins the
+      // next one. Readers skip blank and unparseable lines.
+      if (fstatSync(descriptor).isFile()) writeSync(descriptor, `\n${JSON.stringify(entry)}`)
     } finally {
       closeSync(descriptor)
     }

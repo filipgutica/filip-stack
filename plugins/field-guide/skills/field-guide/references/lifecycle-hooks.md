@@ -258,17 +258,23 @@ symlink at the state path. If `sessions/` is not a local directory, for example 
 symlink, the adapter writes no state and injects nothing. Each session start
 removes state files older than seven days and leaves other files in place. Without an initialized guide, the adapter writes no state.
 
-The adapter appends one line to `~/.field-guide/hook-log/<YYYY-MM>.jsonl` for
-each session-start, prompt, and recognized event call, including calls that
-return no guidance. A line holds the time, the SHA-256 hash of the session ID,
-the host, whether the thread is a main thread, the event (with the session-start
-source), the character counts of the model context and the visible message, and
-the injected guidance IDs. It never holds prompt text, commands, paths, or
-guidance text. A PostToolUse call for an unrelated command returns before
-logging. Each session start removes log files older than the current month and
-the two before it. The log is always on, local, and never synced. Without an
-initialized guide, or when `hook-log/` is not a local directory, the adapter
-writes no log. A log failure never changes the hook output.
+The adapter appends one line to `~/.field-guide/hook-log/<YYYY-MM>.jsonl` (UTC
+month) for each session-start, prompt, and recognized event call that runs past
+host and input checks, including calls that return no guidance. A line holds
+the time, the SHA-256 hash of the session ID, the host, whether the thread is a
+main thread, the event, the character counts of the model context and the
+visible message, and the IDs of records retrieval injected. A session-start
+event names its source only when it is `startup`, `resume`, `clear`, or
+`compact`. Text a confirmation prompt returns counts toward the character
+counts but adds no ID. A line never holds prompt text, commands, paths, or
+guidance text. Each line starts with a newline, so a line cut short by a failed
+write stays separate; readers skip blank and unparseable lines. A PostToolUse
+call for an unrelated or failed command returns before logging. After a
+session start writes its line, it removes log files older than the current UTC
+month and the two before it, on a best-effort basis. The log is always on,
+local, and never synced. Without an initialized guide, or when `hook-log/` is
+not a local directory, the adapter writes no log. A log failure never changes
+the hook output.
 
 If analytics is enabled, the adapter also reads the local analytics setting and
 writes event metadata: timestamp, event ID, event type, host, project key,

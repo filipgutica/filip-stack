@@ -16,7 +16,7 @@ Use these terms:
 ├── .obsidian/          # Optional client-owned vault settings
 ├── annotations.json    # Optional user confirmations and event triggers
 ├── annotations-watermark.json  # Memory revision and fingerprints of the last annotation-aware write
-├── hook-log/          # Monthly hook output sizes; the last three months kept
+├── hook-log/          # Hook output sizes by UTC month; the current and two previous kept
 ├── init.md
 ├── memory.lock         # Present only while a write runs
 ├── memory.md           # Canonical readable and machine-recorded memory
