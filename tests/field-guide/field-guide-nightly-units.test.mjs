@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { eligibility, readSession, scopeFor, sessionKind, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
+import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
@@ -136,6 +136,18 @@ test('moving into a repository outside the sources drops later prompts; the pars
   }
   const staying = ['cd src && ls', `cd ${base}/plain`, `cd ${base}/mirror-gh/app`, `echo "cd ${base}/other"`, 'git log -C --stat', 'cd -P src']
   for (const command of staying) assert.equal(leaves({ command }), false, command)
+})
+
+test('a path belongs to the most specific source root that holds it, on path boundaries', () => {
+  const nested = [{ root, work: false, denyTerms: [] }, { root: join(root, 'acme'), work: true, denyTerms: [] }]
+  assert.equal(sourceFor({ path: join(root, 'acme', 'svc'), sources: nested }).work, true)
+  assert.equal(sourceFor({ path: join(root, 'app'), sources: [...nested].reverse() }).work, false)
+  assert.equal(sourceFor({ path: `${root}-other`, sources: nested }), null)
+  const value = session({ cwd: join(root, 'acme', 'svc'), events: [typed('Fix it')] })
+  assert.equal(eligibility({ session: value, kind: sessionKind(value), sources: nested }).source.work, true)
+  const scope = scopeFor({ sources: nested, source: nested[0] })
+  assert.equal(scope.insideFileTool({ ...tool('Read', { file_path: join(root, 'acme', 'secret.md') }), cwd: join(root, 'app') }), false, 'a personal session reading a nested work root')
+  assert.equal(scope.insideFileTool({ ...tool('Read', { file_path: join(root, 'app', 'a.md') }), cwd: join(root, 'app') }), true)
 })
 
 test('no tool makes a session ineligible', () => {

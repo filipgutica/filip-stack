@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
-import { readSession, transcriptFiles } from './dream-reader.mjs'
+import { readSession, sourceFor, transcriptFiles } from './dream-reader.mjs'
 import { cutToJsonBytes, scrubField, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
@@ -195,7 +195,7 @@ const qualifiedPr = ({ pr, session }) => {
 const mainThreadKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
 
 const dayReviewRows = ({ sessions, date, night, config, ledgerIds }) => sessions
-  .filter((session) => mainThreadKinds.has(session.kind) && config.sources.some(({ root }) => session.cwds[0]?.startsWith(root)))
+  .filter((session) => mainThreadKinds.has(session.kind) && session.cwds[0] && sourceFor({ path: session.cwds[0], sources: config.sources }))
   .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))
   .filter((row) => row.date === date && !ledgerIds.has(row.id))
 

@@ -289,23 +289,25 @@ const repoOf = (path) => {
  */
 export const scopeFor = ({ sources, source }) => {
   const roots = sources.filter(({ work }) => work === source.work).map(({ root }) => root)
-  const realRoots = roots.map((root) => realPath({ path: root, cwd: null }))
-  const allRoots = [...new Set([...roots, ...realRoots])]
-  const optedIn = (repo) => roots.some((root) => [root, join(root, basename(repo.top))].some((dir) => repoOf(dir)?.identity === repo.identity && insideAny({ path: repoOf(dir).top, roots: allRoots })))
+  const realSources = sources.map((entry) => ({ ...entry, root: realPath({ path: entry.root, cwd: null }) }))
+  // Inside means the most specific source holding the path is of the session's own kind.
+  const insideReal = (path) => sourceFor({ path, sources: realSources })?.work === source.work
+  const inside = (path) => insideReal(path) || sourceFor({ path, sources })?.work === source.work
+  const optedIn = (repo) => roots.some((root) => [root, join(root, basename(repo.top))].some((dir) => repoOf(dir)?.identity === repo.identity && inside(repoOf(dir).top)))
   const leavesFor = (path) => {
-    if (insideAny({ path, roots: allRoots })) return false
+    if (inside(path)) return false
     const repo = repoOf(path)
-    return Boolean(repo) && !insideAny({ path: repo.top, roots: allRoots }) && !optedIn(repo)
+    return Boolean(repo) && !inside(repo.top) && !optedIn(repo)
   }
   // A folder the work moves to leaves the sources when it cannot be known, no longer exists
   // outside the roots, or is in a repository outside them.
-  const movesOut = (path) => path === null || (!insideAny({ path, roots: allRoots }) && (!existsSync(path) || leavesFor(path)))
+  const movesOut = (path) => path === null || (!inside(path) && (!existsSync(path) || leavesFor(path)))
   const insideFileTool = (event) => {
     if (!fileTools.has(event.name)) return false
     const paths = fileToolPaths(event).map((path) => realPath({ path, cwd: event.cwd }))
-    return paths.length > 0 && paths.every((path) => path !== null && insideAny({ path, roots: realRoots }))
+    return paths.length > 0 && paths.every((path) => path !== null && insideReal(path))
   }
-  return { roots, insideFileTool, leaves: (event) => eventLeaves({ event, leavesFor, movesOut }) }
+  return { insideFileTool, leaves: (event) => eventLeaves({ event, leavesFor, movesOut }) }
 }
 
 const fileToolLeaves = ({ event, leavesFor }) => writeTools.has(event.name)
@@ -404,7 +406,9 @@ const shellLeaves = ({ event, movesOut }) => {
 const eventLeaves = ({ event, leavesFor, movesOut }) => (Boolean(event.cwd) && movesOut(event.cwd))
   || (event.kind === 'tool' && (shellTools.has(event.name) ? shellLeaves({ event, movesOut }) : fileToolLeaves({ event, leavesFor })))
 
-const sourceFor = ({ cwd, sources }) => sources.find(({ root }) => insideAny({ path: cwd, roots: [root] })) ?? null
+/** The source a path is in: the most specific root that holds it, on path boundaries, or null. */
+export const sourceFor = ({ path, sources }) => sources.filter(({ root }) => insideAny({ path, roots: [root] }))
+  .reduce((best, entry) => (best && best.root.length >= entry.root.length ? best : entry), null)
 
 /**
  * Applies the session rules: an interactive main thread whose first working directory is inside a
@@ -413,7 +417,7 @@ const sourceFor = ({ cwd, sources }) => sources.find(({ root }) => insideAny({ p
  */
 export const eligibility = ({ session, kind, sources }) => {
   if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
-  const source = session.cwds[0] ? sourceFor({ cwd: session.cwds[0], sources }) : null
+  const source = session.cwds[0] ? sourceFor({ path: session.cwds[0], sources }) : null
   return source ? { eligible: true, reason: null, source } : { eligible: false, reason: 'outside-sources', source: null }
 }
 

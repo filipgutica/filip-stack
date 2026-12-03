@@ -82,13 +82,15 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 
 A session's prompts may enter a model payload only when both of these hold:
 
-1. Its first working directory is inside a source root.
+1. Its first working directory is inside a source root. When roots nest, the
+   most specific one decides whether the session is work or personal.
 2. It is an interactive main thread: its first message was typed by the user,
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.
 
 What the session did afterwards is judged event by event, against the roots of
-its own kind (work or personal):
+its own kind (work or personal). A path is inside them when the most specific
+root that holds it is of that kind:
 
 - The excerpt before a prompt is kept only when the turn used file tools
   inside those roots, or no tools at all (see [Payload](#payload)).
