@@ -241,6 +241,12 @@ checks only the working tree (used for new models). See
 - **New fixes and controls:** Set `needsNewGuidance: true` on the scenario a
   change fixes, and pair it with a control scenario where the rule should not
   apply.
+- **Replay rows:** A decision point from a real review loop, paraphrased, with
+  `replay: { kind, roundsAfter }`. `catch` is a real bug the loop must keep
+  reviewing; `churn` is a round that only confirmed a test, docs, or
+  description fix, and `roundsAfter` counts the review passes the loop ran
+  after it, including checks after an approval. Fix
+  the label from the loop's outcome before you change guidance.
 
 ### Write a regression and its control
 
@@ -322,7 +328,8 @@ runs only affected steps and exits `0` when nothing routable changed.
 
 After promptfoo finishes, the gate in `evals/run.mjs` fails on any regression
 against base, any `needsNewGuidance` case that fails to improve and misses an
-attempt, any missed attempt under `--no-base`, or any provider error.
+attempt, any missed attempt under `--no-base` or on a replay `catch`, or any
+provider error. Each table ends with the replay catches and rounds saved.
 
 ### Check a new model
 

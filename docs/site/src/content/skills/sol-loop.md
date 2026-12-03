@@ -36,14 +36,17 @@ finding:
 | `should` | Real bug callers will hit within intent |
 | `nit` | Rare cases, other paths, or small speedups |
 
-1. **Check and review.** Your agent runs checks, excludes unrelated edits, and
-   sends the diff to Sol.
+1. **Check and review.** Your agent runs checks, fixes stale docs, unchecked
+   UI, and tests that pass without the fix, excludes unrelated edits, and sends
+   the diff to Sol.
 2. **Fix or reply.** It fixes agreed blockers and shoulds with the smallest
    edit, answers disputes with evidence, and declines nits and out-of-scope
    items as follow-ups.
 3. **Repeat up to the cap.** Default is three rounds, extending to five for
    security, permissions, auth, data loss, or state/concurrency while a blocker
    or should stays open, or when you ask. A nit-only round ends the loop.
+   Fixes that touch only docs or comments (not agent instructions), or only
+   add test assertions that fail without the fix, need no new round.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the
    rounds run out without approval of the current diff, a read-only Fable
    arbiter reviews the current head and gives the final verdict. A dispute

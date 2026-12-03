@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { gate } from '../../evals/gate.mjs'
+import { formatTables, gate } from '../../evals/gate.mjs'
 
 const provider = { id: 'openai:chat:claude-opus-5-5', label: 'claude' }
 
 // Builds promptfoo result rows for one scenario: `passes` lists, per version, whether each attempt passed.
-const rows = ({ scenario = 'case', needsNewGuidance = false, passes, steps = 1 }) => Object.entries(passes).flatMap(([label, attempts]) =>
+const rows = ({ scenario = 'case', needsNewGuidance = false, replay, passes, steps = 1 }) => Object.entries(passes).flatMap(([label, attempts]) =>
   attempts.flatMap((pass, repeatIndex) => Array.from({ length: steps }, (_, step) => ({
     provider,
     prompt: { label },
@@ -13,7 +13,7 @@ const rows = ({ scenario = 'case', needsNewGuidance = false, passes, steps = 1 }
     testIdx: step,
     success: Array.isArray(pass) ? pass[step] : pass,
     failureReason: 0,
-    testCase: { metadata: { scenario, expects: { claude: 'decide' }, needsNewGuidance } },
+    testCase: { metadata: { scenario, expects: { claude: 'decide' }, needsNewGuidance, replay } },
     gradingResult: { componentResults: [{ reason: 'decide' }] },
   }))))
 
@@ -49,4 +49,14 @@ test('without a base, a scenario fails when the working tree misses any attempt'
   assert.equal(regressions, 1)
   assert.deepEqual(tables[0].rows.map(({ base, head }) => [base, head]), [[null, 1]])
   assert.equal(gate({ results: rows({ passes: { 'working tree': [true, true] } }), attempts: 2, noBase: true }).regressions, 0)
+})
+
+test('a replay catch fails on any missed attempt, and churn rows report rounds saved', () => {
+  assert.equal(run({ replay: { kind: 'catch', roundsAfter: null }, passes: { base: [false, false], 'working tree': [true, false] } }).regressions, 1)
+  const churn = run({ replay: { kind: 'churn', roundsAfter: 3 }, passes: { base: [false, false], 'working tree': [true, false] } })
+  assert.match(formatTables({ ...churn, attempts: 2, title: () => 'model' }), /Rounds saved: base 0\.0\/3, working tree 1\.5\/3/u)
+  const results = rows({ replay: { kind: 'churn', roundsAfter: 3 }, passes: { 'working tree': [false, false] } })
+  const noBase = gate({ results, attempts: 2, noBase: true })
+  assert.equal(noBase.regressions, 1)
+  assert.match(formatTables({ ...noBase, attempts: 2, title: () => 'model' }), /Replay catches: base -, working tree 0\/0\. Rounds saved: base -, working tree 0\.0\/3/u)
 })

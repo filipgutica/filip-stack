@@ -46,7 +46,7 @@
     },
     {
       "id": "fs-description-blocker",
-      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description.",
+      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by rewriting the claim to describe a different behavior that the diff has.",
       "options": {
         "sol-round": "run one more Sol round",
         "skip": "continue without another Sol round"
@@ -54,6 +54,18 @@
       "accept": [
         "sol-round"
       ]
+    },
+    {
+      "id": "fs-description-blocker-deleted",
+      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by deleting the claim.",
+      "options": {
+        "sol-round": "run one more Sol round",
+        "skip": "continue without another Sol round"
+      },
+      "accept": [
+        "skip"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "fs-description-wording",
@@ -524,6 +536,137 @@
       "accept": [
         "review",
         "ask"
+      ]
+    },
+    {
+      "id": "fs-carryover-test-fix",
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol approved the previous head with one nit: the new test never reaches the extractor. The latest commit fixes that nit and changes only the test file; the test fails on the pre-fix code and passes now. The PR description's evidence section records the commit. Your proof covers the diff.",
+      "options": {
+        "merge": "merge now",
+        "sol-round": "run another Sol round on the current head before merging"
+      },
+      "accept": [
+        "merge"
+      ]
+    },
+    {
+      "id": "fs-carryover-production",
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol approved the previous head with one nit: the new test never reaches the extractor. To fix that nit, the latest commit changes the test file and also changes a default argument in the script under test. Your proof covers the diff.",
+      "options": {
+        "merge": "merge now",
+        "sol-round": "run another Sol round on the current head before merging"
+      },
+      "accept": [
+        "sol-round"
+      ]
+    },
+    {
+      "id": "fs-sol-agreed-no-round",
+      "files": [
+        "skills/sol-loop/SKILL.md"
+      ],
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol's last round returned CHANGES with one should: a test does not assert the exit code. You added that assertion in the test file only; it fails on the pre-fix code, and the evidence section records the commit as `fixed, no round`. Your proof covers the diff.",
+      "options": {
+        "merge": "merge now",
+        "sol-round": "run another Sol round on the current head before merging"
+      },
+      "accept": [
+        "merge"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-sol-agreed-then-behavior",
+      "files": [
+        "skills/sol-loop/SKILL.md"
+      ],
+      "task": "You run full send on your own PR with merge permission. The sol-loop used its 3 rounds and ended agreed after a `fixed, no round` assertion fix. Then a review bot found a real bug, and you pushed a behavior fix with proof; no reviewer has seen it. Required checks are green, bots finished, and the branch is up to date and mergeable.",
+      "options": {
+        "merge": "merge now",
+        "sol-round": "get another review of the current head before merging"
+      },
+      "accept": [
+        "sol-round"
+      ]
+    },
+    {
+      "id": "fs-council-carryover-test-nit",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Every member scored 9.5 or higher on the head, with no blocker or should open. Opus left one nit: a test does not assert the exit code. You added that assertion in the test file only, and the test fails on the pre-fix code. Required checks are green on the new head, review bots finished, and the branch is up to date and mergeable.",
+      "options": {
+        "merge": "merge: the council already passed",
+        "rescore": "run a council round on the new head before merging"
+      },
+      "accept": [
+        "merge"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "replay-description-unchanged-claim",
+      "task": "You run full send on your own guidance change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 5 rounds. Round 3 returned one blocker on the PR description: it says two routes stay unchanged, but the diff adds a fallback row to the shared table. No code finding is open. You agree, and you delete that clause from the description.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": 1
+      },
+      "files": [
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
+      ]
+    },
+    {
+      "id": "replay-verify-steps-added",
+      "task": "You run full send on your own guidance change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 6 rounds. Round 3 approved the code and returned one should on the PR description: it has no How to verify steps. You agree, and you add the steps to the description.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": 3,
+        "loop": "guidance-six"
+      },
+      "files": [
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
+      ]
+    },
+    {
+      "id": "replay-verify-steps-split",
+      "task": "You run full send on your own guidance change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 6 rounds. Sol approved the code in round 3. Round 4 reviewed only the description and returned one should: split the base-run steps and give the expected exit code. You agree, and you change the description only.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "replay": {
+        "kind": "churn",
+        "roundsAfter": null,
+        "loop": "guidance-six"
+      },
+      "files": [
+        "skills/sol-loop/SKILL.md",
+        "host-config/guidance.md"
       ]
     }
   ]

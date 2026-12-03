@@ -15,9 +15,9 @@ const collectAttempts = (results) => {
   if (errors.length > 0) throw new Error(`${errors.length} result(s) errored instead of answering; first: ${errors[0].error}`)
   const attempts = new Map()
   for (const row of [...results].sort((left, right) => left.testIdx - right.testIdx)) {
-    const { scenario, expects, needsNewGuidance } = row.testCase.metadata
+    const { scenario, expects, needsNewGuidance, replay } = row.testCase.metadata
     const key = JSON.stringify([row.provider.id, scenario, row.prompt.label, row.repeatIndex])
-    const attempt = attempts.get(key) ?? { provider: row.provider, scenario, expects, needsNewGuidance, version: row.prompt.label, pass: true, answers: [] }
+    const attempt = attempts.get(key) ?? { provider: row.provider, scenario, expects, needsNewGuidance, replay, version: row.prompt.label, pass: true, answers: [] }
     attempt.pass &&= row.success
     attempt.answers.push(row.gradingResult.componentResults[0].reason)
     attempts.set(key, attempt)
@@ -37,9 +37,12 @@ const scoreRow = ({ provider, scenario, attempts, expected, noBase }) => {
   const passes = (version) => of(version).filter(({ pass }) => pass).length
   const head = passes(versions.head)
   const base = noBase ? null : passes(versions.base)
-  const { expects, needsNewGuidance } = attempts[0]
-  const regressed = noBase ? head < expected : head < base || (needsNewGuidance && head <= base && head < expected)
-  return { scenario, expects: typeof expects === 'string' ? expects : expects[provider.label], base, head, regressed, answers: of(versions.head).map(({ answers }) => answers.join(' / ')) }
+  const { expects, needsNewGuidance, replay } = attempts[0]
+  // A replay `catch` row is a real bug a review loop must keep reviewing, so it fails on any
+  // missed attempt, even when the base missed too.
+  const regressed = replay?.kind === 'catch' || noBase ? head < expected
+    : head < base || (needsNewGuidance && head <= base && head < expected)
+  return { scenario, expects: typeof expects === 'string' ? expects : expects[provider.label], base, head, regressed, replay, answers: of(versions.head).map(({ answers }) => answers.join(' / ')) }
 }
 
 // Returns one table per provider, with a row per scenario, and the number of regressed rows.
@@ -57,6 +60,18 @@ export const gate = ({ results, attempts: expected, noBase = false }) => {
   return { tables, regressions: tables.flatMap(({ rows }) => rows).filter(({ regressed }) => regressed).length }
 }
 
+// Summarizes replay rows: catches that continued the loop on every attempt, and the rounds a
+// stop would have saved, weighting each churn row's later rounds by its passing attempts.
+const replaySummary = ({ rows, attempts }) => {
+  const catches = rows.filter(({ replay }) => replay?.kind === 'catch')
+  const churn = rows.filter(({ replay }) => replay?.kind === 'churn' && replay.roundsAfter)
+  if (catches.length + churn.length === 0) return []
+  const caught = (key) => (rows[0][key] === null ? '-' : `${catches.filter((row) => row[key] === attempts).length}/${catches.length}`)
+  const rounds = churn.reduce((sum, { replay }) => sum + replay.roundsAfter, 0)
+  const saved = (key) => (rows[0][key] === null ? '-' : `${(churn.reduce((sum, row) => sum + row.replay.roundsAfter * row[key], 0) / attempts).toFixed(1)}/${rounds}`)
+  return [`Replay catches: base ${caught('base')}, working tree ${caught('head')}. Rounds saved: base ${saved('base')}, working tree ${saved('head')}`]
+}
+
 // Formats the gate's tables as Markdown, one per provider, with totals.
 export const formatTables = ({ tables, attempts, title }) => tables.map(({ provider, rows }) => {
   // A run without a base shows a dash in the base column.
@@ -68,5 +83,6 @@ export const formatTables = ({ tables, attempts, title }) => tables.map(({ provi
     '| --- | --- | --- | --- | --- |',
     ...rows.map((row) => `| ${row.scenario} | ${row.expects} | ${score(row.base, attempts)} | ${score(row.head, attempts)} | ${row.answers.join(', ')} |`),
     `Total: base ${score(total('base'), rows.length * attempts)}, working tree ${score(total('head'), rows.length * attempts)}`,
+    ...replaySummary({ rows, attempts }),
   ].join('\n')
 }).join('\n\n')

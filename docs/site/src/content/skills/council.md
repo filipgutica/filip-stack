@@ -102,7 +102,9 @@ the council incomplete.
    should-fix finding caps it at 8.9. Thresholds at or below 9.5 run as 9.5,
    and thresholds above 9.5 also require fixing in-scope nits. In fix mode,
    your agent fixes agreed findings, pushes, and starts a new round, voiding
-   earlier scores.
+   earlier scores. After a pass, a commit holding only fixes a member asked
+   for keeps the scores: test assertions that fail without the fix, docs that
+   hold no agent instructions, or a narrowed description claim.
 3. **Arbitrate disputes.** Fable 5.2 rules on
    [eligible disputes](https://github.com/filipgutica/filip-stack/blob/main/skills/full-send/references/council-arbiter.md)
    from the evidence alone when at least one member meets the threshold on the

@@ -75,7 +75,9 @@ Decide both at the start and check them again before you finish.
    Add verification only for proof CI does not report, such as a
    reproduction, a request with its expected result, or a screenshot. Never
    list checks CI already reports, such as tests, lint, type checks, or the
-   build. Add no AI attribution or model footer.
+   build. Add no AI attribution or model footer. Before review, check every
+   claim against the diff and the checks, and drop the ones they do not
+   support.
 3. **Review with `sol-loop`.** Add the description section below to its round 1
    brief, so Sol reviews the title and description with the code. With a
    council gate, skip this step: the gate runs after step 5 reaches green
@@ -159,11 +161,15 @@ All of these must be true on the latest commit:
 
 - Your proof covers every change in the diff.
 - Sol, or the sol-loop's arbiter after its last round, approved the current
-  behavior diff, and no blocker or should is open for the code or the
-  description. A fix to a description blocker gets one more Sol round while
-  the budget lasts, or the arbiter's review after it; other description
-  fixes need none. With a council gate,
-  the gate passed on the latest commit instead.
+  behavior diff, or the sol-loop ended agreed on it after only no-round fixes
+  (its Budget), and no blocker or should is open for the code or the
+  description.
+  A description blocker fix that adds or rewrites a claim gets one more Sol
+  round while the budget lasts, or the arbiter's review after it. A fix that
+  only deletes or narrows the flagged claim, other description fixes, and
+  `sol-loop`'s no-round fixes need none: the approval covers them when the
+  evidence section records them. With a council gate, the gate passed on the
+  latest commit, or its scores cover it, instead.
 - Required checks are green.
 - Review bots have finished, and each finding is fixed or dismissed with a
   written reason.
