@@ -259,11 +259,8 @@ export const nextQueue = ({ queue, ledger, snapshot, now }) => {
   }
 }
 
-/** The earliest date the ledger keeps: 180 days back. */
-export const ledgerFloor = (today) => dateBefore({ date: today, days: 180 })
-
 /** Keeps ledger rows from the last 180 days. */
-export const retainedLedger = ({ rows, today }) => rows.filter((row) => row.date >= ledgerFloor(today))
+export const retainedLedger = ({ rows, today }) => rows.filter((row) => row.date >= dateBefore({ date: today, days: 180 }))
 
 const auditWeek = (label) => (/^\d{4}-W\d{2}$/u.test(label) ? label : /^\d{4}-\d{2}-\d{2}$/u.test(label) ? isoWeek(label) : null)
 

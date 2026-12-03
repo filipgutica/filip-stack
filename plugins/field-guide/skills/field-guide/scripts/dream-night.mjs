@@ -14,7 +14,7 @@ import {
   recoverDispatches, storedResponse,
 } from './dream-model.mjs'
 import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
-import { auditRows, dailyRow, hookSessions, ledgerFloor, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
+import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
 import { dreamPaths } from './dream-state.mjs'
@@ -229,13 +229,18 @@ const dayReviewRows = ({ sessions, date, night, config, ledgerIds }) => sessions
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
-// Each earlier date the ledger keeps gets its row again when its scored fields no longer match the
-// ledger: after late results, or after a crash between the ledger write and the metrics write.
-const staleRows = ({ metrics, ledger, date, night }) => latestRows(metrics.filter((row) => row.instrument === 'nightly'))
-  .filter((row) => row.date !== date && row.date >= ledgerFloor(night))
-  .map((row) => [row, rescoredRow({ row, scored: ledger.filter((entry) => entry.kind === 'prompt' && entry.date === row.date) })])
-  .filter(([row, fresh]) => JSON.stringify(fresh) !== JSON.stringify(row))
-  .map(([, fresh]) => fresh)
+// Each earlier date that still has prompt rows in the ledger gets its row again when its scored
+// fields no longer match them: after late results, or after a crash between the ledger write and
+// the metrics write. A date whose rows were pruned keeps its row.
+const staleRows = ({ metrics, ledger, date }) => {
+  const prompts = ledger.filter((entry) => entry.kind === 'prompt')
+  const dates = new Set(prompts.map((entry) => entry.date))
+  return latestRows(metrics.filter((row) => row.instrument === 'nightly'))
+    .filter((row) => row.date !== date && dates.has(row.date))
+    .map((row) => [row, rescoredRow({ row, scored: prompts.filter((entry) => entry.date === row.date) })])
+    .filter(([row, fresh]) => JSON.stringify(fresh) !== JSON.stringify(row))
+    .map(([, fresh]) => fresh)
+}
 
 const weekSoFar = ({ metrics, date }) => {
   const rows = latestRows(metrics.filter((row) => row.instrument === 'nightly' && row.week === isoWeek(date)))
@@ -308,7 +313,7 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
   const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }) })
-  appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date, night })], root: paths.guideRoot })
+  appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date })], root: paths.guideRoot })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
   writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired }, root: paths.guideRoot })
   const metrics = readJsonl(paths.metrics)

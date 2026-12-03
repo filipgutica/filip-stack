@@ -257,9 +257,10 @@ on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
 personal counts), `store`, `changes`, `model` (dispatches, the probes among
 them, body bytes, output tokens, unknown, over-cap), and `yield`. Correction
 counts cover scored prompts only. Every run recomputes the scored fields of
-each earlier date the ledger keeps, and writes that date's row again when they
-no longer match, such as after late results or a crash between the ledger and
-metrics writes; the latest row for a date counts. A probe is sent only by the `probe` command
+each earlier date that still has prompt rows in the ledger, and writes that
+date's row again when they no longer match, such as after late results or a
+crash between the ledger and metrics writes. A date whose ledger rows were
+pruned keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 

@@ -370,6 +370,26 @@ test('every run rewrites an earlier date whose row lags its ledger rows, as afte
   })
 })
 
+test('a catch-up night leaves alone a date whose ledger rows the current night pruned', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night } = await simpleNight(endpoint)
+    const daysBefore = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) - days * 86400000).toISOString().slice(0, 10)
+    const catchUp = daysBefore(night, 1)
+    // Inside the catch-up night's 180-day ledger window, one day outside the current night's.
+    const old = daysBefore(catchUp, 180)
+    const [prompt] = readLedger(machine).filter(({ kind }) => kind === 'prompt')
+    const ledgerPath = join(machine.guideRoot, 'dream', 'ledger.jsonl')
+    writeFileSync(ledgerPath, `${readFileSync(ledgerPath, 'utf8')}\n${JSON.stringify({ ...prompt, id: `${prompt.id}-old`, date: old })}\n`)
+    const metricsPath = join(machine.guideRoot, 'dream', 'metrics.jsonl')
+    const readMetrics = (date) => readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.date === date)
+    const [row] = readMetrics(prompt.date)
+    writeFileSync(metricsPath, `${readFileSync(metricsPath, 'utf8')}\n${JSON.stringify({ ...row, date: old, night: daysBefore(old, -1), scored_prompts: 1 })}\n`)
+    json(await dream(machine, ['run', '--night', night]))
+    json(await dream(machine, ['run', '--night', catchUp]))
+    assert.equal(readMetrics(old).at(-1).scored_prompts, 1)
+  })
+})
+
 test('a body built before the sources or deny terms changed is dropped, never sent, and the night\'s prompts are batched again', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const { machine, night } = await busyNight({ endpoint, word: 'Initech ' })
