@@ -92,7 +92,6 @@ test('private text in every excluded place reaches neither the request body nor 
     const { night, at } = nightDates()
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
-    const appClone = createGitRepo(join(machine.root, 'clones', 'app'))
     const tempNotes = join(machine.root, 'notes.txt')
     writeFileSync(tempNotes, 'PLANTREADOUT notes')
     await initGuide(machine, outsideRepo)
@@ -132,14 +131,13 @@ test('private text in every excluded place reaches neither the request body nor 
         claude.result({ toolUseId: 'toolu_guide', text: 'PLANTGUIDEFILE', at: at(14) }), claude.assistant({ text: 'The guide says PLANTGUIDEECHO', at: at(15) }),
         claude.user({ text: 'no, explain simply GUIDEOK', at: at(16) }),
       ] },
-      // Work that moves into a repository outside the sources keeps only the prompts before the move;
-      // a clone of an opted-in repository counts as inside.
+      // A session that started in a source keeps all its typed prompts after the work moves into
+      // another repository; the shell turn that moved withholds the excerpt after it.
       { id: 'moved', cwd: machine.personal, rows: [
         claude.user({ text: 'no, explain simply BEFOREMOVE', at: at(10) }),
-        claude.tool({ name: 'Bash', input: { command: `cd ${appClone} && git status` }, at: at(11) }),
-        claude.user({ text: 'no, explain simply CLONEOK', at: at(12) }),
-        claude.tool({ name: 'Bash', input: { command: `git -C ${outsideRepo} status` }, at: at(13) }),
-        claude.user({ text: 'no, explain simply PLANTAFTERMOVE', at: at(14) }),
+        claude.tool({ name: 'Bash', input: { command: `cd ${outsideRepo} && git log` }, at: at(13) }),
+        claude.assistant({ text: 'The log says PLANTMOVEECHO', at: at(14) }),
+        claude.user({ text: 'no, explain simply AFTERMOVEOK', at: at(15) }),
       ] },
       { id: 'agent', cwd: machine.personal, rows: [claude.user({ text: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nno, PLANTAGENTLAUNCHED', at: at(10) })] },
     ]
@@ -175,7 +173,7 @@ test('private text in every excluded place reaches neither the request body nor 
     assert.ok(bodies.some((body) => body.includes('[email]') && body.includes('[term]')), 'the work prompt was sent scrubbed')
     assert.ok(bodies.some((body) => body.includes('PLANTT3OK')), 'the session that used only T3 Code tools was sent')
     assert.ok(bodies.some((body) => body.includes('CONNECTOROK')), 'the session that used a connector was sent')
-    for (const text of ['TMPOK', 'GUIDEOK', 'BEFOREMOVE', 'CLONEOK']) assert.ok(bodies.some((body) => body.includes(text)), `${text} was sent`)
+    for (const text of ['TMPOK', 'GUIDEOK', 'BEFOREMOVE', 'AFTERMOVEOK']) assert.ok(bodies.some((body) => body.includes(text)), `${text} was sent`)
     // Theme names and record subjects are scrubbed too: no deny term in any case.
     assert.ok(!bodies.some((body) => /hooli/iu.test(body)), 'a theme or subject names a deny term')
     assert.ok(bodies.some((body) => body.includes('term-escalations')), 'the theme key comes from the scrubbed text')
@@ -183,7 +181,7 @@ test('private text in every excluded place reaches neither the request body nor 
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
-      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTAFTERMOVE', 'bob@home.example', 'notes.example', '55512345']
+      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))

@@ -253,10 +253,10 @@ const management = [
         list names that must not leave work folders. Those names, links, and
         identifiers are removed from all text before it leaves the machine.
         Only your typed prompts from sessions that start in those folders are
-        sent, with a short excerpt of the reply before each. The excerpt is
-        kept only when that turn used no tools, or only file tools inside the
-        folders, and prompts stop once the work moves into another repository.
-        A small model behind your own OpenAI-compatible endpoint on this
+        sent, all of them once a session started there, with a short excerpt
+        of the reply before each. The names you list for any folder are
+        removed from every prompt, and the excerpt is kept only when that turn
+        used no tools, or only file tools inside the folders. A small model behind your own OpenAI-compatible endpoint on this
         machine classifies them, within a fixed daily cap. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.

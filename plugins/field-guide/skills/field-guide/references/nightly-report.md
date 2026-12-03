@@ -99,36 +99,27 @@ A session's prompts may enter a model payload only when both of these hold:
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.
 
-What the session did afterwards is judged event by event, against the roots of
-its own kind (work or personal). A path is inside them when the most specific
-root that holds it is of that kind:
+Once a session started in a source, all its typed prompts count, wherever the
+work goes later, such as into another repository. This is safe because the only
+text a request takes from a session is:
 
-- The excerpt before a prompt is kept only when the turn used file tools
-  inside those roots, or no tools at all (see [Payload](#payload)).
-- When the work moves into a git repository outside the sources, by `cd`,
-  `pushd`, `git -C`, a working directory, or a file edit there, every later
-  prompt of the session is dropped. A `cd` carries to the commands after it,
-  and a bare `cd` goes home. A folder outside the roots that no longer exists,
-  or that the job cannot work out, such as one built from a command or from a
-  variable the same command line does not set (HOME aside), counts as
-  leaving. A clone of an opted-in repository counts as
-  inside: its origin, host included, matches a source root's, or a folder of
-  the same name in one.
+- the user's own typed prompt, scrubbed, without pastes, and cut to length,
+  with the deny terms of every source removed, whatever the session's source;
+- an excerpt of the assistant message before it, kept only when that turn used
+  no tools, or only file tools whose real paths stay inside the roots of the
+  session's kind (see [Payload](#payload)). A path is inside them when the most
+  specific root that holds it is of that kind. Any shell or other tool
+  withholds the excerpt, so the excerpt is the only path for outside text and
+  is kept only after turns that can be checked to have read nothing outside.
 
 Inside an eligible session, a prompt longer than 1,500 characters or with a
-pasted-content marker is dropped too. A Codex message is one prompt with its
-text parts joined; one with any other part, such as an image, is dropped as
-pasted. Excluded sessions still count in the
-deterministic numbers, and `runs/<night>/excluded.json` lists each by session
-hash, host, and reason.
+pasted-content marker is dropped. A Codex message is one prompt with its text
+parts joined; one with any other part, such as an image, is dropped as pasted.
+Excluded sessions still count in the deterministic numbers, and
+`runs/<night>/excluded.json` lists each by session hash, host, and reason.
 
-The tools a session used do not decide its eligibility, because the only text a
-request takes from a session is the user's own typed prompt, scrubbed, without
-pastes, and cut to length, and an excerpt of the assistant message before it.
-The excerpt is the only path for outside text, so it is kept only after turns
-that can be checked to have read nothing outside the roots. A request also holds the user's stored
-guidance and the target themes, described below; review findings never leave
-the machine.
+A request also holds the user's stored guidance and the target themes,
+described below; review findings never leave the machine.
 
 ## Payload
 
