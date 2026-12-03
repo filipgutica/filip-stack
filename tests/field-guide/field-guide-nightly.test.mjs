@@ -222,6 +222,17 @@ test('a work proposal stays project-scoped when the model\'s words name the work
   })
 })
 
+test('a redirect from the endpoint is never followed', async () => {
+  await withEndpoint(undefined, async (target) => {
+    await withEndpoint({ respond: () => ({ status: 307, headers: { location: target.url }, body: '' }) }, async (endpoint) => {
+      const machine = await setupMachine({ endpoint })
+      json(await dream(machine, ['probe']))
+      assert.ok(endpoint.requests.length > 0)
+      assert.equal(target.requests.length, 0, 'the redirect target received a request')
+    })
+  })
+})
+
 test('a run held by a live process\'s lock sends nothing, and the since floor reads nothing before it', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })

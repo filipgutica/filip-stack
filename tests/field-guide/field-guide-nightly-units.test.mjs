@@ -11,7 +11,7 @@ import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/f
 import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
-import { dateBefore, isoWeek } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 import { createGitRepo } from './nightly-fixture.mjs'
 
@@ -219,6 +219,18 @@ test('a work proposal stays project-scoped unless it is general and names nothin
   assert.equal(proposalScope({ source: { work: true }, generality: 'general', paraphrase: 'Ask Initech first.', denyTerms: ['Globex', 'Initech'] }), 'project')
   assert.equal(namesWorkContext({ text: 'plain words', denyTerms: [] }), false)
   assert.equal(namesWorkContext({ text: 'Ask the [term] team', denyTerms: [] }), true)
+})
+
+test('the endpoint must be on a loopback host', () => {
+  const config = join(mkdtempSync(join(tmpdir(), 'fg-endpoint-')), 'config.json')
+  const endpointOf = (endpoint) => {
+    writeFileSync(config, JSON.stringify({ dream: { sources: [], endpoint } }))
+    return readDreamConfig({ config }).endpoint
+  }
+  for (const url of ['http://127.0.0.1:8317/v1/chat/completions', 'http://localhost:8317/v1', 'http://[::1]:8317/v1', 'https://127.0.0.2/v1']) assert.equal(endpointOf(url), url)
+  for (const url of ['https://api.example.com/v1', 'http://10.0.0.5:8317/v1', 'http://localhost.example.com/v1', 'file:///tmp/x', 'not a url']) {
+    assert.throws(() => endpointOf(url), /loopback/u, url)
+  }
 })
 
 test('batches keep every body under the byte cap and at most 40 items', () => {

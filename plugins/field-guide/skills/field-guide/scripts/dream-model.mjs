@@ -170,6 +170,8 @@ const postRequest = async ({ endpoint, key, body, maxTokens }) => {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
       body,
+      // A redirect could send the body off this machine.
+      redirect: 'error',
       signal: controller.signal,
     })
     const text = await readLimited({ response, limit: caps.responseBytes })

@@ -256,7 +256,7 @@ const management = [
         sent, with a short excerpt of the reply before each. The excerpt is
         kept only when that turn used no tools, or only file tools inside the
         folders, and prompts stop once the work moves into another repository. A small
-        model on your own OpenAI-compatible endpoint classifies them, within a
+        model behind your own OpenAI-compatible endpoint on this machine classifies them, within a
         fixed nightly cap. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.

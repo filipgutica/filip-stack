@@ -174,7 +174,7 @@ export const startEndpoint = async ({ respond = null, classify = defaultClassify
     requests.push(body)
     const parsed = JSON.parse(body)
     const reply = respond?.({ parsed, index: requests.length - 1 }) ?? { body: classified({ parsed, classify }) }
-    response.writeHead(reply.status ?? 200, { 'content-type': 'application/json' })
+    response.writeHead(reply.status ?? 200, { 'content-type': 'application/json', ...reply.headers })
     response.end(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body))
   })
   await new Promise((resolvePromise) => server.listen(0, '127.0.0.1', resolvePromise))

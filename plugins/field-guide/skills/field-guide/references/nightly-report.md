@@ -71,8 +71,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 - `sources` lists the opted-in roots. A source with `work: true` is a work
   source; `denyTerms` lists names that must not leave it, such as the
   organization, products, repositories, and teams. Matching ignores case.
-- `endpoint` is an OpenAI-compatible chat completions URL. `keyFile` holds the
-  bearer key, if the endpoint needs one.
+- `endpoint` is an OpenAI-compatible chat completions URL on a loopback host
+  (`localhost`, `127.0.0.1`, or `[::1]`), such as a local proxy; any other
+  host is a config error, and a redirect from it is never followed. `keyFile`
+  holds the bearer key, if the endpoint needs one.
 - `models` names the fast model for each host's text.
 - `targetThemes` names a JSON file with `themes: [{ "theme": "<text>" }]`, the
   frozen target themes. Each theme's text is scrubbed like a payload field,

@@ -154,6 +154,19 @@ const optionalString = ({ value, label }) => {
   return value.trim()
 }
 
+// The endpoint receives scrubbed session text, so it must run on this machine.
+const loopbackHost = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u
+
+const endpointOf = (value) => {
+  const endpoint = optionalString({ value, label: 'endpoint' })
+  if (endpoint === null) return null
+  const url = URL.canParse(endpoint) ? new URL(endpoint) : null
+  if (!url || !['http:', 'https:'].includes(url.protocol) || !loopbackHost.test(url.hostname)) {
+    throw configError('endpoint must be an http URL on a loopback host, such as 127.0.0.1')
+  }
+  return endpoint
+}
+
 const validDate = (value) => value === null || /^\d{4}-\d{2}-\d{2}$/u.test(value)
 
 /**
@@ -171,7 +184,7 @@ export const readDreamConfig = (paths) => {
   return {
     sources: config.sources.map(sourceOf),
     since,
-    endpoint: optionalString({ value: config.endpoint, label: 'endpoint' }),
+    endpoint: endpointOf(config.endpoint),
     keyFile: keyFile ? resolve(expandHome(keyFile)) : null,
     targetThemes: themesFile ? resolve(expandHome(themesFile)) : null,
     models: {
