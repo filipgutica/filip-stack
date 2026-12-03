@@ -30,6 +30,10 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .line.audit{stroke:var(--color-muted);stroke-dasharray:4 3}
 .line.second{stroke:var(--color-success)}
 .line.third{stroke:var(--color-warning)}
+.dot{fill:var(--color-accent)}
+.dot.audit{fill:var(--color-muted)}
+.dot.second{fill:var(--color-success)}
+.dot.third{fill:var(--color-warning)}
 .key{color:var(--color-muted);font-size:var(--text-xs);margin-top:.5rem}
 .table{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
@@ -56,7 +60,9 @@ const lineChart = ({ labels, series }) => {
   const paths = series.map(({ values: list, className }) => {
     const parts = list.map((value, index) => (finite(value) ? `${x(index).toFixed(1)},${y(value).toFixed(1)}` : null))
     const d = parts.reduce((path, point, index) => (point ? `${path}${index === 0 || !parts[index - 1] ? 'M' : 'L'}${point}` : path), '')
-    return `<path class="line ${className}" d="${d}"/>`
+    // A dot on each point, so a week with no neighbour still shows.
+    const dots = list.map((value, index) => (finite(value) ? `<circle class="dot ${className}" cx="${x(index).toFixed(1)}" cy="${y(value).toFixed(1)}" r="2.5"/>` : '')).join('')
+    return `<path class="line ${className}" d="${d}"/>${dots}`
   }).join('')
   const ticks = [labels[0], labels.at(-1)].map((label, index) => `<text class="label" x="${index === 0 ? pad.left : chartWidth - pad.right}" y="${chartHeight - 6}" text-anchor="${index === 0 ? 'start' : 'end'}">${escapeHtml(label)}</text>`).join('')
   return `<svg viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="${escapeHtml(series.map(({ label }) => label).join(', '))}">`
