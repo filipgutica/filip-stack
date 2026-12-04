@@ -6,6 +6,7 @@ import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { hostConfigManifestPath } from '../plugins/field-guide/skills/field-guide/scripts/host-config-manifest.mjs'
 
 const scriptPath = fileURLToPath(import.meta.url)
 const repoRoot = join(dirname(scriptPath), '..')
@@ -20,7 +21,6 @@ const designPluginNotice = 'The design system now ships as the design-system plu
   + '`claude plugin marketplace add filipgutica/design-system && claude plugin install design-system@design-system` and '
   + '`codex plugin marketplace add filipgutica/design-system && codex plugin add design-system@design-system`.'
 const fieldGuideScript = join(repoRoot, 'plugins', 'field-guide', 'skills', 'field-guide', 'scripts', 'field-guide.mjs')
-const manifestTarget = '.agents/.filip-stack-host-config.json'
 const blockStart = '<!-- filip-stack:host-config:begin (managed by filip-stack; edit host-config/ there) -->'
 const blockEnd = '<!-- filip-stack:host-config:end -->'
 
@@ -135,7 +135,7 @@ const readManaged = ({ home, target, kind }) => {
 }
 
 const readManifest = (home) => {
-  const path = join(home, manifestTarget)
+  const path = hostConfigManifestPath(home)
   return existsSync(path) ? JSON.parse(read(path)) : { commit: null, files: {} }
 }
 
@@ -207,7 +207,7 @@ const status = ({ home }) => {
 
 // Manifests from before the design-system plugin also hold a `designSystem` key, which a rewrite drops.
 const writeManifest = ({ home, commit, files }) => {
-  const path = join(home, manifestTarget)
+  const path = hostConfigManifestPath(home)
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, `${JSON.stringify({ commit, files }, null, 2)}\n`)
 }

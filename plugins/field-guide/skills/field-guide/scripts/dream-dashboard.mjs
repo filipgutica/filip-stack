@@ -2,6 +2,7 @@
 // system's token values, so it loads no font, script, or stylesheet from anywhere.
 import { dateBefore, isoWeek, writeDurably } from './dream-state.mjs'
 import { delegationWeeks } from './dream-delegates.mjs'
+import { modelTokenTotals, sessionBlock } from './dream-sessions.mjs'
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 
@@ -46,6 +47,14 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .dot.third{fill:var(--color-warning)}
 .key{color:var(--color-muted);font-size:var(--text-sm);margin-top:.5rem}
 .table{overflow-x:auto}
+.table:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+.session-facts{min-width:0;display:grid;gap:1.25rem}
+.session-facts h2{margin-bottom:.375rem}
+.session-facts>section{min-width:0}
+.session-facts table{min-width:33rem}
+.bar{fill:var(--color-accent)}
+.bar.second{fill:var(--color-success)}
+.bars{height:7rem}
 table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
 th,td{text-align:left;padding:.375rem .5rem;border-bottom:1px solid var(--color-border-subtle);vertical-align:top}
 th{color:var(--color-muted);font-weight:500}
@@ -211,9 +220,100 @@ const delegationCharts = ({ ledger, weeks }) => {
   ]
 }
 
-const table = ({ caption, head, rows }) => (rows.length === 0
+const table = ({ caption, head, rows, scrollLabel }) => (rows.length === 0
   ? `<section><h2>${escapeHtml(caption)}</h2><p class="muted">None.</p></section>`
-  : `<section><h2>${escapeHtml(caption)}</h2><div class="table"><table><thead><tr>${head.map(({ label, numeric }) => `<th${numeric ? ' class="n"' : ''}>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, index) => `<td${head[index].numeric ? ' class="n"' : ''}>${escapeHtml(finite(cell) ? formatNumber(cell) : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`)
+  : `<section><h2>${escapeHtml(caption)}</h2><div class="table"${scrollLabel ? ` role="region" aria-label="${escapeHtml(scrollLabel)}" tabindex="0"` : ''}><table><thead><tr>${head.map(({ label, numeric }) => `<th${numeric ? ' class="n"' : ''}>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, index) => `<td${head[index].numeric ? ' class="n"' : ''}>${escapeHtml(finite(cell) ? formatNumber(cell) : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`)
+
+const stackedTokens = ({ labels, values }) => {
+  const max = Math.max(1, ...values.map(({ main, child }) => main + child))
+  const scale = (count) => (chartHeight - 2 * pad) * count / max
+  const width = (chartWidth - 2 * pad) / values.length
+  const bars = values.map(({ main, child }, index) => {
+    const x = pad + (index + 0.2) * width
+    const bar = (count, base, className) => `<rect class="bar ${className}" x="${x}" y="${chartHeight - pad - scale(count + base)}" width="${width * 0.6}" height="${scale(count)}"/>`
+    return `<g><title>${labels[index]}: ${formatNumber(main)} main, ${formatNumber(child)} delegate</title>${bar(main, 0, '')}${bar(child, main, 'second')}</g>`
+  }).join('')
+  const series = [{ label: 'Main', className: '', values: values.map(({ main }) => main) }, { label: 'Delegate', className: 'second', values: values.map(({ child }) => child) }]
+  const summary = values.map(({ main, child }, index) => `${labels[index]}: ${formatNumber(main)} main, ${formatNumber(child)} delegate`).join('. ')
+  return `<div class="plot"><div class="y" aria-hidden="true"><span>${formatNumber(max)}</span><span>0</span></div>`
+    + `<svg class="bars" viewBox="0 0 ${chartWidth} ${chartHeight}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(summary)}">${bars}</svg>`
+    + `<div class="x" aria-hidden="true"><span>${shortLabel(labels[0])}</span>${labels.length > 1 ? `<span>${shortLabel(labels.at(-1))}</span>` : ''}</div></div>`
+    + legend({ labels, series })
+}
+
+const tokenCharts = (weekly) => {
+  const byModel = new Map()
+  for (const { week, rows } of weekly) {
+    for (const row of rows) {
+      for (const { model, main, child } of modelTokenTotals(row.sessions)) {
+        if (!byModel.has(model)) byModel.set(model, new Map())
+        const weeks = byModel.get(model)
+        const prior = weeks.get(week) ?? { main: 0, child: 0 }
+        weeks.set(week, { main: prior.main + main, child: prior.child + child })
+      }
+    }
+  }
+  const first = weekly.findIndex(({ rows }) => rows.some(({ sessions }) => sessions))
+  const labels = weekly.slice(first).map(({ week }) => week)
+  return [...byModel].sort(([a], [b]) => a.localeCompare(b)).map(([model, weeks]) => figure({
+    title: model === 'unknown' ? 'Unknown model' : model,
+    chart: stackedTokens({ labels, values: labels.map((week) => weeks.get(week) ?? { main: 0, child: 0 }) }),
+  }))
+}
+
+const bySession = ({ host, session }) => `${host}:${session}`
+const ratio = (total, base) => base ? total / base : null
+
+const countGuidanceActivity = ({ ledger, byId }) => {
+  const launches = new Map()
+  for (const row of ledger) {
+    const group = byId.get(bySession(row))
+    if (!group) continue
+    if (row.kind === 'prompt') {
+      group.scored += 1
+      group.corrections += Number(row.correction)
+    }
+    if (row.kind === 'delegate') {
+      group.delegates += 1
+      launches.set(row.task, group)
+    }
+  }
+  for (const row of ledger) {
+    const group = row.kind === 'follow-up' ? launches.get(row.task) : null
+    if (group) group.followUps += 1
+  }
+}
+
+const guidanceRows = ({ ledger, facts }) => {
+  const { byGuidance } = sessionBlock(facts)
+  for (const group of Object.values(byGuidance)) Object.assign(group, { scored: 0, corrections: 0, delegates: 0, followUps: 0 })
+  const byId = new Map(facts.map((row) => [bySession(row), byGuidance[row.guidance]]))
+  countGuidanceActivity({ ledger, byId })
+  return Object.entries(byGuidance).sort(([a], [b]) => a.localeCompare(b)).map(([revision, group]) => [
+    revision, group.sessions, group.typedPrompts,
+    ratio(100 * group.corrections, group.scored) ?? '–',
+    ratio(group.followUps, group.delegates) ?? '–',
+    ratio(group.tokens, group.measuredSessions) ?? '–',
+  ])
+}
+
+const sessionFactsSection = ({ weekly, ledger }) => {
+  const charts = tokenCharts(weekly)
+  const facts = ledger.filter(({ kind }) => kind === 'session')
+  const { withoutTokens } = sessionBlock(facts)
+  const gaps = Object.entries(withoutTokens).map(([host, count]) => `${host === 'claude' ? 'Claude Code' : 'Codex'}: ${formatNumber(count)}`).join(', ')
+  const guidance = table({
+    caption: 'Guidance revisions',
+    scrollLabel: 'Guidance revision metrics',
+    head: ['Revision', 'Sessions', 'Typed prompts', 'Corrections / 100 scored', 'Follow-ups / delegate', 'Tokens / measured session']
+      .map((label, index) => ({ label, numeric: index > 0 })),
+    rows: guidanceRows({ ledger, facts }),
+  })
+  return `<section class="session-facts" id="session-facts"><div><h2>Where tokens go</h2><p class="muted">Input, output and cache tokens by model and session start week.</p></div>`
+    + (charts.length ? `<div class="charts">${charts.join('')}</div>` : '<p class="muted">No token counts recorded yet.</p>')
+    + (gaps ? `<p class="muted">Sessions without token counts — ${escapeHtml(gaps)}.</p>` : '')
+    + guidance + '</section>'
+}
 
 const themeRows = ({ ledger, today }) => {
   const since = dateBefore({ date: today, days: 28 })
@@ -249,6 +349,7 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }
   const body = [
     `<header><h1>Field Guide</h1><p class="muted">Night of ${escapeHtml(today)}: ${escapeHtml(status)}. The nightly job changes nothing in the store.</p></header>`,
     tiles({ weekly, review, ledger, today }),
+    sessionFactsSection({ weekly, ledger }),
     `<section><h2>Corrections</h2><div class="charts">${[
       figure({ title: 'Target-theme corrections per 100 scored prompts', chart: lineChart({ labels: weeks, series: [{ label: 'this job', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Audit figures count durable corrections per 100 prompts: context only, never a gate.' }),
       figure({ title: 'Eligible and scored prompts, last 28 days', chart: lineChart({ labels: days, series: [{ label: 'eligible', className: 'audit', values: daily.map((row) => row.eligible_prompts) }, { label: 'scored', className: '', values: daily.map((row) => row.scored_prompts) }] }) }),
