@@ -98,14 +98,13 @@ A session's prompts may enter a model payload only when both of these hold:
 1. Its first working directory is inside a source root, both with symlinks
    resolved. When roots nest, the most specific one decides whether the
    session is work or personal.
-2. It is an interactive main thread, whose first message the user typed, or a
-   T3 child thread: a delegate, or a thread an agent's message started. In a
-   child thread the first message that is not host text, the brief, is never
-   a prompt, even behind a separate environment-context message, and the
-   excerpt is never sent. An agent's message carries the T3 header, with or
-   without the linked environment it came from, so it is never read as typed.
-   Scheduled tasks are not eligible. Native subagent transcripts are not
-   read, since they cannot tell typed text from the parent's.
+2. It is an interactive main thread: its first message was typed by the user,
+   not a scheduled task, an agent's message, or a delegate brief. An agent's
+   message carries the T3 header, with or without the linked environment it
+   came from, so it is never read as typed. T3 child threads, a delegate or a
+   thread an agent's message started, are read for counts only: what the user
+   types there counts as a user prompt and is never sent. Subagent transcripts
+   are not read.
 
 Once a session started in a source, all its typed prompts count, wherever the
 work goes later, such as into another repository. This is safe because the only
@@ -124,8 +123,9 @@ Inside an eligible session, a prompt longer than 1,500 characters or with a
 pasted-content marker is dropped. A Codex message is one prompt with its text
 parts joined; one with any other part, such as an image, is dropped as pasted.
 Only the text parts the user typed form the prompt. Any other part, such as
-the environment context, an agent's message, or a hand-back, is left out and
-withholds the next excerpt. The session's kind is read from each part in turn,
+the environment context or a hand-back, is left out and withholds the next
+excerpt. A message with an agent's header in any part is the agent's as a
+whole, so none of its parts is a prompt. The session's kind is read from each part in turn,
 so a scheduled task or a delegate brief behind the environment context keeps
 its kind.
 Excluded sessions still count in the deterministic numbers, and
@@ -182,19 +182,26 @@ The job reads delegates from the parent's transcript, so remote and
 Antigravity children count too. A parent is a main thread, interactive,
 agent-launched, or scheduled, whose first working directory, with symlinks
 resolved, is in a source. It links each `delegate_task` call to its child by
-the task and thread IDs in the call's result, and each native `Agent` call by
-the `agentId` in its result. A follow-up is a later `t3_thread_send` to that
-child's thread, or a `SendMessage` to that agent, from the transcript that
-launched it or a fork of it; any other send, including one from another
-parent or host, is only counted as a send to another thread. A cancel is a
-`task_cancel` or `TaskStop` that names the delegate. Forked copies of a
-transcript add nothing, since each call is read once by its tool-use ID. A
+the task and thread IDs in the call's result, each native Claude `Agent` call
+by the `agentId` in its result, and each Codex `spawn_agent` call by the
+`task_name` or `agent_id` in its result. A call made through T3 Code's
+generic `tool_call` is read as the tool it names. A follow-up is a later
+`t3_thread_send` to that child's thread, a `SendMessage` to that agent, or a
+Codex `send_message`, `followup_task`, or `send_input` to that agent, from
+the transcript that launched it or a fork of it; any other send, including
+one from another parent or host, is only counted as a send to another
+thread. A cancel is a `task_cancel`, `TaskStop`, or Codex `close_agent` that
+names the delegate. Forked copies of a transcript add nothing, since each call
+is read once by its tool-use ID, and a call's result is found in whichever
+copy holds it. A hand-back is found in any part of a Codex message. A
 role is one of `review`, `implementation`, `design`, `research`, `test`, or
 `general`; a native reviewer or critic is `review`, and any other role is
 `general`.
 
 These counts need no model. No delegate text, whether brief, hand-back, or
-follow-up, leaves the machine or reaches a file the job writes.
+follow-up, leaves the machine or reaches a file the job writes. Each night also
+adds the rows of the three dates before its own that no earlier night wrote,
+such as a delegate whose launch result came after midnight.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in
@@ -208,8 +215,9 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   output budget thinking and return no content.
 - Per local day: at most 4 dispatches, probes included, each with a complete
   body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
-  a catch-up night or another `--night` run that day shares the same 4. A
-  batch holds at most 40 prompts. A batch built again under the same ID, after a config change dropped it, keeps its earlier dispatches, so
+  a catch-up night or another `--night` run that day shares the same 4; a
+  batch old enough to prune stays until the day ends when it has a dispatch
+  from that day. A batch holds at most 40 prompts. A batch built again under the same ID, after a config change dropped it, keeps its earlier dispatches, so
   neither the day's cap nor the batch's two dispatches start over.
 - The response is read through a 64 KiB ceiling. A response over it, without
   usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
@@ -286,7 +294,8 @@ Delegate rows hold counts, enums, and hashes, never text: a `delegate` row
 is a restart), a `follow-up` row (its number, mode, whether the child had
 handed back, length, and source kind), and a `delegate-cancel` row.
 A restart is a proxy: a work delegate whose role and title, without round
-words and digits, repeat an earlier one in its session. A title with nothing
+words and digits, repeat an earlier one launched in the same transcript or a
+fork of it. A title with nothing
 left once those go is never a restart.
 
 ## Metrics
@@ -387,7 +396,9 @@ agent's message, a subagent, and an exact confirm prompt never claim it. A
 catch-up night adds to the history without replacing the latest report.
 On a run with a catch-up night, tonight's report is published once, after
 the catch-up night has run, so its week counts include that night. Its
-proposals are those that night added. While
+proposals are those that night added. A catch-up night that fails goes to the
+history only, and tonight's report says so. The history holds each report
+once, by its ID. While
 it waits, a copy is saved in `state.json` with its ID; if the run is killed
 before it is published, the next run publishes that copy first, once, even
 when that run is not due.
