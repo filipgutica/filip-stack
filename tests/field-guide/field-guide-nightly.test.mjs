@@ -555,6 +555,28 @@ test('a delegate whose launch result came after midnight is counted on its launc
   })
 })
 
+test('a later night finds a late launch result in a transcript last changed before its own date', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date } = nightDates()
+    const day = (offset) => new Date(Date.parse(`${date}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10)
+    const call = 'toolu_old'
+    const rows = [
+      claude.user({ text: 'Build the export', at: `${date}T23:59:00.000Z` }),
+      claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: `${date}T23:59:50.000Z`, input: { role: 'implementation', title: 'Export' } }),
+    ]
+    writeClaudeSession({ machine, id: 'old', cwd: machine.personal, rows })
+    json(await dream(machine, ['run', '--night', night]))
+    const result = claude.result({ toolUseId: call, at: `${day(1)}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-old', childThreadId: 'thread-old' }) })
+    const path = writeClaudeSession({ machine, id: 'old', cwd: machine.personal, rows: [...rows, result] })
+    const changed = Date.parse(`${day(1)}T00:00:06Z`) / 1000
+    utimesSync(path, changed, changed)
+    // Two nights later, with nothing run between.
+    json(await dream(machine, ['run', '--night', day(3)]))
+    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate').map((row) => row.date), [date])
+  })
+})
+
 test('a parent in a linked folder is read from its real folder: into work it is work, outside every source it is not read', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })

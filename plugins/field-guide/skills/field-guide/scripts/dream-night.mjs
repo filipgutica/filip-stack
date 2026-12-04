@@ -26,14 +26,22 @@ const runsKeptDays = 14
 
 const onDate = ({ at, date }) => typeof at === 'string' && localDate(at) === date
 
-const readSessions = ({ date, config }) => transcriptFiles({ minMtimeMs: dateStartMs(date) }).flatMap(({ host, path }) => {
+const readTranscript = (config) => ({ host, path }) => {
   try {
     return [readSession({ host, path, sources: config.sources })]
   } catch {
     // A transcript that cannot be read is left out; the next night reads it again.
     return []
   }
-})
+}
+
+// Transcripts changed since the oldest date whose delegate rows a night may still add (see
+// dayDelegateRows), and never before `since`. Every count filters its events by date.
+const readSessions = ({ date, config }) => {
+  const oldest = dateBefore({ date, days: catchUpDays })
+  const from = config.since && config.since > oldest ? config.since : oldest
+  return transcriptFiles({ minMtimeMs: dateStartMs(from) }).flatMap(readTranscript(config))
+}
 
 // State names a source by a hash of its root, so no file the job writes holds a local path.
 const sourceKey = (source) => sha256Hex(source.root).slice(0, 16)
