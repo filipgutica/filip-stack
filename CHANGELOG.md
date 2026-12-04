@@ -1,3 +1,10 @@
+# [6.56.0](https://github.com/filipgutica/filip-stack/compare/v6.55.0...v6.56.0) (2026-12-04)
+
+
+### Features
+
+* **field-guide:** add a report-only nightly report with metrics and a dashboard ([#343](https://github.com/filipgutica/filip-stack/issues/343)) ([7bc7060](https://github.com/filipgutica/filip-stack/commit/7bc7060e5617500bd30816ef82576cd985be07f1))
+
 # [6.55.0](https://github.com/filipgutica/filip-stack/compare/v6.54.0...v6.55.0) (2026-12-03)
 
 
