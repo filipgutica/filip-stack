@@ -13,6 +13,8 @@ import {
   writeClaudeSession, writeCodexSession, writeConfig,
 } from './nightly-fixture.mjs'
 import { fieldGuidePluginRoot, repositoryRoot } from './plugin-paths.mjs'
+import { dreamPaths, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { scrubVersion, sha256Hex } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 
 const hookScript = fileURLToPath(new URL('hooks/field-guide-lifecycle.mjs', fieldGuidePluginRoot))
 const repoPath = fileURLToPath(repositoryRoot)
@@ -643,6 +645,31 @@ test('on a two-night run, the morning report is published after the last night s
     const history = readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8')
     assert.equal(history.split(`## ${night}\n`).length - 1, 1, 'tonight has one history entry')
     assert.doesNotMatch(history.split(`## ${night}\n`)[1].split('## ')[0], /wait/u)
+  })
+})
+
+test('a follow-up body an earlier build queued under an older scrub version is dropped unsent and built again', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await followUpMachine(endpoint)
+    const { night } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    spendToday({ machine, night })
+    json(await dream(machine, ['run', '--night', night]))
+    const [open] = followUpBatches(machine)
+    const config = readDreamConfig(dreamPaths(machine.guideRoot))
+    const fingerprint = (version) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), since: config.since ?? null, followUps: config.followUps, scrubVersion: version }))
+    assert.equal(open.fingerprint, fingerprint(scrubVersion), 'the test computes the fingerprint as the job does')
+    // The build before the whole-message gate (scrub version 2) queued private text.
+    const state = readState(machine)
+    state.batches[open.id].fingerprint = fingerprint(2)
+    passADay({ machine, state })
+    const path = join(machine.guideRoot, 'dream', open.request)
+    const body = JSON.parse(readFileSync(path, 'utf8'))
+    body.messages[1].content = body.messages[1].content.replace('FOLLOWOK', '<user>PLANTOLDBODY</user> FOLLOWOK')
+    writeFileSync(path, JSON.stringify(body))
+    json(await dream(machine, ['run', '--night', night]))
+    assert.ok(!endpoint.requests.some((request) => request.includes('PLANTOLDBODY')), 'the old body was sent')
+    assert.ok(endpoint.requests.some((request) => request.includes('FOLLOWOK')), 'a body built again under the current rules was sent')
   })
 })
 
