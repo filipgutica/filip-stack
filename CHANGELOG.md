@@ -1,3 +1,10 @@
+# [6.57.0](https://github.com/filipgutica/filip-stack/compare/v6.56.1...v6.57.0) (2026-12-04)
+
+
+### Features
+
+* **field-guide:** count delegate churn and send only sessions that open with a typed message ([#349](https://github.com/filipgutica/filip-stack/issues/349)) ([be03270](https://github.com/filipgutica/filip-stack/commit/be03270f5dd7345818dbd8a2f36f40ccdefd37f2))
+
 ## [6.56.1](https://github.com/filipgutica/filip-stack/compare/v6.56.0...v6.56.1) (2026-12-04)
 
 
