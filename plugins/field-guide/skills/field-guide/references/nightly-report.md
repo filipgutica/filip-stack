@@ -103,8 +103,10 @@ A session's prompts may enter a model payload only when both of these hold:
    message carries the T3 header, with or without the linked environment it
    came from, so it is never read as typed. T3 child threads, a delegate or a
    thread an agent's message started, are read for counts only: what the user
-   types there counts as a user prompt and is never sent. A session whose
-   opener has an agent's header or a hand-back in any part is such a child.
+   types there counts as a user prompt and is never sent. A session is such a
+   child when any part of any message up to its first typed prompt, host-only
+   messages included, has an agent's header, a hand-back, or a task
+   notification.
    Subagent transcripts are not read.
 
 Once a session started in a source, all its typed prompts count, wherever the
@@ -187,7 +189,8 @@ the task and thread IDs in the call's result, each native Claude `Agent` call
 by the `agentId` in its result, and each Codex `spawn_agent` call by the
 `task_name` or `agent_id` in its result. Two parents can reuse a Codex task
 path, so a Codex native agent is its spawn call, and a send or close finds
-it in the sender's transcript by the path, in full or by its last part. A
+it in the sender's transcript by the full path, or by its last part when the
+target is a bare name. A
 call made through T3 Code's
 generic `tool_call` is read as the tool it names. A follow-up is a later
 `t3_thread_send` to that child's thread, a `SendMessage` to that agent, or a
@@ -205,7 +208,10 @@ role is one of `review`, `implementation`, `design`, `research`, `test`, or
 These counts need no model. No delegate text, whether brief, hand-back, or
 follow-up, leaves the machine or reaches a file the job writes. Each night also
 adds rows that an earlier night missed for a date it measured in the three
-days before, such as a delegate whose launch result came after midnight.
+days before, never before `since`, such as a delegate whose launch result
+came after midnight. Sends to other threads are ledger rows too, so a send
+that a late launch result turns into a follow-up moves from one count to the
+other.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in
@@ -297,7 +303,8 @@ and is logged.
 Delegate rows hold counts, enums, and hashes, never text: a `delegate` row
 (role, `review` or `work` group, child provider, native, remote, and whether it
 is a restart), a `follow-up` row (its number, mode, whether the child had
-handed back, length, and source kind), and a `delegate-cancel` row.
+handed back, length, and source kind), a `delegate-cancel` row, and an
+`other-send` row for a send to a thread that is no delegate of its sender's.
 A restart is a proxy: a work delegate whose role and title, without round
 words and digits, repeat an earlier one launched in the same transcript or a
 fork of it. A title with nothing
@@ -326,8 +333,7 @@ recomputes the scored fields and the `delegation` block of each earlier date
 that still has prompt or delegate rows in the ledger, and writes that date's
 row again when they no longer match, such as after late results or a crash
 between the ledger and metrics writes. A row written before delegation was
-counted gains the block, with `sends_to_other_threads` null, since those sends
-were not measured. A date whose ledger rows were pruned
+counted gains the block. A date whose ledger rows were pruned
 keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
