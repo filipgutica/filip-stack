@@ -249,16 +249,12 @@ const management = [
         lists proposals, such as a preference worth saving, for you to apply.
       </p>
       <p>
-        You choose the folders in <code>~/.field-guide/config.json</code> and
-        list names that must not leave work folders. Those names, links, and
-        identifiers are removed from all text before it leaves the machine.
-        Only your typed prompts from sessions that start in those folders are
-        sent, all of them once a session started there, with a short excerpt
-        of the reply before each. The names you list for any folder are
-        removed from every prompt, and the excerpt is kept only when that turn
-        used no tools, or only reads and edits of files inside the folders. A
-        small model behind your own OpenAI-compatible endpoint on this machine
-        classifies them, within a fixed daily cap. See the
+        You choose the folders in <code>~/.field-guide/config.json</code>.
+        Only your typed prompts from sessions that start there are sent,
+        sometimes with a short excerpt of the reply before them. Names you
+        mark private, links, emails, and other identifiers are removed first.
+        A small model behind your own OpenAI-compatible endpoint on this
+        machine classifies them, within a fixed daily cap. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.
       </p>
