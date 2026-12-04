@@ -136,17 +136,40 @@ const sessionRows = ({ sessions, config, date, observations }) => {
   })
 }
 
+// A session the share rules cannot read stays restricted, and the night still runs.
+const shareOrRestricted = ({ session, config, keyFile }) => {
+  try {
+    return shareOf({ session, sources: config.sources, keyFile })
+  } catch {
+    return { strict: ['unreadable-call'], relaxed: ['unreadable-call'] }
+  }
+}
+
 // Each session's share verdict by its hash: the reasons it may not send text under the strict and
-// the relaxed shell rule (see shareOf). Only the wire serializer reads it.
-const sessionShares = ({ sessions, config }) => Object.fromEntries(sessions.map((session) => [session.hash, shareOf({ session, sources: config.sources })]))
+// the relaxed shell rule (see shareOf). Transcripts that copy one session, such as a resumed one
+// in another folder, share one verdict that holds every copy's reasons. Only the wire serializer
+// reads it.
+const sessionShares = ({ sessions, config, keyFile }) => {
+  const shares = {}
+  for (const session of sessions) {
+    const share = shareOrRestricted({ session, config, keyFile })
+    const seen = shares[session.hash] ?? { strict: [], relaxed: [] }
+    shares[session.hash] = {
+      strict: [...new Set([...seen.strict, ...share.strict])].sort(),
+      relaxed: [...new Set([...seen.relaxed, ...share.relaxed])].sort(),
+    }
+  }
+  return shares
+}
 
 /**
  * Reads one night's transcripts into a reading: the date's counts and eligible prompts, its review
  * rounds, the delegate rows of the catch-up window, the session rows up to the date, and each
  * session's share verdict. Nothing is read before `since`. `observations` are the
- * applied-guidance observations that date each session row.
+ * applied-guidance observations that date each session row; `keyFile` is the wire key, which no
+ * session that shares text may touch.
  */
-export const readNight = ({ config, date, night, observations }) => {
+export const readNight = ({ config, date, night, observations, keyFile }) => {
   const sessions = config.since && date < config.since ? [] : readSessions({ date, config })
   const parents = parentSessions({ sessions, config })
   return {
@@ -157,6 +180,6 @@ export const readNight = ({ config, date, night, observations }) => {
     reviews: dateReviewRows({ parents, date, night }),
     delegates: windowDelegateRows({ parents, date, night, config }),
     sessions: sessionRows({ sessions, config, date, observations }),
-    shares: sessionShares({ sessions, config }),
+    shares: sessionShares({ sessions, config, keyFile }),
   }
 }

@@ -30,6 +30,7 @@ export const dreamPaths = (guideRoot) => {
     config: join(guideRoot, 'config.json'),
     hookLog: join(guideRoot, 'hook-log'),
     runner: join(guideRoot, 'runner'),
+    wireKey: join(guideRoot, 'wire.key'),
   }
 }
 

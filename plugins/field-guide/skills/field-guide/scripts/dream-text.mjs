@@ -53,7 +53,7 @@ const workPatterns = [
   { pattern: /\d{6,}/gu, label: '[number]' },
 ]
 
-const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 
 const denyPattern = (denyTerms) => (denyTerms.length === 0
   ? null

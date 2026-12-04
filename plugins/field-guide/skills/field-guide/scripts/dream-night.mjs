@@ -426,7 +426,7 @@ const runNights = async ({ paths, config, state, today, catchUp, skipped, listMe
   let catchUpFailure = null
   for (const [index, [night, latest]] of nights.entries()) {
     try {
-      const reading = readNight({ config, date: dateBefore({ date: night, days: 1 }), night, observations: state.guidanceObservations })
+      const reading = readNight({ config, date: dateBefore({ date: night, days: 1 }), night, observations: state.guidanceObservations, keyFile: paths.wireKey })
       const { result, report, keepPending } = await scoreNight({ paths, config, state, reading, latest, skipped: latest ? skipped : [], listMerged, deferReport: index < nights.length - 1 })
       results.push(result)
       if (latest) tonight = { result, report, keepPending }

@@ -2,15 +2,16 @@
 // night's reading. Each row kind has a closed field list of numbers, booleans, listed enums, dates,
 // record IDs, and IDs keyed under this machine's key; a row with any other field or string fails
 // to serialize. Only a prompt of a session that is provably personal (shareOf) carries text: the
-// scrubbed prompt and excerpt a model request holds. Nothing here sends or stores a row.
+// prompt and excerpt a model request holds, scrubbed further of paths, repository references, and
+// host names. Nothing here sends or stores a row.
 import { createHmac, randomBytes } from 'node:crypto'
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, readFileSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
 import { storeSnapshot } from './field-guide.mjs'
-import { payloadItem } from './dream-model.mjs'
+import { beforeChars, promptChars } from './dream-model.mjs'
 import { hookSessions, readHookLog, storeCounts } from './dream-metrics.mjs'
 import { allDenyTerms, readNight } from './dream-read.mjs'
 import { exact, observeGuidance, sessionRowFields } from './dream-sessions.mjs'
+import { scrubField } from './dream-text.mjs'
 import { appliedGuidanceCommit, dateBefore, dreamPaths, loadState, localDate, readDreamConfig } from './dream-state.mjs'
 
 const keyName = 'wire.key'
@@ -29,13 +30,7 @@ const readKeyFile = (path) => {
   }
 }
 
-/**
- * This machine's wire key: 32 random bytes as hex in `<guide-root>/wire.key`, made once with mode
- * 0600 and refused when it is a link, another kind of file, or readable by anyone else. It keys
- * every ID that leaves the machine and never leaves itself.
- */
-export const wireKey = ({ guideRoot }) => {
-  const path = join(guideRoot, keyName)
+const makeOrReadKey = (path) => {
   if (lstatSync(path, { throwIfNoEntry: false })) return readKeyFile(path)
   const descriptor = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
   try {
@@ -45,6 +40,23 @@ export const wireKey = ({ guideRoot }) => {
     closeSync(descriptor)
   }
   return readKeyFile(path)
+}
+
+// A system error's message names the path it failed on; only its code is kept.
+const systemCode = (error) => (typeof error?.code === 'string' && /^E[A-Z0-9]+$/u.test(error.code) ? error.code : null)
+
+/**
+ * This machine's wire key: 32 random bytes as hex in `<guide-root>/wire.key`, made once with mode
+ * 0600 and refused when it is a link, another kind of file, or readable by anyone else. It keys
+ * every ID that leaves the machine and never leaves itself.
+ */
+export const wireKey = ({ guideRoot }) => {
+  try {
+    return makeOrReadKey(dreamPaths(guideRoot).wireKey)
+  } catch (error) {
+    const code = systemCode(error)
+    throw code ? new Error(`${keyName} could not be read or made (${code}); it must be a regular file with mode 0600, not a link`) : error
+  }
 }
 
 const count = (value) => Number.isSafeInteger(value) && value >= 0
@@ -124,18 +136,35 @@ const shownIds = ({ prompt, hooks }) => {
   return [...new Set(lines.filter((line) => Date.parse(line.at) <= Date.parse(prompt.at)).flatMap((line) => line.ids ?? []))].filter(recordId).sort()
 }
 
-const promptRow = ({ prompt, personal, keyOf, hooks, sharedIds, guideRoot, denyTerms }) => {
+// What the nightly model scrub keeps but no wire row may hold, replaced after that scrub and
+// before any cut: absolute and home paths, then repository references and other slash-joined
+// names, then host names. Paths go first, so their parts are not read as a repository or a host.
+const outboundPatterns = [
+  { pattern: /(?:~|<guide-root>|\b[A-Za-z]:)[\\/][^\s"'`<>]*/gu, label: '[path]' },
+  { pattern: /(?<![\w.-])\/[^\s"'`<>/]+\/[^\s"'`<>]*/gu, label: '[path]' },
+  { pattern: /(?<![\w./-])[\w.-]+(?:\/[\w.-]+)+(?:#\d+)?/gu, label: '[repo]' },
+  { pattern: /(?<![\w.@-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*[a-z0-9](?![\w-])/giu, label: '[host]' },
+]
+
+const outboundText = ({ text, guideRoot, denyTerms }) => outboundPatterns
+  .reduce((value, { pattern, label }) => value.replace(pattern, label), scrubField({ text, guideRoot, denyTerms }))
+
+// Whether raw prompt or excerpt text holds the wire key, in any case, before any scrub or cut.
+const holdsKey = ({ prompt, key }) => [prompt.text, prompt.before].some((text) => typeof text === 'string' && text.toLowerCase().includes(key))
+
+const promptRow = ({ prompt, personal, key, keyOf, hooks, sharedIds, guideRoot, denyTerms }) => {
   const shown = shownIds({ prompt, hooks })
-  if (!personal) {
+  if (!personal || holdsKey({ prompt, key })) {
     return {
       kind: 'prompt', share: 'restricted', date: prompt.date, session: keyOf('session', prompt.session),
       sharedGuidance: shown && shown.filter((id) => sharedIds.has(id)), projectGuidance: shown && shown.filter((id) => !sharedIds.has(id)).length,
     }
   }
-  const item = payloadItem({ prompt, guideRoot, denyTerms })
   return {
     kind: 'prompt', share: 'personal', id: keyOf('event', prompt.eventId), at: new Date(prompt.at).toISOString(), session: keyOf('session', prompt.session),
-    guidance: shown, prompt: item.prompt, before: item.before ?? null,
+    guidance: shown,
+    prompt: outboundText({ text: prompt.text, guideRoot, denyTerms }).slice(0, promptChars),
+    before: prompt.before === null ? null : outboundText({ text: prompt.before, guideRoot, denyTerms }).slice(-beforeChars),
   }
 }
 
@@ -190,7 +219,7 @@ export const wireRows = ({ reading, key, hooks, snapshot, observations, guideRoo
     ...reading.reviews.map((row) => reviewWireRow({ row, keyOf })),
     ...reading.delegates.filter(onDate).map((row) => delegateWireRow({ row, keyOf })),
     ...reading.day.prompts.map((prompt) => promptRow({
-      prompt: { ...prompt, date: reading.date }, personal: sharesText({ reading, session: prompt.session }), keyOf, hooks, sharedIds, guideRoot, denyTerms,
+      prompt: { ...prompt, date: reading.date }, personal: sharesText({ reading, session: prompt.session }), key, keyOf, hooks, sharedIds, guideRoot, denyTerms,
     })),
   ].map(serializeRow)
 }
@@ -202,11 +231,12 @@ const reasonCounts = (verdicts) => {
 }
 
 /**
- * How many of the date's sessions each shell rule restricts, and for which reasons: counts only,
- * to compare the strict rule with the relaxed one. Only the strict rule decides what leaves.
+ * How many of the sessions with prompt rows on the date each shell rule restricts, and for which
+ * reasons: counts only, to compare the strict rule with the relaxed one. A session that started
+ * earlier counts when it has a prompt on the date. Only the strict rule decides what leaves.
  */
 const shareRuleCounts = (reading) => {
-  const sessions = [...new Set(reading.sessions.filter(({ date: day }) => day === reading.date).map(({ session }) => session))]
+  const sessions = [...new Set(reading.day.prompts.map(({ session }) => session))]
   const rule = (name) => {
     const verdicts = sessions.map((session) => reading.shares[session]?.[name] ?? ['no-verdict'])
     return { restricted: verdicts.filter((reasons) => reasons.length > 0).length, reasons: reasonCounts(verdicts) }
@@ -217,15 +247,27 @@ const shareRuleCounts = (reading) => {
 /**
  * Shows what a night would send without sending or storing anything: the wire rows of its activity
  * date and the share rule counts. It reads the transcripts, the store, and the hook log, and it
- * writes only the wire key, once.
+ * writes only the wire key, once. A failure that could quote a path or a file, a system or a JSON
+ * error, is reported with a fixed message.
  */
-export const previewNight = ({ guideRoot, night = null, now = Date.now() }) => {
+export const previewNight = (options) => {
+  try {
+    return preview(options)
+  } catch (error) {
+    const code = systemCode(error)
+    if (code) throw new Error(`read --print could not read a file it needs (${code})`)
+    if (error instanceof SyntaxError) throw new Error('read --print found a file that is not valid JSON')
+    throw error
+  }
+}
+
+const preview = ({ guideRoot, night = null, now = Date.now() }) => {
   const paths = dreamPaths(guideRoot)
   const config = readDreamConfig(paths)
   if (!config) return { status: 'not-configured' }
   const observations = observeGuidance({ observations: loadState(paths).guidanceObservations, commit: appliedGuidanceCommit(), now })
   const tonight = night ?? localDate(now)
-  const reading = readNight({ config, date: dateBefore({ date: tonight, days: 1 }), night: tonight, observations })
+  const reading = readNight({ config, date: dateBefore({ date: tonight, days: 1 }), night: tonight, observations, keyFile: paths.wireKey })
   const rows = wireRows({
     reading, key: wireKey({ guideRoot }), hooks: hookSessions(readHookLog(paths.hookLog)), snapshot: storeSnapshot({ guideRoot }), observations, guideRoot, denyTerms: allDenyTerms(config),
   })
