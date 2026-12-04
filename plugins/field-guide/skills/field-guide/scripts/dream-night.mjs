@@ -10,14 +10,14 @@ import {
   checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
-  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
-  recoverDispatches, storedResponse,
+  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, followUpBody, nightSpend, packBatches, parseClassification, parseFollowUps, payloadItem,
+  probeBody, probeReply, recoverDispatches, storedResponse,
 } from './dream-model.mjs'
 import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
 import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
-import { delegateRows, delegationBlock, readDelegates } from './dream-delegates.mjs'
+import { classIdOf, delegateRows, delegationBlock, followUpClassRow, followUpItems, readDelegates } from './dream-delegates.mjs'
 import { dreamPaths } from './dream-state.mjs'
 
 const hosts = ['claude', 'codex']
@@ -98,9 +98,11 @@ const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms
 const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped')
   .flatMap(({ items }) => items.map(({ id }) => id)))
 
-// What decides a request body: the sources, their kinds and deny terms, the since date, and the
-// scrub version.
-const payloadFingerprint = (config) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), since: config.since ?? null, scrubVersion }))
+// What decides a request body: the sources, their kinds and deny terms, the since date, whether
+// follow-ups are sent, and the scrub version.
+const payloadFingerprint = (config) => sha256Hex(JSON.stringify({
+  sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), since: config.since ?? null, followUps: config.followUps, scrubVersion,
+}))
 
 /**
  * Drops each open batch built under another fingerprint that has no answer, and deletes its body,
@@ -130,11 +132,36 @@ const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, sn
     const { records, byRef } = recordIndex({ snapshot, identities, guideRoot: paths.guideRoot, denyTerms })
     const items = pending.map((prompt) => payloadItem({ prompt, guideRoot: paths.guideRoot, denyTerms, work: prompt.session.source.work }))
     const meta = new Map(pending.map((prompt) => [prompt.eventId, { id: prompt.eventId, at: prompt.at, session: prompt.session.hash, source: sourceKey(prompt.session.source), date }]))
-    const { batches } = packBatches({ model: config.models[host], records, themes, items })
+    const { batches } = packBatches({ items, bodyFor: (list) => batchBody({ model: config.models[host], records, themes, items: list }) })
     for (const list of batches) {
       const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: batchBody({ model: config.models[host], records, themes, items: list }), maxTokens: caps.maxTokens, fingerprint })
       batch.items = list.map(({ id }) => meta.get(id))
       batch.recordRefs = Object.fromEntries(byRef)
+    }
+  }
+  saveState({ paths, state })
+}
+
+const sourceOfSession = ({ session, config }) => sourceFor({ path: session.cwds[0], sources: config.sources })
+
+/**
+ * With follow-ups on, creates follow-up batches for the date's follow-ups that no ledger row or
+ * live batch holds, per parent host, after the prompt batches.
+ */
+const planFollowUps = ({ paths, config, state, night, date, delegates, ledgerIds, ready }) => {
+  if (!config.followUps) return
+  const held = queuedIds(state)
+  const pending = followUpItems({ delegates, date, sourceOf: (session) => sourceOfSession({ session, config }), guideRoot: paths.guideRoot, denyTerms: allDenyTerms(config) })
+    .filter(({ host, item }) => ready(host) && !ledgerIds.has(classIdOf(item.id)) && !held.has(item.id))
+  const fingerprint = payloadFingerprint(config)
+  for (const host of hosts) {
+    const entries = pending.filter((entry) => entry.host === host)
+    const meta = new Map(entries.map((entry) => [entry.item.id, { ...entry.meta, source: sourceKey(entry.source) }]))
+    const bodyFor = (list) => followUpBody({ model: config.models[host], items: list })
+    for (const list of packBatches({ items: entries.map(({ item }) => item), bodyFor }).batches) {
+      const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: bodyFor(list), maxTokens: caps.maxTokens, fingerprint })
+      batch.purpose = 'follow-up'
+      batch.items = list.map(({ id }) => meta.get(id))
     }
   }
   saveState({ paths, state })
@@ -164,8 +191,12 @@ const markOverCap = ({ state, host, entry }) => {
 }
 
 /** Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two dispatches ever. */
+// Prompt batches go before follow-up batches, so follow-ups never take the cap from prompts.
+const dispatchRank = (batch) => (batch.purpose === 'follow-up' ? 1 : 0)
+
 const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) => {
-  const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open').sort((a, b) => a.night.localeCompare(b.night))
+  const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')
+    .sort((a, b) => dispatchRank(a) - dispatchRank(b) || a.night.localeCompare(b.night))
   for (const batch of open) {
     while (batch.status === 'open' && !batch.dispatches.some(({ status }) => status === 'ok')) {
       if (batch.dispatches.length >= caps.dispatchesPerBatch) {
@@ -186,6 +217,25 @@ const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) =>
  * Writes ledger rows for every batch with a stored response, then marks it scored. A stored result
  * is never requested again.
  */
+// A source removed from config since the batch was made is treated as work, the stricter kind.
+const batchSource = ({ config, meta }) => config.sources.find((entry) => sourceKey(entry) === meta.source) ?? { work: true, denyTerms: [] }
+
+const promptRows = ({ batch, content, config, ledgerIds, records, hooks, targetKeys, scrub, denyTerms }) => {
+  const refs = new Map(Object.entries(batch.recordRefs ?? {}))
+  const results = parseClassification({ content, itemIds: batch.items.map(({ id }) => id), recordIds: new Set(refs.keys()), themeKeys: targetKeys }) ?? []
+  return results.flatMap((result) => {
+    const meta = batch.items.find(({ id }) => id === result.id)
+    if (ledgerIds.has(meta.id)) return []
+    const mapped = { ...result, recordId: result.recordId ? refs.get(result.recordId) : null }
+    return [promptRow({ item: meta, result: mapped, meta: { ...meta, night: batch.night, host: batch.host, source: batchSource({ config, meta }), scrub, denyTerms }, records, hooks, targetKeys })]
+  })
+}
+
+const followUpRows = ({ batch, content, config, ledgerIds, scrub, denyTerms }) => (parseFollowUps({ content, itemIds: batch.items.map(({ id }) => id) }) ?? [])
+  .map((result) => ({ result, meta: batch.items.find(({ id }) => id === result.id) }))
+  .filter(({ meta }) => !ledgerIds.has(classIdOf(meta.id)))
+  .map(({ result, meta }) => followUpClassRow({ meta, result, source: batchSource({ config, meta }), scrub, denyTerms, night: batch.night, host: batch.host }))
+
 const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes }) => {
   const records = new Map(snapshot.guidance.map((record) => [record.id, record]))
   const targetKeys = new Set(themes.map(({ key }) => key))
@@ -194,16 +244,8 @@ const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes
   for (const batch of Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')) {
     const stored = storedResponse({ paths, batch })
     if (!stored) continue
-    const refs = new Map(Object.entries(batch.recordRefs ?? {}))
-    const results = parseClassification({ content: stored.content, itemIds: batch.items.map(({ id }) => id), recordIds: new Set(refs.keys()), themeKeys: targetKeys }) ?? []
-    const rows = results.flatMap((result) => {
-      const meta = batch.items.find(({ id }) => id === result.id)
-      // A source removed from config since the batch was made is treated as work, the stricter kind.
-      const source = config.sources.find((entry) => sourceKey(entry) === meta.source) ?? { work: true, denyTerms: [] }
-      if (ledgerIds.has(meta.id)) return []
-      const mapped = { ...result, recordId: result.recordId ? refs.get(result.recordId) : null }
-      return [promptRow({ item: meta, result: mapped, meta: { ...meta, night: batch.night, host: batch.host, source, scrub, denyTerms }, records, hooks, targetKeys })]
-    })
+    const context = { batch, content: stored.content, config, ledgerIds, scrub, denyTerms }
+    const rows = batch.purpose === 'follow-up' ? followUpRows(context) : promptRows({ ...context, records, hooks, targetKeys })
     appendJsonl({ path: paths.ledger, rows, root: paths.guideRoot })
     rows.forEach(({ id }) => ledgerIds.add(id))
     batch.status = 'scored'
@@ -233,10 +275,10 @@ const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
   .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))
   .filter((row) => row.date === date && !ledgerIds.has(row.id))
 
-const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel'])
+const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel', 'follow-up-class'])
 
 const dayDelegateRows = ({ delegation, date, night, config, ledgerIds }) => delegateRows({
-  delegates: delegation.delegates, date, night, sourceOf: (session) => sourceFor({ path: session.cwds[0], sources: config.sources }),
+  delegates: delegation.delegates, date, night, sourceOf: (session) => sourceOfSession({ session, config }),
 }).filter((row) => !ledgerIds.has(row.id))
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
@@ -324,11 +366,13 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const ledgerIds = new Set(readJsonl(paths.ledger).map(({ id }) => id))
   writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions, root: paths.guideRoot })
   const { key, problem: keyProblem } = readKey(config)
-  planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
-  await dispatchOpen({ paths, config, state, night, key, keyProblem })
-  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
+  const ready = (host) => !providerProblem({ config, state, host, keyProblem })
+  planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => ready(session.host)), ledgerIds, snapshot, themes })
   const parents = parentSessions({ sessions, config })
   const delegation = readDelegates(parents)
+  planFollowUps({ paths, config, state, night, date, delegates: delegation.delegates, ledgerIds, ready })
+  await dispatchOpen({ paths, config, state, night, key, keyProblem })
+  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
   appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...dayDelegateRows({ delegation, date, night, config, ledgerIds })], root: paths.guideRoot })
   const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })

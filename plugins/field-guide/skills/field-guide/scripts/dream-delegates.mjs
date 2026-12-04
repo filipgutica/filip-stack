@@ -3,8 +3,9 @@
 // needed, so remote and Antigravity children count too. Rows hold counts, enums, and hashes only.
 import { agentHandback } from './dream-reader.mjs'
 import { findingsIn } from './dream-reviews.mjs'
+import { proposalScope } from './dream-metrics.mjs'
 import { isoWeek, localDate } from './dream-state.mjs'
-import { sha256Hex } from './dream-text.mjs'
+import { namesWorkContext, scrubField, sha256Hex } from './dream-text.mjs'
 
 const t3 = (name) => `mcp__t3-code__${name}`
 const nativeTools = new Set(['Agent', 'Task'])
@@ -139,6 +140,11 @@ export const readDelegates = (sessions) => {
 }
 
 const taskHash = (delegate) => sha256Hex(`${delegate.host}\0${delegate.taskId}`).slice(0, 16)
+const followUpId = ({ delegate, send }) => `follow-up:${sha256Hex(`${taskHash(delegate)}\0${send.event.toolUseId}`).slice(0, 24)}`
+const afterHandback = ({ delegate, send }) => delegate.handbacks.some((at) => Date.parse(at) < Date.parse(send.event.at))
+
+/** The ledger ID of a follow-up's classification. */
+export const classIdOf = (followUp) => `follow-up-class:${followUp.slice('follow-up:'.length)}`
 
 const delegateRow = ({ delegate, night }) => ({
   id: `delegate:${taskHash(delegate)}`,
@@ -159,7 +165,7 @@ const delegateRow = ({ delegate, night }) => ({
 
 /** One follow-up's facts, without its text. `source` is the parent's source kind. */
 const followUpRow = ({ delegate, send, n, night, source }) => ({
-  id: `follow-up:${sha256Hex(`${taskHash(delegate)}\0${send.event.toolUseId}`).slice(0, 24)}`,
+  id: followUpId({ delegate, send }),
   kind: 'follow-up',
   night,
   date: localDate(send.event.at),
@@ -169,7 +175,7 @@ const followUpRow = ({ delegate, send, n, night, source }) => ({
   role: delegate.role,
   n,
   mode: send.mode,
-  afterHandback: delegate.handbacks.some((at) => Date.parse(at) < Date.parse(send.event.at)),
+  afterHandback: afterHandback({ delegate, send }),
   chars: send.text.length,
   source,
   cause: findingsIn(send.text).length > 0 ? 'review-finding' : null,
@@ -189,14 +195,89 @@ export const delegateRows = ({ delegates, date, night, sourceOf }) => delegates.
   ...(delegate.cancel ? [cancelRow({ delegate, night })] : []),
 ]).filter((row) => row.date === date)
 
+// Lines that are not prose: list items, quotes, table rows, and headings, and lines the scrub
+// replaced with a placeholder.
+const notProse = /^\s*(?:>|\||[-*+]\s|\d+[.)]\s|#{1,6}\s)|\[code removed\]|\[redacted/iu
+const excerptChars = 600
+const minExcerptChars = 80
+
+/**
+ * The part of a follow-up that may leave the machine, or null when none may. A follow-up with a
+ * labelled finding is never sent. Otherwise the whole text is scrubbed, only prose lines stay,
+ * inline code and path-like tokens become placeholders, and the first 600 characters are kept;
+ * fewer than 80 are not sent.
+ */
+export const followUpExcerpt = ({ text, guideRoot, denyTerms }) => {
+  if (findingsIn(text).length > 0) return null
+  const prose = scrubField({ text, guideRoot, denyTerms }).split('\n')
+    .filter((line) => line.trim() !== '' && !notProse.test(line))
+    .join('\n')
+    .replace(/`[^`\n]+`/gu, '[code]')
+    .replace(/\S*[\\/]\S+/gu, '[path]')
+  const excerpt = prose.slice(0, excerptChars)
+  return excerpt.length < minExcerptChars ? null : excerpt
+}
+
+/**
+ * The follow-ups of the date that may be classified, each with its payload item and the facts its
+ * ledger row keeps. Routing is by the parent's host, whose model wrote the text.
+ */
+export const followUpItems = ({ delegates, date, sourceOf, guideRoot, denyTerms }) => delegates
+  .flatMap((delegate) => delegate.followUps.map((send, index) => ({ delegate, send, n: index + 1 })))
+  .filter(({ send }) => localDate(send.event.at) === date)
+  .flatMap(({ delegate, send, n }) => {
+    const text = followUpExcerpt({ text: send.text, guideRoot, denyTerms })
+    if (text === null) return []
+    const source = sourceOf(delegate.session)
+    const id = followUpId({ delegate, send })
+    return [{
+      host: delegate.host,
+      source,
+      item: { id, text, role: delegate.role, n, mode: send.mode, afterHandback: afterHandback({ delegate, send }), ...(source.work ? { work: true } : {}) },
+      meta: { id, at: send.event.at, date, task: taskHash(delegate) },
+    }]
+  })
+
+/**
+ * A ledger row for one classified follow-up. The paraphrase is scrubbed, and dropped when it still
+ * names work context; a work source's lesson stays with the project unless it is general.
+ */
+export const followUpClassRow = ({ meta, result, source, scrub, denyTerms, night, host }) => {
+  const paraphrase = result.correction ? scrub(result.paraphrase) : null
+  const generality = source.work ? result.generality : null
+  return {
+    id: classIdOf(meta.id),
+    kind: 'follow-up-class',
+    night,
+    date: meta.date,
+    at: meta.at,
+    host,
+    task: meta.task,
+    source: source.work ? 'work' : 'personal',
+    correction: result.correction,
+    cause: result.cause,
+    durable: result.durable,
+    target: result.target,
+    confidence: result.confidence,
+    paraphrase: paraphrase !== null && namesWorkContext({ text: paraphrase, denyTerms }) ? null : paraphrase,
+    generality,
+    scope: result.durable ? proposalScope({ source, generality, paraphrase: paraphrase ?? '', denyTerms }) : null,
+  }
+}
+
 const count = (rows, test) => rows.filter(test).length
 
 /** The daily row's delegation block, from the date's ledger rows. */
 export const delegationBlock = ({ rows, otherSends }) => {
   const delegates = rows.filter(({ kind }) => kind === 'delegate')
+  const causes = {}
+  // A labelled finding gives its follow-up's cause locally; the classifier gives the others'.
+  for (const { cause } of rows.filter((row) => row.cause && (row.kind === 'follow-up' || (row.kind === 'follow-up-class' && row.correction)))) causes[cause] = (causes[cause] ?? 0) + 1
   return {
     delegates: { work: count(delegates, ({ group }) => group === 'work'), review: count(delegates, ({ group }) => group === 'review') },
     follow_ups: count(rows, ({ kind }) => kind === 'follow-up'),
+    scored_follow_ups: count(rows, ({ kind }) => kind === 'follow-up-class'),
+    causes,
     cancelled: count(rows, ({ kind }) => kind === 'delegate-cancel'),
     restarts: count(delegates, ({ restart }) => restart),
     sends_to_other_threads: otherSends,

@@ -154,10 +154,25 @@ const defaultClassify = ({ item }) => {
   }
 }
 
-// A chat completion that classifies every item of a batch, or answers a probe with "ok".
-const classified = ({ parsed, classify }) => {
+/**
+ * Default follow-up classifier: a message that says "missed" is a durable brief-gap correction
+ * for the brief; any other is no correction.
+ */
+const defaultFollowUp = ({ item }) => {
+  const correction = /\bmissed\b/iu.test(item.text)
+  return {
+    id: item.id, correction, cause: correction ? 'brief-gap' : 'none', durable: correction, target: correction ? 'brief' : null, confidence: 'high',
+    paraphrase: correction ? 'Name the edge cases a task must cover in the brief.' : '',
+    ...(item.work ? { generality: 'general' } : {}),
+  }
+}
+
+// A chat completion that classifies every item of a batch, by the batch's instructions, or
+// answers a probe with "ok".
+const classified = ({ parsed, classify, classifyFollowUp }) => {
   const content = parsed.messages[1].content
-  const reply = content.startsWith('{') ? JSON.stringify({ items: JSON.parse(content).items.map((item) => classify({ item })) }) : 'ok'
+  const answer = parsed.messages[0].content.startsWith('You classify follow-up') ? classifyFollowUp : classify
+  const reply = content.startsWith('{') ? JSON.stringify({ items: JSON.parse(content).items.map((item) => answer({ item })) }) : 'ok'
   return { choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 12 } }
 }
 
@@ -165,7 +180,7 @@ const classified = ({ parsed, classify }) => {
  * A fake OpenAI-compatible endpoint. Records every request body as text. `respond` decides the
  * reply for each request; the default classifies every item with `classify`.
  */
-export const startEndpoint = async ({ respond = null, classify = defaultClassify } = {}) => {
+export const startEndpoint = async ({ respond = null, classify = defaultClassify, classifyFollowUp = defaultFollowUp } = {}) => {
   const requests = []
   const server = createServer(async (request, response) => {
     const chunks = []
@@ -173,7 +188,7 @@ export const startEndpoint = async ({ respond = null, classify = defaultClassify
     const body = Buffer.concat(chunks).toString('utf8')
     requests.push(body)
     const parsed = JSON.parse(body)
-    const reply = respond?.({ parsed, index: requests.length - 1 }) ?? { body: classified({ parsed, classify }) }
+    const reply = respond?.({ parsed, index: requests.length - 1 }) ?? { body: classified({ parsed, classify, classifyFollowUp }) }
     response.writeHead(reply.status ?? 200, { 'content-type': 'application/json', ...reply.headers })
     response.end(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body))
   })

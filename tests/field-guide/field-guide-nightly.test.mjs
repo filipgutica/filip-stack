@@ -75,6 +75,13 @@ const simpleNight = async (endpoint) => {
   return { machine, night }
 }
 
+// A machine with follow-up classification turned on.
+const followUpMachine = async (endpoint) => {
+  const machine = await setupMachine({ endpoint })
+  writeConfig({ machine, endpoint: endpoint.url, extra: { followUps: true } })
+  return machine
+}
+
 const setupMachine = async ({ endpoint }) => {
   const machine = createMachine()
   writeConfig({ machine, endpoint: endpoint.url })
@@ -88,8 +95,11 @@ const storeDigest = (machine) => Object.fromEntries(['memory.md', 'memory.json',
 
 test('private text in every excluded place reaches neither the request body nor any file the job writes', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await setupMachine({ endpoint })
+    const machine = await followUpMachine(endpoint)
     const { night, at } = nightDates()
+    // Delegates: the brief and the hand-back are never sent; of a follow-up, only its prose is.
+    delegateSession({ machine, followUps: [mixedFollowUp, findingFollowUp] })
+    delegateSession({ machine, id: 'work-parent', cwd: machine.work, task: 'task-w', followUps: ['You missed the Hooli retry rule WORKFOLLOWOK, so add it to the export and keep the existing tests passing.'] })
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
     const tempNotes = join(machine.root, 'notes.txt')
@@ -174,6 +184,13 @@ test('private text in every excluded place reaches neither the request body nor 
     assert.ok(bodies.some((body) => body.includes('PLANTT3OK')), 'the session that used only T3 Code tools was sent')
     assert.ok(bodies.some((body) => body.includes('CONNECTOROK')), 'the session that used a connector was sent')
     for (const text of ['TMPOK', 'GUIDEOK', 'BEFOREMOVE', 'AFTERMOVEOK']) assert.ok(bodies.some((body) => body.includes(text)), `${text} was sent`)
+    const followUpBodies = bodies.filter((body) => body.includes('FOLLOWOK') || body.includes('WORKFOLLOWOK'))
+    assert.ok(followUpBodies.some((body) => body.includes('FOLLOWOK') && body.includes('[code]') && body.includes('[path]') && body.includes('[term]')), 'the follow-up prose was sent scrubbed')
+    const followUpItemsSent = followUpBodies.flatMap((body) => JSON.parse(JSON.parse(body).messages[1].content).items)
+    assert.equal(followUpItemsSent.find(({ text }) => text.includes('WORKFOLLOWOK'))?.work, true, 'the work follow-up was sent marked as work')
+    // A Claude parent's follow-up to a Codex child goes to the Claude model only.
+    for (const body of followUpBodies) assert.equal(JSON.parse(body).model, 'claude-haiku-5-5')
+    assert.equal(readLedger(machine).find(({ kind, chars }) => kind === 'follow-up' && chars === findingFollowUp.length).cause, 'review-finding')
     // Theme names and record subjects are scrubbed too: no deny term in any case.
     assert.ok(!bodies.some((body) => /hooli/iu.test(body)), 'a theme or subject names a deny term')
     assert.ok(bodies.some((body) => body.includes('term-escalations')), 'the theme key comes from the scrubbed text')
@@ -181,7 +198,8 @@ test('private text in every excluded place reaches neither the request body nor 
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
-      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345']
+      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345',
+      'PLANTBRIEF', 'PLANTHANDBACK', 'PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINLINE', 'PLANTPATH', 'PLANTFINDING']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -457,18 +475,24 @@ test('a truncated or empty reply is a failed dispatch: the batch stays open and 
 })
 
 // A main thread that starts one implementation delegate, sends it follow-ups, and cancels it.
-const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, followUps }) => {
+const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task = 'task-1', followUps }) => {
   const { at } = nightDates()
-  const call = 'toolu_delegate_1'
+  const call = `toolu_delegate_${task}`
   writeClaudeSession({ machine, id, cwd, rows: [
     claude.user({ text: 'Build the export', at: at(0) }),
     claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: at(1), input: { role: 'implementation', title: 'Export', task: 'PLANTBRIEF build it' } }),
-    claude.result({ toolUseId: call, at: at(1), text: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1', childNodeId: 'node-1', providerInstanceId: 'codex' }) }),
-    claude.user({ text: 'Delegated task node:node-1\nPLANTHANDBACK done', at: at(2) }),
-    ...followUps.map((message, index) => claude.tool({ name: 'mcp__t3-code__t3_thread_send', at: at(3 + index), input: { threadId: 'thread-1', message, mode: 'queue' } })),
-    claude.tool({ name: 'mcp__t3-code__task_cancel', at: at(9), input: { taskId: 'task-1' } }),
+    claude.result({ toolUseId: call, at: at(1), text: JSON.stringify({ taskId: task, childThreadId: `thread-${task}`, childNodeId: `node-${task}`, providerInstanceId: 'codex' }) }),
+    claude.user({ text: `Delegated task node:node-${task}\nPLANTHANDBACK done`, at: at(2) }),
+    ...followUps.map((message, index) => claude.tool({ name: 'mcp__t3-code__t3_thread_send', at: at(3 + index), input: { threadId: `thread-${task}`, message, mode: 'queue' } })),
+    claude.tool({ name: 'mcp__t3-code__task_cancel', at: at(9), input: { taskId: task } }),
   ] })
 }
+
+// A follow-up with prose to send and lines that must stay: a list item, a quote, a table row, a
+// heading, inline code, a path, and a deny term.
+const mixedFollowUp = 'You missed the empty case FOLLOWOK, so add a test for it and keep the change small and focused, please.\n'
+  + '- PLANTLIST item\n> PLANTQUOTE\n| PLANTTABLE |\n## PLANTHEADING\nRun `PLANTINLINE` on ~/PLANTPATH/x.js before you ask Globex again.'
+const findingFollowUp = '- [blocker] B1: PLANTFINDING the export drops rows\nPlease fix it and add coverage for the dropped rows in the export path, then hand back.'
 
 test('a night counts delegates, follow-ups, and cancels from the parent, with no text in any file', async () => {
   await withEndpoint(undefined, async (endpoint) => {
@@ -476,13 +500,62 @@ test('a night counts delegates, follow-ups, and cancels from the parent, with no
     delegateSession({ machine, followUps: ['PLANTFOLLOW cover the empty case too.', 'PLANTFOLLOW and the error path.'] })
     const { night, date } = nightDates()
     json(await dream(machine, ['run', '--night', night]))
+    assert.ok(!endpoint.requests.some((body) => body.includes('PLANTFOLLOW')), 'with follow-ups off, none is sent')
+    assert.ok(!Object.values(readState(machine).batches).some(({ purpose }) => purpose === 'follow-up'), 'with follow-ups off, no follow-up batch is built')
     const rows = readLedger(machine).filter(({ kind }) => ['delegate', 'follow-up', 'delegate-cancel'].includes(kind))
     assert.deepEqual(rows.map(({ kind, afterHandback }) => [kind, afterHandback ?? null]), [['delegate', null], ['follow-up', true], ['follow-up', true], ['delegate-cancel', null]])
     const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
+    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
     for (const file of filesUnder(join(machine.guideRoot, 'dream'))) {
       for (const plant of ['PLANTFOLLOW', 'PLANTBRIEF', 'PLANTHANDBACK']) assert.ok(!readFileSync(file, 'utf8').includes(plant), `${plant} in ${file}`)
     }
+  })
+})
+
+// Spends all four of today's dispatches, so nothing is sent until a day passes.
+const spendToday = ({ machine, night }) => {
+  const state = readState(machine)
+  const spent = Array.from({ length: 4 }, (_, index) => ({ n: index + 1, night, at: new Date().toISOString(), bodyBytes: 1, maxTokens: 1, status: 'ok', outputTokens: 1 }))
+  state.batches.spent = { id: 'spent', kind: 'classify', host: 'codex', date: night, night, items: [], dispatches: spent, status: 'skipped' }
+  writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+}
+
+const followUpBatches = (machine) => Object.values(readState(machine).batches).filter(({ purpose }) => purpose === 'follow-up')
+
+test('prompt batches dispatch before a follow-up batch built earlier', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await followUpMachine(endpoint)
+    const { night, at } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    spendToday({ machine, night })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.deepEqual(followUpBatches(machine).map(({ status }) => status), ['open'])
+    // A day later, more prompts of the same date need every dispatch of the day.
+    passADay({ machine })
+    const rows = Array.from({ length: 220 }, (_, index) => claude.user({ text: `no, explain simply ${index} ${'detail '.repeat(150)}`, at: at(index) }))
+    writeClaudeSession({ machine, id: 'busy', cwd: machine.personal, rows })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(endpoint.requests.length, 4)
+    assert.ok(endpoint.requests.every((body) => !JSON.parse(body).messages[0].content.startsWith('You classify follow-up')), 'every dispatch went to prompts')
+    assert.deepEqual(followUpBatches(machine).map(({ status }) => status), ['open'])
+  })
+})
+
+test('turning follow-ups off drops an open follow-up body unsent', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await followUpMachine(endpoint)
+    const { night } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    spendToday({ machine, night })
+    json(await dream(machine, ['run', '--night', night]))
+    const [open] = followUpBatches(machine)
+    assert.equal(open.status, 'open')
+    writeConfig({ machine, endpoint: endpoint.url })
+    passADay({ machine })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(readState(machine).batches[open.id].status, 'dropped')
+    assert.equal(existsSync(join(machine.guideRoot, 'dream', open.request)), false)
+    assert.ok(!endpoint.requests.some((body) => body.includes('FOLLOWOK')))
   })
 })
 

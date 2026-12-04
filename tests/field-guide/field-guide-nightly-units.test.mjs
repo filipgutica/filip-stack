@@ -7,13 +7,13 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
-import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
+import { batchBody, caps, nightSpend, packBatches, parseClassification, parseFollowUps, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
-import { delegateRows, delegationBlock, delegationWeeks, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
+import { delegateRows, delegationBlock, delegationWeeks, followUpClassRow, followUpExcerpt, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
@@ -329,7 +329,7 @@ test('the endpoint must be on a loopback host', () => {
 
 test('batches keep every body under the byte cap and at most 40 items', () => {
   const items = Array.from({ length: 300 }, (_, index) => ({ id: `ev:${index}`, prompt: 'p'.repeat(1400), before: 'b'.repeat(300) }))
-  const { batches } = packBatches({ model: 'm', records: [], themes: [], items })
+  const { batches } = packBatches({ items, bodyFor: (list) => batchBody({ model: 'm', records: [], themes: [], items: list }) })
   assert.ok(batches.length > 1)
   for (const list of batches) {
     assert.ok(list.length <= caps.itemsPerBatch)
@@ -691,7 +691,32 @@ test('the delegation summary splits work from review and counts follow-ups, the 
   ] })
   const { delegates, otherSends } = readDelegates([session])
   const rows = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
-  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
+  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
   const [week] = delegationWeeks(rows)
   assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
+})
+
+test('a follow-up excerpt keeps only scrubbed prose: no list, quote, table, heading, finding, code, path, or deny term', () => {
+  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex'] })
+  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
+  const text = [prose, '- PLANTLIST', '> PLANTQUOTE', '| PLANTTABLE |', '## PLANTHEADING', 'Run `PLANTINLINE` on ~/PLANTPATH/x.js and src/PLANTREL.js for Globex.', '```', 'PLANTFENCE', '```'].join('\n')
+  const kept = excerpt(text)
+  assert.ok(kept.startsWith(prose))
+  for (const plant of ['PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINLINE', 'PLANTPATH', 'PLANTREL', 'PLANTFENCE', 'Globex']) assert.ok(!kept.includes(plant), plant)
+  assert.ok(kept.includes('[code]') && kept.includes('[path]') && kept.includes('[term]'))
+  // The scrub runs on the whole text before the cut, so a deny term across the cut never leaks.
+  const across = excerpt(`${'word '.repeat(119)}Globex tail`)
+  assert.ok(!/Glob/u.test(across) && across.length === 600)
+  assert.equal(excerpt(`${prose}\n- [blocker] B1: the export drops rows`), null, 'a labelled finding is never sent')
+  assert.equal(excerpt('Thanks, go ahead.'), null, 'under 80 characters is not sent')
+})
+
+test('the follow-up reply check drops unknown IDs and bad enums, and a paraphrase naming a deny term is null', () => {
+  const item = { id: 'f1', correction: true, cause: 'brief-gap', durable: true, target: 'brief', confidence: 'high', paraphrase: 'Ask Globex first.', generality: 'repo-specific' }
+  const content = JSON.stringify({ items: [item, { ...item, id: 'f9' }, { ...item, id: 'f2', cause: 'typo' }, { ...item, id: 'f3', target: 'user' }] })
+  const results = parseFollowUps({ content, itemIds: ['f1', 'f2', 'f3'] })
+  assert.deepEqual(results.map(({ id }) => id), ['f1'])
+  const meta = { id: 'follow-up:abc', at, date: '2026-12-02', task: 't' }
+  const row = followUpClassRow({ meta, result: results[0], source: { work: true }, scrub: (text) => text, denyTerms: ['Globex'], night: '2026-12-03', host: 'claude' })
+  assert.deepEqual([row.paraphrase, row.scope, row.generality], [null, 'project', 'repo-specific'])
 })
