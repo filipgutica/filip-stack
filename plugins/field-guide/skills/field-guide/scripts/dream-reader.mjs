@@ -530,7 +530,7 @@ const pathSearchTools = new Set(['Glob', 'Grep'])
 
 // Where a path is, for the share rules: null inside a source that shares text, `work-path` or
 // `unshared-path` inside another source, `uncertain-path` when it cannot be placed, and `wire-key`
-// for the wire key, which holds no text a session may send wherever it is.
+// for the wire key, which no session the share rules count as personal may touch.
 const pathReason = ({ path, cwd, sources, keyFile }) => {
   const real = realPath({ path, cwd })
   if (real !== null && real === keyFile) return 'wire-key'
@@ -599,8 +599,9 @@ const shareSources = (sources) => {
 }
 
 /**
- * Whether a session may send text off the machine, under the strict shell rule and the relaxed
- * one, as the reasons it may not: an empty list means personal. A session is personal only when
+ * Whether the share rules would let a session share its typed text, under the strict shell rule
+ * and the relaxed one, as the reasons they would not: an empty list means personal. This is a
+ * measurement for `read --print`; no text leaves the machine. A session is personal only when
  * every directory it worked in and every path a file tool named, in every transcript row,
  * sidechains included, is inside a source that sets `shareText`, no tool touched the wire key at
  * `keyFile`, and every other call is a local tool (see callReasons). Under the strict rule any

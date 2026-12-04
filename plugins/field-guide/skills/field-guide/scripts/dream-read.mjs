@@ -159,8 +159,8 @@ const shareOrRestricted = ({ session, config, keyFile }) => {
   }
 }
 
-// Each session's share verdict by its hash: the reasons it may not send text under the strict and
-// the relaxed shell rule (see shareOf). Transcripts that copy one session, such as a resumed one
+// Each session's share verdict by its hash: the reasons the share rules would not let it share
+// text under the strict and the relaxed shell rule (see shareOf). Transcripts that copy one session, such as a resumed one
 // in another folder, share one verdict that holds every copy's reasons. A copy that cannot be read
 // adds `unreadable-call` to each session it may be a copy of, and to every session when its
 // session IDs cannot be read either. Only the wire serializer reads it.

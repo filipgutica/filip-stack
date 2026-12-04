@@ -199,7 +199,7 @@ const sourceOf = (entry) => {
   const root = resolve(written)
   if (entry.work !== undefined && typeof entry.work !== 'boolean') throw configError('work must be true or false')
   if (entry.shareText !== undefined && typeof entry.shareText !== 'boolean') throw configError('shareText must be true or false')
-  // A work source never sends text off the machine.
+  // The share rules never count a work source as one that may share text.
   if (entry.work === true && entry.shareText === true) throw configError('a work source cannot set shareText')
   return { root, work: entry.work === true, shareText: entry.shareText === true, denyTerms: stringList({ value: entry.denyTerms, label: 'denyTerms' }) }
 }

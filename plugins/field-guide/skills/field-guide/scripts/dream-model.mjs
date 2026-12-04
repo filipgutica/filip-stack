@@ -19,8 +19,8 @@ export const caps = Object.freeze({
   timeoutMs: 120000,
 })
 
-export const promptChars = 1500
-export const beforeChars = 300
+const promptChars = 1500
+const beforeChars = 300
 const paraphraseChars = 160
 
 const instructions = [

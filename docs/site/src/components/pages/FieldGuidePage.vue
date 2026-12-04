@@ -261,9 +261,9 @@ const management = [
         machine classifies them, within a fixed daily cap. Follow-ups to
         delegates and session facts stay on this machine.
         <code>read --print</code> shows what a later shared hub would receive:
-        counts for every session, and typed text only from sessions that
-        stayed in folders you mark <code>shareText</code> and ran no shell
-        or search, with paths and host names removed. Nothing is sent yet.
+        counts and keyed IDs only, never typed text. It also estimates how
+        many sessions could share text if that is built later. Nothing is
+        sent yet.
         See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.

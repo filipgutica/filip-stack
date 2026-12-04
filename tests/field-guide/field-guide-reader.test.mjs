@@ -203,8 +203,7 @@ const validRows = {
   'follow-up': { kind: 'follow-up', id: k, date: '2026-12-02', host: 'claude', task: k, role: 'implementation', n: 1, mode: 'queue', afterHandback: true, chars: 20, source: 'personal', send: k },
   'delegate-cancel': { kind: 'delegate-cancel', id: k, date: '2026-12-02', task: k },
   'other-send': { kind: 'other-send', id: k, date: '2026-12-02', send: k },
-  'prompt:personal': { kind: 'prompt', share: 'personal', id: k, at: '2026-12-02T10:00:00.000Z', session: k, guidance: [`guidance:v1:${'b'.repeat(64)}`], prompt: 'no, explain simply', before: null },
-  'prompt:restricted': { kind: 'prompt', share: 'restricted', date: '2026-12-02', session: k, sharedGuidance: [], projectGuidance: 0 },
+  prompt: { kind: 'prompt', date: '2026-12-02', session: k, sharedGuidance: [`guidance:v1:${'b'.repeat(64)}`], projectGuidance: 0 },
   day: { kind: 'day', date: '2026-12-02', interactiveSessions: 2, eligibleSessions: 1, typedPrompts: 3, scheduledRuns: 0, excluded: { opening: 1, 'outside-sources': 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 }, guidance: 'abc1234' },
 }
 
@@ -225,17 +224,14 @@ const textVariants = (row) => {
 test('any other string fails to serialize: an extra field, free text in any listed field, or a plain hash for a keyed ID', () => {
   for (const [kind, row] of Object.entries(validRows)) {
     assert.throws(() => serializeRow({ ...row, note: 'example/project' }), /fails at note/u, `${kind} took an extra field`)
-    // Only the personal prompt's own text may hold free text.
-    const variants = textVariants(row).filter((variant) => !(kind === 'prompt:personal' && variant.prompt !== row.prompt))
+    const variants = textVariants(row)
     assert.ok(variants.length >= 2, `${kind} has too few string values to test`)
     for (const variant of variants) assert.throws(() => serializeRow(variant), /wire row/u, `${kind} took free text: ${JSON.stringify(variant)}`)
   }
   assert.throws(() => serializeRow({ ...validRows.session, session: 'a'.repeat(64) }), /fails at session/u)
   assert.throws(() => serializeRow({ ...validRows.session, models: [{ ...validRows.session.models[0], model: 'internal-model' }] }), /fails at models/u)
-  assert.throws(() => serializeRow({ ...validRows['prompt:restricted'], prompt: 'no, explain simply' }), /fails at prompt/u)
-  assert.throws(() => serializeRow({ ...validRows['prompt:personal'], share: 'work' }), /unknown kind/u)
   assert.throws(() => serializeRow({ ...validRows.day, kind: 'transcript' }), /unknown kind/u)
-  assert.throws(() => serializeRow({ ...validRows['prompt:personal'], guidance: ['~/work/notes.md'] }), /fails at guidance/u)
+  assert.throws(() => serializeRow({ ...validRows.prompt, sharedGuidance: ['~/work/notes.md'] }), /fails at sharedGuidance/u)
 })
 
 // A reading with one prompt from each session, for the serializer alone.
@@ -247,7 +243,7 @@ const promptReading = (shares) => ({
   },
 })
 
-test('a restricted prompt, or one whose session has no verdict, leaves as counts only', () => {
+test('every prompt leaves as counts only, whatever the verdict on its session: the shared guidance IDs shown and a count of project ones', () => {
   const reading = promptReading({ personal: { strict: [], relaxed: [] }, restricted: { strict: ['shell'], relaxed: [] } })
   const shownId = `guidance:v1:${'c'.repeat(64)}`
   const projectId = `guidance:v1:${'d'.repeat(64)}`
@@ -255,14 +251,12 @@ test('a restricted prompt, or one whose session has no verdict, leaves as counts
   const snapshot = { guidance: [{ id: shownId, status: 'active', scope: { kind: 'shared' } }, { id: projectId, status: 'active', scope: { kind: 'project' } }], standing: [], suppressed: new Set() }
   const rows = wireRows({ reading, key: 'e'.repeat(64), hooks, snapshot, observations: [], guideRoot: '/nowhere', denyTerms: [] }).map((row) => JSON.parse(row))
   const prompts = rows.filter(({ kind }) => kind === 'prompt')
-  assert.deepEqual(prompts.map(({ share }) => share), ['personal', 'restricted', 'restricted'])
-  assert.equal(prompts[0].prompt, 'PLANT-personal no, explain simply')
-  assert.deepEqual(prompts[0].guidance, [shownId, projectId])
-  for (const row of prompts.slice(1)) {
-    assert.deepEqual(Object.keys(row).sort(), ['date', 'kind', 'projectGuidance', 'session', 'share', 'sharedGuidance'])
+  assert.equal(prompts.length, 3)
+  for (const row of prompts) {
+    assert.deepEqual(Object.keys(row).sort(), ['date', 'kind', 'projectGuidance', 'session', 'sharedGuidance'])
     assert.deepEqual([row.sharedGuidance, row.projectGuidance], [[shownId], 1])
-    assert.ok(!JSON.stringify(row).includes('PLANT'), 'restricted text left')
   }
+  assert.ok(!JSON.stringify(rows).includes('PLANT'), 'prompt text left')
 })
 
 // Marks the machine's personal source, the first one, as a source that shares text.
@@ -294,13 +288,10 @@ const shareMachine = async (endpoint) => {
   return fixture
 }
 
-// The strict counts describe the prompt rows the preview printed: one session per distinct keyed
-// session among them, restricted when any of its rows is.
+// The share rule counts cover the sessions of the printed prompt rows: one per distinct keyed session.
 const assertCountsMatchRows = ({ rows, shareRules }) => {
   const prompts = rows.filter(({ kind }) => kind === 'prompt')
-  const sessionsOf = (list) => new Set(list.map(({ session }) => session)).size
-  assert.equal(shareRules.sessions, sessionsOf(prompts))
-  assert.equal(shareRules.strict.restricted, sessionsOf(prompts.filter(({ share }) => share === 'restricted')))
+  assert.equal(shareRules.sessions, new Set(prompts.map(({ session }) => session)).size)
 }
 
 const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]))
@@ -323,11 +314,7 @@ test('read --print shows the rows that would leave and the share rule counts, wr
       assert.ok(!text.includes(key), 'the key was printed or stored')
     }
     assert.equal(printed.date, date)
-    const prompts = printed.rows.filter(({ kind }) => kind === 'prompt')
-    const personal = prompts.filter(({ share }) => share === 'personal')
-    assert.deepEqual(personal.map(({ prompt }) => prompt).sort(), ['Add a button', 'Continue it', 'no, explain simply'])
     assert.ok(!JSON.stringify(printed).includes('Globex'), 'work text left')
-    assert.ok(prompts.some(({ share }) => share === 'restricted'))
     assert.deepEqual(printed.rows.map(({ kind }) => kind).filter((kind, index, kinds) => kinds.indexOf(kind) === index), ['day', 'session', 'review-round', 'delegate', 'follow-up', 'prompt'])
     // Sessions with prompts on the date: personal, work, review, parent, long, list, peek. Long
     // started the day before. Review and parent call T3 tools; work is in the work source; list
@@ -346,15 +333,42 @@ test('read --print shows the rows that would leave and the share rule counts, wr
   }
 })
 
-test('on a machine whose only text source is work, read --print shows counts only', async () => {
+test('read --print sends no text: a session the share rules count as shareable leaves only counts and keyed IDs', async () => {
+  const machine = sharingMachine()
+  json(await runCli({ machine, script: fieldGuideScript, args: ['init', '--repo-root', machine.personal, '--guide-root', machine.guideRoot] }))
+  const key = wireKey({ guideRoot: machine.guideRoot })
+  const { night, at } = nightDates()
+  // One session in the shareText source that runs no tool: the share rules count it as shareable.
+  writeClaudeSession({ machine, id: 'shareable', cwd: machine.personal, rows: [
+    claude.user({ text: 'PLANTPROMPT add a button', at: at(0) }), claude.assistant({ text: 'Added it, PLANTEXCERPT', at: at(1) }),
+    claude.user({ text: `no, keep ${machine.personal}/plantpath.md`, at: at(2) }), claude.assistant({ text: 'Kept.', at: at(3) }),
+    claude.user({ text: `what is ${key}?`, at: at(4) }),
+  ] })
+  const result = await dream(machine, ['read', '--print', '--night', night])
+  const printed = json(result)
+  for (const planted of ['PLANTPROMPT', 'PLANTEXCERPT', 'plantpath', machine.root, key]) {
+    assert.ok(!result.stdout.toLowerCase().includes(planted.toLowerCase()), `read --print printed ${planted === key ? 'the key' : planted}`)
+  }
+  const shareable = { restricted: 0, reasons: {} }
+  assert.deepEqual(printed.shareRules, { sessions: 1, strict: shareable, relaxed: shareable })
+  const prompts = printed.rows.filter(({ kind }) => kind === 'prompt')
+  assert.equal(prompts.length, 3)
+  for (const row of prompts) assert.deepEqual(Object.keys(row).sort(), ['date', 'kind', 'projectGuidance', 'session', 'sharedGuidance'])
+  // The prompt row's closed field list has no text field.
+  for (const field of ['prompt', 'before', 'text']) assert.throws(() => serializeRow({ ...prompts[0], [field]: 'add a button' }), new RegExp(`fails at ${field}`, 'u'))
+})
+
+test('on a machine whose only text source is work, the share rules count every session as restricted', async () => {
   const endpoint = await startEndpoint()
   try {
     const { machine, night } = await broadMachine(endpoint)
     const printed = json(await dream(machine, ['read', '--print', '--night', night]))
-    const prompts = printed.rows.filter(({ kind }) => kind === 'prompt')
-    assert.ok(prompts.length > 0)
-    assert.ok(prompts.every(({ share }) => share === 'restricted'))
-    assert.equal(printed.shareRules.strict.restricted, printed.shareRules.sessions)
+    assert.ok(printed.rows.some(({ kind }) => kind === 'prompt'))
+    // Sessions with prompts on the date: personal, work, review, parent, long. No source sets
+    // shareText, so every one is in an unshared directory; review and parent also call T3 tools.
+    const restricted = { restricted: 5, reasons: { tool: 2, 'unshared-dir': 5 } }
+    assert.deepEqual(printed.shareRules, { sessions: 5, strict: restricted, relaxed: restricted })
+    assertCountsMatchRows(printed)
   } finally {
     await endpoint.close()
   }
@@ -402,7 +416,7 @@ test('a preview with no nightly config reports it and makes no key', () => {
 
 // Review fixes. Each test below failed on the first preview build.
 
-test('a session that reads the wire key is restricted, and a prompt holding the key leaves as counts only', () => {
+test('a session that reads the wire key is restricted', () => {
   const { shared, sources } = shareRoots()
   const guideRoot = join(shared, '.field-guide')
   mkdirSync(guideRoot)
@@ -412,12 +426,6 @@ test('a session that reads the wire key is restricted, and a prompt holding the 
   const keyed = (calls) => shareOf({ session: { cwds: [shared], calls }, sources, keyFile: keyPath }).strict
   assert.deepEqual(keyed([call('Read', { file_path: keyPath }, shared)]), ['wire-key'])
   assert.deepEqual(keyed([call('Read', { file_path: join(shared, 'a.md') }, shared)]), [])
-  // A session the classifier calls personal still never sends text that holds the key.
-  const reading = promptReading({ personal: { strict: [], relaxed: [] } })
-  reading.day.prompts = reading.day.prompts.slice(0, 1).map((prompt) => ({ ...prompt, text: 'what is in it?', before: `It holds ${key.toUpperCase()}.` }))
-  const rows = wireRows({ reading, key, hooks: new Map(), snapshot: { guidance: [], standing: [], suppressed: new Set() }, observations: [], guideRoot: '/nowhere', denyTerms: [] })
-  assert.deepEqual(rows.map((row) => JSON.parse(row)).filter(({ kind }) => kind === 'prompt').map(({ share }) => share), ['restricted'])
-  assert.ok(!rows.join('\n').toLowerCase().includes(key))
 })
 
 test('copies of one session share one verdict, so a restricted copy restricts it whichever copy is read first', async () => {
@@ -541,21 +549,6 @@ test('every Glob and Grep call restricts its session under both rules, wherever 
   }
 })
 
-test('the preview replaces every word with a slash, a backslash, or a host-like separator in personal text', () => {
-  const reading = promptReading({ personal: { strict: [], relaxed: [] } })
-  reading.day.prompts = reading.day.prompts.slice(0, 1).map((prompt) => ({
-    ...prompt,
-    text: 'no, compare acme/widget#42 and acme/widget with bare.dev.internal under /opt/local/contract and ~/code/app then /etc and build01:8443 and \uFF0Fetc\uFF0Fpasswd',
-    before: 'Read C:\\work\\contract.md \\\\internal-build\\share\\notes /srv/acme/notes fe80::1 ops@corp 日本.jp and corp\u200B.com',
-  }))
-  const [row] = wireRows({ reading, key: 'e'.repeat(64), hooks: new Map(), snapshot: { guidance: [], standing: [], suppressed: new Set() }, observations: [], guideRoot: '/nowhere', denyTerms: [] })
-    .map((text) => JSON.parse(text)).filter(({ kind }) => kind === 'prompt')
-  assert.equal(row.share, 'personal')
-  assert.equal(row.prompt, 'no, compare [path] and [path] with [host] under [path] and [path] then [path] and [host] and [path]')
-  // The nightly scrub already replaces the IPv6 address.
-  assert.equal(row.before, 'Read [path] [path] [path] [ip] [host] [host] and [host]')
-})
-
 test('a row in a shape the reader does not recognise restricts its session, in a sidechain or not, on either host', () => {
   const { shared, work, sources } = shareRoots()
   const at = '2026-12-02T10:00:00.000Z'
@@ -593,19 +586,6 @@ test('a row in a shape the reader does not recognise restricts its session, in a
     assert.deepEqual(codexShare(payload), ['unreadable-call'], JSON.stringify(payload))
   }
   for (const payload of [{ type: 'reasoning', summary: [] }, { type: 'additional_tools', tools: [] }]) assert.deepEqual(codexShare(payload), [], payload.type)
-})
-
-test('the share rule counts come from the decision that builds the prompt rows, so a prompt holding the key counts', async () => {
-  const machine = sharingMachine()
-  json(await runCli({ machine, script: fieldGuideScript, args: ['init', '--repo-root', machine.personal, '--guide-root', machine.guideRoot] }))
-  const key = wireKey({ guideRoot: machine.guideRoot })
-  const { night, at } = nightDates()
-  writeClaudeSession({ machine, id: 'keyed', cwd: machine.personal, rows: [claude.user({ text: `what is ${key}?`, at: at(0) })] })
-  const preview = previewNight({ guideRoot: machine.guideRoot, night })
-  assert.deepEqual(preview.rows.filter(({ kind }) => kind === 'prompt').map(({ share }) => share), ['restricted'])
-  const counted = { restricted: 1, reasons: { 'wire-key': 1 } }
-  assert.deepEqual(preview.shareRules, { sessions: 1, strict: counted, relaxed: counted })
-  assertCountsMatchRows(preview)
 })
 
 test('read --print fails with one fixed line that names only the kind of failure', async () => {

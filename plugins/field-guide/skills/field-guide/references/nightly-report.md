@@ -41,8 +41,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   `runs/<night>` or `claims`, is inside the guide root; a run whose folder
   resolves elsewhere fails.
 - `read --print` prints the [wire rows](#wire-rows) of a night's activity date,
-  as they would leave this machine, and how many of the sessions with prompt
-  rows on that date each shell rule restricts. It sends nothing and writes
+  as they would leave this machine, and the [share rule counts](#share-rule-counts):
+  how many of the sessions with prompt rows on that date each shell rule would
+  restrict. It prints counts and keyed IDs only, never prompt or excerpt
+  text. It sends nothing and writes
   nothing except the wire key, once. `read` without `--print` is refused. Any
   failure prints one fixed line that names only its kind, a system error code
   such as `EACCES` or an error class such as `SyntaxError`, and never its
@@ -86,8 +88,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   source with `work: true` is a work
   source; `denyTerms` lists names that must not leave it, such as the
   organization, products, repositories, and teams. Matching ignores case.
-  `shareText: true` marks a personal source whose sessions may send text off
-  the machine (see [Wire rows](#wire-rows)); a work source cannot set it.
+  `shareText: true` marks a personal source whose sessions the
+  [share rule counts](#share-rule-counts) may count as able to share typed
+  text; no text leaves the machine, whatever it says. A work source cannot set
+  it.
 - `endpoint` is an OpenAI-compatible chat completions URL on a loopback host
   (`localhost`, `127.0.0.1`, or `[::1]`), such as a local proxy; any other
   host is a config error, and a redirect from it is never followed. `keyFile`
@@ -312,20 +316,25 @@ keyed IDs, and a row with any other field or string fails to serialize:
   `other-send`: the ledger rows of the date without repository IDs, pull
   request names, or times, with every session, run, pull request, task, send,
   and row ID keyed.
-- `prompt`: one per eligible prompt. A personal one holds a keyed event ID, its
-  time, the keyed session ID, the guidance IDs the hook log shows before it
-  (null for Codex or a session it cannot join), and the prompt and excerpt a
-  model request holds, scrubbed the same way, then cut into
-  whitespace-delimited words before the length cut: a word with a slash or a
-  backslash, full-width ones included, such as a path, `owner/repo#12`, or a
-  URL, becomes `[path]`, and
-  any other word with a dot, colons, or `@` between two letters or digits, such
-  as a host name, `host:port`, or an email address, becomes `[host]`. Some
-  plain words, such as `e.g.`, a version, or a time, become `[host]` too. A
-  restricted one holds the date, the keyed session
-  ID, the shared guidance IDs shown, and a count of the project ones. A prompt
-  whose typed text or excerpt holds the wire key, in any case, leaves as
-  restricted.
+- `prompt`: one per eligible prompt: the date, the keyed session ID, the shared
+  guidance IDs the hook log shows before it, and a count of the project ones
+  (both null for Codex or a session it cannot join).
+
+No row holds prompt or excerpt text, or any other free text. Sending typed
+text is not built.
+
+Keyed IDs are HMAC-SHA256 under a key the machine makes once in
+`<guide-root>/wire.key`, mode 0600, and never prints or sends. A key file that
+is a link, or that another user can read, is refused. If the key is lost, old
+rows stop joining new ones; counts stay right.
+
+### Share rule counts
+
+`read --print` also prints `shareRules`: how many of the sessions with prompt
+rows on the date, including one that started earlier, the share rules would
+restrict from sharing typed text, and for which reasons, under a strict and a
+relaxed shell rule. They measure how much text a later hub could receive; they
+decide nothing, and no rule sends text.
 
 A session is personal only when every signal in it is one the reader knows to
 be safe; anything else makes it restricted. Every directory it worked in and
@@ -346,21 +355,25 @@ any of them is and shares text only when all of them do. Transcripts that hold
 one session ID share one verdict, so a restricted copy restricts every copy. A
 transcript that cannot be read at all stays out of every count, as before, and
 restricts each session ID its rows name, or every session of the night when
-even its rows cannot be read.
+even its rows cannot be read. The relaxed rule restricts only a shell call
+whose input names a work root, on path boundaries, as configured, resolved, or
+written from `~`, `$HOME`, or `${HOME}`, quoted or not.
 
-`read --print` also counts the sessions a relaxed shell rule would restrict:
-one that restricts only a shell call whose input names a work root, on path
-boundaries, as configured, resolved, or written from `~`, `$HOME`, or
-`${HOME}`, quoted or not. It counts the sessions with prompt rows on the date,
-including one that started earlier, from the same decision that builds the
-prompt rows: a session counts as restricted when any of its prompts has a
-reason, its session's or `wire-key`. The strict rule alone decides what a row
-holds.
+The counts are an optimistic estimate: they can call a session personal when
+outside or work text reached it. Known limits:
 
-Keyed IDs are HMAC-SHA256 under a key the machine makes once in
-`<guide-root>/wire.key`, mode 0600, and never prints or sends. A key file that
-is a link, or that another user can read, is refused. If the key is lost, old
-rows stop joining new ones; counts stay right.
+- A transcript that cannot be read, or is read only in part, can hold sessions
+  other than the ones its readable rows name.
+- A content block in a shape the reader does not expect is caught only where
+  the reader checks shapes; a block of a known type can still carry a call or
+  outside text in a field the reader does not read.
+- A host can add text without a tool call, such as a hook's added context in a
+  Claude session or a compacted history that replaces earlier Codex turns.
+- A copy of a session older than the night's read window is not read, so it
+  restricts nothing.
+- A file read through a link that has since been deleted is placed by the path
+  as written, so a link that pointed into a work folder counts as inside the
+  shared source.
 
 ## Ledger and proposals
 
