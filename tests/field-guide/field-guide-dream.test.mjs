@@ -1407,12 +1407,36 @@ test('a manual archive of active and candidate shared guidance journals only the
   const { guide } = setup('shared-archive-mixed')
   const active = guide.learn(cleanupTexts[0], { scope: 'shared' })
   const candidate = guide.learn(cleanupTexts[1], { scope: 'shared', explicitPreference: false })
-  const { operations } = guide.archive([active, candidate])
-  assert.equal(operations.length, 1)
+  const second = guide.learn(cleanupTexts[2], { scope: 'shared' })
+  const { operations } = guide.archive([candidate, active, second])
+  // Each operation names its record, so a caller never pairs them by position.
+  assert.deepEqual(operations.map(({ targetId }) => targetId), [active, second])
   assert.deepEqual(guide.undo(operations[0].operationId).result.restoredIds, [active])
-  assert.deepEqual([active, candidate].map((id) => guide.record(id).status), ['active', 'archived'])
+  assert.deepEqual([active, candidate, second].map((id) => guide.record(id).status), ['active', 'archived', 'archived'])
   guide.validate()
   guide.exec({ cli: releasedCli(release658Commit), command: 'validate' })
+})
+
+test('undo-operation refuses a shared archive entry that names a record twice', () => {
+  const { guide } = setup('shared-archive-duplicate-fingerprint')
+  const id = guide.learn(cleanupTexts[0], { scope: 'shared' })
+  const { operations: [{ operationId }] } = guide.archive([id])
+  rewriteJournal(guide, guide.journal().map((entry) => (entry.type === 'pending' ? { ...entry, fingerprints: [entry.fingerprints[0], entry.fingerprints[0]] } : entry)))
+  const before = storeFiles(guide)
+  const { stderr } = guide.undo(operationId, { expectFailure: true })
+  assert.deepEqual(storeFiles(guide), before)
+  assert.match(stderr, /names more than one record, so it stays final/)
+})
+
+test('a manual shared archive refuses while an installed copy cannot read its undo', () => {
+  const { guide } = setup('shared-archive-restore-reader')
+  const id = guide.learn(cleanupTexts[0], { scope: 'shared' })
+  // A 6.15.0 copy reads memory version 2 but rejects the archived->active edge the undo writes.
+  const schemas = installCodexCopy({ guide, marketplace: 'filip-stack', version: '6.15.0', v2: true })
+  writeFileSync(join(guide.home, '.codex', 'config.toml'), '[plugins."field-guide@filip-stack"]\nenabled = true\n')
+  assert.match(refusedArchiveApply({ guide, targetIds: [id] }), /Codex .*older and cannot read a restored archive/)
+  writeFileSync(join(schemas, 'dream-apply-v1.schema.json'), '{}\n')
+  assert.equal(maintainArchive({ guide, targetIds: [id] }).result.operations.length, 1)
 })
 
 test('undoing a supersession, then a later archive of the restored record, makes it active', () => {
@@ -1428,6 +1452,16 @@ test('undoing a supersession, then a later archive of the restored record, makes
 })
 
 // Previews a manual archive, then applies it with the preview token.
+// Applies a previewed manual archive that must refuse, and checks that it wrote nothing.
+const refusedArchiveApply = ({ guide, targetIds }) => {
+  const input = { schemaVersion: 1, action: 'archive', targetIds, reason: 'The user archived it.' }
+  const { result: preview } = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile(input)] })
+  const before = storeFiles(guide)
+  const { stderr } = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile({ ...input, apply: true, previewToken: preview.previewToken })], expectFailure: true })
+  assert.deepEqual(storeFiles(guide), before)
+  return stderr
+}
+
 const maintainArchive = ({ guide, targetIds, reason = 'The user archived it.', expectFailure }) => {
   const input = { schemaVersion: 1, action: 'archive', targetIds, reason }
   const preview = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile(input)], expectFailure })
@@ -1442,12 +1476,7 @@ test('a manual shared archive refuses while an older plugin copy is installed, a
   const olderCopy = join(guide.home, '.claude', 'plugins', 'cache', 'filip-stack', 'field-guide', '6.12.0')
   mkdirSync(join(olderCopy, 'skills', 'field-guide', 'schemas'), { recursive: true })
   writeFileSync(join(guide.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'field-guide@filip-stack': [{ installPath: olderCopy, version: '6.12.0' }] } }))
-  const input = { schemaVersion: 1, action: 'archive', targetIds: [shared], reason: 'The user archived it.' }
-  const { result: preview } = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile(input)] })
-  const before = storeFiles(guide)
-  const refused = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile({ ...input, apply: true, previewToken: preview.previewToken })], expectFailure: true })
-  assert.match(refused.stderr, /Claude Code plugin copy .* is older and cannot read memory version 2/)
-  assert.deepEqual(storeFiles(guide), before)
+  assert.match(refusedArchiveApply({ guide, targetIds: [shared] }), /Claude Code plugin copy .* is older and cannot read memory version 2/)
   // A project archive writes no transition with an operation ID, so the older copy can still read it.
   assert.equal(maintainArchive({ guide, targetIds: [project] }).result.operations, undefined)
   assert.deepEqual([guide.record(project).status, guide.memory().schemaVersion, guide.journal()], ['archived', 1, []])

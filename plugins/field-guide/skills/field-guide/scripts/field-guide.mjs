@@ -3146,14 +3146,16 @@ const sharedArchiveEntries = ({ memory, targets, retirementIds, operationIds, re
 // operation ID makes the store version 2, so every installed copy must read it.
 const applyJournaledArchive = ({ paths, memory, targets, archive, operationIds, reason, now }) => {
   requireCurrentReaders()
+  // Its undo writes a restore, so every installed copy must also read that before it is offered.
+  requireCurrentReaders({ readerFile: dreamRunReaderFile, reads: 'a restored archive' })
   recoverOperations({ paths, memory })
-  requireReadableJournal(paths)
   const retirementIds = archive(memory)
   const annotations = readAnnotations(paths.annotationsFile)
   targets.forEach(({ fingerprint }) => revokeRecord(annotationRecordFor({ annotations, fingerprint })))
   const entries = sharedArchiveEntries({ memory, targets, retirementIds, operationIds, reason, now })
   commitOperations({ paths, memory, annotations, entries })
-  return entries.map(appliedResult)
+  const targetIds = new Map([...operationIds].map(([targetId, operationId]) => [operationId, targetId]))
+  return entries.map((entry) => ({ targetId: targetIds.get(entry.operationId), ...appliedResult(entry) }))
 }
 
 const maintainUnlocked = ({ paths, inputPath }) => {
@@ -3954,6 +3956,8 @@ const undoArchive = ({ memory, operation, operationId, now }) => {
     conflict(`the record archived by operation ${shortId(operation.operationId)} changed since then`)
   }
   if (operation.scope === 'shared') {
+    // validate links a restore only to an archive that names exactly one record.
+    if (operation.fingerprints.length !== 1) fail(`operation ${shortId(operation.operationId)} names more than one record, so it stays final`)
     const [own] = operation.retirementIds ?? []
     if (operation.retirementIds?.length !== 1 || !isString(own) || !target.retirements?.includes(own)) {
       fail(`operation ${shortId(operation.operationId)} archived shared guidance but stored no retirement ID, so it stays final`)

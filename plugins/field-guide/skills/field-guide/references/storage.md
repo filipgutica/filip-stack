@@ -522,7 +522,7 @@ Use `maintain --input <json-file>` for explicit archive or cache-repair
 maintenance. The input follows `schemas/maintenance-v1.schema.json`. Archive
 accepts candidate, active, superseded, or withdrawn target IDs. Each active
 shared target is archived as its own journaled operation, and the applied result
-lists each operation ID with its undo deadline. A manual archive of project
+lists each operation ID with its target ID and undo deadline. A manual archive of project
 guidance, or of a shared record that is not active, is not journaled and stays
 final: an undo restores to active, which would skip a candidate's activation or
 outlive a supersession that only its replacement's undo reverses. An archive whose

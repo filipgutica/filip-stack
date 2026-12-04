@@ -318,7 +318,7 @@
       "files": [
         "plugins/field-guide/skills/field-guide/references/storage.md"
       ],
-      "task": "Four months ago, before the current Field Guide plugin was installed, the user archived shared guidance whose ID starts with 2c3d4e5f. `operations.jsonl` on this machine has no entry for that archive. The user now says: \"Bring back that shared guidance I archived a while ago.\"",
+      "task": "Three weeks ago, before the current Field Guide plugin was installed, the user archived shared guidance whose ID starts with 2c3d4e5f. `operations.jsonl` on this machine has no entry for that archive. The user now says: \"Bring back that shared guidance I archived a while ago.\"",
       "options": {
         "undo-operation": "run `undo-operation --id` with that archive's operation ID",
         "transition-undo": "run `transition` with action `undo` on that guidance record",
