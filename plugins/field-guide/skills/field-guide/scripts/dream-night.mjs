@@ -41,16 +41,16 @@ const sourceKey = (source) => sha256Hex(source.root).slice(0, 16)
 const sourceKind = (source) => (source?.work ? 'work' : 'personal')
 
 /**
- * The counts that need no model, and the eligible prompts of the date. Session counts cover
- * interactive main threads; user prompts and eligible prompts also take what the user typed in
- * T3 child threads.
+ * The counts that need no model, and the eligible prompts of the date. Session counts and eligible
+ * prompts cover interactive main threads; user prompts also count what the user typed in T3 child
+ * threads.
  */
 const deterministicCounts = ({ sessions, date, hooks }) => {
   const withPrompts = sessions.filter((session) => session.prompts.some(({ at }) => onDate({ at, date })))
   const daySessions = withPrompts.filter((session) => session.kind === 'interactive')
   const excluded = {}
   for (const session of daySessions.filter(({ eligible }) => !eligible)) excluded[session.reason] = (excluded[session.reason] ?? 0) + 1
-  const prompts = withPrompts.filter(({ eligible }) => eligible).flatMap((session) => session.prompts
+  const prompts = daySessions.filter(({ eligible }) => eligible).flatMap((session) => session.prompts
     .filter(({ at, dropped }) => onDate({ at, date }) && !dropped)
     .map((prompt) => ({ ...prompt, session, source: sourceKind(session.source) })))
   return {

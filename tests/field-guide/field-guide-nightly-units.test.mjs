@@ -147,7 +147,7 @@ test('a Claude meta row is injected text, so the reply that repeats it is not th
 const codexUser = (content) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content } })
 const codexText = (text) => ({ type: 'input_text', text })
 
-test('only typed parts of a Codex message form its prompt; any other part withholds the next excerpt, in either order', () => {
+test('only typed parts of a Codex message form its prompt, and none when a part is an agent\'s; any other part withholds the next excerpt', () => {
   const reply = { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'It says PLANT' }] } }
   const others = [
     '<environment_context>PLANTENV</environment_context>',
@@ -160,7 +160,8 @@ test('only typed parts of a Codex message form its prompt; any other part withho
       // A typed opener keeps the session interactive, whatever the mixed message holds.
       const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText('Start')]), codexUser(parts), reply, codexUser([codexText('no')])])
       const prompts = readSession({ host: 'codex', path, sources }).prompts
-      assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Start', ''], ['use tabs', ''], ['no', null]], `${parts[0].text} first`)
+      const mixed = other.includes('PLANTAGENT') ? [] : [['use tabs', '']]
+      assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Start', ''], ...mixed, ['no', null]], `${parts[0].text} first`)
     }
   }
 })
@@ -177,10 +178,10 @@ test('a Codex scheduled-task or delegate rollout keeps its kind after a typed re
       codexUser([codexText('thanks, now fix the bug')]),
     ])
     const value = readSession({ host: 'codex', path, sources })
-    // A delegate thread is eligible for what the user types in it; its brief is never a prompt.
-    assert.deepEqual([value.kind, value.eligible], [kind, kind === 'delegate'], parts.at(-1).text)
+    // What the user types in a delegate thread is counted, never sent; its brief is never a prompt.
+    assert.deepEqual([value.kind, value.eligible], [kind, false], parts.at(-1).text)
     assert.ok(!value.prompts.some(({ text }) => text.includes('Run the report')), 'the first message is never a typed prompt')
-    if (kind === 'delegate') assert.deepEqual(value.prompts.map(({ text, before }) => [text, before]), [['thanks, now fix the bug', null]])
+    if (kind === 'delegate') assert.deepEqual(value.prompts.map(({ text }) => text), ['thanks, now fix the bug'])
   }
 })
 
@@ -250,7 +251,7 @@ test('no tool makes a session ineligible', () => {
   }
 })
 
-test('eligibility rule 3: an interactive main thread or a T3 child thread is eligible', () => {
+test('eligibility rule 3: only an interactive main thread is eligible', () => {
   const kindOf = (text, extra = {}) => sessionKind({ ...session({ events: [typed(text)] }), ...extra })
   assert.equal(kindOf('Fix the login bug'), 'interactive')
   assert.equal(kindOf('[T3 Code: scheduled task "x" sent this prompt, not the user typing in this chat.]\nrun'), 'scheduled')
@@ -263,8 +264,8 @@ test('eligibility rule 3: an interactive main thread or a T3 child thread is eli
     const value = { ...session({ events }), ...extra }
     return eligibility({ session: value, kind: sessionKind(value), sources })
   }
-  assert.equal(decideKind([typed('Role: Reviewer. Review the diff.')]).eligible, true, 'a delegate thread')
-  assert.equal(decideKind([typed('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nFix it')]).eligible, true, 'an agent-launched thread')
+  assert.equal(decideKind([typed('Role: Reviewer. Review the diff.')]).reason, 'delegate')
+  assert.equal(decideKind([typed('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nFix it')]).reason, 'agent-launched')
   assert.equal(decideKind([typed('[T3 Code: scheduled task "x" sent this prompt, not the user typing in this chat.]\nrun')]).reason, 'scheduled')
   assert.equal(decideKind([typed('Fix it')], { subagent: true }).reason, 'subagent', 'a native subagent has no way to tell typed text apart')
 })
@@ -776,7 +777,7 @@ test('a child thread\'s brief after a separate host event is still the brief, ne
   assert.deepEqual(value.prompts.map(({ text }) => text), ['thanks, now check the tests'])
 })
 
-test('a prompt the user typed in a T3 child thread is eligible without before; the brief that opened it is not a prompt', () => {
+test('a prompt the user typed in a T3 child thread is counted but not eligible; the brief that opened it is not a prompt', () => {
   const path = writeRows('claude.jsonl', [
     { type: 'user', uuid: 'u1', message: { content: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nAct as the implementation sub-agent. Build it.' } },
     { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Built it.' }] } },
@@ -785,6 +786,6 @@ test('a prompt the user typed in a T3 child thread is eligible without before; t
     { type: 'user', uuid: 'u3', message: { content: 'no, keep the old name' } },
   ].map((row) => ({ ...row, sessionId: 'child', cwd: root })))
   const value = readSession({ host: 'claude', path, sources })
-  assert.deepEqual([value.kind, value.eligible], ['delegate', true])
-  assert.deepEqual(value.prompts.map(({ text, before }) => [text, before]), [['Act as if the cache is cold, then rerun.', null], ['no, keep the old name', null]])
+  assert.deepEqual([value.kind, value.eligible], ['delegate', false])
+  assert.deepEqual(value.prompts.map(({ text }) => text), ['Act as if the cache is cold, then rerun.', 'no, keep the old name'])
 })

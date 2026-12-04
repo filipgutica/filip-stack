@@ -312,19 +312,27 @@ test('a run held by a live process\'s lock sends nothing, and the since floor re
   })
 })
 
-test('what the user types in a child thread counts as a user prompt, and the child is no interactive session', async () => {
+test('what the user types in a child thread counts as a user prompt, but no child text and no agent message reaches a request', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, date, at } = nightDates()
-    writeClaudeSession({ machine, id: 'main', cwd: machine.personal, rows: [claude.user({ text: 'Build the export', at: at(0) })] })
+    const header = '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]'
+    writeClaudeSession({ machine, id: 'main', cwd: machine.personal, rows: [claude.user({ text: 'no, explain simply MAINOK', at: at(0) })] })
     writeClaudeSession({ machine, id: 'child', cwd: machine.personal, rows: [
-      claude.user({ text: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nAct as the implementation sub-agent. Build it.', at: at(1) }),
+      claude.user({ text: `${header}\nAct as the implementation sub-agent. Build it.`, at: at(1) }),
       claude.assistant({ text: 'Built it.', at: at(2) }),
-      claude.user({ text: 'no, keep the old name', at: at(3) }),
+      claude.user({ text: 'no, keep the old name PLANTCHILDTYPED', at: at(3) }),
     ] })
+    // An agent's message as two parts, the header in the first: in a child thread and in a main thread.
+    const agentParts = (text) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text: header }, { type: 'input_text', text }] })
+    writeCodexSession({ machine, id: 'codex-child', cwd: machine.personal, at: at(4), items: [codex.user(`${header}\nRole: implementation. Build it.`), codex.assistant('Built it.'), agentParts('no, PLANTCHILDPARTS cover the empty case')] })
+    writeCodexSession({ machine, id: 'codex-main', cwd: machine.personal, at: at(5), items: [codex.user('Start the export'), codex.assistant('Started.'), agentParts('no, PLANTMAINPARTS cover the empty case')] })
     json(await dream(machine, ['run', '--night', night]))
+    const bodies = classifyRequests(endpoint)
+    assert.ok(bodies.some((body) => body.includes('MAINOK')), 'the main-thread prompt was sent')
+    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS']) assert.ok(!bodies.some((body) => body.includes(plant)), `${plant} was sent`)
     const row = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.date === date)
-    assert.deepEqual([row.user_prompts, row.interactive_sessions], [2, 1])
+    assert.deepEqual([row.user_prompts, row.interactive_sessions], [3, 2])
   })
 })
 

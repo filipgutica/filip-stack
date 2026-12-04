@@ -104,13 +104,15 @@ const codexToolName = ({ namespace, name }) => {
 
 // One message is one event with its text parts joined, as reviews read it. A user message with
 // several parts also keeps them in `parts`, which the session kind reads one by one. When it mixes
-// typed parts with others, such as the environment context or an agent's message, `typedParts`
-// holds only the typed ones: the prompt is made from them alone. A part that is not text, such as
-// an image, marks the message as pasted.
+// typed parts with others, such as the environment context, `typedParts` holds only the typed
+// ones: the prompt is made from them alone. A part with an agent's header makes the whole message
+// the agent's, so no part of it is typed. A part that is not text, such as an image, marks the
+// message as pasted.
 const codexMessageEvents = ({ payload, base }) => {
   const parts = Array.isArray(payload.content) ? payload.content : []
   const texts = parts.map((part) => part?.text).filter((value) => typeof value === 'string')
-  const typed = payload.role === 'user' ? texts.filter((value) => userSource(value) === 'typed') : texts
+  const fromAgent = payload.role === 'user' && texts.some((value) => userSource(value) === 'agent')
+  const typed = payload.role !== 'user' ? texts : fromAgent ? [] : texts.filter((value) => userSource(value) === 'typed')
   const pasted = parts.some((part) => typeof part?.text !== 'string')
   const text = texts.join('\n')
   const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(typed.length < texts.length ? { typedParts: typed.join('\n') } : {}) }
@@ -312,30 +314,29 @@ export const realSourceFor = ({ path, sources }) => {
   return real === null ? null : sourceFor({ path: real, sources: realSources })?.source ?? null
 }
 
-// T3 child threads: the user can type in them, and an agent's message there carries the T3
-// header, so typed text can be told apart. A native subagent cannot, so it stays out.
+// T3 child threads: what the user types there is counted, never sent. An agent's message there
+// carries the T3 header, so typed text can be told apart; a native subagent cannot.
 export const childKinds = new Set(['delegate', 'agent-launched'])
 
 /**
- * Applies the session rules: an interactive main thread or a T3 child thread whose first working
- * directory is inside a source, both with symlinks resolved. Returns the configured source and
- * either `eligible: true` or the reason it fails: its kind or `outside-sources`. What the session
- * did later is judged per event by its scope (scopeFor).
+ * Applies the session rules: an interactive main thread whose first working directory is inside a
+ * source, both with symlinks resolved. Returns the configured source and either `eligible: true`
+ * or the reason it fails: its kind or `outside-sources`. What the session did later is judged per
+ * event by its scope (scopeFor).
  */
 export const eligibility = ({ session, kind, sources }) => {
-  if (kind !== 'interactive' && !childKinds.has(kind)) return { eligible: false, reason: kind, source: null }
+  if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
   const source = session.cwds[0] ? realSourceFor({ path: session.cwds[0], sources }) : null
   return source ? { eligible: true, reason: null, source } : { eligible: false, reason: 'outside-sources', source: null }
 }
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
 
-// In a child thread, the opener is the brief, never a prompt, even when it reads as typed; and
-// the excerpt is never sent, since the reply before a prompt there serves the parent's task.
+// In a child thread, the opener is the brief, never a prompt, even when it reads as typed.
 const childPrompts = ({ session, prompts }) => {
   const brief = openerOf(session)?.event
   const briefId = brief ? eventIdFor({ host: session.host, sessionId: session.id, rowId: brief.id, kind: 'prompt' }) : null
-  return prompts.filter(({ eventId }) => eventId !== briefId).map((prompt) => ({ ...prompt, before: null }))
+  return prompts.filter(({ eventId }) => eventId !== briefId)
 }
 
 /** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */
