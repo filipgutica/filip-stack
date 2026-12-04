@@ -243,8 +243,9 @@ const management = [
     <div class="prose">
       <p>
         An optional nightly job reads the day's sessions in folders you opt
-        in, counts the corrections you made and how your review loops went,
-        and leaves a short report for your next prompt. It also writes a local
+        in, counts the corrections you made, how your review loops went, and
+        how often delegates needed a follow-up, and leaves a short report for
+        your next prompt. It also writes a local
         dashboard with weekly trends. It changes nothing in the guide: it only
         lists proposals, such as a preference worth saving, for you to apply.
       </p>
@@ -254,7 +255,11 @@ const management = [
         sometimes with a short excerpt of the reply before them. Names you
         mark private, links, emails, and other identifiers are removed first.
         A small model behind your own OpenAI-compatible endpoint on this
-        machine classifies them, within a fixed daily cap. See the
+        machine classifies them, within a fixed daily cap. If you turn on
+        follow-ups, it also sends a short prose excerpt of each message an
+        agent sent its delegate after the brief; briefs and labelled review
+        findings never leave. Add private names, such as customers, first.
+        See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.
       </p>
