@@ -156,7 +156,7 @@ export const rescoredRow = ({ row, scored }) => ({
  * interactive sessions with a typed prompt that day, `prompts` their eligible prompts, and
  * `scored` the ledger prompt rows for the date.
  */
-export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, store, model }) => {
+export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, store, model, delegation }) => {
   const { sessions, prompts, scheduledRuns, typedPrompts, excluded, unjoined } = deterministic
   return {
     instrument: 'nightly',
@@ -177,6 +177,7 @@ export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, s
     store,
     changes: { approved: 0, undone: 0 },
     model,
+    delegation,
   }
 }
 

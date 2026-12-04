@@ -1,0 +1,230 @@
+// Delegate churn with no model, read from the parent's transcript: each delegate a main thread
+// started, the follow-up messages it sent that child, and the cancels. A child transcript is not
+// needed, so remote and Antigravity children count too. Rows hold counts, enums, and hashes only.
+import { agentHandback } from './dream-reader.mjs'
+import { findingsIn } from './dream-reviews.mjs'
+import { isoWeek, localDate } from './dream-state.mjs'
+import { sha256Hex } from './dream-text.mjs'
+
+const t3 = (name) => `mcp__t3-code__${name}`
+const nativeTools = new Set(['Agent', 'Task'])
+
+// A field of the delegate_task result. Claude gives JSON text; Codex may wrap it in a string, so
+// the quotes may be escaped.
+const resultField = ({ text, field }) => text.match(new RegExp(`\\\\?"${field}\\\\?"\\s*:\\s*\\\\?"([^"\\\\]+)`, 'u'))?.[1] ?? null
+const remoteThreadOf = (text) => text.match(/\\?"remoteChild\\?"\s*:\s*\{[^}]*?\\?"threadId\\?"\s*:\s*\\?"([^"\\]+)/u)?.[1] ?? null
+
+const providerOf = (value) => String(value ?? '').toLowerCase().match(/^(claude|codex|antigravity)/u)?.[1] ?? 'other'
+const roleOf = (value) => (typeof value === 'string' && /^[a-z][a-z-]{0,23}$/iu.test(value) ? value.toLowerCase() : 'general')
+const groupOf = (role) => (/^(?:review|reviewer|critic)$/u.test(role) ? 'review' : 'work')
+// The title with round words and digits removed, hashed: a repeat marks a restart.
+const titleKeyOf = (value) => sha256Hex(String(value ?? '').toLowerCase().replace(/\bround \d+\b|\br\d+\b|\d+/gu, '').trim()).slice(0, 12)
+
+const t3Delegate = ({ event, result }) => {
+  const taskId = resultField({ text: result, field: 'taskId' })
+  if (!taskId) return null
+  const remote = remoteThreadOf(result)
+  return {
+    taskId,
+    threads: [resultField({ text: result, field: 'childThreadId' }), remote].filter(Boolean),
+    nodes: [resultField({ text: result, field: 'childNodeId' }), taskId].filter(Boolean),
+    provider: providerOf(resultField({ text: result, field: 'providerInstanceId' })),
+    remote: remote !== null,
+    native: false,
+    role: roleOf(event.input?.role),
+    title: titleKeyOf(event.input?.title),
+  }
+}
+
+// A native subagent names itself in its result as `agentId: <id>`; SendMessage and TaskStop use it.
+const nativeDelegate = ({ event, result, host }) => {
+  const agentId = result.match(/\bagentId: ([\w-]+)/u)?.[1]
+  if (!agentId) return null
+  return { taskId: agentId, threads: [agentId], nodes: [], provider: host, remote: false, native: true, role: roleOf(event.input?.subagent_type), title: titleKeyOf(event.input?.description) }
+}
+
+const delegateOf = ({ event, result, host }) => {
+  if (event.name === t3('delegate_task')) return t3Delegate({ event, result })
+  return nativeTools.has(event.name) ? nativeDelegate({ event, result, host }) : null
+}
+
+// A message to a child: the target thread or agent, the text, and the T3 mode.
+const sendOf = (event) => {
+  if (event.name === t3('t3_thread_send')) return { target: event.input?.threadId, text: String(event.input?.message ?? ''), mode: event.input?.mode === 'steer' ? 'steer' : 'queue', t3: true }
+  if (event.name === 'SendMessage') return { target: event.input?.to ?? event.input?.recipient, text: String(event.input?.message ?? event.input?.content ?? ''), mode: 'queue', t3: false }
+  return null
+}
+
+const cancelTargetOf = (event) => {
+  if (event.name === t3('task_cancel')) return event.input?.taskId
+  return event.name === 'TaskStop' ? event.input?.task_id : undefined
+}
+
+// The node and task IDs a hand-back names.
+const handbackNodes = (text) => [
+  ...[...text.matchAll(/^Delegated task node:\s*(\S+)/gmu)].map((match) => match[1]),
+  ...[...text.matchAll(/<task-id>([^<]+)</gu)].map((match) => match[1].trim()),
+]
+
+const newState = () => ({ seen: new Set(), delegates: [], byThread: new Map(), byNode: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
+
+const addDelegate = ({ state, event, result, session }) => {
+  const found = delegateOf({ event, result, host: session.host })
+  if (!found) return
+  const delegate = { ...found, host: session.host, session, at: event.at, followUps: [], handbacks: [] }
+  state.delegates.push(delegate)
+  state.byTask.set(delegate.taskId, delegate)
+  for (const thread of delegate.threads) state.byThread.set(thread, delegate)
+  for (const node of delegate.nodes) state.byNode.set(node, delegate)
+}
+
+const readToolEvent = ({ state, event, results, session }) => {
+  if (state.seen.has(event.toolUseId)) return
+  state.seen.add(event.toolUseId)
+  addDelegate({ state, event, result: results.get(event.toolUseId) ?? '', session })
+  const send = sendOf(event)
+  if (send) state.sends.push({ ...send, event, session })
+  const cancel = cancelTargetOf(event)
+  if (typeof cancel === 'string') state.cancels.push({ target: cancel, event })
+}
+
+const readSessionEvents = ({ state, session }) => {
+  const results = new Map(session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event.text]))
+  for (const event of session.events) {
+    if (event.kind === 'tool') readToolEvent({ state, event, results, session })
+    if (event.kind === 'user' && agentHandback.test(event.text.trim())) state.handbacks = [...(state.handbacks ?? []), { nodes: handbackNodes(event.text), at: event.at }]
+  }
+}
+
+// Links sends, hand-backs, and cancels to their delegates, once every session is read, so a
+// follow-up in a forked copy of the transcript still finds its delegate.
+const link = (state) => {
+  for (const { nodes, at } of state.handbacks ?? []) {
+    const delegate = nodes.map((node) => state.byNode.get(node)).find(Boolean)
+    if (delegate) delegate.handbacks.push(at)
+  }
+  for (const send of state.sends) {
+    const delegate = state.byThread.get(send.target)
+    if (delegate) delegate.followUps.push(send)
+    else if (send.t3) state.others.push(send)
+  }
+  for (const cancel of state.cancels) {
+    const delegate = state.byTask.get(cancel.target)
+    if (delegate) delegate.cancel ??= cancel.event
+  }
+}
+
+// A work delegate whose role and title repeat an earlier one in its session: a restart proxy.
+const markRestarts = (delegates) => {
+  const seen = new Set()
+  for (const delegate of [...delegates].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    const key = `${delegate.session.id}\0${delegate.role}\0${delegate.title}`
+    delegate.restart = groupOf(delegate.role) === 'work' && seen.has(key)
+    seen.add(key)
+  }
+}
+
+/**
+ * Every delegate the parent sessions started, with its follow-ups (in time order, each with its
+ * text, which never reaches a row) and its cancel, plus the T3 sends to threads that are no
+ * delegate of theirs.
+ */
+export const readDelegates = (sessions) => {
+  const state = newState()
+  for (const session of sessions) readSessionEvents({ state, session })
+  link(state)
+  markRestarts(state.delegates)
+  for (const delegate of state.delegates) delegate.followUps.sort((a, b) => Date.parse(a.event.at) - Date.parse(b.event.at))
+  return { delegates: state.delegates, otherSends: state.others }
+}
+
+const taskHash = (delegate) => sha256Hex(`${delegate.host}\0${delegate.taskId}`).slice(0, 16)
+
+const delegateRow = ({ delegate, night }) => ({
+  id: `delegate:${taskHash(delegate)}`,
+  kind: 'delegate',
+  night,
+  date: localDate(delegate.at),
+  at: delegate.at,
+  host: delegate.host,
+  session: delegate.session.hash,
+  task: taskHash(delegate),
+  role: delegate.role,
+  group: groupOf(delegate.role),
+  provider: delegate.provider,
+  native: delegate.native,
+  remote: delegate.remote,
+  restart: delegate.restart,
+})
+
+/** One follow-up's facts, without its text. `source` is the parent's source kind. */
+const followUpRow = ({ delegate, send, n, night, source }) => ({
+  id: `follow-up:${sha256Hex(`${taskHash(delegate)}\0${send.event.toolUseId}`).slice(0, 24)}`,
+  kind: 'follow-up',
+  night,
+  date: localDate(send.event.at),
+  at: send.event.at,
+  host: delegate.host,
+  task: taskHash(delegate),
+  role: delegate.role,
+  n,
+  mode: send.mode,
+  afterHandback: delegate.handbacks.some((at) => Date.parse(at) < Date.parse(send.event.at)),
+  chars: send.text.length,
+  source,
+  cause: findingsIn(send.text).length > 0 ? 'review-finding' : null,
+})
+
+const cancelRow = ({ delegate, night }) => ({
+  id: `delegate-cancel:${taskHash(delegate)}`, kind: 'delegate-cancel', night, date: localDate(delegate.cancel.at), task: taskHash(delegate),
+})
+
+/**
+ * The ledger rows of the date: delegates started, follow-ups sent, and delegates cancelled that
+ * day. `sourceOf` gives a parent session's source.
+ */
+export const delegateRows = ({ delegates, date, night, sourceOf }) => delegates.flatMap((delegate) => [
+  delegateRow({ delegate, night }),
+  ...delegate.followUps.map((send, index) => followUpRow({ delegate, send, n: index + 1, night, source: sourceOf(delegate.session)?.work ? 'work' : 'personal' })),
+  ...(delegate.cancel ? [cancelRow({ delegate, night })] : []),
+]).filter((row) => row.date === date)
+
+const count = (rows, test) => rows.filter(test).length
+
+/** The daily row's delegation block, from the date's ledger rows. */
+export const delegationBlock = ({ rows, otherSends }) => {
+  const delegates = rows.filter(({ kind }) => kind === 'delegate')
+  return {
+    delegates: { work: count(delegates, ({ group }) => group === 'work'), review: count(delegates, ({ group }) => group === 'review') },
+    follow_ups: count(rows, ({ kind }) => kind === 'follow-up'),
+    cancelled: count(rows, ({ kind }) => kind === 'delegate-cancel'),
+    restarts: count(delegates, ({ restart }) => restart),
+    sends_to_other_threads: otherSends,
+  }
+}
+
+/**
+ * Weekly delegation trends from ledger rows: work and review delegates started that week, follow-ups
+ * per work delegate, the share of work delegates with no follow-up, cancels, and restarts. A
+ * follow-up sent in a later week still counts for its delegate's week.
+ */
+export const delegationWeeks = (ledger) => {
+  const followUps = new Map()
+  for (const row of ledger.filter(({ kind }) => kind === 'follow-up')) followUps.set(row.task, (followUps.get(row.task) ?? 0) + 1)
+  const cancelled = new Set(ledger.filter(({ kind }) => kind === 'delegate-cancel').map(({ task }) => task))
+  const delegates = ledger.filter(({ kind }) => kind === 'delegate')
+  return [...new Set(delegates.map(({ date }) => isoWeek(date)))].sort().map((week) => {
+    const inWeek = delegates.filter(({ date }) => isoWeek(date) === week)
+    const work = inWeek.filter(({ group }) => group === 'work')
+    const sent = work.reduce((sum, { task }) => sum + (followUps.get(task) ?? 0), 0)
+    return {
+      week,
+      work: work.length,
+      review: inWeek.length - work.length,
+      followUpsPerWork: work.length ? Number((sent / work.length).toFixed(2)) : null,
+      shareNoFollowUp: work.length ? Number((count(work, ({ task }) => !followUps.has(task)) / work.length).toFixed(2)) : null,
+      cancelled: count(inWeek, ({ task }) => cancelled.has(task)),
+      restarts: count(work, ({ restart }) => restart),
+    }
+  })
+}

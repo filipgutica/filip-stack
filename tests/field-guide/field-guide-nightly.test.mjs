@@ -456,6 +456,36 @@ test('a truncated or empty reply is a failed dispatch: the batch stays open and 
   })
 })
 
+// A main thread that starts one implementation delegate, sends it follow-ups, and cancels it.
+const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, followUps }) => {
+  const { at } = nightDates()
+  const call = 'toolu_delegate_1'
+  writeClaudeSession({ machine, id, cwd, rows: [
+    claude.user({ text: 'Build the export', at: at(0) }),
+    claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: at(1), input: { role: 'implementation', title: 'Export', task: 'PLANTBRIEF build it' } }),
+    claude.result({ toolUseId: call, at: at(1), text: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1', childNodeId: 'node-1', providerInstanceId: 'codex' }) }),
+    claude.user({ text: 'Delegated task node:node-1\nPLANTHANDBACK done', at: at(2) }),
+    ...followUps.map((message, index) => claude.tool({ name: 'mcp__t3-code__t3_thread_send', at: at(3 + index), input: { threadId: 'thread-1', message, mode: 'queue' } })),
+    claude.tool({ name: 'mcp__t3-code__task_cancel', at: at(9), input: { taskId: 'task-1' } }),
+  ] })
+}
+
+test('a night counts delegates, follow-ups, and cancels from the parent, with no text in any file', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    delegateSession({ machine, followUps: ['PLANTFOLLOW cover the empty case too.', 'PLANTFOLLOW and the error path.'] })
+    const { night, date } = nightDates()
+    json(await dream(machine, ['run', '--night', night]))
+    const rows = readLedger(machine).filter(({ kind }) => ['delegate', 'follow-up', 'delegate-cancel'].includes(kind))
+    assert.deepEqual(rows.map(({ kind, afterHandback }) => [kind, afterHandback ?? null]), [['delegate', null], ['follow-up', true], ['follow-up', true], ['delegate-cancel', null]])
+    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
+    for (const file of filesUnder(join(machine.guideRoot, 'dream'))) {
+      for (const plant of ['PLANTFOLLOW', 'PLANTBRIEF', 'PLANTHANDBACK']) assert.ok(!readFileSync(file, 'utf8').includes(plant), `${plant} in ${file}`)
+    }
+  })
+})
+
 test('a failed batch is dispatched once more, then closed as skipped and reported', async () => {
   await withEndpoint({ respond: () => ({ status: 500, body: { error: 'down' } }) }, async (endpoint) => {
     const { machine, night } = await simpleNight(endpoint)

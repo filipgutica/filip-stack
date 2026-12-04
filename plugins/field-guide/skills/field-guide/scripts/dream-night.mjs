@@ -17,6 +17,7 @@ import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
 import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
+import { delegateRows, delegationBlock, readDelegates } from './dream-delegates.mjs'
 import { dreamPaths } from './dream-state.mjs'
 
 const hosts = ['claude', 'codex']
@@ -224,10 +225,19 @@ const qualifiedPr = ({ pr, session }) => {
 
 const mainThreadKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
 
-const dayReviewRows = ({ sessions, date, night, config, ledgerIds }) => sessions
+// Main threads that started in a source: their review rounds and delegates are read.
+const parentSessions = ({ sessions, config }) => sessions
   .filter((session) => mainThreadKinds.has(session.kind) && session.cwds[0] && sourceFor({ path: session.cwds[0], sources: config.sources }))
+
+const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
   .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))
   .filter((row) => row.date === date && !ledgerIds.has(row.id))
+
+const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel'])
+
+const dayDelegateRows = ({ delegation, date, night, config, ledgerIds }) => delegateRows({
+  delegates: delegation.delegates, date, night, sourceOf: (session) => sourceFor({ path: session.cwds[0], sources: config.sources }),
+}).filter((row) => !ledgerIds.has(row.id))
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
@@ -317,12 +327,15 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
   await dispatchOpen({ paths, config, state, night, key, keyProblem })
   scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
-  appendJsonl({ path: paths.ledger, rows: dayReviewRows({ sessions, date, night, config, ledgerIds }), root: paths.guideRoot })
+  const parents = parentSessions({ sessions, config })
+  const delegation = readDelegates(parents)
+  appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...dayDelegateRows({ delegation, date, night, config, ledgerIds })], root: paths.guideRoot })
   const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
-  const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }) })
+  const delegates = delegationBlock({ rows: ledger.filter((entry) => delegateKinds.has(entry.kind) && entry.date === date), otherSends: delegation.otherSends.filter(({ event }) => onDate({ at: event.at, date })).length })
+  const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }), delegation: delegates })
   appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date })], root: paths.guideRoot })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
   writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired }, root: paths.guideRoot })

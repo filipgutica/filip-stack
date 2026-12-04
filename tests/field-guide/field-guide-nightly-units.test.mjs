@@ -13,6 +13,7 @@ import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '.
 import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
+import { delegateRows, delegationBlock, delegationWeeks, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
@@ -630,4 +631,67 @@ test('night spend counts probes apart from classify requests, and both against t
   } }
   const spend = nightSpend({ state, night: '2026-12-03' })
   assert.deepEqual([spend.dispatches, spend.probes, spend.bodyBytes], [3, 2, 7388])
+})
+
+// A parent session for the delegate tests: each call is a tool event with its result.
+const parent = ({ id = 'p1', calls, extra = [] }) => ({
+  host: 'claude', id, hash: `h-${id}`, cwds: [root], kind: 'interactive',
+  events: [...calls.flatMap(({ name, input, result, at: when = at, toolUseId }) => [
+    { kind: 'tool', id: toolUseId, at: when, name, input, toolUseId },
+    ...(result === undefined ? [] : [{ kind: 'result', id: `r-${toolUseId}`, at: when, toolUseId, text: result }]),
+  ]), ...extra],
+})
+const delegateCall = ({ toolUseId, task, thread, role = 'implementation', title = 'Build the export', when = at }) => ({
+  name: 'mcp__t3-code__delegate_task', toolUseId, at: when, input: { role, title },
+  result: JSON.stringify({ taskId: task, childThreadId: thread, childNodeId: `node-${task}`, providerInstanceId: 'codex' }),
+})
+const sendCall = ({ toolUseId, thread, message = 'Please also cover the empty case.', when = at }) => ({ name: 'mcp__t3-code__t3_thread_send', toolUseId, at: when, input: { threadId: thread, message, mode: 'queue' } })
+
+test('a send to the sender\'s child is a follow-up, a send to another thread is not, and SendMessage to an agent ID is one', () => {
+  const session = parent({ calls: [
+    delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),
+    sendCall({ toolUseId: 's1', thread: 'thread-1' }),
+    sendCall({ toolUseId: 's2', thread: 'thread-peer' }),
+    { name: 'Agent', toolUseId: 'a1', input: { subagent_type: 'reviewer', description: 'Review' }, result: 'Done.\nagentId: ag-1' },
+    { name: 'SendMessage', toolUseId: 'm1', input: { to: 'ag-1', message: 'Check the tests too.' } },
+  ] })
+  const { delegates, otherSends } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ native, followUps }) => [native, followUps.length]), [[false, 1], [true, 1]])
+  assert.equal(otherSends.length, 1)
+})
+
+test('a Codex result yields the task and child IDs, whether its JSON is plain or escaped in a string', () => {
+  const escaped = JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ taskId: 'task-2', childThreadId: 'thread-2' }) }] })
+  const remote = `Started.\n${JSON.stringify({ taskId: 'task-3', remoteChild: { threadId: 'thread-3', environmentId: 'e' } })}`
+  const session = { ...parent({ calls: [
+    { name: 'mcp__t3-code__delegate_task', toolUseId: 'c1', input: { role: 'implementation' }, result: escaped },
+    { name: 'mcp__t3-code__delegate_task', toolUseId: 'c2', input: { role: 'implementation' }, result: remote },
+    sendCall({ toolUseId: 'c3', thread: 'thread-2' }), sendCall({ toolUseId: 'c4', thread: 'thread-3' }),
+  ] }), host: 'codex' }
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ taskId, remote: isRemote, followUps }) => [taskId, isRemote, followUps.length]), [['task-2', false, 1], ['task-3', true, 1]])
+})
+
+test('a forked copy of a parent transcript adds no rows', () => {
+  const calls = [delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), sendCall({ toolUseId: 's1', thread: 'thread-1' })]
+  const rowsOf = (sessions) => delegateRows({ ...readDelegates(sessions), date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
+  assert.deepEqual(rowsOf([parent({ calls }), parent({ id: 'fork', calls })]).map(({ kind }) => kind), rowsOf([parent({ calls })]).map(({ kind }) => kind))
+  assert.deepEqual(rowsOf([parent({ calls })]).map(({ kind }) => kind), ['delegate', 'follow-up'])
+})
+
+test('the delegation summary splits work from review and counts follow-ups, the no-follow-up share, cancels, and restarts', () => {
+  const later = '2026-12-02T11:00:00.000Z'
+  const session = parent({ calls: [
+    delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),
+    sendCall({ toolUseId: 's1', thread: 'thread-1' }), sendCall({ toolUseId: 's2', thread: 'thread-1' }),
+    { name: 'mcp__t3-code__task_cancel', toolUseId: 'x1', input: { taskId: 'task-1' } },
+    delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', title: 'Build the export round 2', when: later }),
+    delegateCall({ toolUseId: 'd3', task: 'task-3', thread: 'thread-3', role: 'review', title: 'Review', when: later }),
+    sendCall({ toolUseId: 's3', thread: 'thread-3', when: later }),
+  ] })
+  const { delegates, otherSends } = readDelegates([session])
+  const rows = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
+  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
+  const [week] = delegationWeeks(rows)
+  assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
 })
