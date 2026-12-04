@@ -203,21 +203,29 @@ role is one of `review`, `implementation`, `design`, `research`, `test`, or
 These counts need no model. With `followUps` on, each follow-up of the
 activity date is also classified, from an excerpt built in this order:
 
-1. A follow-up is withheld whole, counted but never sent, when it holds a
-   labelled finding of any severity, settled or not, under any bullet, number,
-   or quote, or another agent's or tool's output: a task notification, a
-   `Delegated task node:` hand-back, a `<tool_result>` or
-   `<subagent_notification>` block, a T3 agent header, or an `Update on pull
-   request` notice. A labelled finding also sets its cause, `review-finding`,
-   locally.
+1. A follow-up is withheld whole, counted but never sent, when any of its
+   text holds:
+   - a labelled finding, settled or not: a bracketed severity anywhere, such
+     as `[blocker]`, `[should]`, `[nit]`, `[must]`, `[high]`, `[medium]`,
+     `[low]`, or `[P0]` to `[P3]`, in any case and bold or not, or a finding
+     ID such as `S1` followed by `[`, `:`, `—`, or a severity word. A plain
+     word, such as a question that starts with "Should", is no label;
+   - any tag, such as `<user>` or `</tool_result>`, or a line that starts
+     with `BEGIN`, `END`, or `-----BEGIN`;
+   - a `Delegated task node:` hand-back, a T3 agent header, or an `Update on
+     pull request` notice.
+
+   A labelled finding also sets its cause, `review-finding`, locally.
 2. Fenced code blocks, with backtick or tilde fences, are removed; a fence
    closes only on the same character at least as long, and a fence never
    closed runs to the end. Inline code spans are removed, across lines too.
-3. A line stays only when it is not indented, starts no list, quote, heading,
-   or table, has no `|`, and reads as sentences: at least 5 words, and at
-   least 7 in 10 of them plain words. Path-like tokens, with a slash or
-   backslash or a file name with an extension, become `[path]` before that
-   test; version numbers stay.
+3. A setext heading, a line with a `===` or `---` underline, is removed with
+   its underline. A line stays only when it is not indented, starts no list,
+   quote, heading, or table, has no `|`, and reads as sentences: at least 5
+   words, and at least 7 in 10 of them plain words. Path-like tokens become
+   `[path]` before that test: a token with a slash or backslash, a dotfile
+   such as `.env`, or a file name with an extension, bracketed or not.
+   Version numbers stay.
 4. The lines kept are scrubbed like every other field, with every source's
    deny terms.
 5. At most the first 600 characters are kept. An excerpt shorter than 80
@@ -440,6 +448,9 @@ its user-visible message. A claim is one delivery attempt, not proof the user
 saw it; `report` and the history always hold it. A scheduled-task prompt, an
 agent's message, a subagent, and an exact confirm prompt never claim it. A
 catch-up night adds to the history without replacing the latest report.
+Because the catch-up night dispatches and scores after tonight's report, the
+run then publishes tonight's report again, in place of its history entry, so
+it never says a follow-up waits once that follow-up was scored.
 
 `dashboard.html` is one self-contained local page, regenerated each run: tiles
 for the done numbers, each for the latest week with data and naming it; weekly
