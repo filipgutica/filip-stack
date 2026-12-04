@@ -501,6 +501,13 @@ const searchReasons = ({ path, cwd, sources, keyFile }) => {
   ]
 }
 
+// A Glob pattern that is absolute, starts at the home folder, or climbs with `..` may match files
+// outside the folder the call names.
+const leavesSearchFolder = (event) => {
+  const pattern = event.name === 'Glob' && typeof event.input?.pattern === 'string' ? event.input.pattern : ''
+  return isAbsolute(expandHome(pattern)) || /(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(pattern)
+}
+
 const dirReason = ({ dir, sources }) => {
   const real = realPath({ path: dir, cwd: null })
   const source = real === null ? null : sourceFor({ path: real, sources })
@@ -541,7 +548,7 @@ const callReasons = ({ call, sources, workRoots, keyFile }) => {
   }
   if (pathSearchTools.has(event.name)) {
     const path = typeof event.input?.path === 'string' ? event.input.path : event.cwd
-    const reasons = path ? searchReasons({ path, cwd: event.cwd, sources, keyFile }) : ['uncertain-path']
+    const reasons = path && !leavesSearchFolder(event) ? searchReasons({ path, cwd: event.cwd, sources, keyFile }) : ['uncertain-path']
     return { strict: reasons, relaxed: reasons }
   }
   if (toolClass(event.name) === 'shell') return { strict: ['shell'], relaxed: namesWorkRoot({ input: event.input, workRoots }) ? ['shell'] : [] }

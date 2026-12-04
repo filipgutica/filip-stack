@@ -439,6 +439,8 @@ test('a search is restricted when a work or unshared source, or the key, sits be
   assert.deepEqual(searched('Glob', { pattern: '**/*.ts' }, shared), ['work-path'])
   assert.deepEqual(searched('Grep', { pattern: 'x', path: join(shared, 'clients') }, shared), ['work-path'])
   assert.deepEqual(searched('Grep', { pattern: 'x', path: plain }, shared), [])
+  // A Glob pattern that leaves the folder it searches cannot be placed.
+  for (const pattern of [join(root, '**'), '~/**/*.ts', '../**/*.ts']) assert.deepEqual(searched('Glob', { pattern, path: plain }, shared), ['uncertain-path'], pattern)
 })
 
 test('the preview removes repository references, host names, and absolute and home paths from personal text', () => {
@@ -507,14 +509,24 @@ test('the relaxed rule finds a work root written from the home folder in any for
   }
 })
 
-test('read --print fails with a fixed message that names no local path', async () => {
-  const machine = createMachine()
-  writeConfig({ machine })
-  const elsewhere = join(machine.root, 'elsewhere.key')
-  writeFileSync(elsewhere, `${'f'.repeat(64)}\n`, { mode: 0o600 })
-  symlinkSync(elsewhere, join(machine.guideRoot, 'wire.key'))
-  const result = await dream(machine, ['read', '--print'])
-  assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /wire\.key/u)
-  assert.ok(!result.stderr.includes(machine.root), result.stderr)
+test('read --print fails with a fixed message that quotes no local path or file', async () => {
+  const planted = 'PLANTED'
+  const failures = {
+    'a linked wire key': (machine) => {
+      const elsewhere = join(machine.root, 'elsewhere.key')
+      writeFileSync(elsewhere, `${'f'.repeat(64)}\n`, { mode: 0o600 })
+      symlinkSync(elsewhere, join(machine.guideRoot, 'wire.key'))
+    },
+    'a config that is not JSON': (machine) => writeFileSync(join(machine.guideRoot, 'config.json'), `{"dream": ${planted}`),
+    'a hook log that is a file where a folder belongs': (machine) => writeFileSync(join(machine.guideRoot, 'hook-log'), `{${planted}\n`),
+  }
+  for (const [label, breakIt] of Object.entries(failures)) {
+    const machine = createMachine()
+    writeConfig({ machine })
+    breakIt(machine)
+    const result = await dream(machine, ['read', '--print'])
+    assert.notEqual(result.status, 0, label)
+    assert.match(result.stderr, /wire\.key|read --print/u, label)
+    for (const quoted of [machine.root, planted]) assert.ok(!result.stderr.includes(quoted), `${label}: ${result.stderr}`)
+  }
 })

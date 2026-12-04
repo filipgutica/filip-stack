@@ -328,7 +328,8 @@ file tool named, in every transcript row, sidechains included, is inside a
 their working directory when they name none: that folder must be inside a
 `shareText` source, with no other source's root and not the wire key at or
 below it. A relative path with no working directory, a file tool with no path,
-a path in no source, the wire key itself, any shell call, a sidechain row or a
+a path in no source, a Glob pattern that is absolute, starts at `~`, or climbs
+with `..`, the wire key itself, any shell call, a sidechain row or a
 tool call the reader cannot parse, and any other tool that is not local (such
 as a connector or a delegate) make it restricted. Sources whose roots resolve
 to one folder, such as a link and its target, count as one source that is work
