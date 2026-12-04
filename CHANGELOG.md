@@ -1,3 +1,10 @@
+## [6.57.1](https://github.com/filipgutica/filip-stack/compare/v6.57.0...v6.57.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **home-repo:** track work in the tracker the home repo names ([#350](https://github.com/filipgutica/filip-stack/issues/350)) ([6382a4a](https://github.com/filipgutica/filip-stack/commit/6382a4a57b64e94090610f1217530878a6a64af6))
+
 # [6.57.0](https://github.com/filipgutica/filip-stack/compare/v6.56.1...v6.57.0) (2026-12-04)
 
 
