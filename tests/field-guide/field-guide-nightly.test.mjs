@@ -434,6 +434,28 @@ test('every request reaches the endpoint only after its reservation is on disk',
   })
 })
 
+test('a truncated or empty reply is a failed dispatch: the batch stays open and a later run scores it', async () => {
+  const truncated = { body: { choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 4000 } } }
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? truncated : null) }, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    const { night } = nightDates()
+    // Three of the day's four dispatches are spent, so the failed one gets no retry today.
+    const state = readState(machine)
+    const spent = Array.from({ length: 3 }, (_, index) => ({ n: index + 1, night, at: new Date().toISOString(), bodyBytes: 1, maxTokens: 1, status: 'ok', outputTokens: 1 }))
+    state.batches.spent = { id: 'spent', kind: 'classify', host: 'codex', date: night, night, items: [], dispatches: spent, status: 'skipped' }
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+    json(await dream(machine, ['run', '--night', night]))
+    const [batch] = Object.values(readState(machine).batches).filter(({ id }) => id !== 'spent')
+    assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['open', ['failed']])
+    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 0)
+    assert.match(readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8'), /2 eligible prompts not scored; 2 wait for a later run/u)
+    passADay({ machine })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 2)
+  })
+})
+
 test('a failed batch is dispatched once more, then closed as skipped and reported', async () => {
   await withEndpoint({ respond: () => ({ status: 500, body: { error: 'down' } }) }, async (endpoint) => {
     const { machine, night } = await simpleNight(endpoint)

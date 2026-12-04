@@ -289,6 +289,14 @@ const modelNumbers = ({ state, night }) => {
   return { dispatches: spend.dispatches, probes: spend.probes, body_bytes: spend.bodyBytes, output_tokens: spend.outputTokens, unknown: spend.unknown, over_cap: spend.overCap }
 }
 
+// The date's prompts in batches still open, after a failed dispatch or a spent daily cap: a later
+// run sends them.
+const waitingNotes = ({ state, date }) => {
+  const waiting = Object.values(state.batches).filter((batch) => batch.kind === 'classify' && batch.status === 'open' && batch.date === date)
+    .reduce((sum, { items }) => sum + items.length, 0)
+  return waiting ? [`${waiting} ${waiting === 1 ? 'waits' : 'wait'} for a later run`] : []
+}
+
 const providerNotes = ({ config, state, prompts, keyProblem }) => hosts.flatMap((host) => {
   const problem = providerProblem({ config, state, host, keyProblem })
   return problem && prompts.some(({ session }) => session.host === host) ? [`${host} text is report-only because ${problem}`] : []
@@ -321,7 +329,7 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const metrics = readJsonl(paths.metrics)
   const review = reviewValue({ ledger, metrics, date, listMerged })
   writeJsonDurably({ path: paths.reviewValue, value: review, root: paths.guideRoot })
-  const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: providerNotes({ config, state, prompts: counts.prompts, keyProblem }), skipped })
+  const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: [...waitingNotes({ state, date }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped })
   publishReport({ paths, night, text, latest })
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
   pruneRuns({ paths, night })

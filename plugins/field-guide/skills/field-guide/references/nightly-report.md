@@ -177,8 +177,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 
 ## Model path and spend
 
-- One request path: an HTTP POST with no `tools` field, `temperature` 0, and
-  `max_tokens` 4,000.
+- One request path: an HTTP POST with no `tools` field, `temperature` 0,
+  `max_tokens` 4,000, and `reasoning_effort` `none`, for classify and probe
+  bodies alike. A model that reasons by default can otherwise spend the whole
+  output budget thinking and return no content.
 - Per local day: at most 4 dispatches, probes included, each with a complete
   body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
   a catch-up night or another `--night` run that day shares the same 4. A
@@ -187,6 +189,8 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
   report-only until a probe passes.
+- A reply cut off at `max_tokens` (`finish_reason` `length`) or with empty
+  content is a failed dispatch: it is not used, and its batch stays open.
 - Each batch body is stored with a fingerprint of the sources, their kinds and
   deny terms, the `since` date, and the scrub version. When the fingerprint changes, an open
   body with no answer is dropped unsent and deleted; the prompts of the night
@@ -196,8 +200,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 - A dispatch is sent only after its reservation is in `state.json`. A
   reservation with no stored result is `unknown` and stays charged in full.
 - A batch whose dispatch failed or is unknown may be dispatched once more, as a
-  new reservation charged to the night it is sent. After two dispatches it is
-  closed as skipped and reported. A prompt in any batch is never batched
+  new reservation charged to the night it is sent: in the same run while the
+  day's cap allows, otherwise on a later run. After two dispatches it is
+  closed as skipped and reported. The report names the date's prompts still
+  in open batches as waiting for a later run. A prompt in any batch is never batched
   again, and a stored result is never requested again.
 - The reply is schema-checked. An item whose ID was not sent, a second answer
   for one ID, or a wrong field is dropped; a record ID that was not sent

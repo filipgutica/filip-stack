@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
-import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
+import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
@@ -330,6 +330,10 @@ test('batches keep every body under the byte cap and at most 40 items', () => {
   const body = JSON.parse(batchBody({ model: 'm', records: [], themes: [], items: batches[0] }))
   assert.equal(body.max_tokens, caps.maxTokens)
   for (const key of ['tools', 'tool_choice', 'functions']) assert.ok(!(key in body), key)
+})
+
+test('classify and probe bodies turn reasoning off, so thinking cannot spend the output budget', () => {
+  for (const body of [batchBody({ model: 'm', records: [], themes: [], items: [] }), probeBody({ model: 'm' })]) assert.equal(JSON.parse(body).reasoning_effort, 'none')
 })
 
 test('the model reply is schema-checked: unknown IDs and duplicates are dropped and unknown records become null', () => {
