@@ -103,8 +103,9 @@ A session's prompts may enter a model payload only when both of these hold:
    message carries the T3 header, with or without the linked environment it
    came from, so it is never read as typed. T3 child threads, a delegate or a
    thread an agent's message started, are read for counts only: what the user
-   types there counts as a user prompt and is never sent. Subagent transcripts
-   are not read.
+   types there counts as a user prompt and is never sent. A session whose
+   opener has an agent's header or a hand-back in any part is such a child.
+   Subagent transcripts are not read.
 
 Once a session started in a source, all its typed prompts count, wherever the
 work goes later, such as into another repository. This is safe because the only
@@ -122,10 +123,10 @@ text a request takes from a session is:
 Inside an eligible session, a prompt longer than 1,500 characters or with a
 pasted-content marker is dropped. A Codex message is one prompt with its text
 parts joined; one with any other part, such as an image, is dropped as pasted.
-Only the text parts the user typed form the prompt. Any other part, such as
-the environment context or a hand-back, is left out and withholds the next
-excerpt. A message with an agent's header in any part is the agent's as a
-whole, so none of its parts is a prompt. The session's kind is read from each part in turn,
+A Codex message is a prompt only when every part is typed: one part with any
+other marker, such as an agent's header, a hand-back, a notice, the
+environment context, or other host text, makes the whole message no prompt,
+and it withholds the next excerpt. The session's kind is read from each part in turn,
 so a scheduled task or a delegate brief behind the environment context keeps
 its kind.
 Excluded sessions still count in the deterministic numbers, and
@@ -184,7 +185,10 @@ agent-launched, or scheduled, whose first working directory, with symlinks
 resolved, is in a source. It links each `delegate_task` call to its child by
 the task and thread IDs in the call's result, each native Claude `Agent` call
 by the `agentId` in its result, and each Codex `spawn_agent` call by the
-`task_name` or `agent_id` in its result. A call made through T3 Code's
+`task_name` or `agent_id` in its result. Two parents can reuse a Codex task
+path, so a Codex native agent is its spawn call, and a send or close finds
+it in the sender's transcript by the path, in full or by its last part. A
+call made through T3 Code's
 generic `tool_call` is read as the tool it names. A follow-up is a later
 `t3_thread_send` to that child's thread, a `SendMessage` to that agent, or a
 Codex `send_message`, `followup_task`, or `send_input` to that agent, from
@@ -250,8 +254,9 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 2. Close unfinished nights older than three days as skipped. Run tonight, then
    catch up at most one older unfinished night; the first night is the first
    run.
-3. Read transcripts changed since the activity date, apply eligibility, and
-   count.
+3. Read transcripts changed since the oldest date the night may still add
+   delegate rows for, three days before the activity date and never before
+   `since`; apply eligibility, and count the activity date.
 4. Batch eligible prompts, dispatch within the caps, and write a ledger row per
    classified prompt.
 5. Write review and delegate rows, the daily metrics row, the queue, the review values, the
@@ -320,7 +325,9 @@ main threads only. Correction counts cover scored prompts only. Every run
 recomputes the scored fields and the `delegation` block of each earlier date
 that still has prompt or delegate rows in the ledger, and writes that date's
 row again when they no longer match, such as after late results or a crash
-between the ledger and metrics writes. A date whose ledger rows were pruned
+between the ledger and metrics writes. A row written before delegation was
+counted gains the block, with `sends_to_other_threads` null, since those sends
+were not measured. A date whose ledger rows were pruned
 keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
@@ -399,7 +406,8 @@ the catch-up night has run, so its week counts include that night. Its
 proposals are those that night added. A catch-up night that fails goes to the
 history only, and tonight's report says so. The history holds each report
 once, by its ID. While
-it waits, a copy is saved in `state.json` with its ID; if the run is killed
+it waits, a copy is saved in `state.json` with its ID, and with a catch-up
+night's failure once there is one; if the run is killed
 before it is published, the next run publishes that copy first, once, even
 when that run is not due.
 
