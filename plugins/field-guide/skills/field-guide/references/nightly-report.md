@@ -339,22 +339,25 @@ Codex task starts.
 Each row covers the whole transcript at the time of reading. Counts belong
 to the date the session started. When the job reads an updated transcript
 for a date it already measured, it replaces the row for that session and
-refreshes the daily totals. Claude fork copies contribute their own activity
-only. Elapsed minutes measure time from the first event to the last event,
+refreshes the daily totals. If it reads a shorter transcript, it keeps the
+fuller row. A Claude fork's own opener determines the kind of session. Only
+its own activity contributes to its session row. Elapsed minutes measure time from the first event to the last event,
 including idle time.
 
 Claude Code records usage and the model on assistant rows. The job counts
 each response once. Codex records cumulative usage in `token_count` events
 and the model in `turn_context`. The job takes the difference between counts
-and attributes it to the current model. Input counts exclude cached reads.
+and attributes it to the current model. If the cumulative count restarts, the
+new segment adds its full count. Input counts exclude cached reads.
 The total adds input, output, cache reads, and cache writes once each. The child side includes local subagents and
 agent-launched T3 child threads.
 Unknown model names appear as **Unknown model**. Sessions without usage still
 count, and the dashboard lists them by host.
 
-Before it reads sessions, the job records the applied commit from the
-host-config manifest with the current time. A session takes the last
-revision observed at or before its start. A session that predates the first
+Before it reads sessions, the job checks the applied commit in the
+host-config manifest. It records the first observation of each revision
+until it changes again. An unreadable manifest leaves the last observation
+in place. A session takes the last revision observed at or before its start. A session that predates the first
 observation has revision `unknown`. Changes between observations cannot be
 dated more precisely. Session facts stay in the local ledger and have no
 effect on model requests or spend.
@@ -478,14 +481,15 @@ for 28 days; review-loop charts; delegation charts (follow-ups per work
 delegate, the share of work delegates with no follow-up, and cancels and
 restarts), computed from the ledger so a late follow-up never restates a past
 row; **Where tokens go**, with weekly token bars by model split into main and
-delegate activity and a comparison of guidance revisions; a theme table; guidance
+delegate activity, a table that excludes cache reads for each model's latest
+measured week, and a comparison of guidance revisions; a theme table; guidance
 candidates; the queue; and the last 14 nights. Each chart has a legend with each series's
 latest value, and a series with fewer than two points is written as its value.
 
 The guidance table compares retained sessions by the revision at their
-start. Corrections per 100 prompts uses scored prompts. Follow-ups count
-against the revision of the session that launched the delegate, even when
-sent later. Tokens per session uses sessions with recorded token counts.
+start. Corrections per 100 prompts uses scored prompts. Follow-ups to work
+delegates count against the revision of the session that launched them, even
+when sent later. Tokens per session uses sessions with recorded token counts.
 
 ## Files
 

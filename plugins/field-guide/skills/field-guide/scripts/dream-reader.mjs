@@ -3,10 +3,11 @@
 // persist only counts and scrubbed fields.
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promptSource } from './field-guide.mjs'
 import { claudeUsage, codexUsage } from './dream-sessions.mjs'
 import { sha256Hex } from './dream-text.mjs'
+import { unwrapToolCall } from './dream-tool-calls.mjs'
 
 export const claudeRoot = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 export const codexRoot = () => process.env.CODEX_HOME || join(homedir(), '.codex')
@@ -27,10 +28,15 @@ const walkJsonl = ({ dir, minMtimeMs }) => {
 }
 
 /** Lists transcripts changed since minMtimeMs, including native subagents for session facts. */
-export const transcriptFiles = ({ minMtimeMs }) => [
-  ...walkJsonl({ dir: join(claudeRoot(), 'projects'), minMtimeMs }).map((path) => ({ host: 'claude', path, native: path.split(sep).includes('subagents') })),
-  ...walkJsonl({ dir: join(codexRoot(), 'sessions'), minMtimeMs }).map((path) => ({ host: 'codex', path })),
-]
+export const transcriptFiles = ({ minMtimeMs }) => {
+  const projects = join(claudeRoot(), 'projects')
+  return [
+    ...walkJsonl({ dir: projects, minMtimeMs }).map((path) => ({
+      host: 'claude', path, native: relative(projects, dirname(path)).split(sep).includes('subagents'),
+    })),
+    ...walkJsonl({ dir: join(codexRoot(), 'sessions'), minMtimeMs }).map((path) => ({ host: 'codex', path })),
+  ]
+}
 
 /** Parses JSONL text; a line cut short by a writer that was still appending is skipped. */
 export const parseJsonLines = (text) => text.split('\n').flatMap((line) => {
@@ -96,9 +102,10 @@ const claudeFacts = ({ rows, session }) => {
   const owned = rows.filter((row) => !row.forkedFrom && (session.subagent || row.isSidechain !== true))
   return {
     ...spanOf(owned),
+    transcriptRows: owned.length,
     models: claudeUsage(owned),
     turns: owned.filter((row) => row.type === 'user' && !row.isMeta && claudeOpening(row) !== null).length,
-    copiedRows: new Set(rows.filter(({ forkedFrom }) => forkedFrom).map(({ uuid }) => uuid)),
+    copiedRows: new Set(rows.filter(({ forkedFrom, uuid }) => forkedFrom && typeof uuid === 'string').map(({ uuid }) => uuid)),
   }
 }
 
@@ -208,6 +215,7 @@ const readCodexSession = (path) => {
   session.cwds = [...new Set(session.cwds)]
   session.facts = {
     ...spanOf(rows),
+    transcriptRows: rows.length,
     models: codexUsage(rows),
     turns: rows.filter(({ type, payload }) => type === 'event_msg' && payload?.type === 'task_started').length,
   }
@@ -475,7 +483,7 @@ const childPrompts = ({ session, prompts }) => {
 
 const shellTools = new Set(['Bash', 'exec_command', 'write_stdin', 'shell_call'])
 const searchTools = new Set(['Glob', 'Grep', 'WebFetch', 'WebSearch', 'web_search_call'])
-const delegateTools = new Set(['Agent', 'Task', 'SendMessage', 'TaskStop', 'spawn_agent', 'send_message', 'followup_task', 'send_input', 'close_agent'])
+const delegateTools = new Set(['Agent', 'Task', 'SendMessage', 'TaskStop', 'spawn_agent', 'send_message', 'followup_task', 'send_input', 'close_agent', 'resume_agent', 'interrupt_agent', 'list_agents', 'wait_agent'])
 const toolClass = (name) => {
   if (fileTools.has(name)) return 'file'
   if (shellTools.has(name)) return 'shell'
@@ -484,15 +492,35 @@ const toolClass = (name) => {
   return /^(?:mcp__|[^_]+__)/u.test(name) ? 'connector' : 'other'
 }
 
-const sessionTools = ({ events, copiedRows }) => {
+const sessionTools = (events) => {
   const seen = new Set()
   return events.flatMap((event) => {
-    if (event.kind !== 'tool' || copiedRows?.has(event.id)) return []
+    if (event.kind !== 'tool') return []
     const id = event.toolUseId
     if (id && seen.has(id)) return []
     if (id) seen.add(id)
-    return [toolClass(event.name)]
+    return [toolClass(unwrapToolCall(event).name)]
   })
+}
+
+const factsOf = ({ session, kind, prompts }) => {
+  const { copiedRows, ...facts } = session.facts
+  // A fork still has its original opener for classification and delegate churn. The new usage,
+  // typed prompts and tools belong to the session that starts after the copied rows.
+  const owned = copiedRows?.size ? { ...session, events: session.events.filter(({ id }) => !copiedRows.has(id)) } : session
+  const ownedKind = owned === session ? kind : sessionKind(owned)
+  const ownedPrompts = owned === session ? prompts : sessionPrompts({ session: owned, scope: null, kind: ownedKind })
+  return {
+    ...facts,
+    kind: ownedKind,
+    typedPrompts: ownedKind === 'subagent' ? 0 : ownedPrompts.length,
+    tools: sessionTools(owned.events),
+  }
+}
+
+const sessionPrompts = ({ session, scope, kind }) => {
+  const prompts = typedPrompts(session, scope)
+  return childKinds.has(kind) ? childPrompts({ session, prompts }) : prompts
 }
 
 /** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */
@@ -501,11 +529,7 @@ export const readSession = ({ host, path, sources, native = false }) => {
   const kind = sessionKind(session)
   const decision = eligibility({ session, kind, sources })
   const scope = decision.eligible ? scopeFor({ sources, source: decision.source }) : null
-  const typed = typedPrompts(session, scope)
-  const prompts = childKinds.has(kind) ? childPrompts({ session, prompts: typed }) : typed
-  const { copiedRows, ...facts } = session.facts
-  const copiedPrompts = new Set([...(copiedRows ?? [])].map((rowId) => eventIdFor({ host, sessionId: session.id, rowId, kind: 'prompt' })))
-  facts.typedPrompts = kind === 'subagent' ? 0 : prompts.filter(({ eventId }) => !copiedPrompts.has(eventId)).length
-  facts.tools = sessionTools({ events: session.events, copiedRows })
+  const prompts = sessionPrompts({ session, scope, kind })
+  const facts = factsOf({ session, kind, prompts })
   return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts, facts }
 }

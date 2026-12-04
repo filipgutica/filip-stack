@@ -292,7 +292,11 @@ const sessionUpdates = ({ sessions, config, date, measured, observations }) => {
 
 const replaceSessions = ({ ledger, updates }) => {
   const byId = new Map(ledger.map((row) => [row.id, row]))
-  for (const row of updates) byId.set(row.id, row)
+  for (const row of updates) {
+    // A transcript may be temporarily shorter while a host rewrites it. Keep the fuller snapshot.
+    const previousRows = byId.get(row.id)?.transcriptRows ?? 0
+    if (row.transcriptRows >= previousRows) byId.set(row.id, row)
+  }
   return [...byId.values()]
 }
 

@@ -545,6 +545,57 @@ const usageRow = ({ row, model = 'claude-opus-5-5', id, input = 10, output = 3 }
   ...row, message: { ...row.message, id, model, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 4, cache_creation_input_tokens: 2 } },
 })
 
+test('a Claude projects folder under a subagents directory still has main sessions', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    machine.env.CLAUDE_CONFIG_DIR = join(machine.home, 'subagents', 'claude')
+    simpleSession({ machine })
+    json(await dream(machine, ['run', '--night', nightDates().night]))
+    assert.equal(readLedger(machine).find(({ kind }) => kind === 'session').sessionKind, 'interactive')
+  })
+})
+
+test('an unusable guidance manifest leaves the last observation and the night intact', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { at, night } = nightDates()
+    simpleSession({ machine })
+    const observations = [{ at: Date.parse(at(-1)), revision: 'abcdef0' }]
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...readState(machine), guidanceObservations: observations }))
+    const folder = join(machine.home, '.agents')
+    mkdirSync(folder)
+    const manifest = join(folder, '.filip-stack-host-config.json')
+    writeFileSync(manifest, '{')
+    const partial = json(await dream(machine, ['run', '--night', night]))
+    const afterPartial = readState(machine).guidanceObservations
+    renameSync(manifest, join(folder, 'partial'))
+    symlinkSync(join(folder, 'partial'), manifest)
+    const linked = json(await dream(machine, ['run', '--night', night]))
+    assert.ok([partial, linked].every(({ results }) => results.every(({ failed }) => !failed)))
+    assert.deepEqual(afterPartial, observations)
+    assert.deepEqual(readState(machine).guidanceObservations, observations)
+    assert.equal(readLedger(machine).find(({ kind }) => kind === 'session').guidance, 'abcdef0')
+  })
+})
+
+test('session facts classify a Claude fork from its own opener and keep classifier eligibility', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { at, night } = nightDates()
+    writeClaudeSession({ machine, id: 'fork', cwd: machine.personal, rows: [
+      claude.user({ text: 'Please build the export', at: at(0), forkedFrom: { sessionId: 'original', messageUuid: 'opener' } }),
+      claude.user({ text: 'Act as a reviewer.', at: at(1) }),
+      usageRow({ row: claude.assistant({ text: 'Ready.', at: at(2) }), id: 'fork-response' }),
+    ] })
+    json(await dream(machine, ['run', '--night', night]))
+    const row = readLedger(machine).find(({ kind }) => kind === 'session')
+    assert.equal(row.sessionKind, 'delegate')
+    assert.equal(row.typedPrompts, 0)
+    assert.equal(row.models[0].output, 3)
+    assert.equal(classifyRequests(endpoint).length, 1)
+  })
+})
+
 test('session facts keep usage by model and kind and replace a growing session on a later night', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
@@ -629,6 +680,7 @@ test('session facts keep usage by model and kind and replace a growing session o
     assert.match(dashboard, /Where tokens go/u)
     assert.match(dashboard, /Guidance revisions/u)
     const beforeRerun = sessions()
+    writeMain(main)
     json(await dream(machine, ['run', '--night', night]))
     assert.deepEqual(sessions(), beforeRerun)
   })
@@ -655,6 +707,12 @@ test('the ledger writer rejects every free-text field in a session row', async (
       for (const write of [appendJsonl, rewriteJsonl]) {
         assert.throws(() => write({ path, rows: [invalid], root: machine.guideRoot }), /invalid session ledger row/u)
       }
+    }
+    for (const write of [appendJsonl, rewriteJsonl]) {
+      let reads = 0
+      const models = [model]
+      Object.defineProperty(models, 0, { get: () => (++reads === 1 ? model : { ...model, text: 'PRIVATE' }) })
+      assert.throws(() => write({ path, rows: [{ ...session, models }], root: machine.guideRoot }), /invalid session ledger row/u)
     }
     assert.equal(readFileSync(path, 'utf8'), before)
   })

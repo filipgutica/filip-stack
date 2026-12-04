@@ -2,7 +2,7 @@
 // names in the allowlist, with other names grouped under "unknown".
 const models = /^(?:claude-(?:opus|sonnet|haiku|fable)-[345]-[0-9]|gpt-[56](?:\.[0-9])?(?:-(?:astra|sol|terra|luna|codex|mini|nano|pro))?)$/u
 const modelOf = (value) => {
-  const model = typeof value === 'string' ? value.replace(/^(claude-.+)-\d{8}$/u, '$1') : ''
+  const model = typeof value === 'string' ? value.replace(/\[1m\]$/u, '').replace(/^(claude-.+)-\d{8}$/u, '$1') : ''
   return models.test(model) ? model : 'unknown'
 }
 
@@ -46,9 +46,10 @@ const rowFields = {
   turns: count,
   tools: (value) => exact(value, fieldsOf(toolClasses, count)),
   wallMinutes: count,
+  transcriptRows: count,
   models: (value) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
     && Reflect.ownKeys(value).length === value.length + 1
-    && Array.from(value).every((entry) => exact(entry, modelFields)),
+    && Array.from({ length: value.length }, (_, index) => Object.getOwnPropertyDescriptor(value, index)?.value).every((entry) => exact(entry, modelFields)),
 }
 
 /** The JSONL write boundary rejects additional fields, including fields nested in a model or tool count. */
@@ -57,8 +58,9 @@ export const assertSessionRow = (row) => {
 }
 
 export const observeGuidance = ({ observations = [], commit, now }) => {
-  const applied = revision(commit) ? commit : 'unknown'
-  return [...observations.filter(({ at }) => at !== now), { at: now, revision: applied }].sort((a, b) => a.at - b.at)
+  if (!revision(commit)) return observations
+  const ordered = [...observations.filter(({ at }) => at !== now), { at: now, revision: commit }].sort((a, b) => a.at - b.at)
+  return ordered.filter((observation, index) => ordered[index - 1]?.revision !== observation.revision)
 }
 
 const usageByModel = (calls) => {
@@ -77,20 +79,34 @@ export const claudeUsage = (rows) => {
   const calls = new Map()
   for (const { message, type, uuid } of rows) {
     if (type !== 'assistant' || !message?.usage || message.model === '<synthetic>') continue
-    const { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead = 0, cache_creation_input_tokens: cacheWrite = 0 } = message.usage
-    const usage = { input, output, cacheRead, cacheWrite }
-    if (Object.values(usage).every(count)) calls.set(message.id ?? uuid, { model: modelOf(message.model), usage })
+    const { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite } = message.usage
+    const usage = { input, output, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0 }
+    if (!Object.values(usage).every(count)) continue
+    const id = message.id ?? uuid ?? Symbol()
+    const previous = calls.get(id)?.usage
+    const highest = Object.fromEntries(tokenFields.map((field) => [field, Math.max(usage[field], previous?.[field] ?? 0)]))
+    calls.set(id, { model: modelOf(message.model), usage: highest })
   }
   return usageByModel(calls.values())
 }
 
-const codexTotal = ({ type, payload }) => {
-  if (type !== 'event_msg' || payload?.type !== 'token_count') return null
-  const usage = payload.info?.total_token_usage
+const codexTokens = (usage) => {
   if (!usage) return null
-  const { input_tokens: input, output_tokens: output, cached_input_tokens: cacheRead = 0, cache_write_input_tokens: cacheWrite = 0 } = usage
+  const { input_tokens: input, output_tokens: output } = usage
+  const cacheRead = usage.cached_input_tokens ?? 0
+  const cacheWrite = usage.cache_write_input_tokens ?? 0
   if (![input, output, cacheRead, cacheWrite].every(count) || cacheRead > input) return null
   return { input: input - cacheRead, output, cacheRead, cacheWrite }
+}
+
+const equalTokens = (a, b) => tokenFields.every((field) => a[field] === b[field])
+
+// A reset can exceed the old cumulative total on its first call. In that case the cumulative
+// snapshot equals the last call's usage. A replay of the previous snapshot still adds nothing.
+const codexBaseline = ({ current, previous, last }) => {
+  if (equalTokens(current, previous)) return previous
+  if (last && equalTokens(current, last)) return tokens()
+  return tokenFields.some((field) => current[field] < previous[field]) ? tokens() : previous
 }
 
 // Codex publishes cumulative counts, including when a snapshot repeats after a model change.
@@ -100,13 +116,14 @@ export const codexUsage = (rows) => {
   let previous = tokens()
   const calls = []
   for (const row of rows) {
-    if (row.type === 'turn_context') model = modelOf(row.payload?.model)
-    const current = codexTotal(row)
+    if (row.type === 'turn_context' && typeof row.payload?.model === 'string') model = modelOf(row.payload.model)
+    if (row.type !== 'event_msg' || row.payload?.type !== 'token_count') continue
+    const info = row.payload.info
+    const current = codexTokens(info?.total_token_usage)
     if (!current) continue
-    // A cumulative counter that restarts begins a new segment.
-    const baseline = tokenFields.some((field) => current[field] < previous[field]) ? tokens() : previous
+    const baseline = codexBaseline({ current, previous, last: codexTokens(info.last_token_usage) })
     const usage = Object.fromEntries(tokenFields.map((field) => [field, current[field] - baseline[field]]))
-    if (sumTokens(usage) > 0 || calls.length === 0) calls.push({ model, usage })
+    if (sumTokens(usage) > 0) calls.push({ model, usage })
     previous = current
   }
   return usageByModel(calls)
@@ -124,7 +141,7 @@ export const sessionRow = ({ session, date: day, id, source, repo, observations 
   date: day,
   host: session.host,
   session: session.hash,
-  sessionKind: session.kind === 'subagent' ? 'delegate' : session.kind,
+  sessionKind: session.facts.kind === 'subagent' ? 'delegate' : session.facts.kind,
   source,
   repo,
   guidance: observations.findLast(({ at }) => at <= session.facts.started)?.revision ?? 'unknown',
@@ -132,6 +149,7 @@ export const sessionRow = ({ session, date: day, id, source, repo, observations 
   turns: session.facts.turns,
   tools: toolCounts(session.facts.tools),
   wallMinutes: Math.round((session.facts.ended - session.facts.started) / 60000),
+  transcriptRows: session.facts.transcriptRows,
   models: session.facts.models,
 })
 
@@ -160,4 +178,6 @@ export const sessionBlock = (rows) => {
 
 export const modelTokenTotals = (block) => Object.entries(block?.byModel ?? {}).map(([model, { main, child }]) => ({
   model, main: sumTokens(main), child: sumTokens(child),
+  mainWithoutCacheRead: sumTokens(main) - main.cacheRead,
+  childWithoutCacheRead: sumTokens(child) - child.cacheRead,
 }))

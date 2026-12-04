@@ -5,8 +5,8 @@ import { agentHandback } from './dream-reader.mjs'
 import { handbackIds } from './dream-reviews.mjs'
 import { isoWeek, localDate } from './dream-state.mjs'
 import { sha256Hex } from './dream-text.mjs'
+import { argumentsOf, t3, unwrapToolCall } from './dream-tool-calls.mjs'
 
-const t3 = (name) => `mcp__t3-code__${name}`
 const nativeTools = new Set(['Agent', 'Task'])
 
 // A field of the delegate_task result. Claude gives JSON text; Codex may wrap it in a string, so
@@ -28,16 +28,6 @@ const groupOf = (role) => (role === 'review' ? 'review' : 'work')
 const titleKeyOf = (value) => {
   const title = String(value ?? '').toLowerCase().replace(/\bround \d+\b|\br\d+\b|\d+/gu, '').trim()
   return title === '' ? null : sha256Hex(title).slice(0, 12)
-}
-
-// Arguments or a result given as an object or JSON text; text that is not JSON reads as empty.
-const argumentsOf = (value) => {
-  if (typeof value !== 'string') return value ?? {}
-  try {
-    return JSON.parse(value)
-  } catch {
-    return {}
-  }
 }
 
 const t3Delegate = ({ event, result }) => {
@@ -113,20 +103,10 @@ const addDelegate = ({ state, event, result, session }) => {
   for (const key of [...delegate.keys, event.toolUseId]) state.byKey.set(key, delegate)
 }
 
-// A call under the name of the tool it runs. Codex puts its native agent tools in the
-// collaboration namespace. T3 Code's generic tool_call names the tool, bare or in full, and its
-// arguments; it is read as that tool's call, under the same tool-use ID.
-const unwrapped = (event) => {
-  if (event.name?.startsWith('collaboration__')) return { ...event, name: event.name.slice('collaboration__'.length) }
-  if (event.name !== t3('tool_call')) return event
-  const name = String(event.input?.name ?? '')
-  return { ...event, name: name.startsWith('mcp__') ? name : t3(name), input: argumentsOf(event.input?.arguments) }
-}
-
 const readToolEvent = ({ state, event: raw, results, session }) => {
   if (state.seen.has(raw.toolUseId)) return
   state.seen.add(raw.toolUseId)
-  const event = unwrapped(raw)
+  const event = unwrapToolCall(raw)
   addDelegate({ state, event, result: results.get(event.toolUseId) ?? '', session })
   const send = sendOf(event)
   if (send) state.sends.push({ ...send, event, session })

@@ -82,10 +82,9 @@ export const readJsonl = (path) => parseJsonLines(readStoreFile(path) ?? '')
 export const appliedGuidanceCommit = () => {
   try {
     return readJsonFile({ path: hostConfigManifestPath(homedir()), fallback: null })?.commit
-  } catch (error) {
-    // Host config may be replacing the manifest while the timer reads it.
-    if (error instanceof SyntaxError) return undefined
-    throw error
+  } catch {
+    // An incomplete or unreadable manifest cannot establish a guidance revision.
+    return undefined
   }
 }
 
