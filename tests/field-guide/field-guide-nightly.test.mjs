@@ -98,7 +98,7 @@ test('private text in every excluded place reaches neither the request body nor 
     const machine = await followUpMachine(endpoint)
     const { night, at } = nightDates()
     // Delegates: the brief and the hand-back are never sent; of a follow-up, only its prose is.
-    delegateSession({ machine, followUps: [mixedFollowUp, findingFollowUp] })
+    delegateSession({ machine, followUps: [mixedFollowUp, findingFollowUp, settledFollowUp, handbackFollowUp, toolResultFollowUp] })
     delegateSession({ machine, id: 'work-parent', cwd: machine.work, task: 'task-w', followUps: ['You missed the Hooli retry rule WORKFOLLOWOK, so add it to the export and keep the existing tests passing.'] })
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
@@ -185,12 +185,13 @@ test('private text in every excluded place reaches neither the request body nor 
     assert.ok(bodies.some((body) => body.includes('CONNECTOROK')), 'the session that used a connector was sent')
     for (const text of ['TMPOK', 'GUIDEOK', 'BEFOREMOVE', 'AFTERMOVEOK']) assert.ok(bodies.some((body) => body.includes(text)), `${text} was sent`)
     const followUpBodies = bodies.filter((body) => body.includes('FOLLOWOK') || body.includes('WORKFOLLOWOK'))
-    assert.ok(followUpBodies.some((body) => body.includes('FOLLOWOK') && body.includes('[code]') && body.includes('[path]') && body.includes('[term]')), 'the follow-up prose was sent scrubbed')
+    assert.ok(followUpBodies.some((body) => body.includes('FOLLOWOK') && body.includes('[path]') && body.includes('[term]')), 'the follow-up prose was sent scrubbed')
     const followUpItemsSent = followUpBodies.flatMap((body) => JSON.parse(JSON.parse(body).messages[1].content).items)
     assert.equal(followUpItemsSent.find(({ text }) => text.includes('WORKFOLLOWOK'))?.work, true, 'the work follow-up was sent marked as work')
     // A Claude parent's follow-up to a Codex child goes to the Claude model only.
     for (const body of followUpBodies) assert.equal(JSON.parse(body).model, 'claude-haiku-5-5')
     assert.equal(readLedger(machine).find(({ kind, chars }) => kind === 'follow-up' && chars === findingFollowUp.length).cause, 'review-finding')
+    assert.equal(readLedger(machine).find(({ kind, chars }) => kind === 'follow-up' && chars === settledFollowUp.length).cause, 'review-finding', 'a settled finding is still a review finding')
     // Theme names and record subjects are scrubbed too: no deny term in any case.
     assert.ok(!bodies.some((body) => /hooli/iu.test(body)), 'a theme or subject names a deny term')
     assert.ok(bodies.some((body) => body.includes('term-escalations')), 'the theme key comes from the scrubbed text')
@@ -199,7 +200,8 @@ test('private text in every excluded place reaches neither the request body nor 
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
       'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345',
-      'PLANTBRIEF', 'PLANTHANDBACK', 'PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINLINE', 'PLANTPATH', 'PLANTFINDING']
+      'PLANTBRIEF', 'PLANTHANDBACK', 'PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINLINE', 'PLANTPATH', 'PLANTFINDING',
+      'PLANTINDENT', 'PLANTPIPELESS', 'PLANTNESTED', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTSETTLED', 'PLANTHANDBLOCK', 'PLANTTOOLBLOCK']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -493,8 +495,15 @@ const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task 
 // A follow-up with prose to send and lines that must stay: a list item, a quote, a table row, a
 // heading, inline code, a path, and a deny term.
 const mixedFollowUp = 'You missed the empty case FOLLOWOK, so add a test for it and keep the change small and focused, please.\n'
-  + '- PLANTLIST item\n> PLANTQUOTE\n| PLANTTABLE |\n## PLANTHEADING\nRun `PLANTINLINE` on ~/PLANTPATH/x.js before you ask Globex again.'
+  + '- PLANTLIST item\n> PLANTQUOTE\n| PLANTTABLE |\n## PLANTHEADING\n    const PLANTINDENT = 1\nPLANTPIPELESS alpha 3 beta 4 gamma 5\n'
+  + '````\n```\nPLANTNESTED\n```\n````\n'
+  + 'Run `PLANTINLINE` and ``PLANTMULTI\nstill code`` before you ask Globex about it again.\n'
+  + 'Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before the release goes out later today.'
 const findingFollowUp = '- [blocker] B1: PLANTFINDING the export drops rows\nPlease fix it and add coverage for the dropped rows in the export path, then hand back.'
+// Withheld whole, though each has prose that would pass on its own.
+const settledFollowUp = 'Thanks for the update, please carry on with PLANTSETTLED the remaining work before handing back.\nB1 [blocker] the export drops rows - still open\nS1 [should] add a test - fixed'
+const handbackFollowUp = 'Here is what the reviewer said, please address PLANTHANDBLOCK all of it before you continue.\n<task-notification>\n<task-id>x</task-id>\nVERDICT: CHANGES\n</task-notification>'
+const toolResultFollowUp = 'The command output is below, please fix PLANTTOOLBLOCK the failing case and rerun it.\n<tool_result>\nFAIL export\n</tool_result>'
 
 test('a night counts delegates, follow-ups, and cancels from the parent, with no text in any file', async () => {
   await withEndpoint(undefined, async (endpoint) => {

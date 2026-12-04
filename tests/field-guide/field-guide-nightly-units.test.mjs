@@ -13,6 +13,7 @@ import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '.
 import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
+import { hasLabelledFinding } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { delegateRows, delegationBlock, delegationWeeks, followUpClassRow, followUpExcerpt, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
 
 const root = join(homedir(), 'code')
@@ -741,19 +742,40 @@ test('the delegation summary splits work from review and counts follow-ups, the 
   assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
 })
 
-test('a follow-up excerpt keeps only scrubbed prose: no list, quote, table, heading, finding, code, path, or deny term', () => {
+test('a follow-up excerpt keeps only sentence-like prose lines, with code, paths, and deny terms out', () => {
   const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex'] })
   const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
-  const text = [prose, '- PLANTLIST', '> PLANTQUOTE', '| PLANTTABLE |', '## PLANTHEADING', 'Run `PLANTINLINE` on ~/PLANTPATH/x.js and src/PLANTREL.js for Globex.', '```', 'PLANTFENCE', '```'].join('\n')
+  const text = [
+    prose, '- PLANTLIST item', '> PLANTQUOTE', '| PLANTTABLE |', '## PLANTHEADING',
+    '    const PLANTINDENT = readConfig(path)',
+    'PLANTPIPELESS alpha 3 beta 4 gamma 5',
+    'Name Count Owner PLANTHEADER',
+    'Also see the PLANTBAR column | in the summary for more detail.',
+    'Run ``PLANTDOUBLE `x` here`` and `PLANTMULTI', 'still code` before you ask Globex about the export again.',
+    'Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before release v6.56.1 goes out later today.',
+    '````md', '```js', 'PLANTNESTED', '```', 'PLANTSTILLFENCED', '````',
+    '~~~', 'PLANTTILDE', '~~~',
+    'Then rerun the whole suite and tell me what changed since the last round please.',
+  ].join('\n')
   const kept = excerpt(text)
   assert.ok(kept.startsWith(prose))
-  for (const plant of ['PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINLINE', 'PLANTPATH', 'PLANTREL', 'PLANTFENCE', 'Globex']) assert.ok(!kept.includes(plant), plant)
-  assert.ok(kept.includes('[code]') && kept.includes('[path]') && kept.includes('[term]'))
+  for (const plant of ['PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINDENT', 'PLANTPIPELESS', 'PLANTHEADER', 'PLANTBAR', 'PLANTDOUBLE', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTPATH', 'PLANTNESTED', 'PLANTSTILLFENCED', 'PLANTTILDE', 'Globex', '`', '|']) assert.ok(!kept.includes(plant), plant)
+  assert.ok(kept.includes('[path]') && kept.includes('[term]') && kept.includes('v6.56.1') && kept.includes('Then rerun'))
+  assert.equal(excerpt(`${prose}\n\`\`\`\nPLANTOPEN fence never closed`), prose, 'an unclosed fence runs to the end')
   // The scrub runs on the whole text before the cut, so a deny term across the cut never leaks.
   const across = excerpt(`${'word '.repeat(119)}Globex tail`)
   assert.ok(!/Glob/u.test(across) && across.length === 600)
-  assert.equal(excerpt(`${prose}\n- [blocker] B1: the export drops rows`), null, 'a labelled finding is never sent')
   assert.equal(excerpt('Thanks, go ahead.'), null, 'under 80 characters is not sent')
+})
+
+test('a follow-up with any labelled finding or a hand-back or tool-output marker is withheld whole', () => {
+  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
+  for (const extra of ['- [blocker] B1: the export drops rows', 'S1 [should] add a test - fixed', 'B2 [blocker] the export drops rows - still open', '> N1 [nit] rename it', '+ [should] cover the error path', '2. [nit] tidy',
+    '<task-notification>\nDone', 'Delegated task node: x (r1) [completed]:\nDone', '<tool_result>out</tool_result>', '<subagent_notification>done', '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]', 'Update on pull request #5']) {
+    assert.equal(followUpExcerpt({ text: `${prose}\n${extra}`, guideRoot: '/tmp/guide', denyTerms: [] }), null, extra)
+  }
+  assert.equal(hasLabelledFinding('S1 [should] add a test - fixed'), true)
+  assert.equal(hasLabelledFinding(prose), false)
 })
 
 test('the follow-up reply check drops unknown IDs and bad enums, and a paraphrase naming a deny term is null', () => {

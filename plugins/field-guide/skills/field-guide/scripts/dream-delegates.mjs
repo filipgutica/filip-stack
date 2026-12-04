@@ -2,7 +2,7 @@
 // started, the follow-up messages it sent that child, and the cancels. A child transcript is not
 // needed, so remote and Antigravity children count too. Rows hold counts, enums, and hashes only.
 import { agentHandback } from './dream-reader.mjs'
-import { findingsIn, handbackIds } from './dream-reviews.mjs'
+import { handbackIds, hasLabelledFinding } from './dream-reviews.mjs'
 import { proposalScope } from './dream-metrics.mjs'
 import { isoWeek, localDate } from './dream-state.mjs'
 import { namesWorkContext, scrubField, sha256Hex } from './dream-text.mjs'
@@ -174,7 +174,7 @@ const followUpRow = ({ delegate, send, n, night, source }) => ({
   afterHandback: afterHandback({ delegate, send }),
   chars: send.text.length,
   source,
-  cause: findingsIn(send.text).length > 0 ? 'review-finding' : null,
+  cause: hasLabelledFinding(send.text) ? 'review-finding' : null,
 })
 
 const cancelRow = ({ delegate, night }) => ({
@@ -191,26 +191,52 @@ export const delegateRows = ({ delegates, date, night, sourceOf }) => delegates.
   ...(delegate.cancel ? [cancelRow({ delegate, night })] : []),
 ]).filter((row) => row.date === date)
 
-// Lines that are not prose: list items, quotes, table rows, and headings, and lines the scrub
-// replaced with a placeholder.
-const notProse = /^\s*(?:>|\||[-*+]\s|\d+[.)]\s|#{1,6}\s)|\[code removed\]|\[redacted/iu
+// Text another agent or tool wrote: a follow-up quoting it is withheld whole.
+const quotedOutput = /<task-notification>|Delegated task node:|<tool_result>|<subagent_notification>|\[T3 Code: the agent in T3 thread|Update on pull request/u
 const excerptChars = 600
 const minExcerptChars = 80
 
+// Drops fenced blocks: a fence closes only on the same character, at least as long, so a shorter
+// fence inside stays inside; a fence never closed runs to the end.
+const withoutFences = (text) => {
+  let open = null
+  return text.split('\n').filter((line) => {
+    const fence = line.match(/^\s*(`{3,}|~{3,})/u)?.[1]
+    if (open === null) {
+      if (fence) open = fence
+      return !fence
+    }
+    if (fence && fence[0] === open[0] && fence.length >= open.length && line.trim() === fence) open = null
+    return false
+  }).join('\n')
+}
+
+// Drops inline code: a run of backticks closes only on a run of the same length, across lines too.
+const withoutCodeSpans = (text) => text.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, '')
+
+// A token with a slash or backslash, or a file name with an extension (not a version number).
+const pathToken = /^[("'[]*(?:\S*[\\/]\S*|[\w.-]*[A-Za-z][\w-]*\.[A-Za-z][A-Za-z0-9]{1,7})$/u
+const plainWord = /^[A-Za-z]+(?:['’-][A-Za-z]+)*[.,;:!?)"']*$/u
+const notProseStart = /^(?:>|[-*+]\s|\d+[.)]\s|#{1,6}\s)/u
+
+// A line of sentences: not indented, no list, quote, or heading start, no table pipe, and at least
+// five words, seven in ten of them plain words. Path-like tokens become `[path]` first.
+const proseLine = (line) => {
+  if (line.trim() === '' || /^\s/u.test(line) || notProseStart.test(line) || line.includes('|')) return null
+  const tokens = line.split(/\s+/u).filter(Boolean).map((token) => (pathToken.test(token.replace(/[.,;:!?)"']+$/u, '')) ? '[path]' : token))
+  return tokens.length >= 5 && tokens.filter((token) => plainWord.test(token)).length >= tokens.length * 0.7 ? tokens.join(' ') : null
+}
+
 /**
- * The part of a follow-up that may leave the machine, or null when none may. A follow-up with a
- * labelled finding is never sent. Otherwise the whole text is scrubbed, only prose lines stay,
- * inline code and path-like tokens become placeholders, and the first 600 characters are kept;
- * fewer than 80 are not sent.
+ * The part of a follow-up that may leave the machine, or null when none may. A follow-up holding a
+ * labelled finding, settled or not, or another agent's or tool's output is withheld whole.
+ * Otherwise fenced and inline code go, only sentence-like prose lines stay, and those are scrubbed
+ * and cut to 600 characters; fewer than 80 are not sent.
  */
 export const followUpExcerpt = ({ text, guideRoot, denyTerms }) => {
-  if (findingsIn(text).length > 0) return null
-  const prose = scrubField({ text, guideRoot, denyTerms }).split('\n')
-    .filter((line) => line.trim() !== '' && !notProse.test(line))
-    .join('\n')
-    .replace(/`[^`\n]+`/gu, '[code]')
-    .replace(/\S*[\\/]\S+/gu, '[path]')
-  const excerpt = prose.slice(0, excerptChars)
+  if (hasLabelledFinding(text) || quotedOutput.test(text)) return null
+  const prose = withoutCodeSpans(withoutFences(text)).split('\n').map(proseLine).filter((line) => line !== null).join('\n')
+  const excerpt = scrubField({ text: prose, guideRoot, denyTerms }).slice(0, excerptChars)
   return excerpt.length < minExcerptChars ? null : excerpt
 }
 
