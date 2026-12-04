@@ -3,7 +3,7 @@
 // transcript input. It writes nothing. Filters on what the scoring half owns, such as the ledger
 // and the measured dates, stay there, so the reading holds every candidate row of its window.
 import { originOf, resolvePaths } from './field-guide.mjs'
-import { childKinds, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
+import { childKinds, readSession, realSourceFor, shareOf, transcriptFiles } from './dream-reader.mjs'
 import { sha256Hex } from './dream-text.mjs'
 import { dateBefore, dateStartMs, localDate } from './dream-state.mjs'
 import { reviewRows } from './dream-reviews.mjs'
@@ -132,11 +132,15 @@ const sessionRows = ({ sessions, config, date, observations }) => {
   })
 }
 
+// Each session's share verdict by its hash: the reasons it may not send text under the strict and
+// the relaxed shell rule (see shareOf). Only the wire serializer reads it.
+const sessionShares = ({ sessions, config }) => Object.fromEntries(sessions.map((session) => [session.hash, shareOf({ session, sources: config.sources })]))
+
 /**
  * Reads one night's transcripts into a reading: the date's counts and eligible prompts, its review
- * rounds, the delegate rows of the catch-up window, and the session rows up to the date. Nothing
- * is read before `since`. `observations` are the applied-guidance observations that date each
- * session row.
+ * rounds, the delegate rows of the catch-up window, the session rows up to the date, and each
+ * session's share verdict. Nothing is read before `since`. `observations` are the
+ * applied-guidance observations that date each session row.
  */
 export const readNight = ({ config, date, night, observations }) => {
   const sessions = config.since && date < config.since ? [] : readSessions({ date, config })
@@ -149,5 +153,6 @@ export const readNight = ({ config, date, night, observations }) => {
     reviews: dateReviewRows({ parents, date, night }),
     delegates: windowDelegateRows({ parents, date, night, config }),
     sessions: sessionRows({ sessions, config, date, observations }),
+    shares: sessionShares({ sessions, config }),
   }
 }

@@ -49,7 +49,7 @@ const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
 
 // Every field from every source loses every source's deny terms, since a personal session or a
 // record may name what a work session taught.
-const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms }) => denyTerms))]
+export const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms }) => denyTerms))]
 
 // A prompt in any batch, open, scored, or skipped, is never batched again; one in a dropped batch
 // may be.

@@ -20,7 +20,8 @@ const addTokens = (target, usage) => {
   for (const field of tokenFields) target[field] += usage[field]
 }
 
-const exact = (value, validators) => value !== null && typeof value === 'object'
+/** Whether a plain object has exactly the validators' keys, each passing its validator. */
+export const exact = (value, validators) => value !== null && typeof value === 'object'
   && Reflect.ownKeys(value).length === Object.keys(validators).length
   && Object.entries(validators).every(([key, validate]) => {
     const descriptor = Object.getOwnPropertyDescriptor(value, key)
@@ -32,7 +33,8 @@ const modelFields = {
   model: (value) => typeof value === 'string' && (value === 'unknown' || models.test(value)),
   ...fieldsOf(tokenFields, count),
 }
-const rowFields = {
+/** The session ledger row's fields; the wire serializer reuses the ones that leave a machine. */
+export const sessionRowFields = {
   id: (value) => typeof value === 'string' && /^session:[a-f0-9]{64}$/u.test(value),
   kind: (value) => value === 'session',
   date,
@@ -54,7 +56,7 @@ const rowFields = {
 
 /** The JSONL write boundary rejects additional fields, including fields nested in a model or tool count. */
 export const assertSessionRow = (row) => {
-  if (!exact(row, rowFields)) throw new Error('invalid session ledger row')
+  if (!exact(row, sessionRowFields)) throw new Error('invalid session ledger row')
 }
 
 export const observeGuidance = ({ observations = [], commit, now }) => {

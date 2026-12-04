@@ -2,7 +2,9 @@
 // classification of each session, the wire serializer, its per-machine key, and `read --print`.
 // The process takes the machine's environment, so the reader reads the fixture's transcripts.
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import {
@@ -10,7 +12,9 @@ import {
 } from './nightly-fixture.mjs'
 import { readNight } from '../../plugins/field-guide/skills/field-guide/scripts/dream-read.mjs'
 import { scoreNight } from '../../plugins/field-guide/skills/field-guide/scripts/dream-night.mjs'
+import { readSession, shareOf } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { dreamPaths, loadState, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { previewNight, serializeRow, wireKey, wireRows } from '../../plugins/field-guide/skills/field-guide/scripts/dream-wire.mjs'
 
 const json = (result) => {
   assert.equal(result.status, 0, result.stderr)
@@ -121,4 +125,225 @@ test('a reading passed through JSON scores the same night as the reading in memo
 
 test('the scoring half refuses a reading of another version', async () => {
   await assert.rejects(scoreNight({ reading: { readingVersion: 2 } }), /unsupported reading version: 2/u)
+})
+
+// Share rules. Three sources: one that shares text, one personal that does not, and a work one.
+const shareRoots = () => {
+  const root = mkdtempSync(join(tmpdir(), 'fg-share-'))
+  const shared = join(root, 'shared')
+  const unshared = join(root, 'unshared')
+  const work = join(root, 'work')
+  for (const dir of [shared, unshared, work]) mkdirSync(dir, { recursive: true })
+  const sources = [{ root: shared, work: false, shareText: true, denyTerms: [] }, { root: unshared, work: false, shareText: false, denyTerms: [] }, { root: work, work: true, shareText: false, denyTerms: [] }]
+  return { root, shared, unshared, work, sources }
+}
+const call = (name, input, cwd) => ({ kind: 'tool', name, input, cwd })
+const verdict = ({ sources, cwds, calls = [] }) => shareOf({ session: { cwds, calls }, sources })
+
+test('a session in a source that shares text, whose tools stay there, is personal under both rules', () => {
+  const { shared, sources } = shareRoots()
+  assert.deepEqual(verdict({ sources, cwds: [shared], calls: [call('Read', { file_path: join(shared, 'a.md') }, shared), call('Grep', { pattern: 'x' }, shared), call('TodoWrite', {}, shared)] }), { strict: [], relaxed: [] })
+})
+
+test('a session with one work file path, one uncertain path, a mixed directory, or no source is restricted', () => {
+  const { root, shared, unshared, work, sources } = shareRoots()
+  const restricted = (input) => verdict({ sources, ...input })
+  assert.deepEqual(restricted({ cwds: [shared], calls: [call('Read', { file_path: join(shared, 'a.md') }, shared), call('Edit', { file_path: join(work, 'b.ts') }, shared)] }).strict, ['work-path'])
+  assert.deepEqual(restricted({ cwds: [shared], calls: [call('Read', { file_path: join(unshared, 'notes.md') }, shared)] }).strict, ['unshared-path'])
+  // Uncertain: a relative path with no working directory, a file tool with no path, a path in no source.
+  assert.deepEqual(restricted({ cwds: [shared], calls: [call('Read', { file_path: 'a.md' }, null)] }).strict, ['uncertain-path'])
+  assert.deepEqual(restricted({ cwds: [shared], calls: [call('Write', {}, shared)] }).strict, ['uncertain-path'])
+  assert.deepEqual(restricted({ cwds: [shared], calls: [call('Read', { file_path: join(root, 'outside.md') }, shared)] }).strict, ['uncertain-path'])
+  assert.deepEqual(restricted({ cwds: [shared], calls: [call('Read', { file_path: '../work/b.ts' }, shared)] }).strict, ['work-path'])
+  // A mixed directory: the session worked in a shared and a work directory, or in one that holds both.
+  assert.deepEqual(restricted({ cwds: [shared, work] }).strict, ['unshared-dir'])
+  assert.deepEqual(restricted({ cwds: [root] }).strict, ['no-source'])
+  assert.deepEqual(restricted({ cwds: [] }).strict, ['no-source'])
+  assert.deepEqual(restricted({ cwds: [shared], calls: [call('mcp__example__read_ticket', { id: 'T-1' }, shared)] }).strict, ['tool'])
+})
+
+test('any shell call restricts under the strict rule; the relaxed rule restricts only one that names a work root', () => {
+  const { shared, work, sources } = shareRoots()
+  assert.deepEqual(verdict({ sources, cwds: [shared], calls: [call('Bash', { command: 'ls' }, shared)] }), { strict: ['shell'], relaxed: [] })
+  assert.deepEqual(verdict({ sources, cwds: [shared], calls: [call('exec_command', { cmd: `cat ${work}/b.ts` }, shared)] }), { strict: ['shell'], relaxed: ['shell'] })
+})
+
+test('a file a sidechain row read restricts its session, though the sidechain is not one of its events', () => {
+  const { shared, work, sources } = shareRoots()
+  const path = join(mkdtempSync(join(tmpdir(), 'fg-share-t-')), 's.jsonl')
+  const at = '2026-12-02T10:00:00.000Z'
+  writeFileSync(path, [
+    { ...claude.user({ text: 'Add a button', at }), sessionId: 's', cwd: shared },
+    { ...claude.tool({ name: 'Read', input: { file_path: join(work, 'secret.ts') }, at }), sessionId: 's', cwd: shared, isSidechain: true },
+  ].map((row) => JSON.stringify(row)).join('\n'))
+  const session = readSession({ host: 'claude', path, sources })
+  assert.ok(!session.events.some(({ kind }) => kind === 'tool'), 'the sidechain call became an event')
+  assert.deepEqual(shareOf({ session, sources }).strict, ['work-path'])
+})
+
+test('a work source cannot set shareText', () => {
+  const root = mkdtempSync(join(tmpdir(), 'fg-share-c-'))
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ dream: { sources: [{ root, work: true, shareText: true }] } }))
+  assert.throws(() => readDreamConfig(dreamPaths(root)), /a work source cannot set shareText/u)
+})
+
+// Wire rows. One valid row of each kind; each test changes one field.
+const k = `k:${'a'.repeat(64)}`
+const validRows = {
+  session: { kind: 'session', date: '2026-12-02', host: 'claude', sessionKind: 'interactive', source: 'personal', guidance: 'unknown', typedPrompts: 1, turns: 1, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 }, wallMinutes: 3, transcriptRows: 4, models: [{ model: 'claude-opus-5-5', input: 1, output: 2, cacheRead: 0, cacheWrite: 0 }], session: k },
+  'review-round': { kind: 'review-round', id: k, date: '2026-12-02', host: 'claude', session: k, reviewKind: 'sol-loop', run: k, round: 1, pr: k, findings: { blocker: 1, should: 0, nit: 0 }, newFindings: { blocker: 1, should: 0 }, preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes' },
+  delegate: { kind: 'delegate', id: k, date: '2026-12-02', host: 'claude', session: k, task: k, role: 'implementation', group: 'work', provider: 'codex', native: false, remote: false, restart: false },
+  'follow-up': { kind: 'follow-up', id: k, date: '2026-12-02', host: 'claude', task: k, role: 'implementation', n: 1, mode: 'queue', afterHandback: true, chars: 20, source: 'personal', send: k },
+  'delegate-cancel': { kind: 'delegate-cancel', id: k, date: '2026-12-02', task: k },
+  'other-send': { kind: 'other-send', id: k, date: '2026-12-02', send: k },
+  'prompt:personal': { kind: 'prompt', share: 'personal', id: k, at: '2026-12-02T10:00:00.000Z', session: k, guidance: [`guidance:v1:${'b'.repeat(64)}`], prompt: 'no, explain simply', before: null },
+  'prompt:restricted': { kind: 'prompt', share: 'restricted', date: '2026-12-02', session: k, sharedGuidance: [], projectGuidance: 0 },
+  day: { kind: 'day', date: '2026-12-02', interactiveSessions: 2, eligibleSessions: 1, typedPrompts: 3, scheduledRuns: 0, excluded: { opening: 1, 'outside-sources': 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 }, guidance: 'abc1234' },
+}
+
+test('every row kind serializes its closed field list', () => {
+  for (const [kind, row] of Object.entries(validRows)) assert.equal(serializeRow(row), JSON.stringify(row), kind)
+})
+
+test('any other string fails to serialize: an extra field, free text in a listed field, or a plain hash for a keyed ID', () => {
+  for (const [kind, row] of Object.entries(validRows)) {
+    assert.throws(() => serializeRow({ ...row, note: 'example/project' }), /fails at note/u, `${kind} took an extra field`)
+    const [field, value] = Object.entries(row).find(([name, entry]) => typeof entry === 'string' && !['kind', 'share', 'prompt'].includes(name))
+    assert.throws(() => serializeRow({ ...row, [field]: `${value} example/project` }), new RegExp(`fails at ${field}`, 'u'), `${kind}.${field} took free text`)
+  }
+  assert.throws(() => serializeRow({ ...validRows.session, session: 'a'.repeat(64) }), /fails at session/u)
+  assert.throws(() => serializeRow({ ...validRows.session, models: [{ ...validRows.session.models[0], model: 'internal-model' }] }), /fails at models/u)
+  assert.throws(() => serializeRow({ ...validRows['prompt:restricted'], prompt: 'no, explain simply' }), /fails at prompt/u)
+  assert.throws(() => serializeRow({ ...validRows['prompt:personal'], share: 'work' }), /unknown kind/u)
+  assert.throws(() => serializeRow({ ...validRows.day, kind: 'transcript' }), /unknown kind/u)
+  assert.throws(() => serializeRow({ ...validRows['prompt:personal'], guidance: ['~/work/notes.md'] }), /fails at guidance/u)
+})
+
+// A reading with one prompt from each session, for the serializer alone.
+const promptReading = (shares) => ({
+  readingVersion: 1, date: '2026-12-02', night: '2026-12-03', reviews: [], delegates: [], sessions: [], shares,
+  day: {
+    sessions: [], typedPrompts: 2, scheduledRuns: 0, excluded: {}, exclusions: [],
+    prompts: ['personal', 'restricted', 'unknown'].map((session) => ({ eventId: `ev:${session}`, at: '2026-12-02T10:00:00.000Z', text: `PLANT-${session} no, explain simply`, before: 'PLANT-before', host: 'claude', session, source: 'personal', sourceKey: '0', identity: null })),
+  },
+})
+
+test('a restricted prompt, or one whose session has no verdict, leaves as counts only', () => {
+  const reading = promptReading({ personal: { strict: [], relaxed: [] }, restricted: { strict: ['shell'], relaxed: [] } })
+  const shownId = `guidance:v1:${'c'.repeat(64)}`
+  const projectId = `guidance:v1:${'d'.repeat(64)}`
+  const hooks = new Map(['personal', 'restricted', 'unknown'].map((session) => [session, [{ at: '2026-12-02T09:00:00.000Z', ids: [shownId, projectId] }]]))
+  const snapshot = { guidance: [{ id: shownId, status: 'active', scope: { kind: 'shared' } }, { id: projectId, status: 'active', scope: { kind: 'project' } }], standing: [], suppressed: new Set() }
+  const rows = wireRows({ reading, key: 'e'.repeat(64), hooks, snapshot, observations: [], guideRoot: '/nowhere', denyTerms: [] }).map((row) => JSON.parse(row))
+  const prompts = rows.filter(({ kind }) => kind === 'prompt')
+  assert.deepEqual(prompts.map(({ share }) => share), ['personal', 'restricted', 'restricted'])
+  assert.equal(prompts[0].prompt, 'PLANT-personal no, explain simply')
+  assert.deepEqual(prompts[0].guidance, [shownId, projectId])
+  for (const row of prompts.slice(1)) {
+    assert.deepEqual(Object.keys(row).sort(), ['date', 'kind', 'projectGuidance', 'session', 'share', 'sharedGuidance'])
+    assert.deepEqual([row.sharedGuidance, row.projectGuidance], [[shownId], 1])
+    assert.ok(!JSON.stringify(row).includes('PLANT'), 'restricted text left')
+  }
+})
+
+// The broad machine with its personal source sharing text, and two shell sessions there: one that
+// only lists files, and one that reads a work file.
+const shareMachine = async (endpoint) => {
+  const fixture = await broadMachine(endpoint)
+  const { machine } = fixture
+  const path = join(machine.guideRoot, 'config.json')
+  const config = JSON.parse(readFileSync(path, 'utf8'))
+  config.dream.sources[0].shareText = true
+  writeFileSync(path, JSON.stringify(config))
+  const { at } = nightDates()
+  writeClaudeSession({ machine, id: 'list', cwd: machine.personal, rows: [claude.user({ text: 'List the files', at: at(30) }), claude.tool({ name: 'Bash', input: { command: 'ls' }, at: at(31) })] })
+  writeClaudeSession({ machine, id: 'peek', cwd: machine.personal, rows: [claude.user({ text: 'Compare with the service', at: at(32) }), claude.tool({ name: 'Bash', input: { command: `cat ${machine.work}/main.ts` }, at: at(33) })] })
+  return fixture
+}
+
+const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]))
+const treeDigest = (dir) => Object.fromEntries(filesUnder(dir).map((file) => [file, createHash('sha256').update(readFileSync(file)).digest('hex')]))
+
+test('read --print shows the rows that would leave and the share rule counts, writes only the key, and never prints it', async () => {
+  const endpoint = await startEndpoint()
+  try {
+    const { machine, night, date } = await shareMachine(endpoint)
+    const before = treeDigest(machine.guideRoot)
+    const result = await dream(machine, ['read', '--print', '--night', night])
+    const printed = json(result)
+    const keyPath = join(machine.guideRoot, 'wire.key')
+    const key = readFileSync(keyPath, 'utf8').trim()
+    assert.equal(statSync(keyPath).mode & 0o777, 0o600)
+    const after = treeDigest(machine.guideRoot)
+    delete after[keyPath]
+    assert.deepEqual(after, before, 'read --print wrote a file other than the key')
+    for (const text of [result.stdout, result.stderr, ...filesUnder(machine.guideRoot).filter((file) => file !== keyPath).map((file) => readFileSync(file, 'utf8'))]) {
+      assert.ok(!text.includes(key), 'the key was printed or stored')
+    }
+    assert.equal(printed.date, date)
+    const prompts = printed.rows.filter(({ kind }) => kind === 'prompt')
+    const personal = prompts.filter(({ share }) => share === 'personal')
+    assert.deepEqual(personal.map(({ prompt }) => prompt).sort(), ['Add a button', 'Continue it', 'no, explain simply'])
+    assert.ok(!JSON.stringify(printed).includes('Globex'), 'work text left')
+    assert.ok(prompts.some(({ share }) => share === 'restricted'))
+    assert.deepEqual(printed.rows.map(({ kind }) => kind).filter((kind, index, kinds) => kinds.indexOf(kind) === index), ['day', 'session', 'review-round', 'delegate', 'follow-up', 'prompt'])
+    // Sessions on the date: personal, work, review, parent, list, peek. Review and parent call
+    // T3 tools; work is in the work source; list and peek ran a shell.
+    assert.deepEqual(printed.shareRules, {
+      sessions: 6,
+      strict: { restricted: 5, reasons: { shell: 2, tool: 2, 'unshared-dir': 1 } },
+      relaxed: { restricted: 4, reasons: { shell: 1, tool: 2, 'unshared-dir': 1 } },
+    })
+    // A second print keys every ID the same way.
+    assert.deepEqual(json(await dream(machine, ['read', '--print', '--night', night])).rows, printed.rows)
+  } finally {
+    await endpoint.close()
+  }
+})
+
+test('on a machine whose only text source is work, read --print shows counts only', async () => {
+  const endpoint = await startEndpoint()
+  try {
+    const { machine, night } = await broadMachine(endpoint)
+    const printed = json(await dream(machine, ['read', '--print', '--night', night]))
+    const prompts = printed.rows.filter(({ kind }) => kind === 'prompt')
+    assert.ok(prompts.length > 0)
+    assert.ok(prompts.every(({ share }) => share === 'restricted'))
+    assert.equal(printed.shareRules.strict.restricted, printed.shareRules.sessions)
+  } finally {
+    await endpoint.close()
+  }
+})
+
+test('the wire key is made once with mode 0600, and a key file anyone else can read, or a link, is refused', () => {
+  const guideRoot = mkdtempSync(join(tmpdir(), 'fg-key-'))
+  const key = wireKey({ guideRoot })
+  const path = join(guideRoot, 'wire.key')
+  assert.match(key, /^[0-9a-f]{64}$/u)
+  assert.equal(statSync(path).mode & 0o777, 0o600)
+  assert.equal(wireKey({ guideRoot }), key)
+  chmodSync(path, 0o644)
+  assert.throws(() => wireKey({ guideRoot }), /mode 0600/u)
+  rmSync(path)
+  const elsewhere = join(mkdtempSync(join(tmpdir(), 'fg-key-')), 'wire.key')
+  writeFileSync(elsewhere, `${'f'.repeat(64)}\n`, { mode: 0o600 })
+  symlinkSync(elsewhere, path)
+  assert.ok(lstatSync(path).isSymbolicLink())
+  assert.throws(() => wireKey({ guideRoot }), /ELOOP|link/u)
+  assert.ok(existsSync(elsewhere))
+})
+
+test('read takes --print, and only read does', async () => {
+  const machine = createMachine()
+  for (const args of [['read'], ['run', '--print']]) {
+    const result = await dream(machine, args)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /read needs --print, and only read takes it/u)
+  }
+})
+
+test('a preview with no nightly config reports it and makes no key', () => {
+  const guideRoot = mkdtempSync(join(tmpdir(), 'fg-key-'))
+  assert.deepEqual(previewNight({ guideRoot }), { status: 'not-configured' })
+  assert.ok(!existsSync(join(guideRoot, 'wire.key')))
 })

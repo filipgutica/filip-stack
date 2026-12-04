@@ -197,7 +197,10 @@ const sourceOf = (entry) => {
   if (!isAbsolute(written)) throw configError('a source root must be absolute or start at ~')
   const root = resolve(written)
   if (entry.work !== undefined && typeof entry.work !== 'boolean') throw configError('work must be true or false')
-  return { root, work: entry.work === true, denyTerms: stringList({ value: entry.denyTerms, label: 'denyTerms' }) }
+  if (entry.shareText !== undefined && typeof entry.shareText !== 'boolean') throw configError('shareText must be true or false')
+  // A work source never sends text off the machine.
+  if (entry.work === true && entry.shareText === true) throw configError('a work source cannot set shareText')
+  return { root, work: entry.work === true, shareText: entry.shareText === true, denyTerms: stringList({ value: entry.denyTerms, label: 'denyTerms' }) }
 }
 
 const optionalString = ({ value, label }) => {

@@ -125,13 +125,16 @@ const uniqueClaudeRows = (path) => {
  */
 const readClaudeSession = ({ path, native }) => {
   const rows = uniqueClaudeRows(path)
-  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: native, plainOpening: null }
+  const session = { host: 'claude', id: null, cwds: [], events: [], calls: [], subagent: native, plainOpening: null }
   for (const row of rows) {
     session.id ??= typeof row.sessionId === 'string' ? row.sessionId : null
     if (typeof row.cwd === 'string') session.cwds.push(row.cwd)
+    const events = claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null }))
+    // Every tool call, sidechains included, for the share rules (shareOf).
+    session.calls.push(...events.filter(({ kind }) => kind === 'tool'))
     if (row.isSidechain === true && !native) continue
     if (row.type === 'user') session.plainOpening ??= claudeOpening(row)
-    session.events.push(...claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
+    session.events.push(...events)
   }
   const filename = path.split(sep).at(-1).replace(/\.jsonl$/u, '')
   session.id = native ? `${session.id ?? ''}:${filename}` : session.id ?? filename
@@ -213,6 +216,7 @@ const readCodexSession = (path) => {
   })
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
   session.cwds = [...new Set(session.cwds)]
+  session.calls = session.events.filter(({ kind }) => kind === 'tool')
   session.facts = {
     ...spanOf(rows),
     transcriptRows: rows.length,
@@ -450,6 +454,73 @@ export const realSourceFor = ({ path, sources }) => {
   const real = realPath({ path, cwd: null })
   const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
   return real === null ? null : sourceFor({ path: real, sources: realSources })?.source ?? null
+}
+
+// Tools that read only the session's own task list, plan, or questions to the user: they bring no
+// file or outside text into a session.
+const localTools = new Set(['TodoWrite', 'ToolSearch', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'update_plan'])
+const pathSearchTools = new Set(['Glob', 'Grep'])
+
+// Where a path is, for the share rules: null inside a source that shares text, `work-path` or
+// `unshared-path` inside another source, `uncertain-path` when it cannot be placed.
+const pathReason = ({ path, cwd, sources }) => {
+  const real = realPath({ path, cwd })
+  const source = real === null ? null : sourceFor({ path: real, sources })
+  if (!source) return 'uncertain-path'
+  if (source.shareText) return null
+  return source.work ? 'work-path' : 'unshared-path'
+}
+
+const dirReason = ({ dir, sources }) => {
+  const real = realPath({ path: dir, cwd: null })
+  const source = real === null ? null : sourceFor({ path: real, sources })
+  if (!source) return 'no-source'
+  return source.shareText ? null : 'unshared-dir'
+}
+
+// A shell call names a work root when its input holds the root as configured, as resolved, or
+// written from the home folder.
+const namesWorkRoot = ({ input, workRoots }) => {
+  const text = JSON.stringify(input ?? {})
+  const home = homedir()
+  return workRoots.some((root) => [root, root.startsWith(`${home}${sep}`) ? `~${root.slice(home.length)}` : null, root.startsWith(`${home}${sep}`) ? `$HOME${root.slice(home.length)}` : null]
+    .some((form) => form && text.includes(form)))
+}
+
+// The reasons one tool call keeps a session from sharing text, under the strict and the relaxed
+// shell rule. A file tool, Glob, and Grep are judged by every path they name; a search without a
+// path searches its working directory. Any other tool that is not local may bring outside text.
+const callReasons = ({ call, sources, workRoots }) => {
+  const event = unwrapToolCall(call)
+  if (fileTools.has(event.name)) {
+    const paths = fileToolPaths(event)
+    const reasons = paths.length === 0 ? ['uncertain-path'] : paths.map((path) => pathReason({ path, cwd: event.cwd, sources }))
+    return { strict: reasons, relaxed: reasons }
+  }
+  if (pathSearchTools.has(event.name)) {
+    const path = typeof event.input?.path === 'string' ? event.input.path : event.cwd
+    const reasons = [path ? pathReason({ path, cwd: event.cwd, sources }) : 'uncertain-path']
+    return { strict: reasons, relaxed: reasons }
+  }
+  if (toolClass(event.name) === 'shell') return { strict: ['shell'], relaxed: namesWorkRoot({ input: event.input, workRoots }) ? ['shell'] : [] }
+  const reasons = localTools.has(event.name) ? [] : ['tool']
+  return { strict: reasons, relaxed: reasons }
+}
+
+/**
+ * Whether a session may send text off the machine, under the strict shell rule and the relaxed
+ * one, as the reasons it may not: an empty list means personal. A session is personal only when
+ * every directory it worked in and every path a tool named, in every transcript row, sidechains
+ * included, is inside a source that sets `shareText`. Under the strict rule any shell call
+ * restricts it; under the relaxed rule only one that names a work root does.
+ */
+export const shareOf = ({ session, sources }) => {
+  const realSources = sources.map((source) => ({ ...source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
+  const workRoots = [...new Set(sources.filter(({ work }) => work).flatMap(({ root }) => [root, realPath({ path: root, cwd: null })]).filter(Boolean))]
+  const dirs = session.cwds.length === 0 ? ['no-source'] : session.cwds.map((dir) => dirReason({ dir, sources: realSources }))
+  const calls = session.calls.map((call) => callReasons({ call, sources: realSources, workRoots }))
+  const reasons = (rule) => [...new Set([...dirs, ...calls.flatMap((call) => call[rule])].filter(Boolean))].sort()
+  return { strict: reasons('strict'), relaxed: reasons('relaxed') }
 }
 
 // T3 child threads: what the user types there is counted, never sent. An agent's message there

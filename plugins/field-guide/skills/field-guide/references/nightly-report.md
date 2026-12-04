@@ -17,6 +17,7 @@ Run them with the same Node that runs the utility. Each accepts
 ```text
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs probe
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs run [--if-due] [--night YYYY-MM-DD]
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs read --print [--night YYYY-MM-DD]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs status
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs install [--no-enable] [--if-installed]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs uninstall
@@ -39,6 +40,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   delete, the job checks that the real folder of the file, such as
   `runs/<night>` or `claims`, is inside the guide root; a run whose folder
   resolves elsewhere fails.
+- `read --print` prints the [wire rows](#wire-rows) of a night's activity date,
+  as they would leave this machine, and how many of that date's sessions each
+  shell rule restricts. It sends nothing and writes nothing except the wire
+  key, once. `read` without `--print` is refused.
 - `install` copies these scripts into `<guide-root>/runner/` through a
   temporary folder and a rename, then writes a systemd user timer on Linux and
   WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd agent on macOS,
@@ -78,6 +83,8 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   source with `work: true` is a work
   source; `denyTerms` lists names that must not leave it, such as the
   organization, products, repositories, and teams. Matching ignores case.
+  `shareText: true` marks a personal source whose sessions may send text off
+  the machine (see [Wire rows](#wire-rows)); a work source cannot set it.
 - `endpoint` is an OpenAI-compatible chat completions URL on a loopback host
   (`localhost`, `127.0.0.1`, or `[::1]`), such as a local proxy; any other
   host is a config error, and a redirect from it is never followed. `keyFile`
@@ -277,12 +284,50 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 3. Read transcripts changed since the oldest date the night may still add
    delegate rows for, three days before the activity date and never before
    `since`. Apply eligibility, count the activity date, and update session facts.
+   This reader half (`dream-read.mjs`) writes nothing and returns one reading,
+   a plain JSON value: the date's counts and eligible prompts, review rows,
+   delegate and session rows of the window, and each session's share verdict.
+   Steps 4 and 5, the scoring half, take only that reading, with the ledger,
+   metrics, state, store, and hook log.
 4. Batch eligible prompts, dispatch within the caps, and write a ledger row per
    classified prompt.
 5. Write review, delegate, and session rows, the daily metrics row, the queue,
    the review values, the report, and the dashboard. Mark the night finished.
 
 A run that fails publishes a report that says so and marks the night `failed`.
+
+## Wire rows
+
+The wire serializer (`dream-wire.mjs`) makes every row that may leave this
+machine. Nothing sends them yet; `read --print` shows them. Each row kind has a
+closed field list of numbers, booleans, listed enums, dates, record IDs, and
+keyed IDs, and a row with any other field or string fails to serialize:
+
+- `day`: the date's session, prompt, and exclusion counts, store counts, and
+  the applied guidance revision.
+- `session`, `review-round`, `delegate`, `follow-up`, `delegate-cancel`, and
+  `other-send`: the ledger rows of the date without repository IDs, pull
+  request names, or times, with every session, run, pull request, task, send,
+  and row ID keyed.
+- `prompt`: one per eligible prompt. A personal one holds a keyed event ID, its
+  time, the keyed session ID, the guidance IDs the hook log shows before it
+  (null for Codex or a session it cannot join), and the scrubbed prompt and
+  excerpt a model request holds. A restricted one holds the date, the keyed
+  session ID, the shared guidance IDs shown, and a count of the project ones.
+
+A session is personal only when every directory it worked in and every path a
+file tool, Glob, or Grep named, in every transcript row, sidechains included,
+is inside a `shareText` source. A relative path with no working directory, a
+file tool with no path, a path in no source, any shell call, and any other
+tool that is not local (such as a connector or a delegate) make it restricted.
+`read --print` also counts the sessions a relaxed shell rule would restrict:
+one that restricts only a shell call whose input names a work root. The strict
+rule alone decides what a row holds.
+
+Keyed IDs are HMAC-SHA256 under a key the machine makes once in
+`<guide-root>/wire.key`, mode 0600, and never prints or sends. A key file that
+is a link, or that another user can read, is refused. If the key is lost, old
+rows stop joining new ones; counts stay right.
 
 ## Ledger and proposals
 
@@ -506,3 +551,4 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | `dream/claims/` | One empty file per claimed report | 30 days |
 | `dream/dashboard.html` | The dashboard | Current |
 | `runner/` | The copy of the scripts the timer runs | Replaced on install |
+| `wire.key` | The key for IDs in wire rows, mode 0600 | Kept |
