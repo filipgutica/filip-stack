@@ -304,6 +304,9 @@ test('update refuses to pull a checkout that is not on main', () => {
   spawnSync('git', ['init', '-q', '-b', 'feature', repo])
   mkdirSync(join(repo, 'scripts'))
   copyFileSync(script, join(repo, 'scripts/host-config.mjs'))
+  const manifestModule = 'plugins/field-guide/skills/field-guide/scripts/host-config-manifest.mjs'
+  mkdirSync(dirname(join(repo, manifestModule)), { recursive: true })
+  copyFileSync(join(fixtureRoot, 'repo', manifestModule), join(repo, manifestModule))
   const home = mkdtempSync(join(tmpdir(), 'host-config-branch-home-'))
   const result = spawnSync(process.execPath, [join(repo, 'scripts/host-config.mjs'), 'update', '--home', home], { encoding: 'utf8' })
   assert.notEqual(result.status, 0)

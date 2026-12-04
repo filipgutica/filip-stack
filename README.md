@@ -165,7 +165,7 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
   send `confirm fg:proposal:<id>`.
 - An optional nightly report reads sessions in folders you opt in, counts
   corrections, review loops, and delegate follow-ups, and offers a short report on your next prompt,
-  with a local dashboard. It changes nothing in the store. See
+  with a local dashboard for token use and guidance revisions. See
   [nightly-report.md](plugins/field-guide/skills/field-guide/references/nightly-report.md).
 - Merges and archives applied by Field Guide or its nightly maintenance script
   are journaled and reversible for 90 days. While confirmation history is

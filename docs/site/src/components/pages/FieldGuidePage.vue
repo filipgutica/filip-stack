@@ -245,9 +245,10 @@ const management = [
         An optional nightly job reads the day's sessions in folders you opt
         in, counts the corrections you made, how your review loops went, and
         how often delegates needed a follow-up, and leaves a short report for
-        your next prompt. It also writes a local
-        dashboard with weekly trends. It changes nothing in the guide: it only
-        lists proposals, such as a preference worth saving, for you to apply.
+        your next prompt. The local dashboard shows weekly token use by model
+        across main threads and delegates. It also compares prompt, correction,
+        and follow-up counts across observed guidance revisions. The report
+        lists preferences you can choose to save.
       </p>
       <p>
         You choose the folders in <code>~/.field-guide/config.json</code>.
@@ -258,8 +259,7 @@ const management = [
         mark private, links, emails, and other identifiers are removed first.
         A small model behind your own OpenAI-compatible endpoint on this
         machine classifies them, within a fixed daily cap. Follow-ups to
-        delegates are only counted: nothing from them, or from a brief, is
-        sent. See the
+        delegates and session facts stay on this machine. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.
       </p>

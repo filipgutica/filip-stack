@@ -13,6 +13,7 @@ import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '.
 import { dateBefore, dreamPaths, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { publishReport } from '../../plugins/field-guide/skills/field-guide/scripts/dream-report.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
+import { claudeUsage, codexUsage, observeGuidance } from '../../plugins/field-guide/skills/field-guide/scripts/dream-sessions.mjs'
 import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 import { delegateRows, delegationBlock, delegationWeeks, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
 
@@ -771,6 +772,134 @@ test('ISO weeks and local date steps', () => {
   assert.equal(isoWeek('2027-01-01'), '2026-W53')
   assert.equal(isoWeek('2026-01-01'), '2026-W01')
   assert.equal(dateBefore({ date: '2026-03-01', days: 1 }), '2026-02-28')
+})
+
+const codexModel = (model) => ({ type: 'turn_context', payload: { model } })
+const codexCounter = ({ input, cache = 0 }) => ({ input_tokens: input, output_tokens: 0, cached_input_tokens: cache })
+const codexSnapshot = (total, last = total) => ({
+  type: 'event_msg', payload: {
+    type: 'token_count', info: { total_token_usage: codexCounter(total), last_token_usage: codexCounter(last) },
+  },
+})
+
+test('a restarted Codex counter can start above its previous total', () => {
+  assert.deepEqual(codexUsage([
+    codexModel('gpt-6.2-sol'), codexSnapshot({ input: 100 }),
+    codexModel('gpt-6.1-terra'), codexSnapshot({ input: 100 }), codexSnapshot({ input: 160 }),
+    codexSnapshot({ input: 170 }, { input: 10 }),
+  ]), [
+    { model: 'gpt-6.1-terra', input: 170, output: 0, cacheRead: 0, cacheWrite: 0 },
+    { model: 'gpt-6.2-sol', input: 100, output: 0, cacheRead: 0, cacheWrite: 0 },
+  ])
+})
+
+test('zero Codex usage leaves a session unmeasured', () => {
+  assert.deepEqual(codexUsage([codexSnapshot({ input: 0 })]), [])
+})
+
+test('a Codex turn context without a model keeps the last named model', () => {
+  assert.equal(codexUsage([codexModel('gpt-6.2-sol'), codexModel(undefined), codexSnapshot({ input: 42 })])[0]?.model, 'gpt-6.2-sol')
+})
+
+const claudeUsageRow = ({ id, model = 'claude-opus-5-5', input, output = 2, cache = 0 }) => ({
+  type: 'assistant',
+  message: { id, model, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cache, cache_creation_input_tokens: cache } },
+})
+
+test('null cache fields keep the input and output tokens on both hosts', () => {
+  assert.deepEqual(
+    [claudeUsage([claudeUsageRow({ input: 42, cache: null })])[0]?.input, codexUsage([codexSnapshot({ input: 42, cache: null })])[0]?.input],
+    [42, 42],
+  )
+})
+
+test('Claude usage keeps the highest counter per response and counts unidentified responses separately', () => {
+  const rows = [
+    claudeUsageRow({ id: 'response', input: 42, output: 1 }),
+    claudeUsageRow({ id: 'response', input: 1, output: 10 }),
+    claudeUsageRow({ input: 5 }), claudeUsageRow({ input: 7 }),
+  ]
+  assert.deepEqual(claudeUsage(rows), [{ model: 'claude-opus-5-5', input: 54, output: 14, cacheRead: 0, cacheWrite: 0 }])
+})
+
+test('Claude long-context usage stays with its base model', () => {
+  assert.equal(claudeUsage([claudeUsageRow({ input: 42, model: 'claude-opus-5-5[1m]' })])[0]?.model, 'claude-opus-5-5')
+})
+
+test('guidance observations retain the first observation of each revision until it changes', () => {
+  let observations = []
+  for (const [now, commit] of [[1, 'aaaaaaa'], [2, 'aaaaaaa'], [3, undefined], [4, 'bbbbbbb'], [5, 'aaaaaaa']]) {
+    observations = observeGuidance({ observations, commit, now })
+  }
+  assert.deepEqual(observations, [{ at: 1, revision: 'aaaaaaa' }, { at: 4, revision: 'bbbbbbb' }, { at: 5, revision: 'aaaaaaa' }])
+})
+
+test('missing UUIDs on copied rows do not remove owned Claude prompts', () => {
+  const path = writeRows('claude-fork.jsonl', [
+    { type: 'system', forkedFrom: { sessionId: 'original' } },
+    { type: 'user', message: { content: 'Owned prompt' } },
+  ])
+  assert.equal(readSession({ host: 'claude', path, sources }).facts.typedPrompts, 1)
+})
+
+test('native and wrapped delegate calls share the delegation tool class', () => {
+  const call = (namespace, name, args, callId) => ({
+    type: 'response_item', payload: { type: 'function_call', namespace, name, arguments: JSON.stringify(args), call_id: callId },
+  })
+  const path = writeRows('codex-delegation.jsonl', [
+    { type: 'session_meta', payload: { id: 'thread', source: 'vscode' } },
+    call('collaboration', 'spawn_agent', {}, 'native'),
+    call('mcp__t3_code', 'tool_call', { name: 'delegate_task' }, 'wrapped'),
+    call('mcp__t3_code', 'tool_call', { name: 'list_threads' }, 'other'),
+  ])
+  assert.deepEqual(readSession({ host: 'codex', path, sources }).facts.tools, ['delegation', 'delegation', 'connector'])
+})
+
+const renderSessionFacts = ({ metrics = [], ledger = [] } = {}) => {
+  const guideRoot = mkdtempSync(join(tmpdir(), 'fg-dashboard-session-facts-'))
+  const html = renderDashboard({
+    paths: { guideRoot, dashboard: join(guideRoot, 'dashboard.html') },
+    state: { days: { '2026-12-10': { status: 'finished' } } },
+    metrics, ledger,
+  })
+  return html.split('id="session-facts"')[1].split('<h2>Corrections</h2>')[0]
+}
+
+const tokenDay = ({ date, input, cacheRead }) => ({
+  instrument: 'nightly', date, week: isoWeek(date),
+  sessions: { byModel: { 'claude-opus-5-5': {
+    main: { input, output: 10, cacheRead, cacheWrite: 4 },
+    child: { input: 3, output: 2, cacheRead: 20, cacheWrite: 1 },
+  } } },
+})
+
+test('the dashboard compares main and delegate tokens excluding only cache reads', () => {
+  const html = renderSessionFacts({ metrics: [tokenDay({ date: '2026-12-02', input: 80, cacheRead: 100 })] })
+  assert.match(html, /194 main, 26 delegate/u)
+  assert.match(html, /Tokens excluding cache reads/u)
+  assert.match(html, /<td>claude-opus-5-5<\/td><td>W49<\/td><td class="n">94<\/td><td class="n">6<\/td>/u)
+})
+
+test('the dashboard leaves unmeasured token weeks empty and keys the latest measured week', () => {
+  const html = renderSessionFacts({ metrics: [
+    tokenDay({ date: '2026-11-18', input: 80, cacheRead: 100 }),
+    tokenDay({ date: '2026-12-02', input: 35, cacheRead: 10 }),
+  ] })
+  assert.doesNotMatch(html, /2026-W(?:48|50): 0 main, 0 delegate/u)
+  assert.match(html, /2026-W49: 59 main, 26 delegate/u)
+  assert.match(html, /Main 59<\/li>.*Delegate 26<\/li>/u)
+})
+
+test('the guidance follow-up rate counts work launches and sends only', () => {
+  const html = renderSessionFacts({ ledger: [
+    { kind: 'session', host: 'claude', session: 'parent', sessionKind: 'interactive', guidance: 'abcdef0', typedPrompts: 4, models: [] },
+    { kind: 'delegate', host: 'claude', session: 'parent', date: '2026-12-02', group: 'work', task: 'work' },
+    { kind: 'delegate', host: 'claude', session: 'parent', date: '2026-12-02', group: 'review', task: 'review' },
+    { kind: 'follow-up', task: 'work' },
+    { kind: 'follow-up', task: 'review' },
+    { kind: 'follow-up', task: 'review' },
+  ] })
+  assert.match(html, /<td>abcdef0<\/td><td class="n">1<\/td><td class="n">4<\/td><td class="n">–<\/td><td class="n">1<\/td>/u)
 })
 
 test('the dashboard names each tile\'s week, separates thousands, writes lone points as text, and keys charts with swatches', () => {

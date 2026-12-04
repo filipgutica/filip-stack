@@ -3,9 +3,11 @@
 // persist only counts and scrubbed fields.
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promptSource } from './field-guide.mjs'
+import { claudeUsage, codexUsage } from './dream-sessions.mjs'
 import { sha256Hex } from './dream-text.mjs'
+import { unwrapToolCall } from './dream-tool-calls.mjs'
 
 export const claudeRoot = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 export const codexRoot = () => process.env.CODEX_HOME || join(homedir(), '.codex')
@@ -16,20 +18,25 @@ export const expandHome = (path) => {
   return prefix ? join(homedir(), path.slice(prefix.length)) : path
 }
 
-const walkJsonl = ({ dir, minMtimeMs, skipDir = () => false }) => {
+const walkJsonl = ({ dir, minMtimeMs }) => {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)
-    if (entry.isDirectory()) return skipDir(entry.name) ? [] : walkJsonl({ dir: path, minMtimeMs, skipDir })
+    if (entry.isDirectory()) return walkJsonl({ dir: path, minMtimeMs })
     return entry.isFile() && entry.name.endsWith('.jsonl') && statSync(path).mtimeMs >= minMtimeMs ? [path] : []
   })
 }
 
-/** Lists main-thread transcript files changed since minMtimeMs. Claude subagent files are left out. */
-export const transcriptFiles = ({ minMtimeMs }) => [
-  ...walkJsonl({ dir: join(claudeRoot(), 'projects'), minMtimeMs, skipDir: (name) => name === 'subagents' }).map((path) => ({ host: 'claude', path })),
-  ...walkJsonl({ dir: join(codexRoot(), 'sessions'), minMtimeMs }).map((path) => ({ host: 'codex', path })),
-]
+/** Lists transcripts changed since minMtimeMs, including native subagents for session facts. */
+export const transcriptFiles = ({ minMtimeMs }) => {
+  const projects = join(claudeRoot(), 'projects')
+  return [
+    ...walkJsonl({ dir: projects, minMtimeMs }).map((path) => ({
+      host: 'claude', path, native: relative(projects, dirname(path)).split(sep).includes('subagents'),
+    })),
+    ...walkJsonl({ dir: join(codexRoot(), 'sessions'), minMtimeMs }).map((path) => ({ host: 'codex', path })),
+  ]
+}
 
 /** Parses JSONL text; a line cut short by a writer that was still appending is skipped. */
 export const parseJsonLines = (text) => text.split('\n').flatMap((line) => {
@@ -79,28 +86,57 @@ const claudeOpening = (row) => {
   return typeof content === 'string' && row.isMeta !== true && plainTyped(content)
 }
 
-/**
- * Normalizes one Claude transcript. Rows repeated by side-chat copies are read once, by uuid.
- * `plainOpening` says whether the first user message after any listed host openers is plainly
- * typed (see claudeOpening).
- */
-const readClaudeSession = (path) => {
-  const rows = parseJsonLines(readFileSync(path, 'utf8'))
-  const seen = new Set()
-  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: false, plainOpening: null }
+const spanOf = (rows) => {
+  let started = Infinity
+  let ended = -Infinity
   for (const row of rows) {
-    if (typeof row.uuid === 'string') {
-      if (seen.has(row.uuid)) continue
-      seen.add(row.uuid)
-    }
+    const at = Date.parse(row.timestamp)
+    if (!Number.isFinite(at)) continue
+    started = Math.min(started, at)
+    ended = Math.max(ended, at)
+  }
+  return { started, ended }
+}
+
+const claudeFacts = ({ rows, session }) => {
+  const owned = rows.filter((row) => !row.forkedFrom && (session.subagent || row.isSidechain !== true))
+  return {
+    ...spanOf(owned),
+    transcriptRows: owned.length,
+    models: claudeUsage(owned),
+    turns: owned.filter((row) => row.type === 'user' && !row.isMeta && claudeOpening(row) !== null).length,
+    copiedRows: new Set(rows.filter(({ forkedFrom, uuid }) => forkedFrom && typeof uuid === 'string').map(({ uuid }) => uuid)),
+  }
+}
+
+const uniqueClaudeRows = (path) => {
+  const seen = new Set()
+  return parseJsonLines(readFileSync(path, 'utf8')).filter(({ uuid }) => {
+    if (typeof uuid !== 'string') return true
+    if (seen.has(uuid)) return false
+    seen.add(uuid)
+    return true
+  })
+}
+
+/**
+ * Normalizes one Claude transcript after deduplicating repeated row UUIDs.
+ * plainOpening describes the first user message after any listed host openers.
+ */
+const readClaudeSession = ({ path, native }) => {
+  const rows = uniqueClaudeRows(path)
+  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: native, plainOpening: null }
+  for (const row of rows) {
     session.id ??= typeof row.sessionId === 'string' ? row.sessionId : null
     if (typeof row.cwd === 'string') session.cwds.push(row.cwd)
-    if (row.isSidechain === true) continue
+    if (row.isSidechain === true && !native) continue
     if (row.type === 'user') session.plainOpening ??= claudeOpening(row)
     session.events.push(...claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
   }
-  session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
+  const filename = path.split(sep).at(-1).replace(/\.jsonl$/u, '')
+  session.id = native ? `${session.id ?? ''}:${filename}` : session.id ?? filename
   session.cwds = [...new Set(session.cwds)]
+  session.facts = claudeFacts({ rows, session })
   return session
 }
 
@@ -177,6 +213,17 @@ const readCodexSession = (path) => {
   })
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
   session.cwds = [...new Set(session.cwds)]
+  session.facts = {
+    ...spanOf(rows),
+    transcriptRows: rows.length,
+    models: codexUsage(rows),
+    turns: rows.filter(({ type, payload }) => type === 'event_msg' && payload?.type === 'task_started').length,
+  }
+  const started = Date.parse(meta.timestamp)
+  if (Number.isFinite(started)) {
+    session.facts.started = started
+    session.facts.ended = Math.max(started, session.facts.ended)
+  }
   return session
 }
 
@@ -434,12 +481,55 @@ const childPrompts = ({ session, prompts }) => {
   return prompts.filter(({ eventId }) => eventId !== briefId)
 }
 
+const shellTools = new Set(['Bash', 'exec_command', 'write_stdin', 'shell_call'])
+const searchTools = new Set(['Glob', 'Grep', 'WebFetch', 'WebSearch', 'web_search_call'])
+const delegateTools = new Set(['Agent', 'Task', 'SendMessage', 'TaskStop', 'spawn_agent', 'send_message', 'followup_task', 'send_input', 'close_agent', 'resume_agent', 'interrupt_agent', 'list_agents', 'wait_agent'])
+const toolClass = (name) => {
+  if (fileTools.has(name)) return 'file'
+  if (shellTools.has(name)) return 'shell'
+  if (searchTools.has(name)) return 'search'
+  if (delegateTools.has(name) || /^mcp__t3-code__(?:delegate_task|t3_thread_send|task_cancel)$/u.test(name)) return 'delegation'
+  return /^(?:mcp__|[^_]+__)/u.test(name) ? 'connector' : 'other'
+}
+
+const sessionTools = (events) => {
+  const seen = new Set()
+  return events.flatMap((event) => {
+    if (event.kind !== 'tool') return []
+    const id = event.toolUseId
+    if (id && seen.has(id)) return []
+    if (id) seen.add(id)
+    return [toolClass(unwrapToolCall(event).name)]
+  })
+}
+
+const factsOf = ({ session, kind, prompts }) => {
+  const { copiedRows, ...facts } = session.facts
+  // A fork still has its original opener for classification and delegate churn. The new usage,
+  // typed prompts and tools belong to the session that starts after the copied rows.
+  const owned = copiedRows?.size ? { ...session, events: session.events.filter(({ id }) => !copiedRows.has(id)) } : session
+  const ownedKind = owned === session ? kind : sessionKind(owned)
+  const ownedPrompts = owned === session ? prompts : sessionPrompts({ session: owned, scope: null, kind: ownedKind })
+  return {
+    ...facts,
+    kind: ownedKind,
+    typedPrompts: ownedKind === 'subagent' ? 0 : ownedPrompts.length,
+    tools: sessionTools(owned.events),
+  }
+}
+
+const sessionPrompts = ({ session, scope, kind }) => {
+  const prompts = typedPrompts(session, scope)
+  return childKinds.has(kind) ? childPrompts({ session, prompts }) : prompts
+}
+
 /** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */
-export const readSession = ({ host, path, sources }) => {
-  const session = host === 'claude' ? readClaudeSession(path) : readCodexSession(path)
+export const readSession = ({ host, path, sources, native = false }) => {
+  const session = host === 'claude' ? readClaudeSession({ path, native }) : readCodexSession(path)
   const kind = sessionKind(session)
   const decision = eligibility({ session, kind, sources })
   const scope = decision.eligible ? scopeFor({ sources, source: decision.source }) : null
-  const prompts = typedPrompts(session, scope)
-  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts: childKinds.has(kind) ? childPrompts({ session, prompts }) : prompts }
+  const prompts = sessionPrompts({ session, scope, kind })
+  const facts = factsOf({ session, kind, prompts })
+  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts, facts }
 }

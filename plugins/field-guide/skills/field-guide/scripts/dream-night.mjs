@@ -6,7 +6,7 @@ import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
 import { childKinds, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
-  appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
+  appendJsonl, appliedGuidanceCommit, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
   checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
@@ -19,6 +19,7 @@ import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
 import { delegateRows, delegationBlock, readDelegates } from './dream-delegates.mjs'
 import { dreamPaths } from './dream-state.mjs'
+import { observeGuidance, sessionBlock, sessionRow } from './dream-sessions.mjs'
 
 const hosts = ['claude', 'codex']
 const catchUpDays = 3
@@ -26,9 +27,9 @@ const runsKeptDays = 14
 
 const onDate = ({ at, date }) => typeof at === 'string' && localDate(at) === date
 
-const readTranscript = (config) => ({ host, path }) => {
+const readTranscript = (config) => (file) => {
   try {
-    return [readSession({ host, path, sources: config.sources })]
+    return [readSession({ ...file, sources: config.sources })]
   } catch {
     // A transcript that cannot be read is left out; the next night reads it again.
     return []
@@ -269,16 +270,50 @@ const delegateUpdates = ({ rows, ledger }) => {
 }
 const withReplaced = ({ rows, replaced }) => rows.map((row) => replaced.get(row.id) ?? row)
 
+// Whole sessions belong to the date they started. Rereading a live transcript can update a
+// previously measured date, even when the session has been open past the catch-up window.
+const sessionUpdates = ({ sessions, config, date, measured, observations }) => {
+  const repos = new Map()
+  return sessions.flatMap((session) => {
+    if (!Number.isFinite(session.facts.started) || !session.cwds[0]) return []
+    const day = localDate(session.facts.started)
+    if (day > date || (day !== date && !measured.has(day)) || (config.since && day < config.since)) return []
+    const source = sourceOfSession({ session, config })
+    if (!source) return []
+    const [cwd] = session.cwds
+    if (!repos.has(cwd)) {
+      const identity = identityOf(cwd)
+      repos.set(cwd, identity === null ? null : sha256Hex(identity))
+    }
+    const id = `session:${sha256Hex(`${session.host}\0${session.id}`)}`
+    return [sessionRow({ session, date: day, id, source: sourceKind(source), repo: repos.get(cwd), observations })]
+  })
+}
+
+const replaceSessions = ({ ledger, updates }) => {
+  const byId = new Map(ledger.map((row) => [row.id, row]))
+  for (const row of updates) {
+    // A transcript may be temporarily shorter while a host rewrites it. Keep the fuller snapshot.
+    const previousRows = byId.get(row.id)?.transcriptRows ?? 0
+    if (row.transcriptRows >= previousRows) byId.set(row.id, row)
+  }
+  return [...byId.values()]
+}
+
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
 // An earlier date's row with its scored fields and its delegation block taken again from the
 // ledger rows it still has; a kind whose rows were pruned keeps its fields. A row written before
 // delegation was counted gains the block.
-const refreshedRow = ({ row, prompts, delegation }) => {
+const refreshedRow = ({ row, prompts, delegation, sessions }) => {
   const scored = prompts.filter((entry) => entry.date === row.date)
   const delegates = delegation.filter((entry) => entry.date === row.date)
   const fresh = scored.length > 0 ? rescoredRow({ row, scored }) : row
-  return delegates.length > 0 ? { ...fresh, delegation: delegationBlock({ rows: delegates }) } : fresh
+  return {
+    ...fresh,
+    ...(delegates.length > 0 ? { delegation: delegationBlock({ rows: delegates }) } : {}),
+    ...(sessions ? { sessions: sessionBlock(sessions) } : {}),
+  }
 }
 
 // Each earlier date gets its row again when its fields no longer match the ledger rows it still
@@ -286,9 +321,10 @@ const refreshedRow = ({ row, prompts, delegation }) => {
 const staleRows = ({ metrics, ledger, date }) => {
   const prompts = ledger.filter((entry) => entry.kind === 'prompt')
   const delegation = ledger.filter((entry) => delegateKinds.has(entry.kind))
+  const sessions = Map.groupBy(ledger.filter((entry) => entry.kind === 'session'), (entry) => entry.date)
   return latestRows(metrics.filter((row) => row.instrument === 'nightly'))
     .filter((row) => row.date !== date)
-    .map((row) => [row, refreshedRow({ row, prompts, delegation })])
+    .map((row) => [row, refreshedRow({ row, prompts, delegation, sessions: sessions.get(row.date) })])
     .filter(([row, fresh]) => JSON.stringify(fresh) !== JSON.stringify(row))
     .map(([, fresh]) => fresh)
 }
@@ -362,7 +398,7 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const counts = deterministicCounts({ sessions, date, hooks })
   const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })
   const themes = readThemes({ config, guideRoot: paths.guideRoot })
-  const ledgerIds = new Set(readJsonl(paths.ledger).map(({ id }) => id))
+  const ledgerIds = new Set(readJsonl(paths.ledger).filter(({ kind }) => kind !== 'session').map(({ id }) => id))
   writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions, root: paths.guideRoot })
   const { key, problem: keyProblem } = readKey(config)
   planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
@@ -373,12 +409,17 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const measured = new Set(readJsonl(paths.metrics).filter((entry) => entry.instrument === 'nightly').map((entry) => entry.date))
   const { added, replaced } = delegateUpdates({ rows: dayDelegateRows({ delegation, date, night, config, measured }), ledger: readJsonl(paths.ledger) })
   appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...added], root: paths.guideRoot })
-  const ledger = retainedLedger({ rows: withReplaced({ rows: readJsonl(paths.ledger), replaced }), today: night })
+  const updated = withReplaced({ rows: readJsonl(paths.ledger), replaced })
+  const facts = sessionUpdates({ sessions, config, date, measured, observations: state.guidanceObservations })
+  const ledger = retainedLedger({ rows: replaceSessions({ ledger: updated, updates: facts }), today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
   const delegates = delegationBlock({ rows: ledger.filter((entry) => delegateKinds.has(entry.kind) && entry.date === date) })
-  const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }), delegation: delegates })
+  const row = {
+    ...dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }), delegation: delegates }),
+    sessions: sessionBlock(ledger.filter((entry) => entry.kind === 'session' && entry.date === date)),
+  }
   appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date })], root: paths.guideRoot })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
   writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired }, root: paths.guideRoot })
@@ -512,6 +553,7 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
       publishPendingReport({ paths, state })
       const today = forced ?? localDate(now)
       if (ifDue && !isDue({ state, today, now, config })) return { status: 'not-due' }
+      state.guidanceObservations = observeGuidance({ observations: state.guidanceObservations, commit: appliedGuidanceCommit(), now })
       state.firstNight ??= today
       const { skipped, catchUp } = forced ? { skipped: [], catchUp: null } : settleOlderNights({ state, today })
       saveState({ paths, state })

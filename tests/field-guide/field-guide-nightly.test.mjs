@@ -13,7 +13,9 @@ import {
   claude, codex, createGitRepo, createMachine, faultPreload, fieldGuideScript, nightDates, runCli, startEndpoint,
   writeClaudeSession, writeCodexSession, writeConfig,
 } from './nightly-fixture.mjs'
-import { fieldGuidePluginRoot, repositoryRoot } from './plugin-paths.mjs'
+import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
+
+const { appendJsonl, rewriteJsonl } = await import(new URL('scripts/dream-state.mjs', fieldGuideSkillRoot))
 
 const hookScript = fileURLToPath(new URL('hooks/field-guide-lifecycle.mjs', fieldGuidePluginRoot))
 const repoPath = fileURLToPath(repositoryRoot)
@@ -536,6 +538,202 @@ test('a night counts delegates, follow-ups, and cancels from the parent, with no
     for (const file of filesUnder(join(machine.guideRoot, 'dream'))) {
       for (const plant of ['PLANTFOLLOW', 'PLANTBRIEF', 'PLANTHANDBACK']) assert.ok(!readFileSync(file, 'utf8').includes(plant), `${plant} in ${file}`)
     }
+  })
+})
+
+const usageRow = ({ row, model = 'claude-opus-5-5', id, input = 10, output = 3 }) => ({
+  ...row, message: { ...row.message, id, model, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 4, cache_creation_input_tokens: 2 } },
+})
+
+test('a Claude projects folder under a subagents directory still has main sessions', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    machine.env.CLAUDE_CONFIG_DIR = join(machine.home, 'subagents', 'claude')
+    simpleSession({ machine })
+    json(await dream(machine, ['run', '--night', nightDates().night]))
+    assert.equal(readLedger(machine).find(({ kind }) => kind === 'session').sessionKind, 'interactive')
+  })
+})
+
+test('an unusable guidance manifest leaves the last observation and the night intact', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { at, night } = nightDates()
+    simpleSession({ machine })
+    const observations = [{ at: Date.parse(at(-1)), revision: 'abcdef0' }]
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...readState(machine), guidanceObservations: observations }))
+    const folder = join(machine.home, '.agents')
+    mkdirSync(folder)
+    const manifest = join(folder, '.filip-stack-host-config.json')
+    writeFileSync(manifest, '{')
+    const partial = json(await dream(machine, ['run', '--night', night]))
+    const afterPartial = readState(machine).guidanceObservations
+    renameSync(manifest, join(folder, 'partial'))
+    symlinkSync(join(folder, 'partial'), manifest)
+    const linked = json(await dream(machine, ['run', '--night', night]))
+    assert.ok([partial, linked].every(({ results }) => results.every(({ failed }) => !failed)))
+    assert.deepEqual(afterPartial, observations)
+    assert.deepEqual(readState(machine).guidanceObservations, observations)
+    assert.equal(readLedger(machine).find(({ kind }) => kind === 'session').guidance, 'abcdef0')
+  })
+})
+
+test('session facts classify a Claude fork from its own opener and keep classifier eligibility', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { at, night } = nightDates()
+    writeClaudeSession({ machine, id: 'fork', cwd: machine.personal, rows: [
+      claude.user({ text: 'Please build the export', at: at(0), forkedFrom: { sessionId: 'original', messageUuid: 'opener' } }),
+      claude.user({ text: 'Act as a reviewer.', at: at(1) }),
+      usageRow({ row: claude.assistant({ text: 'Ready.', at: at(2) }), id: 'fork-response' }),
+    ] })
+    json(await dream(machine, ['run', '--night', night]))
+    const row = readLedger(machine).find(({ kind }) => kind === 'session')
+    assert.equal(row.sessionKind, 'delegate')
+    assert.equal(row.typedPrompts, 0)
+    assert.equal(row.models[0].output, 3)
+    assert.equal(classifyRequests(endpoint).length, 1)
+  })
+})
+
+test('session facts keep usage by model and kind and replace a growing session on a later night', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { at, date, night } = nightDates()
+    const prior = '1111111'
+    const applied = '2222222'
+    mkdirSync(join(machine.home, '.agents'))
+    writeFileSync(join(machine.home, '.agents', '.filip-stack-host-config.json'), JSON.stringify({ commit: applied, files: {} }))
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({
+      ...readState(machine), guidanceObservations: [{ at: Date.parse(at(0)), revision: prior }],
+    }))
+    const user = claude.user({ text: 'Please build the export', at: at(1) })
+    const tool = usageRow({ row: claude.tool({ name: 'Read', input: { file_path: join(machine.personal, 'README.md') }, at: at(3) }), id: 'msg-1' })
+    const answer = usageRow({ row: claude.assistant({ text: 'Ready.', at: at(4) }), id: 'msg-1' })
+    const forkedFrom = { sessionId: 'original-session', messageUuid: 'original-row' }
+    const copiedAnswer = usageRow({ row: claude.assistant({ text: 'Copied reply.', at: at(-4) }), id: 'copied-response', input: 1000 })
+    const main = [{ ...copiedAnswer, forkedFrom }, user, tool, answer]
+    const writeMain = (rows) => writeClaudeSession({ machine, id: 'with-tokens', cwd: machine.personal, rows })
+    writeMain(main)
+    writeClaudeSession({ machine, id: 'child', cwd: machine.work, rows: [
+      claude.user({ text: '[T3 Code: the agent in T3 thread "parent" sent this message, not the user.]\n\nAct as a reviewer.', at: at(-2) }),
+      usageRow({ row: claude.assistant({ text: 'Done.', at: at(-1) }), id: 'msg-2', input: 20 }),
+    ] })
+    writeClaudeSession({ machine, id: 'native', cwd: machine.personal, subagent: true, rows: [
+      { ...usageRow({ row: claude.assistant({ text: 'Done.', at: at(6) }), id: 'msg-3', input: 30 }), isSidechain: true },
+    ] })
+    writeClaudeSession({ machine, id: 'outside', cwd: machine.outside, rows: [user] })
+    const codexPath = writeCodexSession({ machine, id: 'without-tokens', cwd: machine.personal, at: at(1), items: [codex.user('Please add tests')] })
+    const codexRows = readFileSync(codexPath, 'utf8')
+    const codexEvent = (type, payload, minute) => ({ type, timestamp: at(minute), payload })
+    const rollup = ({ input, cached, output }) => ({ input_tokens: input, cached_input_tokens: cached, output_tokens: output, total_tokens: input + output })
+    const snapshot = (usage, minute) => codexEvent('event_msg', { type: 'token_count', info: { total_token_usage: rollup(usage) } }, minute)
+    const tokenPath = writeCodexSession({ machine, id: 'codex-switch', cwd: machine.personal, at: at(2), items: [codex.user('Please review the export')] })
+    const tokenRows = [
+      codexEvent('turn_context', { model: 'gpt-6.2-sol' }, 2),
+      snapshot({ input: 60, cached: 10, output: 6 }, 3),
+      codexEvent('turn_context', { model: 'gpt-6.1-terra' }, 4),
+      snapshot({ input: 60, cached: 10, output: 6 }, 5),
+      snapshot({ input: 110, cached: 30, output: 11 }, 6),
+    ]
+    writeFileSync(tokenPath, readFileSync(tokenPath, 'utf8') + tokenRows.map((row) => JSON.stringify(row)).join('\n'))
+    json(await dream(machine, ['run', '--night', night]))
+    const sessions = () => readLedger(machine).filter(({ kind }) => kind === 'session')
+    const findSession = (id) => sessions().find(({ session }) => session === createHash('sha256').update(id).digest('hex'))
+    assert.equal(sessions().length, 5)
+    assert.deepEqual(findSession('with-tokens').models, [{ model: 'claude-opus-5-5', input: 10, output: 3, cacheRead: 4, cacheWrite: 2 }])
+    assert.deepEqual(findSession('codex-switch').models, [
+      { model: 'gpt-6.1-terra', input: 30, output: 5, cacheRead: 20, cacheWrite: 0 },
+      { model: 'gpt-6.2-sol', input: 50, output: 6, cacheRead: 10, cacheWrite: 0 },
+    ])
+    assert.deepEqual(findSession('without-tokens').models, [])
+    assert.equal(findSession('with-tokens').guidance, prior)
+    assert.equal(findSession('child').guidance, 'unknown')
+    assert.equal(findSession('child').source, 'work')
+    assert.equal(findSession('child').typedPrompts, 0)
+    assert.equal(findSession('with-tokens').wallMinutes, 3)
+    assert.equal(findSession('with-tokens').typedPrompts, 1)
+    assert.equal(findSession('with-tokens').turns, 1)
+    assert.equal(findSession('with-tokens').tools.file, 1)
+    assert.match(findSession('with-tokens').repo, /^[a-f0-9]{64}$/u)
+    assert.equal(readState(machine).guidanceObservations.at(-1).revision, applied)
+
+    const mainId = findSession('with-tokens').id
+    const nextNight = new Date(Date.parse(night) + 86400000).toISOString().slice(0, 10)
+    writeMain([...main, usageRow({ row: claude.assistant({ text: 'The checks passed.', at: at(5) }), model: 'claude-sonnet-5-5', id: 'msg-4' })])
+    writeFileSync(codexPath, codexRows)
+    json(await dream(machine, ['run', '--night', nextNight]))
+    assert.equal(sessions().length, 5)
+    assert.equal(findSession('with-tokens').id, mainId)
+    assert.equal(findSession('with-tokens').date, date)
+    assert.equal(findSession('with-tokens').guidance, prior)
+    assert.equal(findSession('with-tokens').models.length, 2)
+    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+    const block = metrics.findLast((row) => row.date === date).sessions
+    assert.deepEqual(block.byKind, { interactive: 3, delegate: 2, scheduled: 0, 'agent-launched': 0, notice: 0, empty: 0 })
+    assert.equal(block.byModel['claude-opus-5-5'].main.input, 10)
+    assert.equal(block.byModel['claude-opus-5-5'].child.input, 50)
+    assert.equal(block.byGuidance[prior].sessions, 4)
+    assert.equal(block.byGuidance[prior].tokens, 198)
+    assert.deepEqual(block.withoutTokens, { codex: 1 })
+    const dashboard = readFileSync(join(machine.guideRoot, 'dream', 'dashboard.html'), 'utf8')
+    assert.match(dashboard, /Where tokens go/u)
+    assert.match(dashboard, /Guidance revisions/u)
+    const beforeRerun = sessions()
+    writeMain(main)
+    json(await dream(machine, ['run', '--night', night]))
+    assert.deepEqual(sessions(), beforeRerun)
+  })
+})
+
+test('the ledger writer rejects every free-text field in a session row', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine } = await simpleNight(endpoint)
+    const path = join(machine.guideRoot, 'dream', 'ledger.jsonl')
+    const before = readFileSync(path, 'utf8')
+    const session = readLedger(machine).find(({ kind }) => kind === 'session')
+    assert.ok(session)
+    const model = { model: 'claude-opus-5-5', input: 1, output: 0, cacheRead: 0, cacheWrite: 0 }
+    for (const invalid of [
+      { ...session, prompt: 'PRIVATE' },
+      { ...session, source: 'PRIVATE' },
+      { ...session, guidance: 'PRIVATE' },
+      { ...session, repo: 'PRIVATE' },
+      { ...session, tools: { ...session.tools, PRIVATE: 1 } },
+      { ...session, models: [{ ...model, text: 'PRIVATE' }] },
+      { ...session, models: [{ ...model, model: 'claude-PRIVATE' }] },
+      { ...session, models: [{ ...model, input: 'PRIVATE' }] },
+    ]) {
+      for (const write of [appendJsonl, rewriteJsonl]) {
+        assert.throws(() => write({ path, rows: [invalid], root: machine.guideRoot }), /invalid session ledger row/u)
+      }
+    }
+    for (const write of [appendJsonl, rewriteJsonl]) {
+      let reads = 0
+      const models = [model]
+      Object.defineProperty(models, 0, { get: () => (++reads === 1 ? model : { ...model, text: 'PRIVATE' }) })
+      assert.throws(() => write({ path, rows: [{ ...session, models }], root: machine.guideRoot }), /invalid session ledger row/u)
+    }
+    assert.equal(readFileSync(path, 'utf8'), before)
+  })
+})
+
+test('session rows leave the exact classifier request bytes unchanged', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const first = await simpleNight(endpoint)
+    const rows = readLedger(first.machine).filter(({ kind }) => kind === 'session')
+    assert.equal(rows.length, 1)
+    const second = await setupMachine({ endpoint })
+    simpleSession({ machine: second })
+    // The fixture generates prompt IDs, so repeat the exact same transcript from the first run.
+    const source = filesUnder(join(first.machine.env.CLAUDE_CONFIG_DIR, 'projects'))[0]
+    const destination = filesUnder(join(second.env.CLAUDE_CONFIG_DIR, 'projects'))[0]
+    writeFileSync(destination, readFileSync(source, 'utf8').replaceAll(first.machine.personal, second.personal))
+    rewriteJsonl({ path: join(second.guideRoot, 'dream', 'ledger.jsonl'), rows, root: second.guideRoot })
+    json(await dream(second, ['run', '--night', first.night]))
+    const requests = classifyRequests(endpoint)
+    assert.equal(requests.length, 2)
+    assert.deepEqual(Buffer.from(requests[0]), Buffer.from(requests[1]))
   })
 })
 

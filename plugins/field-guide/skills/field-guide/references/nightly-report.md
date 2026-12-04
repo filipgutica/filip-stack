@@ -108,7 +108,7 @@ A session's prompts may enter a model payload only when all of these hold:
    to its first typed prompt, host-only messages, Claude meta rows, and text
    blocks included, has an agent's header, a hand-back, or a task
    notification.
-   Subagent transcripts are not read.
+   Native subagent transcripts contribute session facts only.
 3. Its first user message is plainly typed, read as stored, before any host
    text is set aside. In Claude, that is a plain string, not a meta row and not
    a list of blocks. In Codex, every part is text. No line, read with the line
@@ -276,11 +276,11 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
    run.
 3. Read transcripts changed since the oldest date the night may still add
    delegate rows for, three days before the activity date and never before
-   `since`; apply eligibility, and count the activity date.
+   `since`. Apply eligibility, count the activity date, and update session facts.
 4. Batch eligible prompts, dispatch within the caps, and write a ledger row per
    classified prompt.
-5. Write review and delegate rows, the daily metrics row, the queue, the review values, the
-   report, and the dashboard. Mark the night finished.
+5. Write review, delegate, and session rows, the daily metrics row, the queue,
+   the review values, the report, and the dashboard. Mark the night finished.
 
 A run that fails publishes a report that says so and marks the night `failed`.
 
@@ -324,6 +324,44 @@ words and digits, repeat an earlier one launched in the same transcript or a
 fork of it. A title with nothing
 left once those go is never a restart.
 
+### Session facts
+
+One local `session` row holds the start date, host, session kind, source kind,
+repository and session hashes, typed prompts, turns, tool calls by class,
+elapsed minutes, and tokens by model. The job counts sessions that start
+inside an opted-in source, including T3 child threads and local native
+subagents. Sources outside the configured roots contribute no session rows.
+Native subagents count as delegates and have no typed prompts. The tool
+classes are file, shell, search, delegation, connector, and other. Turns count
+Claude user turns (including scheduled prompts and delegate briefs) and
+Codex task starts.
+
+Each row covers the whole transcript at the time of reading. Counts belong
+to the date the session started. When the job reads an updated transcript
+for a date it already measured, it replaces the row for that session and
+refreshes the daily totals. If it reads a shorter transcript, it keeps the
+fuller row. A Claude fork's own opener determines the kind of session. Only
+its own activity contributes to its session row. Elapsed minutes measure time from the first event to the last event,
+including idle time.
+
+Claude Code records usage and the model on assistant rows. The job counts
+each response once. Codex records cumulative usage in `token_count` events
+and the model in `turn_context`. The job takes the difference between counts
+and attributes it to the current model. If the cumulative count restarts, the
+new segment adds its full count. Input counts exclude cached reads.
+The total adds input, output, cache reads, and cache writes once each. The child side includes local subagents and
+agent-launched T3 child threads.
+Unknown model names appear as **Unknown model**. Sessions without usage still
+count, and the dashboard lists them by host.
+
+Before it reads sessions, the job checks the applied commit in the
+host-config manifest. It records the first observation of each revision
+until it changes again. An unreadable manifest leaves the last observation
+in place. A session takes the last revision observed at or before its start. A session that predates the first
+observation has revision `unknown`. Changes between observations cannot be
+dated more precisely. Session facts stay in the local ledger and have no
+effect on model requests or spend.
+
 ## Metrics
 
 `metrics.jsonl` gets one row per night for its activity date, with the audit's
@@ -347,8 +385,12 @@ recomputes the scored fields and the `delegation` block of each earlier date
 that still has prompt or delegate rows in the ledger, and writes that date's
 row again when they no longer match, such as after late results or a crash
 between the ledger and metrics writes. A row written before delegation was
-counted gains the block. A date whose ledger rows were pruned
-keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
+counted gains the block. A date whose ledger rows were pruned keeps its row.
+
+The `sessions` block contains counts by kind and token counts by model, split
+into main and child. It gives sessions, typed prompts, and tokens by guidance
+revision, and lists sessions without token counts by host. Each run refreshes
+earlier dates from the session rows it still has. The latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 
@@ -438,18 +480,25 @@ scored prompts, with the share of eligible prompts that were scored; daily eligi
 for 28 days; review-loop charts; delegation charts (follow-ups per work
 delegate, the share of work delegates with no follow-up, and cancels and
 restarts), computed from the ledger so a late follow-up never restates a past
-row; a theme table; guidance
+row; **Where tokens go**, with weekly token bars by model split into main and
+delegate activity, a table that excludes cache reads for each model's latest
+measured week, and a comparison of guidance revisions; a theme table; guidance
 candidates; the queue; and the last 14 nights. Each chart has a legend with each series's
 latest value, and a series with fewer than two points is written as its value.
+
+The guidance table compares retained sessions by the revision at their
+start. Corrections per 100 prompts uses scored prompts. Follow-ups to work
+delegates count against the revision of the session that launched them, even
+when sent later. Tokens per session uses sessions with recorded token counts.
 
 ## Files
 
 | File | Content | Kept |
 | --- | --- | --- |
-| `dream/state.json` | Nights, batches with their dispatches, and provider probes | Batches 14 days |
+| `dream/state.json` | Nights, batches with their dispatches, provider probes, and guidance revision observations | Batches 14 days |
 | `dream/run.lock` | The runner lock, while a run holds it | During a run |
 | `dream/runs/<night>/` | Request bodies, model responses, and `excluded.json` | 14 days |
-| `dream/ledger.jsonl` | Prompt, review, and delegate rows | 180 days |
+| `dream/ledger.jsonl` | Prompt, review, delegate, and session rows | 180 days |
 | `dream/metrics.jsonl` | Daily rows and imported audit rows | Kept |
 | `dream/queue.json` | Open and expired proposals | Current |
 | `dream/review-value.json` | Review summaries and escaped bugs per week | Current |
