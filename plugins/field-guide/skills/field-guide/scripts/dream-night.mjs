@@ -251,27 +251,25 @@ const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
   .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))
   .filter((row) => row.date === date && !ledgerIds.has(row.id))
 
-const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel'])
+const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel', 'other-send'])
 
 // The date's delegate rows, and rows a night already measured but did not write for an earlier
 // date in the catch-up window, such as a delegate whose launch result came after midnight.
 const dayDelegateRows = ({ delegation, date, night, config, ledgerIds, measured }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
   .filter((day) => day === date || measured.has(day))
-  .flatMap((day) => delegateRows({ delegates: delegation.delegates, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
+  .flatMap((day) => delegateRows({ ...delegation, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
   .filter((row) => !ledgerIds.has(row.id))
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
 // An earlier date's row with its scored fields and its delegation block taken again from the
 // ledger rows it still has; a kind whose rows were pruned keeps its fields. A row written before
-// delegation was counted gains the block, with sends to other threads unmeasured (null).
+// delegation was counted gains the block.
 const refreshedRow = ({ row, prompts, delegation }) => {
   const scored = prompts.filter((entry) => entry.date === row.date)
   const delegates = delegation.filter((entry) => entry.date === row.date)
   const fresh = scored.length > 0 ? rescoredRow({ row, scored }) : row
-  return delegates.length > 0
-    ? { ...fresh, delegation: delegationBlock({ rows: delegates, otherSends: row.delegation?.sends_to_other_threads ?? null }) }
-    : fresh
+  return delegates.length > 0 ? { ...fresh, delegation: delegationBlock({ rows: delegates }) } : fresh
 }
 
 // Each earlier date gets its row again when its fields no longer match the ledger rows it still
@@ -369,7 +367,7 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
-  const delegates = delegationBlock({ rows: ledger.filter((entry) => delegateKinds.has(entry.kind) && entry.date === date), otherSends: delegation.otherSends.filter(({ event }) => onDate({ at: event.at, date })).length })
+  const delegates = delegationBlock({ rows: ledger.filter((entry) => delegateKinds.has(entry.kind) && entry.date === date) })
   const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }), delegation: delegates })
   appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date })], root: paths.guideRoot })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })

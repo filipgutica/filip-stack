@@ -539,6 +539,8 @@ test('a delegate whose launch result came after midnight is counted on its launc
     const rows = [
       claude.user({ text: 'Build the export', at: `${date}T23:59:00.000Z` }),
       claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: `${date}T23:59:50.000Z`, input: { role: 'implementation', title: 'Export' } }),
+      // Until the result comes, this send goes to no known delegate.
+      claude.tool({ name: 'mcp__t3-code__t3_thread_send', at: `${date}T23:59:55.000Z`, input: { threadId: 'thread-late', message: 'Cover the empty case too.', mode: 'queue' } }),
     ]
     writeClaudeSession({ machine, id: 'late', cwd: machine.personal, rows })
     // A delegate of the date before, which no night measured.
@@ -554,7 +556,8 @@ test('a delegate whose launch result came after midnight is counted on its launc
     json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
     assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate').map((row) => row.date), [date])
     const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    assert.equal(metrics.filter((row) => row.date === date).at(-1).delegation.delegates.work, 1)
+    const { delegates, follow_ups: followUps, sends_to_other_threads: other } = metrics.filter((row) => row.date === date).at(-1).delegation
+    assert.deepEqual([delegates.work, followUps, other], [1, 1, 0])
   })
 })
 
@@ -631,11 +634,11 @@ test('a later run rewrites an earlier date whose delegation counts lag its ledge
     const tomorrow = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
     json(await dream(machine, ['run', '--night', tomorrow]))
     assert.equal(delegationOf().follow_ups, 2)
-    // A row written before delegation was counted: sends to other threads were not measured.
+    // A row written before delegation was counted.
     const { delegation, ...older } = readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.date === date).at(-1)
     writeFileSync(metricsPath, `${JSON.stringify(older)}\n`)
     json(await dream(machine, ['run', '--night', tomorrow]))
-    assert.deepEqual(delegationOf(), { ...delegation, sends_to_other_threads: null })
+    assert.deepEqual(delegationOf(), delegation)
   })
 })
 

@@ -898,10 +898,11 @@ test('the delegation summary splits work from review and counts follow-ups, the 
     delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', title: 'Build the export round 2', when: later }),
     delegateCall({ toolUseId: 'd3', task: 'task-3', thread: 'thread-3', role: 'review', title: 'Review', when: later }),
     sendCall({ toolUseId: 's3', thread: 'thread-3', when: later }),
+    sendCall({ toolUseId: 's4', thread: 'thread-elsewhere', when: later }),
   ] })
   const { delegates, otherSends } = readDelegates([session])
-  const rows = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
-  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, with_follow_ups: 2, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
+  const rows = delegateRows({ delegates, otherSends, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
+  assert.deepEqual(delegationBlock({ rows }), { delegates: { work: 2, review: 1 }, follow_ups: 3, with_follow_ups: 2, cancelled: 1, restarts: 1, sends_to_other_threads: 1 })
   const [week] = delegationWeeks(rows)
   assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
 })
