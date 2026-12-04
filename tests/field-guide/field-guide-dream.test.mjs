@@ -1388,6 +1388,45 @@ test('undo-operation refuses a shared archive that stored no retirement ID, whic
   assert.deepEqual(statuses(unstored), ['archived', 'withdrawn', 'withdrawn'])
 })
 
+test('a manual archive of a shared candidate or superseded record stays final', () => {
+  const { guide } = setup('shared-archive-not-active')
+  const candidate = guide.learn(cleanupTexts[0], { scope: 'shared', explicitPreference: false })
+  const original = guide.learn(cleanupTexts[1], { scope: 'shared' })
+  const replacement = guide.learn(cleanupTexts[2], { scope: 'shared', relationship: { kind: 'refines', targetId: original } })
+  guide.transition({ action: 'supersede', targetId: original, replacementId: replacement, confirmed: true })
+  // No undo may promote a candidate past activation, or restore a record whose supersession its
+  // replacement's undo then no longer reaches.
+  assert.equal(guide.archive([candidate, original]).operations, undefined)
+  assert.deepEqual(guide.journal(), [])
+  // Withdrawing the replacement leaves the archived original archived, as before this change.
+  guide.transition({ action: 'undo', targetId: replacement })
+  assert.deepEqual([candidate, original].map((id) => guide.record(id).status), ['archived', 'archived'])
+})
+
+test('a manual archive of active and candidate shared guidance journals only the active record', () => {
+  const { guide } = setup('shared-archive-mixed')
+  const active = guide.learn(cleanupTexts[0], { scope: 'shared' })
+  const candidate = guide.learn(cleanupTexts[1], { scope: 'shared', explicitPreference: false })
+  const { operations } = guide.archive([active, candidate])
+  assert.equal(operations.length, 1)
+  assert.deepEqual(guide.undo(operations[0].operationId).result.restoredIds, [active])
+  assert.deepEqual([active, candidate].map((id) => guide.record(id).status), ['active', 'archived'])
+  guide.validate()
+  guide.exec({ cli: releasedCli(release658Commit), command: 'validate' })
+})
+
+test('undoing a supersession, then a later archive of the restored record, makes it active', () => {
+  const { guide } = setup('shared-archive-after-supersession')
+  const original = guide.learn(cleanupTexts[1], { scope: 'shared' })
+  const replacement = guide.learn(cleanupTexts[2], { scope: 'shared', relationship: { kind: 'refines', targetId: original } })
+  guide.transition({ action: 'supersede', targetId: original, replacementId: replacement, confirmed: true })
+  guide.transition({ action: 'undo', targetId: replacement })
+  const { operations: [{ operationId }] } = guide.archive([original])
+  assert.deepEqual(guide.undo(operationId).result.restoredIds, [original])
+  assert.equal(guide.record(original).status, 'active')
+  guide.validate()
+})
+
 // Previews a manual archive, then applies it with the preview token.
 const maintainArchive = ({ guide, targetIds, reason = 'The user archived it.', expectFailure }) => {
   const input = { schemaVersion: 1, action: 'archive', targetIds, reason }

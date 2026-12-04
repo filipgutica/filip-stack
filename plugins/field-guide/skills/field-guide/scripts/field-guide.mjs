@@ -3110,12 +3110,19 @@ const archiveRecord = ({ guidance, reason, source, now, operationId }) => {
   return retirementId
 }
 
-// A manual archive of shared guidance is journaled as one operation per record, and its pending
-// entry stores the retirement ID the archive minted, so undo-operation acknowledges only that ID.
-// The ID stays off the transition, which older copies accept only on a supersession. A manual
-// archive of project guidance stays final and unjournaled.
+// A manual archive of active shared guidance is journaled as one operation per record, and its
+// pending entry stores the retirement ID the archive minted, so undo-operation acknowledges only
+// that ID. The ID stays off the transition, which older copies accept only on a supersession. A
+// manual archive of project guidance, or of a shared record that is not active, stays final and
+// unjournaled: the undo restores to active, which would promote a candidate past activation or
+// leave a superseded record withdrawn by a supersession that its replacement's undo no longer
+// reaches. operationIds names the journaled targets.
+const journaledArchiveIds = (targets) => new Map(targets
+  .filter(({ scope, status }) => scope.kind === 'shared' && status === 'active')
+  .map(({ id }) => [id, newOperationId()]))
+
 const sharedArchiveEntries = ({ memory, targets, retirementIds, operationIds, reason, now }) => targets
-  .filter(({ scope }) => scope.kind === 'shared')
+  .filter(({ id }) => operationIds.has(id))
   .map((target) => newPendingEntry({
     memory: { revision: memory.revision },
     operationId: operationIds.get(target.id),
@@ -3156,7 +3163,7 @@ const maintainUnlocked = ({ paths, inputPath }) => {
     return target
   })
   const now = new Date().toISOString()
-  const operationIds = new Map(targets.filter(({ scope }) => scope.kind === 'shared').map(({ id }) => [id, newOperationId()]))
+  const operationIds = journaledArchiveIds(targets)
   // Returns each target's new retirement ID by guidance ID.
   const archive = (store) => new Map(input.targetIds.map((id) => [id, archiveRecord({
     guidance: store.guidance.find((guidance) => guidance.id === id), reason: input.reason, source: 'maintenance', now, operationId: operationIds.get(id),
@@ -3195,12 +3202,11 @@ const maintain = ({ paths, inputPath }) => (
   withMemoryLock({ paths, action: () => maintainUnlocked({ paths, inputPath }) })
 )
 
-// Reversible operations. consolidate, an archive other than a manual project archive, and
-// undo-operation each run as one operation in the write-ahead journal operations.jsonl: a
-// pending entry, then the store change,
-// then a commit entry. Each transition an operation makes carries its operation ID, so recovery
-// tells a change that reached memory from one that did not by that ID, whatever other writers
-// did in between. The journal holds IDs, fingerprints, revisions, and a sanitized reason, never
+// Reversible operations. consolidate, an automated archive, a manual archive of active shared
+// guidance, and undo-operation each run as one operation in the write-ahead journal
+// operations.jsonl: a pending entry, then the store change, then a commit entry. Each transition
+// an operation makes carries its operation ID, so recovery tells a change that reached memory
+// from one that did not by that ID, whatever other writers did in between. The journal holds IDs, fingerprints, revisions, and a sanitized reason, never
 // guidance text. It stays local, never syncs, and no hook reads it.
 const maxConsolidationTargets = 8
 const undoWindowDays = 90
@@ -3929,7 +3935,7 @@ const undoConsolidation = ({ memory, operation, operationId, now }) => {
 }
 
 // An archive of shared guidance stored the one retirement ID it minted, and the undo acknowledges
-// only that ID; a record's set can hold other machines' IDs, so none is guessed. While another
+// only that ID; a record's set can hold other retirements' IDs, so none is guessed. While another
 // retirement is outstanding, the record leaves archived through the same restore edge and is
 // withdrawn in the same operation, so shared sync restores it once that retirement is
 // acknowledged too.
@@ -3948,7 +3954,7 @@ const undoArchive = ({ memory, operation, operationId, now }) => {
   }
   appendTransition({ guidance: target, to: 'active', reason: 'The user undid this archive.', source: 'undo-operation', now, operationId })
   if (!hasUnacknowledgedRetirement(retirementSetsOf(target))) return { restoredIds: [target.id], keptRetiredIds: [], retirementIds: [] }
-  appendTransition({ guidance: target, to: 'withdrawn', reason: 'Another machine also retired this guidance.', source: 'undo-operation', now, operationId })
+  appendTransition({ guidance: target, to: 'withdrawn', reason: 'Another retirement of this guidance is still outstanding.', source: 'undo-operation', now, operationId })
   return { restoredIds: [], keptRetiredIds: [target.id], retirementIds: [] }
 }
 

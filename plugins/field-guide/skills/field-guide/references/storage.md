@@ -125,7 +125,7 @@ causes archive.
 
 `memory.md` holds version 1 (`schemas/memory-v1.schema.json`) until the store
 holds a consolidation link or a journaled transition: its first consolidation,
-automated nightly archive, or manual archive of shared guidance. From then on the store stays version 2, even after an
+automated nightly archive, or manual archive of active shared guidance. From then on the store stays version 2, even after an
 undo or a `delete` leaves no such record. The utility writes version 2 (`schemas/memory-v2.schema.json`), which adds `consolidates` on a
 replacement and `operationId` on a transition. A plugin that reads only version
 1 refuses a version 2 store and writes nothing to it, and its hook shows one
@@ -230,7 +230,7 @@ retry reports the proposal as already applied, and the replacement stays
 unconfirmed until the user confirms it again.
 
 Use `undo-operation --id <operation-id>` to reverse a consolidation, an
-automated archive, or a manual archive of shared guidance within 90 days. Run it on the machine that made the
+automated archive, or a manual archive of active shared guidance within 90 days. Run it on the machine that made the
 operation, because the journal that holds the inverse stays local. It withdraws
 the replacement the way a user's undo does and restores each predecessor it
 still supersedes. A predecessor that something else retired stays retired, and
@@ -252,14 +252,14 @@ Any other restore fails `validate`, and `undo-operation` refuses to run until
 memory is repaired; with a journal that cannot be read, a store that holds a
 restore fails `validate`.
 
-A manual archive of shared guidance stores the retirement ID it added in its
-journal entry, not on its transition. Its undo acknowledges only that ID. When
-another machine's retirement of the record is still outstanding, the undo
+A manual archive of active shared guidance stores the retirement ID it added
+in its journal entry, not on its transition. Its undo acknowledges only that ID.
+When another retirement of the record is still outstanding, the undo
 writes `archived->active` and then `active->withdrawn` in the same operation,
 and the result lists the record as kept retired. Shared sync restores it once
 every ID is acknowledged. A shared archive whose entry stores no ID, such as
 one an earlier plugin made without a journal entry, is refused and stays final:
-the record's set can hold other machines' IDs, so none is guessed.
+the record's set can hold other retirements' IDs, so none is guessed.
 
 ### Operation journal
 
@@ -520,10 +520,12 @@ signal, and it does not change files.
 
 Use `maintain --input <json-file>` for explicit archive or cache-repair
 maintenance. The input follows `schemas/maintenance-v1.schema.json`. Archive
-accepts candidate, active, superseded, or withdrawn target IDs. Each shared
-target is archived as its own journaled operation, and the applied result lists
-each operation ID with its undo deadline. A manual archive of project guidance
-is not journaled and stays final. An archive whose
+accepts candidate, active, superseded, or withdrawn target IDs. Each active
+shared target is archived as its own journaled operation, and the applied result
+lists each operation ID with its undo deadline. A manual archive of project
+guidance, or of a shared record that is not active, is not journaled and stays
+final: an undo restores to active, which would skip a candidate's activation or
+outlive a supersession that only its replacement's undo reverses. An archive whose
 result the store would reject, such as one of a replacement that still
 supersedes records, fails in its dry run and changes nothing. `repair-cache`
 rebuilds only `memory.json` from a valid canonical `memory.md`; it never changes
@@ -626,9 +628,10 @@ Known limits:
   machine. A supersession can be reversed only by undoing its replacement on a
   machine that holds the supersede relationship. Export does not carry
   relationships, so a machine that imported the replacement cannot. A manual
-  archive can be reversed only with `undo-operation` on the machine that made
-  it, within 90 days, because the journal stays local. A shared archive made by
-  an earlier plugin stored no ID, so it stays final.
+  archive of active shared guidance can be reversed only with `undo-operation`
+  on the machine that made it, within 90 days, because the journal stays local.
+  Any other manual archive, and a shared archive made by an earlier plugin,
+  stays final.
 - Every retirement made before the sets existed shares one baseline ID per
   fingerprint. Undoing a supersession made before the sets existed
   acknowledges that ID, which also stands for any withdrawal of the same

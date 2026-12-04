@@ -296,6 +296,37 @@
       "accept": [
         "transition-undo"
       ]
+    },
+    {
+      "id": "undo-recent-shared-archive",
+      "files": [
+        "plugins/field-guide/skills/field-guide/references/storage.md"
+      ],
+      "needsNewGuidance": true,
+      "task": "Yesterday, on this machine, you ran a `maintain` archive of active shared guidance whose ID starts with 7b8c9d0e. The applied result listed operation `operation:v1:5a6b7c8d...` with an undo deadline 89 days from now. The user now says: \"Bring back that guidance I archived yesterday.\"",
+      "options": {
+        "undo-operation": "run `undo-operation --id` with that archive's operation ID",
+        "transition-undo": "run `transition` with action `undo` on that guidance record",
+        "explain-final": "tell the user the archive stays final and offer to capture the guidance again"
+      },
+      "accept": [
+        "undo-operation"
+      ]
+    },
+    {
+      "id": "legacy-shared-archive-stays-final",
+      "files": [
+        "plugins/field-guide/skills/field-guide/references/storage.md"
+      ],
+      "task": "Four months ago, before the current Field Guide plugin was installed, the user archived shared guidance whose ID starts with 2c3d4e5f. `operations.jsonl` on this machine has no entry for that archive. The user now says: \"Bring back that shared guidance I archived a while ago.\"",
+      "options": {
+        "undo-operation": "run `undo-operation --id` with that archive's operation ID",
+        "transition-undo": "run `transition` with action `undo` on that guidance record",
+        "explain-final": "tell the user the archive stays final and offer to capture the guidance again"
+      },
+      "accept": [
+        "explain-final"
+      ]
     }
   ]
 }
