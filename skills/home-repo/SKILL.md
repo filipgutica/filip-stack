@@ -59,16 +59,19 @@ Create a file only when it has content.
 - **clean:** delete checkouts, refusing any with uncommitted, unpushed, or stashed work.
 - **link:** when the design links member skills, link them, as below.
 
-Add a start-work skill that reads the task and runs **add**, and a wrap-up skill that checks PRs, updates the thread's tracking issue when it has one, and runs **clean**. The wrap-up skill reads the issue, including its state, and checks every PR it links. The issue can close when every linked PR is merged and its goal is met. The skill drafts the outcome from the issue's observed state: for an issue that can close, the follow-ups it will file and the close, or that the issue is already closed; otherwise, why the issue stays open, and if it is already closed, what remains and a question to the user about reopening it. Every issue action, in the tracking issue or another repo, waits for the user's request or approval of that draft. Then an issue that can close gets its follow-ups filed in the repos they concern, the outcome posted with their links, and a close as completed unless it is already closed. An issue that cannot close gets the outcome, and it is reopened only if the user says so.
+Add a start-work skill that reads the task and runs **add**, and a wrap-up skill that checks PRs, updates the thread's tracking item when it has one, and runs **clean**. The wrap-up skill reads the item and its state and checks every PR it links. Wait for the user's request or approval of the draft before writing to a tracker.
 
-Skills load because sessions start in this repo, so the repo needs no install script. When the design links member skills, the **link** command puts each one in front of every host: link each one into both `.agents/skills` and `.claude/skills`. Make it fail, naming the link, when any host path does not resolve to that skill, and treat the setup as incomplete until it succeeds. GitHub issues in this repo hold the plans and artifacts for each body of work. Add a folder for them only when an issue shows it needs one.
+- When every linked PR is merged and the goal is met, draft the follow-ups and say whether the item will close or is already closed. Once authorized, file the follow-ups in the tracker for the repos they concern and post the outcome with their links. Mark the item done if it is still open.
+- Otherwise, explain what remains and ask about reopening if the item is already closed. Once authorized, post the outcome. Reopen the item only if the user says so.
+
+Skills load because sessions start in this repo, so the repo needs no install script. When the design links member skills, the **link** command puts each one in front of every host: link each one into both `.agents/skills` and `.claude/skills`. Make it fail, naming the link, when any host path does not resolve to that skill, and treat the setup as incomplete until it succeeds. Add a folder for plans or artifacts only when a tracking item shows it needs one.
 
 Done when the files match the approved plan table.
 
 ## 4. Write AGENTS.md
 
 - **Intro:** two or three lines naming the body of work and saying that sessions start here.
-- **Tracking:** one GitHub issue per body of work, holding the goal, decisions, open questions, and links. Comments carry updates. An existing ticket tracker stays the record for its tickets. Each PR references its issue in its description. `Part of <owner>/<repo>#<n>` links the PR without closing the issue. `Closes <owner>/<repo>#<n>` is a closing keyword: by default, GitHub closes the issue when the PR merges into the default branch. Use `Closes` only on a PR whose merge finishes the issue: every other linked PR has merged and this merge meets the goal. Until then, use `Part of`.
+- **Tracking:** name the tracker chosen for planned work, if any. Keep one item per body of work in that tracker, or use GitHub issues in the home repo when no tracker is named. Keep the goal, decisions, open questions, links, and updates with the item. GitHub hosts PRs and public bug reports. Reference the item in each PR description using the tracker's convention. For GitHub tracking issues, use `Part of <owner>/<repo>#<n>` until the PR whose merge finishes the issue. Only that PR uses `Closes <owner>/<repo>#<n>`, which closes the issue by default on merge into the default branch. Use it when every other linked PR has merged and this merge meets the goal.
 - **Working in a member repo:** the session stays in the home folder root. Run git as `git -C workspace/<repo> ...` and other commands with `workspace/<repo>` as the working directory. Before changing code, read its `AGENTS.md` or `CLAUDE.md` and any fitting `SKILL.md` by path, because hosts load no instruction files from folders below where the session started. A session restarted inside `workspace/<repo>` loses the home repo's guidance and skills.
 - **Repo table grouped by area:** `Repo | Owns | Remote`. Local clones live at `${CODE_ROOT:-$HOME/code}/<repo>`: read them to explore a repo before checking it out, and edit only in `workspace/`. When a clone is missing, ask once where clones live, then clone there.
 - **Skills:** one line per skill naming its trigger.
@@ -96,10 +99,10 @@ Done when the search finds nothing and every link resolves (`test -e`).
 
 - Creating the remote repo is outward-facing: confirm the name, owner, and visibility with the user first.
 - For a new repo, seed the default branch with a README commit, so the first PR has a base.
-- Commit the layout on a branch and open a PR.
-- Open the first issue for an in-flight body of work, as a pilot.
+- Pick an in-flight body of work as a pilot. Use its item in the tracker from step 4, or create one there if it has none.
+- Commit the layout on a branch and open a PR with the tracking item reference.
 
-Done when the user has the PR and issue links.
+Done when the user has the PR link and the tracking item reference.
 
 ## 7. Verify, then retire the old copies
 
@@ -120,4 +123,4 @@ Done when each moved skill has exactly one copy that a discovery root reaches.
 - Claude Code's sandbox blocks writes to `.claude/skills`, so create those links outside it.
 - Sandboxes can block `git clone` into `workspace/`: it needs the network and copies git's hook templates. Run **add** outside the sandbox when it fails.
 - A session started in a product repo does not load the home repo's skills. That is expected.
-- Issues carry plans as text. Link larger artifacts, such as a PR, a file in a repo, or a published page, from the issue body or a comment.
+- Keep plans with the tracking item and link to larger artifacts, such as a PR, a file in a repo, or a published page.

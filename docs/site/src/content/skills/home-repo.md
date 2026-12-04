@@ -9,10 +9,11 @@ a home repo holds the skills, `AGENTS.md`, and path pointers for one body of
 work. Product repos keep their own `AGENTS.md`, build commands, and code. The
 agent works in each product repo through its pointer.
 
-GitHub issues in the home repo hold the plan for each body of work. `docs/adr/`
-holds only lasting cross-repo decisions. Skills load because sessions start in
-the repo, with no install script. A session started in a product repo does not
-load the home repo's skills.
+The tracker named by the home repo holds one item per body of work. GitHub
+issues in the home repo are the default. GitHub hosts PRs and public bug
+reports. `docs/adr/` holds only lasting cross-repo decisions. Skills load
+because sessions start in the repo, with no install script. A session started in
+a product repo does not load the home repo's skills.
 
 By default, each task gets its own home folder, a clone or worktree of the home
 repo, and hosts that open a worktree per thread create that folder for you.
@@ -38,12 +39,12 @@ has the layout and the exact steps.
 
 ## What you get
 
-- `AGENTS.md` with an intro, the tracking rule (each PR references its issue, and only the PR that finishes it says `Closes`, so GitHub closes the issue by default when that PR merges into the default branch), a repo table grouped by area (`Repo | Owns | Remote`), and one line per skill.
+- `AGENTS.md` with an intro, the tracking rule for PR references, a repo table grouped by area (`Repo | Owns | Remote`), and one line per skill.
 - A thin `CLAUDE.md` that imports `AGENTS.md`.
 - A setup-only `README`.
 - Skills under `.agents/skills` with one `.claude/skills` link each.
-- By default, a checkout script that adds, reports, cleans, and links member repos in `workspace/`, plus start-work and wrap-up skills that run it. The wrap-up skill also files the tracking issue's follow-ups and closes it once its PRs have merged and its goal is met.
+- By default, a checkout script that adds, reports, cleans, and links member repos in `workspace/`, plus start-work and wrap-up skills that run it. The wrap-up skill also files the tracking item's follow-ups and closes it once its PRs have merged and its goal is met.
 - When the home repo links member repos' skills, a link for each in both skill folders and a check that Claude, Codex, and Antigravity each list them.
 - Optional `.claude/settings.json` for plugin marketplaces.
 - `CODEOWNERS` only for team-shared repos.
-- A first GitHub issue for an in-flight body of work.
+- A tracking item linked to the pilot PR.
