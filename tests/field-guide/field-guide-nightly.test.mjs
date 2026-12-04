@@ -519,7 +519,7 @@ test('a night counts delegates, follow-ups, and cancels from the parent, with no
   })
 })
 
-test('a delegate whose launch result came after midnight is counted on its launch date by the next night', async () => {
+test('a delegate whose launch result came after midnight is counted on its launch date by the next night; an unmeasured date gets none', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, date } = nightDates()
@@ -529,6 +529,13 @@ test('a delegate whose launch result came after midnight is counted on its launc
       claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: `${date}T23:59:50.000Z`, input: { role: 'implementation', title: 'Export' } }),
     ]
     writeClaudeSession({ machine, id: 'late', cwd: machine.personal, rows })
+    // A delegate of the date before, which no night measured.
+    const unmeasured = new Date(Date.parse(`${date}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)
+    writeClaudeSession({ machine, id: 'unmeasured', cwd: machine.personal, rows: [
+      claude.user({ text: 'Build the import', at: `${unmeasured}T10:00:00.000Z` }),
+      claude.tool({ name: 'mcp__t3-code__delegate_task', id: 'toolu_unmeasured', at: `${unmeasured}T10:01:00.000Z`, input: { role: 'implementation', title: 'Import' } }),
+      claude.result({ toolUseId: 'toolu_unmeasured', at: `${unmeasured}T10:01:00.000Z`, text: JSON.stringify({ taskId: 'task-unmeasured', childThreadId: 'thread-unmeasured' }) }),
+    ] })
     json(await dream(machine, ['run', '--night', night]))
     const result = claude.result({ toolUseId: call, at: `${night}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-late', childThreadId: 'thread-late' }) })
     writeClaudeSession({ machine, id: 'late', cwd: machine.personal, rows: [...rows, result] })

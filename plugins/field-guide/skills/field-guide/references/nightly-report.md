@@ -200,8 +200,8 @@ role is one of `review`, `implementation`, `design`, `research`, `test`, or
 
 These counts need no model. No delegate text, whether brief, hand-back, or
 follow-up, leaves the machine or reaches a file the job writes. Each night also
-adds the rows of the three dates before its own that no earlier night wrote,
-such as a delegate whose launch result came after midnight.
+adds rows that an earlier night missed for a date it measured in the three
+days before, such as a delegate whose launch result came after midnight.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in

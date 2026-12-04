@@ -245,9 +245,10 @@ const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
 
 const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel'])
 
-// The date's delegate rows, and rows of the catch-up window's earlier dates that no night wrote,
-// such as a delegate whose launch result came after midnight.
-const dayDelegateRows = ({ delegation, date, night, config, ledgerIds }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
+// The date's delegate rows, and rows a night already measured but did not write for an earlier
+// date in the catch-up window, such as a delegate whose launch result came after midnight.
+const dayDelegateRows = ({ delegation, date, night, config, ledgerIds, measured }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
+  .filter((day) => day === date || measured.has(day))
   .flatMap((day) => delegateRows({ delegates: delegation.delegates, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
   .filter((row) => !ledgerIds.has(row.id))
 
@@ -353,7 +354,8 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const delegation = readDelegates(parents)
   await dispatchOpen({ paths, config, state, night, key, keyProblem })
   scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
-  appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...dayDelegateRows({ delegation, date, night, config, ledgerIds })], root: paths.guideRoot })
+  const measured = new Set(readJsonl(paths.metrics).filter((entry) => entry.instrument === 'nightly').map((entry) => entry.date))
+  appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...dayDelegateRows({ delegation, date, night, config, ledgerIds, measured })], root: paths.guideRoot })
   const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
