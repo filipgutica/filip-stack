@@ -2,7 +2,7 @@
 // review metrics, queue rules, and the audit import.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
@@ -10,7 +10,8 @@ import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/f
 import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
-import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { dateBefore, dreamPaths, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { publishReport } from '../../plugins/field-guide/skills/field-guide/scripts/dream-report.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 import { delegateRows, delegationBlock, delegationWeeks, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
@@ -831,4 +832,17 @@ test('a prompt the user typed in a T3 child thread is counted but not eligible; 
   const value = readSession({ host: 'claude', path, sources })
   assert.deepEqual([value.kind, value.eligible], ['delegate', false])
   assert.deepEqual(value.prompts.map(({ text }) => text), ['Act as if the cache is cold, then rerun.', 'no, keep the old name'])
+})
+
+test('a report published again under its ID adds no second history entry; a new ID adds one', () => {
+  const guideRoot = mkdtempSync(join(tmpdir(), 'fg-history-'))
+  const paths = dreamPaths(guideRoot)
+  mkdirSync(paths.dir, { recursive: true })
+  const night = '2026-12-03'
+  publishReport({ paths, night, text: 'Tonight.', latest: true, id: `report:${night}:1` })
+  // As after a crash between the history and report.json writes: recovery publishes it again.
+  publishReport({ paths, night, text: 'Tonight.', latest: true, id: `report:${night}:1` })
+  publishReport({ paths, night, text: 'A rerun.', latest: true, id: `report:${night}:2` })
+  assert.equal(readFileSync(paths.history, 'utf8').split(`## ${night}\n`).length - 1, 2)
+  assert.equal(JSON.parse(readFileSync(paths.report, 'utf8')).id, `report:${night}:2`)
 })
