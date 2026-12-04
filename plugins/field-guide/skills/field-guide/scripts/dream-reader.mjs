@@ -120,6 +120,8 @@ const codexMessageEvents = ({ payload, base }) => {
 const codexPayloadEvents = ({ payload, id, at }) => {
   const base = { id, at }
   if (payload.type === 'message' && (payload.role === 'user' || payload.role === 'assistant')) return codexMessageEvents({ payload, base })
+  // A developer or system message is host text the next reply can repeat.
+  if (payload.type === 'message') return [{ ...base, kind: 'injected' }]
   if (payload.type === 'function_call') return [{ ...base, kind: 'tool', name: codexToolName(payload), input: parseArguments(payload.arguments), toolUseId: payload.call_id }]
   if (payload.type === 'custom_tool_call') return [{ ...base, kind: 'tool', name: payload.name, input: { command: String(payload.input ?? '') }, toolUseId: payload.call_id }]
   if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return [{ ...base, kind: 'result', toolUseId: payload.call_id, text: textOf(payload.output) }]
@@ -150,6 +152,8 @@ const hostText = /^(?:\[T3 Code: scheduled task|Continue where you left off|Cont
 const scheduledPrompt = /^\[T3 Code: scheduled task/u
 const delegateBrief = /^(?:Act as (?:the|a|an)\b|Role:\s)/u
 const systemReminder = /<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gu
+// A reminder inside a typed prompt: the text leaves the prompt, but the next reply can repeat it.
+const inlineReminder = /<system-reminder>/u
 
 /** The text the user typed, without system reminders the host appended. */
 const typedText = (text) => text.replace(systemReminder, '').trim()
@@ -186,7 +190,7 @@ export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(
  * `before` is empty when no reply came after the previous typed prompt. It is null unless, since
  * the previous typed prompt, the assistant used no tool or only file tools whose real paths stay
  * inside the session's own roots (see scopeFor), no other user-role message arrived, and the
- * previous prompt was not dropped and held no parts other than typed text. A prompt that holds a pasted marker or
+ * previous prompt was not dropped and held no parts other than typed text and no system reminder. A prompt that holds a pasted marker or
  * is longer than maxTurnChars is dropped; a dropped prompt still counts as a typed prompt.
  */
 export const typedPrompts = (session, scope = null) => {
@@ -204,7 +208,7 @@ export const typedPrompts = (session, scope = null) => {
     const prompt = typedPrompt({ session, event, before })
     before = ''
     allowed.clear()
-    withheld = prompt.dropped !== null || event.typedParts !== undefined
+    withheld = prompt.dropped !== null || event.typedParts !== undefined || inlineReminder.test(promptText(event))
     return [prompt]
   })
 }

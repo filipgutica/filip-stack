@@ -146,9 +146,9 @@ between the previous typed prompt and this one:
   withholds it;
 - no other message arrived in the user role, such as a host notice, a Claude
   meta message such as a loaded skill, an agent's message, or a delegate's
-  hand-back;
-- the previous prompt was not dropped as pasted or long and held no parts
-  other than typed text.
+  hand-back, and no Codex developer or system message arrived;
+- the previous prompt was not dropped as pasted or long, held no parts other
+  than typed text, and held no system reminder.
 
 Any other tool withholds it: `Grep` and `Glob`, which read every file under
 their path, every shell tool, every T3 Code tool, every connector, web, or MCP

@@ -94,6 +94,11 @@ test('a tool result withholds before unless it answers an allowed file tool sinc
   assert.equal(lastBefore([result(undefined)]), null, 'a result that names no call')
 })
 
+test('a typed prompt with an inline system reminder withholds the next excerpt', () => {
+  const prompts = typedPrompts(session({ events: [typed('Fix it <system-reminder>PLANTREMIND</system-reminder>'), { kind: 'assistant', id: 'a', at, text: 'It says PLANTREMIND' }, { ...typed('no'), id: 'u2' }] }))
+  assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Fix it', ''], ['no', null]])
+})
+
 test('before holds only a reply that came after the previous typed prompt', () => {
   const prompts = typedPrompts(session({ events: [typed('Start'), { kind: 'assistant', id: 'a', at, text: 'Old reply' }, { ...typed('one'), id: 'u2' }, { ...typed('two'), id: 'u3' }] }))
   assert.deepEqual(prompts.map(({ before }) => before), ['', 'Old reply', ''])
@@ -173,6 +178,19 @@ test('an unknown Codex call or Claude tool block is read as an unknown tool, so 
   ].map((row) => ({ ...row, sessionId: 'c2', cwd: root }))
   writeFileSync(claudePath, claudeRows.map((row) => JSON.stringify(row)).join('\n'))
   assert.equal(readSession({ host: 'claude', path: claudePath, sources }).prompts.at(-1).before, null)
+})
+
+test('a Codex developer or system message is injected text and withholds the next excerpt', () => {
+  for (const role of ['developer', 'system']) {
+    const path = writeRows('codex.jsonl', [
+      { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } },
+      codexUser([codexText('Start')]),
+      { type: 'response_item', payload: { type: 'message', role, content: [{ type: 'input_text', text: 'PLANTDEV' }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'It says PLANTDEV' }] } },
+      codexUser([codexText('no')]),
+    ])
+    assert.equal(readSession({ host: 'codex', path, sources }).prompts.at(-1).before, null, role)
+  }
 })
 
 test('a path belongs to the most specific source root that holds it, on path boundaries', () => {
