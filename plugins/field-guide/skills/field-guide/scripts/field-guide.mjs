@@ -2929,6 +2929,13 @@ const journalForDisplay = (paths) => {
   }
 }
 
+// A shared archive promises an undo, so it and its undo refuse a journal that the read-only
+// reports could not read.
+const requireReadableJournal = (paths) => {
+  const { error } = journalForDisplay(paths)
+  if (error) fail(error)
+}
+
 // Overlapping live records of each subject, for review. A journal that cannot be read hides no
 // group: declined groups are listed again, and nothing is applied from an audit.
 const duplicateGroups = ({ paths, memory }) => {
@@ -3089,21 +3096,66 @@ const repairCache = ({ paths, input }) => {
 }
 
 // Applies a change to a copy of memory and validates the result as the store write would, so an
-// invalid change fails before any preview, proposal, journal entry, or annotation write.
+// invalid change fails before any preview, proposal, journal entry, or annotation write. Returns
+// what the change returns.
 const requireValidChange = ({ memory, change, label }) => {
   const trial = structuredClone(memory)
-  change(trial)
+  const result = change(trial)
   try {
     validateMemory({ ...trial, schemaVersion: schemaVersionFor(trial) })
   } catch (error) {
     fail(`the ${label} result would be invalid: ${error.message}`)
   }
+  return result
 }
 
 // Archives one record. A shared record gets a retirement ID, so the archive reaches other machines.
+// Returns that ID, or undefined for project guidance.
 const archiveRecord = ({ guidance, reason, source, now, operationId }) => {
-  addRetirement(guidance)
+  const retirementId = addRetirement(guidance)
   appendTransition({ guidance, to: 'archived', reason, source, now, operationId })
+  return retirementId
+}
+
+// A manual archive of active shared guidance is journaled as one operation per record, and its
+// pending entry stores the retirement ID the archive minted, so undo-operation acknowledges only
+// that ID. The ID stays off the transition, which older copies accept only on a supersession. A
+// manual archive of project guidance, or of a shared record that is not active, stays final and
+// unjournaled: the undo restores to active, which would promote a candidate past activation or
+// leave a superseded record withdrawn by a supersession that its replacement's undo no longer
+// reaches. operationIds names the journaled targets.
+const journaledArchiveIds = (targets) => new Map(targets
+  .filter(({ scope, status }) => scope.kind === 'shared' && status === 'active')
+  .map(({ id }) => [id, newOperationId()]))
+
+const sharedArchiveEntries = ({ memory, targets, retirementIds, operationIds, reason, now }) => targets
+  .filter(({ id }) => operationIds.has(id))
+  .map((target) => newPendingEntry({
+    memory: { revision: memory.revision },
+    operationId: operationIds.get(target.id),
+    action: 'archive',
+    scope: target.scope,
+    subjectKey: target.subjectKey,
+    fingerprints: [target.fingerprint],
+    reason,
+    now,
+    fields: { retirementIds: [retirementIds.get(target.id)], inverse: `undo-operation --id ${operationIds.get(target.id)}` },
+  }))
+
+// Applies an archive that includes shared guidance as journaled operations: a transition with an
+// operation ID makes the store version 2, so every installed copy must read it.
+const applyJournaledArchive = ({ paths, memory, targets, archive, operationIds, reason, now }) => {
+  requireCurrentReaders()
+  // Its undo writes a restore, so every installed copy must also read that before it is offered.
+  requireCurrentReaders({ readerFile: dreamRunReaderFile, reads: 'a restored archive' })
+  recoverOperations({ paths, memory })
+  const retirementIds = archive(memory)
+  const annotations = readAnnotations(paths.annotationsFile)
+  targets.forEach(({ fingerprint }) => revokeRecord(annotationRecordFor({ annotations, fingerprint })))
+  const entries = sharedArchiveEntries({ memory, targets, retirementIds, operationIds, reason, now })
+  commitOperations({ paths, memory, annotations, entries })
+  const targetIds = new Map([...operationIds].map(([targetId, operationId]) => [operationId, targetId]))
+  return entries.map((entry) => ({ targetId: targetIds.get(entry.operationId), ...appliedResult(entry) }))
 }
 
 const maintainUnlocked = ({ paths, inputPath }) => {
@@ -3121,10 +3173,15 @@ const maintainUnlocked = ({ paths, inputPath }) => {
     return target
   })
   const now = new Date().toISOString()
-  const archive = (store) => input.targetIds.forEach((id) => (
-    archiveRecord({ guidance: store.guidance.find((guidance) => guidance.id === id), reason: input.reason, source: 'maintenance', now })
-  ))
-  requireValidChange({ memory, change: archive, label: 'archived' })
+  const operationIds = journaledArchiveIds(targets)
+  if (operationIds.size > 0) requireReadableJournal(paths)
+  // Returns each target's new retirement ID by guidance ID.
+  const archive = (store) => new Map(input.targetIds.map((id) => [id, archiveRecord({
+    guidance: store.guidance.find((guidance) => guidance.id === id), reason: input.reason, source: 'maintenance', now, operationId: operationIds.get(id),
+  })]))
+  const trialRetirementIds = requireValidChange({ memory, change: archive, label: 'archived' })
+  // The journal guards the reason as new text, so a reason it refuses fails before the preview.
+  sharedArchiveEntries({ memory, targets, retirementIds: trialRetirementIds, operationIds, reason: input.reason, now })
   const previewToken = maintenancePreviewToken({ memory, input })
   if (input.apply !== true) {
     return {
@@ -3136,6 +3193,10 @@ const maintainUnlocked = ({ paths, inputPath }) => {
     }
   }
   if (input.previewToken !== previewToken) fail('maintenance apply requires the current dry-run previewToken')
+  if (operationIds.size > 0) {
+    const operations = applyJournaledArchive({ paths, memory, targets, archive, operationIds, reason: input.reason, now })
+    return { outcome: 'maintained', action: input.action, targetIds: input.targetIds, operations, applied: true }
+  }
   archive(memory)
   const nextMemory = { ...memory, revision: memory.revision + 1 }
   revokeConfirmations({ annotationsFile: paths.annotationsFile, fingerprints: targets.map(({ fingerprint }) => fingerprint) })
@@ -3152,11 +3213,11 @@ const maintain = ({ paths, inputPath }) => (
   withMemoryLock({ paths, action: () => maintainUnlocked({ paths, inputPath }) })
 )
 
-// Reversible operations. consolidate, an automated archive, and undo-operation each run as one
-// operation in the write-ahead journal operations.jsonl: a pending entry, then the store change,
-// then a commit entry. Each transition an operation makes carries its operation ID, so recovery
-// tells a change that reached memory from one that did not by that ID, whatever other writers
-// did in between. The journal holds IDs, fingerprints, revisions, and a sanitized reason, never
+// Reversible operations. consolidate, an automated archive, a manual archive of active shared
+// guidance, and undo-operation each run as one operation in the write-ahead journal
+// operations.jsonl: a pending entry, then the store change, then a commit entry. Each transition
+// an operation makes carries its operation ID, so recovery tells a change that reached memory
+// from one that did not by that ID, whatever other writers did in between. The journal holds IDs, fingerprints, revisions, and a sanitized reason, never
 // guidance text. It stays local, never syncs, and no hook reads it.
 const maxConsolidationTargets = 8
 const undoWindowDays = 90
@@ -3608,8 +3669,9 @@ const consolidateInPlace = ({ memory, annotations, plan, reason, source, now, fi
   })
 }
 
-// An automated archive is journaled and reversible; a manual archive through maintain stays
-// final. Only active project guidance is archived this way: shared changes are proposals.
+// An automated archive is journaled and reversible; a manual archive of project guidance through
+// maintain stays final. Only active project guidance is archived this way: shared changes are
+// proposals.
 const archiveInPlace = ({ memory, annotations, target, reason, now, fields = {} }) => {
   if (target.status !== 'active' || target.scope.kind !== 'project') fail('an automated archive requires active project guidance')
   requireValidChange({
@@ -3883,13 +3945,30 @@ const undoConsolidation = ({ memory, operation, operationId, now }) => {
   }
 }
 
+// An archive of shared guidance stored the one retirement ID it minted, and the undo acknowledges
+// only that ID; a record's set can hold other retirements' IDs, so none is guessed. While another
+// retirement is outstanding, the record leaves archived through the same restore edge and is
+// withdrawn in the same operation, so shared sync restores it once that retirement is
+// acknowledged too.
 const undoArchive = ({ memory, operation, operationId, now }) => {
   const target = memory.guidance.find(({ fingerprint }) => fingerprint === operation.fingerprints[0])
   if (!target || target.status !== 'archived' || target.transitions.at(-1).operationId !== operation.operationId) {
     conflict(`the record archived by operation ${shortId(operation.operationId)} changed since then`)
   }
+  if (operation.scope === 'shared') {
+    // validate links a restore only to an archive that names exactly one record.
+    if (operation.fingerprints.length !== 1) fail(`operation ${shortId(operation.operationId)} names more than one record, so it stays final`)
+    const [own] = operation.retirementIds ?? []
+    if (operation.retirementIds?.length !== 1 || !isString(own) || !target.retirements?.includes(own)) {
+      fail(`operation ${shortId(operation.operationId)} archived shared guidance but stored no retirement ID, so it stays final`)
+    }
+    const { retirements, acknowledged } = retirementSetsOf(target)
+    setRetirementSets({ guidance: target, retirements, acknowledged: [...acknowledged, own] })
+  }
   appendTransition({ guidance: target, to: 'active', reason: 'The user undid this archive.', source: 'undo-operation', now, operationId })
-  return { restoredIds: [target.id], keptRetiredIds: [], retirementIds: [] }
+  if (!hasUnacknowledgedRetirement(retirementSetsOf(target))) return { restoredIds: [target.id], keptRetiredIds: [], retirementIds: [] }
+  appendTransition({ guidance: target, to: 'withdrawn', reason: 'Another retirement of this guidance is still outstanding.', source: 'undo-operation', now, operationId })
+  return { restoredIds: [], keptRetiredIds: [target.id], retirementIds: [] }
 }
 
 const undoers = { consolidate: undoConsolidation, archive: undoArchive }
@@ -3917,9 +3996,10 @@ const undoOperationUnlocked = ({ paths, reference }) => {
   if (unlinked) fail(`${unlinked}; repair memory before undo-operation`)
   const operation = findOperation({ operations, reference })
   // Earlier builds of this release journaled shared consolidations; reversing one needs operation
-  // data that sync does not carry yet.
-  if (operation.scope === 'shared') fail(`operation ${shortId(operation.operationId)} changed shared guidance, which undo-operation does not reverse yet`)
+  // data that sync does not carry yet. A shared archive stores the retirement ID its undo needs.
+  if (operation.scope === 'shared' && operation.action !== 'archive') fail(`operation ${shortId(operation.operationId)} changed shared guidance, which undo-operation does not reverse yet`)
   if (operation.state === 'aborted') fail(`operation ${shortId(operation.operationId)} never applied; there is nothing to undo`)
+  if (operation.scope === 'shared') requireReadableJournal(paths)
   if (operation.action === 'undo-operation') {
     fail(operations.get(operation.undoes)?.action === 'archive'
       ? 'undo-operation cannot undo an undo; archive the record again instead'

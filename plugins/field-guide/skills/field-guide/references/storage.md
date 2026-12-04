@@ -124,18 +124,19 @@ causes archive.
 ### Memory versions
 
 `memory.md` holds version 1 (`schemas/memory-v1.schema.json`) until the store
-holds a consolidation link or a journaled transition: its first consolidation or
-automated nightly archive. From then on the store stays version 2, even after an
+holds a consolidation link or a journaled transition: its first consolidation,
+automated nightly archive, or manual archive of active shared guidance. From then on the store stays version 2, even after an
 undo or a `delete` leaves no such record. The utility writes version 2 (`schemas/memory-v2.schema.json`), which adds `consolidates` on a
 replacement and `operationId` on a transition. A plugin that reads only version
 1 refuses a version 2 store and writes nothing to it, and its hook shows one
 line that the store is newer. The commands that write version 2, `consolidate`,
-`undo-operation`, and `field-guide-dream.mjs apply`, refuse to run while a
+`undo-operation`, `maintain` when it archives active shared guidance, and
+`field-guide-dream.mjs apply`, refuse to run while a
 plugin copy installed on the machine lacks `schemas/memory-v2.schema.json`.
 `apply` also journals run entries, which an older copy rejects with the whole
 journal, so every applied run, even one that changes no record, also refuses
 while a copy lacks `schemas/dream-apply-v1.schema.json`. An undo of an
-automated archive restores the record through an edge that only such a copy
+archive restores the record through an edge that only such a copy
 reads, so it refuses in the same case. They check each Claude Code copy that `installed_plugins.json` names and the
 Codex copy that loads: the newest version directory in the plugin cache, for
 each marketplace that Codex's `config.toml` lists `field-guide` from, or for
@@ -228,8 +229,8 @@ the next command finds the watermark stale and revokes every confirmation, the
 retry reports the proposal as already applied, and the replacement stays
 unconfirmed until the user confirms it again.
 
-Use `undo-operation --id <operation-id>` to reverse a consolidation or an
-automated archive within 90 days. Run it on the machine that made the
+Use `undo-operation --id <operation-id>` to reverse a consolidation, an
+automated archive, or a manual archive of active shared guidance within 90 days. Run it on the machine that made the
 operation, because the journal that holds the inverse stays local. It withdraws
 the replacement the way a user's undo does and restores each predecessor it
 still supersedes. A predecessor that something else retired stays retired, and
@@ -241,7 +242,7 @@ itself be undone. Repeating the undo changes nothing. When a later change blocks
 the conflict and changes nothing. `transition` refuses to withdraw or undo a
 consolidated replacement and names `undo-operation`.
 
-The undo of an automated archive restores the record with an
+The undo of an archive restores the record with an
 `archived->active` transition that names the undo's operation ID. Reading
 memory checks only that this transition and the archive before it carry
 operation IDs, as strings. `validate` and `undo-operation` also check the
@@ -250,6 +251,15 @@ and the restore's operation an undo of that archive that names the same record.
 Any other restore fails `validate`, and `undo-operation` refuses to run until
 memory is repaired; with a journal that cannot be read, a store that holds a
 restore fails `validate`.
+
+A manual archive of active shared guidance stores the retirement ID it added
+in its journal entry, not on its transition. Its undo acknowledges only that ID.
+When another retirement of the record is still outstanding, the undo
+writes `archived->active` and then `active->withdrawn` in the same operation,
+and the result lists the record as kept retired. Shared sync restores it once
+every ID is acknowledged. A shared archive whose entry stores no ID, such as
+one an earlier plugin made without a journal entry, is refused and stays final:
+the record's set can hold other retirements' IDs, so none is guessed.
 
 ### Operation journal
 
@@ -510,7 +520,12 @@ signal, and it does not change files.
 
 Use `maintain --input <json-file>` for explicit archive or cache-repair
 maintenance. The input follows `schemas/maintenance-v1.schema.json`. Archive
-accepts candidate, active, superseded, or withdrawn target IDs. An archive whose
+accepts candidate, active, superseded, or withdrawn target IDs. Each active
+shared target is archived as its own journaled operation, and the applied result
+lists each operation ID with its target ID and undo deadline. A manual archive of project
+guidance, or of a shared record that is not active, is not journaled and stays
+final: an undo restores to active, which would skip a candidate's activation or
+outlive a supersession that only its replacement's undo reverses. An archive whose
 result the store would reject, such as one of a replacement that still
 supersedes records, fails in its dry run and changes nothing. `repair-cache`
 rebuilds only `memory.json` from a valid canonical `memory.md`; it never changes
@@ -533,7 +548,7 @@ These rules order retirements and restores across machines:
 
 - A user retirement of shared guidance adds a new ID: `withdraw`, `undo`, the
   target of `supersede`, and archive. The `superseded` transition stores its
-  ID as `retirementId`.
+  ID as `retirementId`; a manual archive's journal entry stores its ID.
 - A user `withdraw` or `undo` of a replacement acknowledges only the ID of the
   supersession it created. A superseded transition with no `retirementId`
   predates the sets and uses the fingerprint's baseline ID.
@@ -546,9 +561,9 @@ outstanding. Otherwise the record moves to `withdrawn` through
 named on the superseded transition has been withdrawn, and, while it is the
 latest transition, only when the record has an outstanding ID.
 
-So an undo reverses only its own supersession. It never reverses a withdrawal,
-an archive, or another machine's supersession of the same record, even one it
-has seen.
+So an undo reverses only its own supersession or archive. It never reverses a
+withdrawal or another machine's retirement of the same record, even one it has
+seen.
 
 `import --input <json-file>` merges an export by fingerprint, into shared-scope
 records only. It accepts version 1 and version 2. Each version 1 retired
@@ -609,10 +624,14 @@ Known limits:
 - A retirement or restore whose every copy a dotfile manager overwrote cannot
   be recovered.
 - The sets grow without bound.
-- Withdrawal and archive IDs are never acknowledged, so they are final across
-  every machine. Only a supersession can be reversed, and only by undoing its
-  replacement on a machine that holds the supersede relationship. Export does
-  not carry relationships, so a machine that imported the replacement cannot.
+- Withdrawal IDs are never acknowledged, so a withdrawal is final across every
+  machine. A supersession can be reversed only by undoing its replacement on a
+  machine that holds the supersede relationship. Export does not carry
+  relationships, so a machine that imported the replacement cannot. A manual
+  archive of active shared guidance can be reversed only with `undo-operation`
+  on the machine that made it, within 90 days, because the journal stays local.
+  Any other manual archive, and a shared archive made by an earlier plugin,
+  stays final.
 - Every retirement made before the sets existed shares one baseline ID per
   fingerprint. Undoing a supersession made before the sets existed
   acknowledges that ID, which also stands for any withdrawal of the same
