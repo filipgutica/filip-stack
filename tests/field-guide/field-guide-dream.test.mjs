@@ -1466,6 +1466,21 @@ test('a manual shared archive refuses in its preview a reason that the journal d
   assert.equal(guide.record(project).status, 'archived')
 })
 
+test('a manual shared archive and its undo refuse a journal that the reports cannot read', () => {
+  const { guide } = setup('shared-archive-unreadable-journal')
+  const [archived, kept] = cleanupTexts.slice(0, 2).map((learning) => guide.learn(learning, { scope: 'shared' }))
+  const { operations: [{ operationId }] } = guide.archive([archived])
+  const journal = guide.journal()
+  const bad = { type: 'pending', operationId: `operation:v1:${'a'.repeat(64)}`, action: 'consolidate', scope: 'project', fingerprints: 0 }
+  rewriteJournal(guide, [...journal, bad, { type: 'abort', operationId: bad.operationId }])
+  const before = storeFiles(guide)
+  assert.match(maintainArchive({ guide, targetIds: [kept], reason: 'The user archived it.', expectFailure: true }).stderr, /operations\.jsonl entry \d+ has an invalid fingerprints/)
+  assert.match(guide.undo(operationId, { expectFailure: true }).stderr, /operations\.jsonl entry \d+ has an invalid fingerprints/)
+  assert.deepEqual(storeFiles(guide), before)
+  rewriteJournal(guide, journal)
+  assert.deepEqual(guide.undo(operationId).result.restoredIds, [archived])
+})
+
 test('6.58.0 validates and syncs stores where a shared archive was undone', () => {
   const { machines, sync, id, laptopArchive, desktopArchive } = concurrentArchives('shared-archive-released')
   const [laptop, desktop] = machines

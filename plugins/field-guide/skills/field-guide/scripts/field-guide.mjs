@@ -2929,6 +2929,13 @@ const journalForDisplay = (paths) => {
   }
 }
 
+// A shared archive promises an undo, so it and its undo refuse a journal that the read-only
+// reports could not read.
+const requireReadableJournal = (paths) => {
+  const { error } = journalForDisplay(paths)
+  if (error) fail(error)
+}
+
 // Overlapping live records of each subject, for review. A journal that cannot be read hides no
 // group: declined groups are listed again, and nothing is applied from an audit.
 const duplicateGroups = ({ paths, memory }) => {
@@ -3140,6 +3147,7 @@ const sharedArchiveEntries = ({ memory, targets, retirementIds, operationIds, re
 const applyJournaledArchive = ({ paths, memory, targets, archive, operationIds, reason, now }) => {
   requireCurrentReaders()
   recoverOperations({ paths, memory })
+  requireReadableJournal(paths)
   const retirementIds = archive(memory)
   const annotations = readAnnotations(paths.annotationsFile)
   targets.forEach(({ fingerprint }) => revokeRecord(annotationRecordFor({ annotations, fingerprint })))
@@ -3164,6 +3172,7 @@ const maintainUnlocked = ({ paths, inputPath }) => {
   })
   const now = new Date().toISOString()
   const operationIds = journaledArchiveIds(targets)
+  if (operationIds.size > 0) requireReadableJournal(paths)
   // Returns each target's new retirement ID by guidance ID.
   const archive = (store) => new Map(input.targetIds.map((id) => [id, archiveRecord({
     guidance: store.guidance.find((guidance) => guidance.id === id), reason: input.reason, source: 'maintenance', now, operationId: operationIds.get(id),
@@ -3986,6 +3995,7 @@ const undoOperationUnlocked = ({ paths, reference }) => {
   // data that sync does not carry yet. A shared archive stores the retirement ID its undo needs.
   if (operation.scope === 'shared' && operation.action !== 'archive') fail(`operation ${shortId(operation.operationId)} changed shared guidance, which undo-operation does not reverse yet`)
   if (operation.state === 'aborted') fail(`operation ${shortId(operation.operationId)} never applied; there is nothing to undo`)
+  if (operation.scope === 'shared') requireReadableJournal(paths)
   if (operation.action === 'undo-operation') {
     fail(operations.get(operation.undoes)?.action === 'archive'
       ? 'undo-operation cannot undo an undo; archive the record again instead'

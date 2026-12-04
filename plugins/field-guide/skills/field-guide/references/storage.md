@@ -130,7 +130,7 @@ undo or a `delete` leaves no such record. The utility writes version 2 (`schemas
 replacement and `operationId` on a transition. A plugin that reads only version
 1 refuses a version 2 store and writes nothing to it, and its hook shows one
 line that the store is newer. The commands that write version 2, `consolidate`,
-`undo-operation`, `maintain` when it archives shared guidance, and
+`undo-operation`, `maintain` when it archives active shared guidance, and
 `field-guide-dream.mjs apply`, refuse to run while a
 plugin copy installed on the machine lacks `schemas/memory-v2.schema.json`.
 `apply` also journals run entries, which an older copy rejects with the whole
