@@ -208,8 +208,9 @@ activity date is also classified, from an excerpt built in this order:
    - a labelled finding, settled or not: a bracketed severity anywhere, such
      as `[blocker]`, `[should]`, `[nit]`, `[must]`, `[high]`, `[medium]`,
      `[low]`, or `[P0]` to `[P3]`, in any case and bold or not, or a finding
-     ID such as `S1` followed by `[`, `:`, `—`, or a severity word. A plain
-     word, such as a question that starts with "Should", is no label;
+     ID such as `S1` followed by `[`, `:`, `—`, or a severity word, or a line
+     that opens with a severity and a colon, such as `Nit:`. A plain word,
+     such as a question that starts with "Should", is no label;
    - any tag, such as `<user>` or `</tool_result>`, or a line that starts
      with `BEGIN`, `END`, or `-----BEGIN`;
    - a `Delegated task node:` hand-back, a T3 agent header, or an `Update on

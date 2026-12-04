@@ -806,7 +806,7 @@ test('a follow-up with any labelled finding or a hand-back or tool-output marker
 test('a follow-up with any tag, BEGIN or END line, or bracketed label anywhere is withheld whole; a plain Should question is not a finding', () => {
   const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
   for (const extra of ['<user>PLANT</user>', 'see <local-command-stdout>x', '<agent-message from="a">', 'then </foo> closes', 'BEGIN PGP MESSAGE', '-----BEGIN CERTIFICATE-----', 'END OF LOG',
-    '- > **S1** [should] keep the old name', 'This is a **[High]** risk in the export.', 'Perf note [P2] for later.', 'Also [MUST] add a test.', 'G3: the export drops rows', 'F1 — missing test', 'B2 [blocker] x']) {
+    '- > **S1** [should] keep the old name', 'This is a **[High]** risk in the export.', 'Perf note [P2] for later.', 'Also [MUST] add a test.', 'G3: the export drops rows', 'F1 — missing test', 'B2 [blocker] x', 'Nit: rename the helper to match the others.', '- **Should:** cover the error path too.']) {
     assert.equal(followUpExcerpt({ text: `${prose}\n${extra}`, guideRoot: '/tmp/guide', denyTerms: [] }), null, extra)
   }
   const question = 'Should we keep the original export name for the tool, or rename it now?'
