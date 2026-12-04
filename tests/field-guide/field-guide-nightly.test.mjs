@@ -524,6 +524,21 @@ test('a night counts delegates, follow-ups, and cancels from the parent, with no
   })
 })
 
+test('a parent in a linked folder is read from its real folder: into work it is work, outside every source it is not read', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    mkdirSync(join(machine.work, 'repo'), { recursive: true })
+    mkdirSync(machine.outside, { recursive: true })
+    symlinkSync(join(machine.work, 'repo'), join(machine.personal, 'to-work'))
+    symlinkSync(machine.outside, join(machine.personal, 'to-outside'))
+    delegateSession({ machine, id: 'linked-work', cwd: join(machine.personal, 'to-work'), task: 'task-lw', followUps: ['Cover the empty case too.'] })
+    delegateSession({ machine, id: 'linked-out', cwd: join(machine.personal, 'to-outside'), task: 'task-lo', followUps: ['Cover the empty case too.'] })
+    json(await dream(machine, ['run', '--night', nightDates().night]))
+    const rows = readLedger(machine).filter(({ kind }) => ['delegate', 'follow-up'].includes(kind))
+    assert.deepEqual(rows.map(({ kind, source }) => [kind, source ?? null]), [['delegate', null], ['follow-up', 'work']])
+  })
+})
+
 // Spends all four of today's dispatches, so nothing is sent until a day passes.
 const spendToday = ({ machine, night }) => {
   const state = readState(machine)

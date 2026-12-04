@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
-import { readSession, sourceFor, transcriptFiles } from './dream-reader.mjs'
+import { readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
@@ -146,7 +146,7 @@ const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, sn
   saveState({ paths, state })
 }
 
-const sourceOfSession = ({ session, config }) => sourceFor({ path: session.cwds[0], sources: config.sources })
+const sourceOfSession = ({ session, config }) => realSourceFor({ path: session.cwds[0], sources: config.sources })
 
 /**
  * With follow-ups on, creates follow-up batches for the date's follow-ups that no ledger row or
@@ -273,7 +273,7 @@ const mainThreadKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
 
 // Main threads that started in a source: their review rounds and delegates are read.
 const parentSessions = ({ sessions, config }) => sessions
-  .filter((session) => mainThreadKinds.has(session.kind) && session.cwds[0] && sourceFor({ path: session.cwds[0], sources: config.sources }))
+  .filter((session) => mainThreadKinds.has(session.kind) && session.cwds[0] && sourceOfSession({ session, config }))
 
 const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
   .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))

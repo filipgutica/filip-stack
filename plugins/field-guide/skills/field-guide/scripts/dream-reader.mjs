@@ -305,6 +305,13 @@ export const scopeFor = ({ sources, source }) => {
 export const sourceFor = ({ path, sources }) => sources.filter(({ root }) => insideAny({ path, roots: [root] }))
   .reduce((best, entry) => (best && best.root.length >= entry.root.length ? best : entry), null)
 
+/** The configured source an absolute path is in once the path and every root have their symlinks resolved, or null. */
+export const realSourceFor = ({ path, sources }) => {
+  const real = realPath({ path, cwd: null })
+  const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
+  return real === null ? null : sourceFor({ path: real, sources: realSources })?.source ?? null
+}
+
 // T3 child threads: the user can type in them, and an agent's message there carries the T3
 // header, so typed text can be told apart. A native subagent cannot, so it stays out.
 const childKinds = new Set(['delegate', 'agent-launched'])
@@ -317,10 +324,8 @@ const childKinds = new Set(['delegate', 'agent-launched'])
  */
 export const eligibility = ({ session, kind, sources }) => {
   if (kind !== 'interactive' && !childKinds.has(kind)) return { eligible: false, reason: kind, source: null }
-  const cwd = session.cwds[0] ? realPath({ path: session.cwds[0], cwd: null }) : null
-  const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
-  const match = cwd === null ? null : sourceFor({ path: cwd, sources: realSources })
-  return match ? { eligible: true, reason: null, source: match.source } : { eligible: false, reason: 'outside-sources', source: null }
+  const source = session.cwds[0] ? realSourceFor({ path: session.cwds[0], sources }) : null
+  return source ? { eligible: true, reason: null, source } : { eligible: false, reason: 'outside-sources', source: null }
 }
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
