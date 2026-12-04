@@ -245,9 +245,11 @@ const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
 
 const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel'])
 
-const dayDelegateRows = ({ delegation, date, night, config, ledgerIds }) => delegateRows({
-  delegates: delegation.delegates, date, night, sourceOf: (session) => sourceOfSession({ session, config }),
-}).filter((row) => !ledgerIds.has(row.id))
+// The date's delegate rows, and rows of the catch-up window's earlier dates that no night wrote,
+// such as a delegate whose launch result came after midnight.
+const dayDelegateRows = ({ delegation, date, night, config, ledgerIds }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
+  .flatMap((day) => delegateRows({ delegates: delegation.delegates, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
+  .filter((row) => !ledgerIds.has(row.id))
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
