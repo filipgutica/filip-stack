@@ -568,6 +568,24 @@ test('prompt batches dispatch before a follow-up batch built earlier', async () 
   })
 })
 
+test('a catch-up night\'s prompts are batched and sent before today\'s follow-ups', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await followUpMachine(endpoint)
+    const { night, date, at } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    const earlier = new Date(Date.parse(at(0)) - 86400000).toISOString()
+    writeClaudeSession({ machine, id: 'earlier', cwd: machine.personal, rows: [claude.user({ text: 'no, keep the old name CATCHUPOK', at: earlier })] })
+    // Two dispatches are left today, and yesterday's night is unfinished, so it is caught up.
+    spendToday({ machine, night, count: 2 })
+    const state = readState(machine)
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...state, firstNight: date }))
+    const result = json(await dream(machine, ['run']))
+    assert.deepEqual(result.results.map(({ night: ran }) => ran), [night, date])
+    const sent = endpoint.requests.map((body) => JSON.parse(body).messages[0].content.startsWith('You classify follow-up') ? 'follow-up' : body.includes('CATCHUPOK') ? 'catch-up prompt' : 'prompt')
+    assert.deepEqual(sent, ['prompt', 'catch-up prompt'])
+  })
+})
+
 test('turning follow-ups off drops an open follow-up body unsent', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await followUpMachine(endpoint)

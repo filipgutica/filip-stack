@@ -194,12 +194,16 @@ const markOverCap = ({ state, host, entry }) => {
   if (entry.status === 'over-cap') state.providers[host] = { ok: false, reason: entry.reason, at: entry.at }
 }
 
-/** Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two dispatches ever. */
 // Prompt batches go before follow-up batches, so follow-ups never take the cap from prompts.
 const dispatchRank = (batch) => (batch.purpose === 'follow-up' ? 1 : 0)
 
-const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) => {
-  const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')
+/**
+ * Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two
+ * dispatches ever. Follow-up batches wait unless `followUps`: only the run's last night sends
+ * them, once every night's prompt batches are built.
+ */
+const dispatchOpen = async ({ paths, config, state, night, key, keyProblem, followUps }) => {
+  const open = Object.values(state.batches).filter(({ kind, status, purpose }) => kind === 'classify' && status === 'open' && (followUps || purpose !== 'follow-up'))
     .sort((a, b) => dispatchRank(a) - dispatchRank(b) || a.night.localeCompare(b.night))
   for (const batch of open) {
     while (batch.status === 'open' && !batch.dispatches.some(({ status }) => status === 'ok')) {
@@ -359,7 +363,7 @@ const providerNotes = ({ config, state, prompts, keyProblem }) => hosts.flatMap(
 })
 
 /** Runs one night: the activity date is the day before it. */
-const runNight = async ({ paths, config, state, night, latest, skipped, listMerged }) => {
+const runNight = async ({ paths, config, state, night, latest, skipped, listMerged, lastNight }) => {
   const date = dateBefore({ date: night, days: 1 })
   const floor = config.since && date < config.since
   const sessions = floor ? [] : readSessions({ date, config })
@@ -375,7 +379,7 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const parents = parentSessions({ sessions, config })
   const delegation = readDelegates(parents)
   planFollowUps({ paths, config, state, night, date, delegates: delegation.delegates, ledgerIds, ready })
-  await dispatchOpen({ paths, config, state, night, key, keyProblem })
+  await dispatchOpen({ paths, config, state, night, key, keyProblem, followUps: lastNight })
   scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
   appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...dayDelegateRows({ delegation, date, night, config, ledgerIds })], root: paths.guideRoot })
   const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
@@ -448,9 +452,10 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
       const { skipped, catchUp } = forced ? { skipped: [], catchUp: null } : settleOlderNights({ state, today })
       saveState({ paths, state })
       const results = []
-      for (const [night, latest] of [[today, true], ...(catchUp ? [[catchUp, false]] : [])]) {
+      const nights = [[today, true], ...(catchUp ? [[catchUp, false]] : [])]
+      for (const [index, [night, latest]] of nights.entries()) {
         try {
-          results.push(await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged }))
+          results.push(await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, lastNight: index === nights.length - 1 }))
         } catch (error) {
           failureReport({ paths, state, night, error })
           results.push({ night, failed: error.message })
