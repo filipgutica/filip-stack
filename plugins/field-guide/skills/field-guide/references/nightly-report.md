@@ -208,27 +208,29 @@ activity date is also classified, from an excerpt built in this order:
    - a labelled finding, settled or not: a severity in brackets or
      parentheses anywhere, such as `[blocker]`, `[should]`, `(nit)`,
      `[must]`, `[high]`, `[medium]`, `[low]`, or `[P0]` to `[P3]`, in any case
-     and bold or not; a finding ID such as `S1` followed by `[`, `:`, `—`, or a
-     severity word; or a line that opens, after any bullet or number, with a
+     and bold or not; a finding ID such as `S1` or `S1.` followed by `[`,
+     `:`, `—`, or a severity word in any case; or a line that opens, after any bullet or number, with a
      severity and a colon or hyphen, such as `Nit:` or `Should-fix`. A plain
      word, such as a question that starts with "Should", is no label;
-   - any tag, such as `<user>` or `</tool_result>`, or a line that starts
-     with `BEGIN`, `END`, or `-----BEGIN`;
+   - any tag, such as `<user>` or `</tool_result>`, a line that starts with
+     `BEGIN`, `END`, or `-----BEGIN`, or a code fence of backticks or tildes;
    - a `Delegated task node:` hand-back, a T3 agent header, or an `Update on
      pull request` notice.
 
    A labelled finding also sets its cause, `review-finding`, locally.
-2. Fenced code blocks, with backtick or tilde fences, are removed; a fence
-   closes only on the same character at least as long, and a fence never
-   closed runs to the end. Inline code spans are removed, across lines too.
-3. A setext heading, a line with a `===` or `---` underline, is removed with
-   its underline. A line stays only when it is not indented, starts no list,
-   quote, heading, or table, has no `|`, and reads as sentences: at least 5
-   words, and at least 7 in 10 of them plain words. Path-like tokens become
-   `[path]` before that test: a token with a slash or backslash, a dotfile
-   such as `.env`, or a file name with an extension, bracketed or not.
-   Version numbers stay.
-4. The lines kept are scrubbed like every other field, with every source's
+2. Inline code spans are removed, across lines too.
+3. Every non-empty line must then read as a sentence, or the follow-up is
+   withheld whole; no line is dropped on its own. After one optional bullet
+   or number marker, a line is a sentence when it is not indented, has no
+   `|`, does not open as a quote, a heading, a finding ID such as `S1.` or
+   `G3)`, or a severity word in any case (a question may open with one, as
+   in "Should we keep the old name?"), and has at least 5 words, at least 7
+   in 10 of them plain words. Path-like tokens become `[path]` before that
+   test: a token with a slash or backslash, a dotfile such as `.env` or
+   `.123env`, or a file name with an extension, bracketed or not. Version
+   numbers stay. So a `---` or `===` underline, a comment delimiter, or a
+   quoted marker line withholds the whole follow-up.
+4. The sentences are scrubbed like every other field, with every source's
    deny terms.
 5. At most the first 600 characters are kept. An excerpt shorter than 80
    characters is not sent; its follow-up is still counted.
@@ -450,9 +452,9 @@ its user-visible message. A claim is one delivery attempt, not proof the user
 saw it; `report` and the history always hold it. A scheduled-task prompt, an
 agent's message, a subagent, and an exact confirm prompt never claim it. A
 catch-up night adds to the history without replacing the latest report.
-Because the catch-up night dispatches and scores after tonight's report, the
-run then publishes tonight's report again, in place of its history entry, so
-it never says a follow-up waits once that follow-up was scored.
+On a run with a catch-up night, tonight's report is published once, after
+the catch-up night has dispatched and scored, so the hook never claims one
+that says a follow-up waits. Its proposals are those that night added.
 
 `dashboard.html` is one self-contained local page, regenerated each run: tiles
 for the done numbers, each for the latest week with data and naming it; weekly
