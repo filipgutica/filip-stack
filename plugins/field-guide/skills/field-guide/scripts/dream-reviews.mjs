@@ -171,7 +171,7 @@ const callResults = ({ session, call }) => {
   const own = later.filter((event) => event.kind === 'result' && event.toolUseId === toolUseId).map(({ text }) => text)
   // A short id could appear in any result by chance, so only a long one is matched inside it.
   const names = (id) => id === toolUseId || (id.length >= 8 && own.some((text) => text.includes(id)))
-  const handbacks = later.filter((event) => event.kind === 'user' && agentHandback.test(event.text.trim()) && handbackIds(event.text).some(names))
+  const handbacks = later.filter((event) => event.kind === 'user' && (event.parts ?? [event.text]).some((part) => agentHandback.test(part.trim())) && handbackIds(event.text).some(names))
   return [...own, ...handbacks.map(({ text }) => text)].join('\n')
 }
 

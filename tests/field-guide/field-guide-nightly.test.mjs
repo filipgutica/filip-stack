@@ -327,12 +327,21 @@ test('what the user types in a child thread counts as a user prompt, but no chil
     const agentParts = (text) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text: header }, { type: 'input_text', text }] })
     writeCodexSession({ machine, id: 'codex-child', cwd: machine.personal, at: at(4), items: [codex.user(`${header}\nRole: implementation. Build it.`), codex.assistant('Built it.'), agentParts('no, PLANTCHILDPARTS cover the empty case')] })
     writeCodexSession({ machine, id: 'codex-main', cwd: machine.personal, at: at(5), items: [codex.user('Start the export'), codex.assistant('Started.'), agentParts('no, PLANTMAINPARTS cover the empty case')] })
+    // A hand-back split across parts in a main thread, and a child whose opener has the header second.
+    const handbackParts = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Delegated task node:abc (Export) [completed]:' }, { type: 'input_text', text: 'no, PLANT_HAND_BACK_BODY the export is done' }] }
+    writeCodexSession({ machine, id: 'codex-handback', cwd: machine.personal, at: at(6), items: [codex.user('Start the import'), codex.assistant('Started.'), handbackParts] })
+    const headerSecond = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Please build the export.' }, { type: 'input_text', text: header }] }
+    writeCodexSession({ machine, id: 'codex-child-late-header', cwd: machine.personal, at: at(7), items: [headerSecond, codex.assistant('Built it.'), codex.user('no, PLANT_CHILD_TYPED keep the old name')] })
     json(await dream(machine, ['run', '--night', night]))
     const bodies = classifyRequests(endpoint)
     assert.ok(bodies.some((body) => body.includes('MAINOK')), 'the main-thread prompt was sent')
-    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS']) assert.ok(!bodies.some((body) => body.includes(plant)), `${plant} was sent`)
+    const stored = filesUnder(join(machine.guideRoot, 'dream')).map((path) => readFileSync(path, 'utf8'))
+    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED']) {
+      assert.ok(!bodies.some((body) => body.includes(plant)), `${plant} was sent`)
+      assert.ok(!stored.some((content) => content.includes(plant)), `${plant} was stored`)
+    }
     const row = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.date === date)
-    assert.deepEqual([row.user_prompts, row.interactive_sessions], [3, 2])
+    assert.deepEqual([row.user_prompts, row.interactive_sessions], [5, 3])
   })
 })
 

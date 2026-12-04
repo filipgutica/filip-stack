@@ -103,19 +103,17 @@ const codexToolName = ({ namespace, name }) => {
 }
 
 // One message is one event with its text parts joined, as reviews read it. A user message with
-// several parts also keeps them in `parts`, which the session kind reads one by one. When it mixes
-// typed parts with others, such as the environment context, `typedParts` holds only the typed
-// ones: the prompt is made from them alone. A part with an agent's header makes the whole message
-// the agent's, so no part of it is typed. A part that is not text, such as an image, marks the
-// message as pasted.
+// several parts also keeps them in `parts`, which the session kind and hand-backs read one by one.
+// It is typed only when every part is: a part with any other marker, such as an agent's header, a
+// hand-back, a notice, or host text, makes the whole message `untyped`. A part that is not text,
+// such as an image, marks the message as pasted.
 const codexMessageEvents = ({ payload, base }) => {
   const parts = Array.isArray(payload.content) ? payload.content : []
   const texts = parts.map((part) => part?.text).filter((value) => typeof value === 'string')
-  const fromAgent = payload.role === 'user' && texts.some((value) => userSource(value) === 'agent')
-  const typed = payload.role !== 'user' ? texts : fromAgent ? [] : texts.filter((value) => userSource(value) === 'typed')
+  const untyped = payload.role === 'user' && texts.length > 1 && texts.some((value) => userSource(value) !== 'typed')
   const pasted = parts.some((part) => typeof part?.text !== 'string')
   const text = texts.join('\n')
-  const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(typed.length < texts.length ? { typedParts: typed.join('\n') } : {}) }
+  const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(untyped ? { untyped: true } : {}) }
   return text || pasted ? [{ ...base, kind: payload.role, text, ...marks }] : []
 }
 
@@ -179,17 +177,23 @@ const openerOf = (session) => {
   return null
 }
 
-/** The session's kind, from its opener. */
+// The opener's part with an agent's header or a hand-back, in any position, or undefined.
+const agentPartOf = (event) => (event.parts ?? [event.text]).map(typedText).find((part) => userSource(part) === 'agent' || agentHandback.test(part))
+
+/**
+ * The session's kind, from its opener. An opener with an agent's header or a hand-back in any part
+ * starts a child thread, read for counts only.
+ */
 export const sessionKind = (session) => {
   if (session.subagent) return 'subagent'
   const opener = openerOf(session)
   if (opener === null) return 'empty'
   const text = typedText(opener.text)
   if (scheduledPrompt.test(text)) return 'scheduled'
-  const source = userSource(text)
+  const agentPart = agentPartOf(opener.event)
   // A T3 delegate child starts with the agent header, then its brief.
-  if (source === 'agent') return delegateBrief.test(text.split('\n').slice(1).join('\n').trimStart()) ? 'delegate' : 'agent-launched'
-  if (source === 'notice') return 'notice'
+  if (agentPart !== undefined) return [agentPart.split('\n').slice(1).join('\n').trimStart(), text].some((brief) => delegateBrief.test(brief)) ? 'delegate' : 'agent-launched'
+  if (userSource(text) === 'notice') return 'notice'
   return delegateBrief.test(text) ? 'delegate' : 'interactive'
 }
 
@@ -221,7 +225,7 @@ export const typedPrompts = (session, scope = null) => {
     const prompt = typedPrompt({ session, event, before })
     before = ''
     allowed.clear()
-    withheld = prompt.dropped !== null || event.typedParts !== undefined || inlineReminder.test(promptText(event))
+    withheld = prompt.dropped !== null || inlineReminder.test(event.text)
     return [prompt]
   })
 }
@@ -229,10 +233,7 @@ export const typedPrompts = (session, scope = null) => {
 /** A delegate's or subagent's result as it reaches the main thread. */
 export const agentHandback = /^(?:<task-notification>|Delegated task node:)/u
 
-// The text a user event offers as a prompt: only its typed parts when it has others.
-const promptText = (event) => event.typedParts ?? event.text
-
-const isTypedPrompt = (event) => event.kind === 'user' && userSource(promptText(event)) === 'typed'
+const isTypedPrompt = (event) => event.kind === 'user' && !event.untyped && userSource(event.text) === 'typed'
 
 // Whether an event other than a typed prompt may carry text from outside the session's own roots
 // into the next assistant message: any other user-role message, any tool except a file tool whose
@@ -250,7 +251,7 @@ const bringsOutsideText = ({ event, scope, allowed }) => {
 }
 
 const typedPrompt = ({ session, event, before }) => {
-  const text = typedText(promptText(event))
+  const text = typedText(event.text)
   const dropped = event.pasted || pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
   return { eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped }
 }

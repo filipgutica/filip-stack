@@ -148,7 +148,7 @@ test('a Claude meta row is injected text, so the reply that repeats it is not th
 const codexUser = (content) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content } })
 const codexText = (text) => ({ type: 'input_text', text })
 
-test('only typed parts of a Codex message form its prompt, and none when a part is an agent\'s; any other part withholds the next excerpt', () => {
+test('a Codex message that mixes typed parts with any other part is no prompt, and withholds the next excerpt, in either order', () => {
   const reply = { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'It says PLANT' }] } }
   const others = [
     '<environment_context>PLANTENV</environment_context>',
@@ -161,8 +161,44 @@ test('only typed parts of a Codex message form its prompt, and none when a part 
       // A typed opener keeps the session interactive, whatever the mixed message holds.
       const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText('Start')]), codexUser(parts), reply, codexUser([codexText('no')])])
       const prompts = readSession({ host: 'codex', path, sources }).prompts
-      const mixed = other.includes('PLANTAGENT') ? [] : [['use tabs', '']]
-      assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Start', ''], ...mixed, ['no', null]], `${parts[0].text} first`)
+      assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Start', ''], ['no', null]], `${parts[0].text} first`)
+    }
+  }
+})
+
+test('a Codex message with any marker in any part is no typed prompt', () => {
+  const markers = [
+    '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDo it',
+    '[T3 Code: the agent in T3 thread "a" on linked environment "b" sent this message, not the user.]\nDo it',
+    '[T3 Code: this message came through T3 Code\'s tools, not from the user typing in this chat.]\nDo it',
+    '[T3 Code: scheduled task "n" sent this prompt, not the user typing in this chat.]\nRun it',
+    'Delegated task node:abc (Export) [completed]:', 'Delegated task node:abc\nDone', '<task-notification>\n<task-id>x</task-id>', '<task-notification>',
+    'Update on pull request #1 (https://example.com/p/1) which T3 Code is watching for you:', 'Pull request #1 (https://example.com/p/1) merged, so T3 Code stopped watching it.',
+    'Note: the T3 server restarted, and this background work was cancelled before it finished.', 'Your turn ended while a command was still running.',
+    'Another Claude session sent a message:\n<agent-message from="x">', '[SYSTEM NOTIFICATION - NOT USER INPUT]\nx',
+    'Continue where you left off', 'Context handoff', 'Reply with exactly ok', 'This session is being continued', '[assistant-quote x]', 'Field-guide: x', 'Field Guide: x',
+    '<command-name>x</command-name>', '<local-command-stdout>x', 'Caveat: x', '<environment_context>x</environment_context>', '# AGENTS.md x', '<user_instructions>x',
+    '<permissions instructions>x', '<turn_aborted>', '<subagent_notification>x', '<user_shell_command>x', '<system-reminder>x</system-reminder>',
+  ]
+  const typed = [codexText('use tabs PLANTA'), codexText('and spaces PLANTB')]
+  for (const marker of markers) {
+    for (const position of [0, 1, 2]) {
+      const parts = typed.toSpliced(position, 0, codexText(marker))
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText('Start')]), codexUser(parts)])
+      const prompts = readSession({ host: 'codex', path, sources }).prompts
+      assert.deepEqual(prompts.map(({ text }) => text), ['Start'], `${marker} at ${position}`)
+    }
+  }
+})
+
+test('an opener with an agent header or a hand-back in any part starts a child thread, never eligible', () => {
+  const header = '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]'
+  for (const marker of [header, `${header}\nRole: implementation. Build it.`, 'Delegated task node:abc (Export) [completed]:', '<task-notification>\n<task-id>x</task-id>']) {
+    for (const position of [0, 1, 2]) {
+      const parts = [codexText('Please build the export.'), codexText('Keep it small.')].toSpliced(position, 0, codexText(marker))
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser(parts), codexUser([codexText('no, keep the old name')])])
+      const value = readSession({ host: 'codex', path, sources })
+      assert.ok(['delegate', 'agent-launched'].includes(value.kind) && !value.eligible, `${marker} at ${position}: ${value.kind}`)
     }
   }
 })
