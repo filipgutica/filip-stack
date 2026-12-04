@@ -30,6 +30,16 @@ const titleKeyOf = (value) => {
   return title === '' ? null : sha256Hex(title).slice(0, 12)
 }
 
+// Arguments or a result given as an object or JSON text; text that is not JSON reads as empty.
+const argumentsOf = (value) => {
+  if (typeof value !== 'string') return value ?? {}
+  try {
+    return JSON.parse(value)
+  } catch {
+    return {}
+  }
+}
+
 const t3Delegate = ({ event, result }) => {
   const taskId = resultField({ text: result, field: 'taskId' })
   if (!taskId) return null
@@ -54,8 +64,20 @@ const nativeDelegate = ({ event, result, host }) => {
   return { taskId: agentId, threads: [agentId], keys: [agentId], provider: host, remote: false, native: true, role: roleOf(event.input?.subagent_type), title: titleKeyOf(event.input?.description) }
 }
 
+// A Codex native agent: spawn_agent returns the child's task path or, in earlier Codex, its agent
+// ID; sends and close_agent name it as `target` or `id`.
+const codexDelegate = ({ event, result, host }) => {
+  const parsed = argumentsOf(result)
+  const agentId = parsed?.task_name ?? parsed?.agent_id
+  if (typeof agentId !== 'string') return null
+  return { taskId: agentId, threads: [agentId], keys: [agentId], provider: host, remote: false, native: true, role: roleOf(event.input?.agent_type), title: titleKeyOf(event.input?.task_name) }
+}
+const codexSends = new Set(['send_message', 'followup_task', 'send_input'])
+const codexTarget = (input) => input?.target ?? input?.id ?? input?.agent_id
+
 const delegateOf = ({ event, result, host }) => {
   if (event.name === t3('delegate_task')) return t3Delegate({ event, result })
+  if (event.name === 'spawn_agent') return codexDelegate({ event, result, host })
   return nativeTools.has(event.name) ? nativeDelegate({ event, result, host }) : null
 }
 
@@ -63,11 +85,13 @@ const delegateOf = ({ event, result, host }) => {
 const sendOf = (event) => {
   if (event.name === t3('t3_thread_send')) return { target: event.input?.threadId, text: String(event.input?.message ?? ''), mode: event.input?.mode === 'steer' ? 'steer' : 'queue' }
   if (event.name === 'SendMessage') return { target: event.input?.to ?? event.input?.recipient, text: String(event.input?.message ?? event.input?.content ?? ''), mode: 'queue' }
+  if (codexSends.has(event.name)) return { target: codexTarget(event.input), text: String(event.input?.message ?? ''), mode: 'queue' }
   return null
 }
 
 const cancelTargetOf = (event) => {
   if (event.name === t3('task_cancel')) return event.input?.taskId
+  if (event.name === 'close_agent') return codexTarget(event.input)
   return event.name === 'TaskStop' ? event.input?.task_id : undefined
 }
 
@@ -84,18 +108,11 @@ const addDelegate = ({ state, event, result, session }) => {
   for (const key of [...delegate.keys, event.toolUseId]) state.byKey.set(key, delegate)
 }
 
-const argumentsOf = (value) => {
-  if (typeof value !== 'string') return value ?? {}
-  try {
-    return JSON.parse(value)
-  } catch {
-    return {}
-  }
-}
-
-// A call through T3 Code's generic tool_call names the tool it runs, bare or in full, and its
-// arguments, as an object or JSON text; it is read as that tool's call, under the same tool-use ID.
+// A call under the name of the tool it runs. Codex puts its native agent tools in the
+// collaboration namespace. T3 Code's generic tool_call names the tool, bare or in full, and its
+// arguments; it is read as that tool's call, under the same tool-use ID.
 const unwrapped = (event) => {
+  if (event.name?.startsWith('collaboration__')) return { ...event, name: event.name.slice('collaboration__'.length) }
   if (event.name !== t3('tool_call')) return event
   const name = String(event.input?.name ?? '')
   return { ...event, name: name.startsWith('mcp__') ? name : t3(name), input: argumentsOf(event.input?.arguments) }

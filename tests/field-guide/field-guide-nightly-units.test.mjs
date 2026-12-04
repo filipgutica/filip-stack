@@ -745,6 +745,29 @@ test('a hand-back in a later part of a Codex message, after a host part, marks l
   assert.deepEqual(rows.filter(({ kind }) => kind === 'follow-up').map(({ afterHandback }) => afterHandback), [true])
 })
 
+test('a Codex native agent counts as a delegate, with its sends and its close, in a raw rollout', () => {
+  const when = (minute) => `2026-12-02T10:${String(minute).padStart(2, '0')}:00.000Z`
+  const call = ({ minute, id, name, args, namespace = 'collaboration' }) => ({ type: 'response_item', timestamp: when(minute), payload: { type: 'function_call', ...(namespace ? { namespace } : {}), name, arguments: JSON.stringify(args), call_id: id } })
+  const output = ({ minute, id, value }) => ({ type: 'response_item', timestamp: when(minute), payload: { type: 'function_call_output', call_id: id, output: JSON.stringify(value) } })
+  const path = writeRows('codex-native.jsonl', [
+    { type: 'session_meta', timestamp: when(0), payload: { id: 'native-parent', cwd: root, source: 'cli', timestamp: when(0) } },
+    { ...codexUser([codexText('Build the export')]), timestamp: when(0) },
+    // Current Codex: the collaboration namespace, and the child's task path.
+    call({ minute: 1, id: 'c1', name: 'spawn_agent', args: { task_name: 'export', agent_type: 'worker', message: 'Build it.' } }),
+    output({ minute: 1, id: 'c1', value: { task_name: '/root/export' } }),
+    call({ minute: 2, id: 'c2', name: 'send_message', args: { target: '/root/export', message: 'Cover the empty case too.' } }),
+    call({ minute: 3, id: 'c3', name: 'followup_task', args: { target: '/root/export', message: 'And the error path.' } }),
+    // An earlier Codex: no namespace, and an agent ID.
+    call({ minute: 4, id: 'c4', name: 'spawn_agent', namespace: null, args: { agent_type: 'reviewer', message: 'Review it.' } }),
+    output({ minute: 4, id: 'c4', value: { agent_id: 'native-child' } }),
+    call({ minute: 5, id: 'c5', name: 'send_input', namespace: null, args: { id: 'native-child', message: 'Check the tests too.' } }),
+    call({ minute: 6, id: 'c6', name: 'close_agent', namespace: null, args: { id: 'native-child' } }),
+  ])
+  const session = readSession({ host: 'codex', path, sources })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ role, native, followUps, cancel }) => [role, native, followUps.length, Boolean(cancel)]), [['general', true, 2, false], ['review', true, 1, true]])
+})
+
 test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
   const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
     .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))
