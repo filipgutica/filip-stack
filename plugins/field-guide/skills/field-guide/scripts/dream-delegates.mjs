@@ -52,8 +52,8 @@ const delegateOf = ({ event, result, host }) => {
 
 // A message to a child: the target thread or agent, the text, and the T3 mode.
 const sendOf = (event) => {
-  if (event.name === t3('t3_thread_send')) return { target: event.input?.threadId, text: String(event.input?.message ?? ''), mode: event.input?.mode === 'steer' ? 'steer' : 'queue', t3: true }
-  if (event.name === 'SendMessage') return { target: event.input?.to ?? event.input?.recipient, text: String(event.input?.message ?? event.input?.content ?? ''), mode: 'queue', t3: false }
+  if (event.name === t3('t3_thread_send')) return { target: event.input?.threadId, text: String(event.input?.message ?? ''), mode: event.input?.mode === 'steer' ? 'steer' : 'queue' }
+  if (event.name === 'SendMessage') return { target: event.input?.to ?? event.input?.recipient, text: String(event.input?.message ?? event.input?.content ?? ''), mode: 'queue' }
   return null
 }
 
@@ -62,12 +62,12 @@ const cancelTargetOf = (event) => {
   return event.name === 'TaskStop' ? event.input?.task_id : undefined
 }
 
-const newState = () => ({ seen: new Set(), delegates: [], byThread: new Map(), byKey: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
+const newState = () => ({ seen: new Set(), calls: new Map(), delegates: [], byThread: new Map(), byKey: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
 
 const addDelegate = ({ state, event, result, session }) => {
   const found = delegateOf({ event, result, host: session.host })
   if (!found) return
-  const delegate = { ...found, host: session.host, session, at: event.at, followUps: [], handbacks: [] }
+  const delegate = { ...found, host: session.host, session, at: event.at, call: event.toolUseId, followUps: [], handbacks: [] }
   state.delegates.push(delegate)
   state.byTask.set(delegate.taskId, delegate)
   for (const thread of delegate.threads) state.byThread.set(thread, delegate)
@@ -87,6 +87,7 @@ const readToolEvent = ({ state, event, results, session }) => {
 
 const readSessionEvents = ({ state, session }) => {
   const results = new Map(session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event.text]))
+  state.calls.set(session, new Set(session.events.filter(({ kind }) => kind === 'tool').map(({ toolUseId }) => toolUseId)))
   for (const event of session.events) {
     if (event.kind === 'tool') readToolEvent({ state, event, results, session })
     if (event.kind === 'user' && agentHandback.test(event.text.trim())) state.handbacks = [...(state.handbacks ?? []), { ids: handbackIds(event.text), at: event.at }]
@@ -100,10 +101,12 @@ const link = (state) => {
     const delegate = ids.map((id) => state.byKey.get(id)).find(Boolean)
     if (delegate) delegate.handbacks.push(at)
   }
+  // A send is a follow-up only from a transcript that holds the delegate's launch: the one that
+  // started it, or a fork of it. Any other send goes to another thread.
   for (const send of state.sends) {
     const delegate = state.byThread.get(send.target)
-    if (delegate) delegate.followUps.push(send)
-    else if (send.t3) state.others.push(send)
+    if (delegate && state.calls.get(send.session).has(delegate.call)) delegate.followUps.push(send)
+    else state.others.push(send)
   }
   for (const cancel of state.cancels) {
     const delegate = state.byTask.get(cancel.target)
@@ -123,8 +126,8 @@ const markRestarts = (delegates) => {
 
 /**
  * Every delegate the parent sessions started, with its follow-ups (in time order, each with its
- * text, which never reaches a row) and its cancel, plus the T3 sends to threads that are no
- * delegate of theirs.
+ * text, which never reaches a row) and its cancel, plus the sends to threads that are no delegate
+ * of the sender's.
  */
 export const readDelegates = (sessions) => {
   const state = newState()
@@ -159,14 +162,14 @@ const delegateRow = ({ delegate, night }) => ({
   restart: delegate.restart,
 })
 
-/** One follow-up's facts, without its text. `source` is the parent's source kind. */
+/** One follow-up's facts, without its text. `source` is the sender's source kind. */
 const followUpRow = ({ delegate, send, n, night, source }) => ({
   id: followUpId({ delegate, send }),
   kind: 'follow-up',
   night,
   date: localDate(send.event.at),
   at: send.event.at,
-  host: delegate.host,
+  host: send.session.host,
   task: taskHash(delegate),
   role: delegate.role,
   n,
@@ -183,11 +186,11 @@ const cancelRow = ({ delegate, night }) => ({
 
 /**
  * The ledger rows of the date: delegates started, follow-ups sent, and delegates cancelled that
- * day. `sourceOf` gives a parent session's source.
+ * day. `sourceOf` gives a session's source; a follow-up takes its sender's.
  */
 export const delegateRows = ({ delegates, date, night, sourceOf }) => delegates.flatMap((delegate) => [
   delegateRow({ delegate, night }),
-  ...delegate.followUps.map((send, index) => followUpRow({ delegate, send, n: index + 1, night, source: sourceOf(delegate.session)?.work ? 'work' : 'personal' })),
+  ...delegate.followUps.map((send, index) => followUpRow({ delegate, send, n: index + 1, night, source: sourceOf(send.session)?.work ? 'work' : 'personal' })),
   ...(delegate.cancel ? [cancelRow({ delegate, night })] : []),
 ]).filter((row) => row.date === date)
 
@@ -242,7 +245,8 @@ export const followUpExcerpt = ({ text, guideRoot, denyTerms }) => {
 
 /**
  * The follow-ups of the date that may be classified, each with its payload item and the facts its
- * ledger row keeps. Routing is by the parent's host, whose model wrote the text.
+ * ledger row keeps. Routing is by the sender's host, whose model wrote the text, and the source is
+ * the sender's.
  */
 export const followUpItems = ({ delegates, date, sourceOf, guideRoot, denyTerms }) => delegates
   .flatMap((delegate) => delegate.followUps.map((send, index) => ({ delegate, send, n: index + 1 })))
@@ -250,10 +254,10 @@ export const followUpItems = ({ delegates, date, sourceOf, guideRoot, denyTerms 
   .flatMap(({ delegate, send, n }) => {
     const text = followUpExcerpt({ text: send.text, guideRoot, denyTerms })
     if (text === null) return []
-    const source = sourceOf(delegate.session)
+    const source = sourceOf(send.session)
     const id = followUpId({ delegate, send })
     return [{
-      host: delegate.host,
+      host: send.session.host,
       source,
       item: { id, text, role: delegate.role, n, mode: send.mode, afterHandback: afterHandback({ delegate, send }), ...(source.work ? { work: true } : {}) },
       meta: { id, at: send.event.at, date, task: taskHash(delegate) },

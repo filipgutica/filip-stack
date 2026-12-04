@@ -693,6 +693,17 @@ test('a hand-back for round 1 does not mark a sibling delegate whose node id sta
   assert.deepEqual(delegates.map(({ taskId, handbacks }) => [taskId, handbacks.length]), [['task-r12', 0], ['task-r1', 1]])
 })
 
+test('a send links to a delegate only from the transcript that launched it or a fork of it', () => {
+  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
+  const launcher = parent({ id: 'personal-parent', calls: [launch] })
+  const fork = parent({ id: 'fork', calls: [launch, sendCall({ toolUseId: 's-fork', thread: 'thread-1' })] })
+  const workParent = parent({ id: 'work-parent', calls: [sendCall({ toolUseId: 's-work', thread: 'thread-1' })] })
+  const codexParent = { ...parent({ id: 'codex-parent', calls: [sendCall({ toolUseId: 's-codex', thread: 'thread-1' })] }), host: 'codex' }
+  const { delegates, otherSends } = readDelegates([launcher, fork, workParent, codexParent])
+  assert.deepEqual(delegates[0].followUps.map(({ event }) => event.toolUseId), ['s-fork'])
+  assert.deepEqual(otherSends.map(({ event }) => event.toolUseId).sort(), ['s-codex', 's-work'])
+})
+
 test('a send to the sender\'s child is a follow-up, a send to another thread is not, and SendMessage to an agent ID is one', () => {
   const session = parent({ calls: [
     delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),
