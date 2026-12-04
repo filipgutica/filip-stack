@@ -12,6 +12,7 @@ import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, 
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
+import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
@@ -24,6 +25,12 @@ const decide = (events, cwd) => {
   const value = session({ cwd, events: [typed('Fix the bug'), ...events] })
   return eligibility({ session: value, kind: sessionKind(value), sources })
 }
+
+test('an agent message from a linked environment is an agent message, for the hook and the reader', () => {
+  const text = '[T3 Code: the agent in T3 thread "a" on linked environment "b" sent this message, not the user.]\nno, use tabs'
+  assert.equal(promptSource(text), 'agent')
+  assert.equal(userSource(text), 'agent')
+})
 
 test('eligibility rule 1: the working directory must be inside an opted-in source', () => {
   assert.equal(decide([], join(root, 'app')).eligible, true)
