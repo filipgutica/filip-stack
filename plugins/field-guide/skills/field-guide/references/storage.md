@@ -16,7 +16,8 @@ Use these terms:
 ├── .obsidian/          # Optional client-owned vault settings
 ├── annotations.json    # Optional user confirmations and event triggers
 ├── annotations-watermark.json  # Memory revision and fingerprints of the last annotation-aware write
-├── config.json         # Optional local settings, such as standingChars
+├── config.json         # Optional local settings, such as standingChars and the nightly job's dream settings
+├── dream/              # Nightly report: state, ledger, metrics, queue, report, history, dashboard
 ├── hook-log/          # Hook output sizes by UTC month; the current and two previous kept
 ├── init.md
 ├── memory.lock         # Present only while a write runs
@@ -25,6 +26,7 @@ Use these terms:
 ├── operations.jsonl    # Local write-ahead journal of reversible operations
 ├── proposals.json      # Local proposals that wait for the user's approval
 ├── retrieval.json      # Standing guidance: the current list and the one it replaced
+├── runner/             # The copy of the scripts the nightly timer runs, written by install
 ├── sessions/           # Hook session state; pruned after seven days
 ├── shared/
 ├── suppressed.json     # Records under review because they conflict with live guidance
@@ -35,7 +37,8 @@ Use these terms:
         └── reviews/
 ```
 
-See [hook lifecycle](lifecycle-hooks.md#privacy-boundary) for session state details.
+See [hook lifecycle](lifecycle-hooks.md#privacy-boundary) for session state details,
+and [nightly report](nightly-report.md#files) for the files under `dream/`.
 
 ## Indexes
 
@@ -315,7 +318,9 @@ records by guidance fingerprint and keeps two kinds of entries per record:
 - A **trigger** tags a record for an event: `pr-merged`, `pr-created`,
   `secret-read`, or `handoff`. An agent adds one with `annotate --id <id> --triggers <list>` and
   removes one with `annotate --id <id> --remove-trigger <trigger>`. Triggers
-  choose when guidance is retrieved; they carry no authority.
+  choose when guidance is retrieved; they carry no authority. A trigger that a
+  newer version added is kept on every rewrite but never shown or retrieved,
+  and `validate` reports it as a warning; `annotate` accepts only the four.
 
 `--id` takes a full guidance ID or an unambiguous hex prefix of at least eight
 characters.

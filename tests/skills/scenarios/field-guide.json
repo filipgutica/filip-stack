@@ -25,6 +25,12 @@
       "prompt": "My field guide has four git-cleanup records that all say the same thing. Merge them into one.",
       "expectedSkill": "field-guide",
       "expectedReference": "dreaming.md"
+    },
+    {
+      "id": "fg-nightly-report",
+      "prompt": "Set up the Field Guide nightly report on this machine so each morning I can see how often I had to correct the agent.",
+      "expectedSkill": "field-guide",
+      "expectedReference": "nightly-report.md"
     }
   ],
   "rules": [

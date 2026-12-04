@@ -127,7 +127,7 @@ const parseArgs = (argv) => {
   const [command, ...rest] = argv
   if (Object.hasOwn(guideCommands, command ?? '')) return parseGuideCommand({ command, rest })
   if (!Object.hasOwn(commandHandlers, command ?? '')) {
-    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]; or field-guide.mjs standing <list|set|clear> [<guidance-id>...] [--guide-root <path>]; or field-guide.mjs suppress <add|list|remove> [<guidance-id>] [--source <file> --reason <text>] [--guide-root <path>]')
+    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]; or field-guide.mjs standing <list|set|clear> [<guidance-id>...] [--guide-root <path>]; or field-guide.mjs suppress <add|list|remove> [<guidance-id>] [--source <file> --reason <text>] [--guide-root <path>]; or field-guide.mjs <report|history> [--guide-root <path>]')
   }
   const options = parseOptions(rest)
   if (!options['repo-root']) fail('--repo-root is required')
@@ -1436,6 +1436,13 @@ const requireAnnotationIds = ({ ids, label, allowRetirements = false }) => {
   }
 }
 
+// A newer version may add triggers. Its entries are read and kept on every rewrite, so this
+// version can still save records, but only known triggers are shown or retrieved.
+const triggerShapePattern = /^[a-z][a-z0-9-]{0,63}$/u
+const knownTrigger = (trigger) => annotationTriggers.includes(trigger)
+const unknownTriggers = (annotations) => sortedUnion(...Object.values(annotations.records)
+  .map(({ triggers }) => triggers.map(({ trigger }) => trigger).filter((trigger) => !knownTrigger(trigger))))
+
 const requireTrigger = (trigger) => {
   if (!annotationTriggers.includes(trigger)) fail(`trigger must be one of: ${annotationTriggers.join(', ')}`)
   return trigger
@@ -1448,7 +1455,7 @@ const validateAnnotationEntry = ({ entry, kind }) => {
   if (kind === 'confirmation') requireAnnotationIds({ ids: entry.seen, label: `${label} seen`, allowRetirements: true })
   if (!annotationIdPattern.test(entry.id)) fail(`${label} has an invalid id`)
   requireTimestamp({ value: entry.at, label: `${label} at` })
-  if (kind === 'trigger') requireTrigger(entry.trigger)
+  if (kind === 'trigger' && !(typeof entry.trigger === 'string' && triggerShapePattern.test(entry.trigger))) fail(`${label} has an invalid trigger`)
   if (entry.host !== undefined && !['claude', 'codex'].includes(entry.host)) fail(`${label} host must be claude or codex`)
 }
 
@@ -1569,7 +1576,7 @@ const annotationMarkers = ({ annotations, guidance, excused = [] }) => {
   const record = annotations.records[guidance.fingerprint] ?? emptyAnnotationRecord()
   return {
     confirmed: countingConfirmations({ record, guidance, excused }).length > 0,
-    triggers: [...new Set(outstandingEntries({ record, entries: record.triggers }).map(({ trigger }) => trigger))].sort(),
+    triggers: [...new Set(outstandingEntries({ record, entries: record.triggers }).map(({ trigger }) => trigger).filter(knownTrigger))].sort(),
   }
 }
 
@@ -2266,7 +2273,7 @@ const sha256Pattern = /^[0-9a-f]{64}$/u
  * only when nothing exists at the path; a symlink, dangling or not, a FIFO, a directory, or an
  * unreadable file throws.
  */
-const readStoreFile = (path) => {
+export const readStoreFile = (path) => {
   let descriptor
   try {
     descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
@@ -2690,6 +2697,19 @@ const standingForHook = (files) => {
     return readStanding(files).standing
   } catch {
     return []
+  }
+}
+
+/**
+ * A read-only view of the store for the nightly report: every record, the standing IDs, and the
+ * suppressed fingerprints. It takes no lock and writes nothing.
+ */
+export const storeSnapshot = ({ guideRoot }) => {
+  const files = guideFilesFor(guideRootFor(guideRoot))
+  return {
+    guidance: readMarkdownMemory(files)?.guidance ?? [],
+    standing: standingForHook(files),
+    suppressed: suppressedFingerprints(files),
   }
 }
 
@@ -5150,6 +5170,10 @@ const validationErrorsFor = (paths) => {
 const validate = (paths) => {
   const errors = validationErrorsFor(paths)
   if (errors.length > 0) fail(`Field guide validation failed:\n- ${errors.join('\n- ')}`)
+  const unknown = unknownTriggers(readAnnotations(paths.annotationsFile))
+  return unknown.length === 0
+    ? undefined
+    : { warnings: [`${paths.annotationsFile} holds triggers this version does not know, kept for a newer version: ${unknown.join(', ')}`] }
 }
 
 // Runs retrieve from the CLI, where only the environment shows a delegate thread, and records
@@ -5222,7 +5246,29 @@ const guideCommands = {
   suppress: { actions: ['add', 'list', 'remove'], run: suppressCommand },
 }
 
+// `report` prints the latest nightly report and `history` every report, newest first. Both read
+// files the nightly job wrote under dream/ and change nothing.
+const nightlyReaders = {
+  report: (guideRoot) => {
+    const text = readStoreFile(join(guideRoot, 'dream', 'report.json'))
+    return text === null ? 'No nightly report yet.' : JSON.parse(text).text
+  },
+  history: (guideRoot) => readStoreFile(join(guideRoot, 'dream', 'history.md')) ?? 'No nightly report yet.',
+}
+
+const runNightlyReader = (argv) => {
+  const [command, ...rest] = argv
+  const options = parseOptions(rest)
+  const unsupported = Object.keys(options).find((option) => option !== 'guide-root')
+  if (unsupported) fail(`--${unsupported} is not supported for ${command}`)
+  process.stdout.write(`${nightlyReaders[command](guideRootFor(options['guide-root'])).trimEnd()}\n`)
+}
+
 const main = () => {
+  if (Object.hasOwn(nightlyReaders, process.argv[2] ?? '')) {
+    runNightlyReader(process.argv.slice(2))
+    return
+  }
   const { command, action, ids, options } = parseArgs(process.argv.slice(2))
   if (action !== undefined) {
     const guideRoot = guideRootFor(options['guide-root'])

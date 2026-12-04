@@ -1,0 +1,365 @@
+# Nightly report
+
+The nightly job reads the day's sessions, counts corrections and review loops,
+and writes a morning report, metrics, and a local dashboard. It is report-only:
+it never writes `memory.md`, `memory.json`, annotations, `retrieval.json`,
+`suppressed.json`, `proposals.json`, or the operation journal. It lists
+proposals; the user applies the ones they want through the normal commands.
+
+This is separate from [nightly maintenance](dreaming.md), the plan and apply
+scripts for merges and archives.
+
+## Commands
+
+Run them with the same Node that runs the utility. Each accepts
+`--guide-root <path>`.
+
+```text
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs probe
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs run [--if-due] [--night YYYY-MM-DD]
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs status
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs install [--no-enable] [--if-installed]
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs uninstall
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import <metrics-file>...
+/bin/sh <field-guide-skill-directory>/scripts/field-guide.sh report
+/bin/sh <field-guide-skill-directory>/scripts/field-guide.sh history
+```
+
+- `probe` sends one small request to each provider, with its own instructions
+  rather than the classifier's, and stores whether it passed: a reply of
+  exactly `ok`, byte for byte, with usage, no tool call, and output within the probe's
+  `max_tokens`. Each attempt is its own batch, judged only by its own reply. Text from a provider that has not passed stays report-only:
+  counted, not classified. A probe is a dispatch and counts against the day's
+  cap.
+- `run` processes one night. The night's activity date is the day before it.
+  `--if-due` exits at once unless local time is past `reportHour` (default 3)
+  and tonight is unfinished; it is the timer's form, so it prints one status
+  line for the system log and writes error detail, scrubbed, to
+  `dream/last-error.txt`. `--night` runs a given night. Before each write or
+  delete, the job checks that the real folder of the file, such as
+  `runs/<night>` or `claims`, is inside the guide root; a run whose folder
+  resolves elsewhere fails.
+- `install` copies these scripts into `<guide-root>/runner/` through a
+  temporary folder and a rename, then writes a systemd user timer on Linux and
+  WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd agent on macOS,
+  with absolute paths to Node and the copy. A unit never points at a checkout
+  or a plugin cache. `--no-enable` writes files only. `--if-installed` does
+  nothing unless a unit exists, and then keeps the guide root that unit names;
+  `host-config update` uses it to refresh the copy. `uninstall` disables the timer and removes the unit and the copy.
+- `metrics import` loads audit metrics files in the weekly shape below as rows
+  marked `instrument: audit`. A week given as a Monday date becomes its ISO
+  week. Importing a machine's file again replaces its rows. Audit rows are
+  context only and never a gate.
+- `report` prints the latest report and `history` every report.
+
+## Configuration
+
+`config.json` holds a `dream` object. Without it, `run` reports
+`not-configured` and does nothing.
+
+```json
+{
+  "dream": {
+    "sources": [
+      { "root": "~/code" },
+      { "root": "~/work", "work": true, "denyTerms": ["ExampleCorp"] }
+    ],
+    "endpoint": "http://127.0.0.1:<port>/v1/chat/completions",
+    "keyFile": "~/<path-to-key-file>",
+    "models": { "claude": "claude-haiku-5-5", "codex": "gpt-6-luna" },
+    "targetThemes": "~/<path-to-target-themes.json>",
+    "since": "2026-12-01",
+    "reportHour": 3
+  }
+}
+```
+
+- `sources` lists the opted-in roots, each absolute or starting at `~`. A
+  source with `work: true` is a work
+  source; `denyTerms` lists names that must not leave it, such as the
+  organization, products, repositories, and teams. Matching ignores case.
+- `endpoint` is an OpenAI-compatible chat completions URL on a loopback host
+  (`localhost`, `127.0.0.1`, or `[::1]`), such as a local proxy; any other
+  host is a config error, and a redirect from it is never followed. `keyFile`
+  holds the bearer key, if the endpoint needs one. A key file that cannot be
+  read holds back only that run; it is not stored as a provider failure.
+- `models` names the fast model for each host's text.
+- `targetThemes` names a JSON file with `themes: [{ "theme": "<text>" }]`, the
+  frozen target themes. Each theme's text is scrubbed like a payload field,
+  and its key is that text in kebab case, cut to 48 characters. The classifier
+  may answer only with one of these keys; any other theme is discarded, so a
+  capture proposal needs a configured theme.
+- `since` is the earliest activity date the job reads.
+
+## Eligibility
+
+A session's prompts may enter a model payload only when both of these hold:
+
+1. Its first working directory is inside a source root, both with symlinks
+   resolved. When roots nest, the most specific one decides whether the
+   session is work or personal.
+2. It is an interactive main thread: its first message was typed by the user,
+   not a scheduled task, an agent's message, or a delegate brief. Subagent
+   transcripts are not read.
+
+Once a session started in a source, all its typed prompts count, wherever the
+work goes later, such as into another repository. This is safe because the only
+text a request takes from a session is:
+
+- the user's own typed prompt, scrubbed, without pastes, and cut to length,
+  with the deny terms of every source removed, whatever the session's source;
+- an excerpt of the assistant message before it, kept only when that turn used
+  no tools, or only file tools whose real paths stay inside the roots of the
+  session's kind (see [Payload](#payload)). A path is inside them when the most
+  specific root that holds it is of that kind. Any shell or other tool
+  withholds the excerpt, so the excerpt is the only path for outside text and
+  is kept only after turns that can be checked to have read nothing outside.
+
+Inside an eligible session, a prompt longer than 1,500 characters or with a
+pasted-content marker is dropped. A Codex message is one prompt with its text
+parts joined; one with any other part, such as an image, is dropped as pasted.
+Only the text parts the user typed form the prompt. Any other part, such as
+the environment context, an agent's message, or a hand-back, is left out and
+withholds the next excerpt. The session's kind is read from each part in turn,
+so a scheduled task or a delegate brief behind the environment context keeps
+its kind.
+Excluded sessions still count in the deterministic numbers, and
+`runs/<night>/excluded.json` lists each by session hash, host, and reason.
+
+A request also holds the user's stored guidance and the target themes,
+described below; review findings never leave the machine.
+
+## Payload
+
+A request holds fixed instructions, the target theme names from the local
+themes file, a record index, and the items.
+
+Each item holds the typed prompt, without host system reminders, and the last
+300 characters of the assistant message before it. Only a reply that came
+after the previous typed prompt can fill it. That excerpt is kept only when,
+between the previous typed prompt and this one:
+
+- the assistant used no tools, or only `Read`, `Edit`, `Write`, `MultiEdit`,
+  `NotebookEdit`, or `apply_patch`, and every path they name, with symlinks
+  resolved, is inside the roots of the session's kind;
+- every tool result answers one of those calls, made since the previous typed
+  prompt, so a shell's output that arrives after a prompt typed while it ran
+  withholds it;
+- no other message arrived in the user role, such as a host notice, a Claude
+  meta message such as a loaded skill, an agent's message, or a delegate's
+  hand-back, and no Codex developer or system message arrived;
+- the previous prompt was not dropped as pasted or long, held no parts other
+  than typed text, and held no system reminder.
+
+Any other tool withholds it: `Grep` and `Glob`, which read every file under
+their path, every shell tool, every T3 Code tool, every connector, web, or MCP
+tool, a subagent, and any tool or call this version does not know.
+
+Every field that leaves the machine is scrubbed whole before its cut: the
+typed prompt, the excerpt, each theme name and key, and each record's subject
+and text. Code blocks are removed, unsafe lines redacted, and home paths,
+Windows ones included, shortened to `~`. Then emails, URLs, UUIDs, IP
+addresses (compressed IPv6 included), digit runs of six or more, and the deny
+terms of every source become placeholders. A cut never splits a block the scrub would
+have removed.
+
+The record index is the user's own active guidance from the store: shared
+records, which the hooks already show in every session, and the project
+records of repositories the batch's sessions started in. Each is scrubbed the
+same way and cut to 600 bytes; suppressed records are left out. Host guidance,
+project instructions, tool output, review findings, and audit details never
+enter a payload. Claude-session text goes only to the Claude model and
+Codex-session text only to the Codex model.
+
+A typed prompt that itself quotes private text cannot be detected. The
+eligibility rules shrink that case; they do not remove it. Payloads stay in
+`runs/` for 14 days for inspection.
+
+## Model path and spend
+
+- One request path: an HTTP POST with no `tools` field, `temperature` 0, and
+  `max_tokens` 4,000.
+- Per local day: at most 4 dispatches, probes included, each with a complete
+  body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
+  a catch-up night or another `--night` run that day shares the same 4. A
+  batch holds at most 40 prompts.
+- The response is read through a 64 KiB ceiling. A response over it, without
+  usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
+  `over-cap`: it is not used, it is counted, and its provider becomes
+  report-only until a probe passes.
+- Each batch body is stored with a fingerprint of the sources, their kinds and
+  deny terms, the `since` date, and the scrub version. When the fingerprint changes, an open
+  body with no answer is dropped unsent and deleted; the prompts of the night
+  being run are batched again, and those of a finished night are not sent.
+- One runner lock covers an invocation; a lock whose process is gone is
+  removed. `state.json` is written to a flushed temporary file and renamed.
+- A dispatch is sent only after its reservation is in `state.json`. A
+  reservation with no stored result is `unknown` and stays charged in full.
+- A batch whose dispatch failed or is unknown may be dispatched once more, as a
+  new reservation charged to the night it is sent. After two dispatches it is
+  closed as skipped and reported. A prompt in any batch is never batched
+  again, and a stored result is never requested again.
+- The reply is schema-checked. An item whose ID was not sent, a second answer
+  for one ID, or a wrong field is dropped; a record ID that was not sent
+  becomes null.
+
+## Steps
+
+1. Take the lock, load state, and settle dispatches a killed run left reserved.
+2. Close unfinished nights older than three days as skipped. Run tonight, then
+   catch up at most one older unfinished night; the first night is the first
+   run.
+3. Read transcripts changed since the activity date, apply eligibility, and
+   count.
+4. Batch eligible prompts, dispatch within the caps, and write a ledger row per
+   classified prompt.
+5. Write review rows, the daily metrics row, the queue, the review values, the
+   report, and the dashboard. Mark the night finished.
+
+A run that fails publishes a report that says so and marks the night `failed`.
+
+## Ledger and proposals
+
+`ledger.jsonl` keeps 180 days of rows keyed by event ID, a hash of host,
+session, row, and kind. A prompt row holds the session hash, the source kind,
+whether it is a correction and durable, the theme key, whether that theme is a
+target, the matched record ID, confidence, a scrubbed paraphrase of at most 160
+characters, and, for a work source, the classifier's `generality`.
+
+- A **miss** is a durable correction whose record was created before it:
+  `shown` when the hook log shows the record in that session earlier,
+  `not_shown` when the session joined and it did not, and `unknown` otherwise.
+  A Claude transcript joins the hook log by the SHA-256 hash of its session ID;
+  a Codex join is never trusted.
+- A **capture** is a durable correction whose record was created within a day
+  after it.
+
+`queue.json` holds at most five open proposals; one older than 30 days expires
+and is logged.
+
+- A **capture proposal** is a durable correction with no record, one per theme,
+  with ready `submit` input. A theme the user withdrew in the last 30 days is
+  not proposed. A personal source proposes shared scope. A work source proposes
+  shared scope only when the classifier judged the preference `general` and
+  neither the paraphrase nor the theme key names a deny term of any source, a
+  ticket key, URL, or email, or holds a scrub placeholder; otherwise project
+  scope. Each proposal names its source kind and generality.
+- A **standing proposal** names a shared record missed while not shown in two
+  distinct sessions in 30 days. A work session's miss counts only when it was
+  judged `general`.
+
+## Metrics
+
+`metrics.jsonl` gets one row per night for its activity date, with the audit's
+names: `interactive_sessions`, `scheduled_runs`, `user_prompts`,
+`corrections`, `durable`, `corrections_per_100_prompts`, `r10_misses` (`shown`,
+`not_shown`, `unknown`), `captured`, `sol_loop_runs`, `rounds_per_run`,
+`share_hit_budget`, `findings`, `council_runs`, `council_rounds_mean`,
+`prs_reviewed`, and `review_rounds_per_pr`. It adds `eligible_sessions`,
+`eligible_prompts`, `scored_prompts`, `target_theme_corrections`,
+`capture_share` and its base `capture_base`, `hook_chars` (median and p90 by
+host and typed-prompt bucket 1, 2-5, 6+, summed over a session's hook events
+on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
+personal counts), `store`, `changes`, `model` (dispatches, the probes among
+them, body bytes, output tokens, unknown, over-cap), and `yield`. Correction
+counts cover scored prompts only. Every run recomputes the scored fields of
+each earlier date that still has prompt rows in the ledger, and writes that
+date's row again when they no longer match, such as after late results or a
+crash between the ledger and metrics writes. A date whose ledger rows were
+pruned keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
+and counts against the day's cap, so a night with nothing eligible can still
+show dispatches.
+
+A week is an ISO week. It is complete with 7 days of rows, at least 150
+eligible prompts, and at least 90% of them scored.
+
+### Review loops
+
+Review rows come from main-thread sessions that start inside a source, with no
+model; they hold counts, and no finding text leaves the machine.
+A delegate brief with a review role, or no role, is a sol-loop round when it
+names sol-loop or a round number, and a council round when it names a council
+(not its designer, arbiter, or fix implementer). A brief that fixes a round's
+findings has another role and is not a round.
+
+A round's findings come only from results that name its call: the call's own
+tool result, and later hand-backs whose task id, tool-use ID, or delegate task
+node matches it. A hand-back that names no call stays unmeasured.
+
+Rounds join a run by the first rule that applies:
+
+| Kind | Rule | Joins across sessions |
+| --- | --- | --- |
+| sol-loop | A round marker (`Round 2 of a sol-loop`, `round 2/3`, `round 2 of 3`) with the same repository and branch | Yes |
+| sol-loop | The same pull request; a bare `#n` takes the brief's repository | Yes, when written `owner/repo#n` or as a URL |
+| sol-loop | The same repository and branch | No |
+| sol-loop | The same title, without round words | No |
+| council | The same council run ID (`council run <id>`) | Yes |
+| council | The same question: the title without the member's model | No |
+
+The repository is the `workspace/<repo>` folder or the pull request's
+repository; the branch follows the word `branch`. A round takes the number the
+brief states, from its title first (`round 2` or `r2`, but not a code such as
+`R2.1`), then its text; a
+sol-loop round with none follows the last. A stated number below the open
+run's last starts a new run; the same number repeats the round, as a retry or
+another council member does. A title that names another pull request starts a
+new run. Within a session, a round joins the first open run that any of its
+rules ties it to. A brief titled as an arbiter or designer is not a round. Findings are lines labelled blocker,
+should, or nit in the hand-backs that follow, without settled ones.
+
+- **Finding yield per round**: new blocker and should findings per round (1,
+  2, 3+), where new means not seen in an earlier round of the run, and the share
+  of round-1 findings in the four author-preventable themes: docs drift,
+  unsupported PR claims, viewport and accessibility, and tests that pass
+  without the fix.
+- **Escaped bugs**: for each reviewed PR that merged, the fix PRs merged within
+  7 days after it that touch at least one of its files, per ISO week of the
+  reviewed PR's merge, with its review kinds and rounds. A fix has a
+  Conventional `fix` title or a bug label. The job reads merged PRs and their
+  files with `gh pr list`; when `gh` fails, the numbers are `unmeasured`.
+
+`review-value.json` holds both per week. The report gives one line for last
+week, or says it was not measured when the job recorded no night that week.
+
+## Report and dashboard
+
+The report starts with the night and "Nothing was changed.", then the new
+proposals, yesterday's corrections (with work and personal counts when a work
+source had prompts), this week's target-theme corrections out of its scored
+prompts, the review line,
+excluded sessions by reason, unscored prompts and report-only providers, and
+the history and dashboard paths. A night that fails reports the first line of
+its error, with home paths shortened to `~`.
+
+`report.json` holds the latest report and `history.md` every report, newest
+first. On the first typed prompt in a main thread after a report is published,
+the prompt hook claims it by creating a claim file exclusively and shows it as
+its user-visible message. A claim is one delivery attempt, not proof the user
+saw it; `report` and the history always hold it. A scheduled-task prompt, an
+agent's message, a subagent, and an exact confirm prompt never claim it. A
+catch-up night adds to the history without replacing the latest report.
+
+`dashboard.html` is one self-contained local page, regenerated each run: tiles
+for the done numbers, each for the latest week with data and naming it; weekly
+lines for 12 weeks with audit rows dashed; target-theme corrections are per 100
+scored prompts, with the share of eligible prompts that were scored; daily eligible and scored prompts
+for 28 days; review-loop charts; a theme table; guidance candidates; the
+queue; and the last 14 nights. Each chart has a legend with each series's
+latest value, and a series with fewer than two points is written as its value.
+
+## Files
+
+| File | Content | Kept |
+| --- | --- | --- |
+| `dream/state.json` | Nights, batches with their dispatches, and provider probes | Batches 14 days |
+| `dream/run.lock` | The runner lock, while a run holds it | During a run |
+| `dream/runs/<night>/` | Request bodies, model responses, and `excluded.json` | 14 days |
+| `dream/ledger.jsonl` | Prompt and review rows | 180 days |
+| `dream/metrics.jsonl` | Daily rows and imported audit rows | Kept |
+| `dream/queue.json` | Open and expired proposals | Current |
+| `dream/review-value.json` | Review summaries and escaped bugs per week | Current |
+| `dream/report.json`, `dream/history.md` | The latest report and every report | Current, kept |
+| `dream/claims/` | One empty file per claimed report | 30 days |
+| `dream/dashboard.html` | The dashboard | Current |
+| `runner/` | The copy of the scripts the timer runs | Replaced on install |

@@ -1,0 +1,448 @@
+// One nightly run: read the day's transcripts, count, classify eligible prompts within the spend
+// caps, and publish the ledger, metrics, queue, report, and dashboard. It never writes the store.
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
+import { readSession, sourceFor, transcriptFiles } from './dream-reader.mjs'
+import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
+import {
+  appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
+  checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
+} from './dream-state.mjs'
+import {
+  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
+  recoverDispatches, storedResponse,
+} from './dream-model.mjs'
+import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
+import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
+import { publishReport, reportText } from './dream-report.mjs'
+import { renderDashboard } from './dream-dashboard.mjs'
+import { dreamPaths } from './dream-state.mjs'
+
+const hosts = ['claude', 'codex']
+const catchUpDays = 3
+const runsKeptDays = 14
+
+const onDate = ({ at, date }) => typeof at === 'string' && localDate(at) === date
+
+const readSessions = ({ date, config }) => transcriptFiles({ minMtimeMs: dateStartMs(date) }).flatMap(({ host, path }) => {
+  try {
+    return [readSession({ host, path, sources: config.sources })]
+  } catch {
+    // A transcript that cannot be read is left out; the next night reads it again.
+    return []
+  }
+})
+
+// State names a source by a hash of its root, so no file the job writes holds a local path.
+const sourceKey = (source) => sha256Hex(source.root).slice(0, 16)
+
+const sourceKind = (source) => (source?.work ? 'work' : 'personal')
+
+/** The counts that need no model, and the eligible prompts of the date. */
+const deterministicCounts = ({ sessions, date, hooks }) => {
+  const daySessions = sessions.filter((session) => session.kind === 'interactive' && session.prompts.some(({ at }) => onDate({ at, date })))
+  const excluded = {}
+  for (const session of daySessions.filter(({ eligible }) => !eligible)) excluded[session.reason] = (excluded[session.reason] ?? 0) + 1
+  const prompts = daySessions.filter(({ eligible }) => eligible).flatMap((session) => session.prompts
+    .filter(({ at, dropped }) => onDate({ at, date }) && !dropped)
+    .map((prompt) => ({ ...prompt, session, source: sourceKind(session.source) })))
+  return {
+    sessions: daySessions,
+    prompts,
+    scheduledRuns: sessions.filter((session) => session.kind === 'scheduled' && session.prompts.concat(session.events.filter(({ kind }) => kind === 'user')).some(({ at }) => onDate({ at, date }))).length,
+    typedPrompts: daySessions.reduce((sum, session) => sum + session.prompts.filter(({ at }) => onDate({ at, date })).length, 0),
+    excluded,
+    unjoined: daySessions.filter((session) => session.host === 'codex' || !hooks.has(session.hash)).length,
+    exclusions: daySessions.filter(({ eligible }) => !eligible).map(({ hash, host, reason }) => ({ session: hash, host, reason })),
+  }
+}
+
+const identityOf = (cwd) => {
+  try {
+    return resolvePaths({ repoRoot: cwd }).identity
+  } catch {
+    return null
+  }
+}
+
+// The target themes, each scrubbed like every other field that leaves the machine. The key comes
+// from the scrubbed text, so it holds nothing the scrub removed.
+const readThemes = ({ config, guideRoot }) => {
+  if (!config.targetThemes || !existsSync(config.targetThemes)) return []
+  const themes = (JSON.parse(readFileSync(config.targetThemes, 'utf8')).themes ?? [])
+    .map(({ theme }) => scrubField({ text: String(theme), guideRoot, denyTerms: allDenyTerms(config) }))
+  return [...new Map(themes.map((text) => [themeKey(text), { key: themeKey(text), text }])).values()]
+}
+
+/** A theme's key: its text as kebab-case, cut to 48 characters. */
+const themeKey = (text) => String(text).toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '').slice(0, 48).replace(/-$/u, '')
+
+// The record index a batch may match against: shared records, which every session already
+// receives, and project records of repositories the batch's sessions worked in.
+const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
+  const usable = snapshot.guidance.filter((record) => record.status === 'active' && !snapshot.suppressed.has(record.fingerprint)
+    && (record.scope.kind === 'shared' || identities.has(record.scope.repositoryIdentity)))
+  const entries = usable.map((record, index) => ({ ref: `r${index + 1}`, record }))
+  const records = fitRecords(entries.map(({ ref, record }) => ({ id: ref, subject: scrubField({ text: record.subjectKey, guideRoot, denyTerms }), text: cutToJsonBytes({ text: scrubField({ text: record.learning, guideRoot, denyTerms }), maxBytes: 600 }) })))
+  return { records, byRef: new Map(entries.slice(0, records.length).map(({ ref, record }) => [ref, record.id])) }
+}
+
+// Every field from every source loses every source's deny terms, since a personal session or a
+// record may name what a work session taught.
+const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms }) => denyTerms))]
+
+// A prompt in any batch, open, scored, or skipped, is never batched again; one in a dropped batch
+// may be.
+const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped')
+  .flatMap(({ items }) => items.map(({ id }) => id)))
+
+// What decides a request body: the sources, their kinds and deny terms, the since date, and the
+// scrub version.
+const payloadFingerprint = (config) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), since: config.since ?? null, scrubVersion }))
+
+/**
+ * Drops each open batch built under another fingerprint that has no answer, and deletes its body,
+ * so a body is never sent under rules it was not built for. Prompts of the night being run are
+ * batched again; those of a finished night are not.
+ */
+const dropStaleBatches = ({ paths, state, fingerprint }) => {
+  for (const batch of Object.values(state.batches)) {
+    if (batch.kind !== 'classify' || batch.status !== 'open' || batch.fingerprint === fingerprint || batch.dispatches.some(({ status }) => status === 'ok')) continue
+    const path = join(paths.dir, batch.request)
+    checkDirInside({ dir: dirname(path), root: paths.guideRoot })
+    batch.status = 'dropped'
+    rmSync(path, { force: true })
+  }
+}
+
+/** Creates batches for the day's prompts that no ledger row or live batch holds. */
+const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, snapshot, themes }) => {
+  const fingerprint = payloadFingerprint(config)
+  dropStaleBatches({ paths, state, fingerprint })
+  const held = queuedIds(state)
+  for (const host of hosts) {
+    const pending = prompts.filter((prompt) => prompt.session.host === host && !ledgerIds.has(prompt.eventId) && !held.has(prompt.eventId))
+    if (pending.length === 0) continue
+    const identities = new Set(pending.map(({ session }) => identityOf(session.cwds[0])).filter(Boolean))
+    const denyTerms = allDenyTerms(config)
+    const { records, byRef } = recordIndex({ snapshot, identities, guideRoot: paths.guideRoot, denyTerms })
+    const items = pending.map((prompt) => payloadItem({ prompt, guideRoot: paths.guideRoot, denyTerms, work: prompt.session.source.work }))
+    const meta = new Map(pending.map((prompt) => [prompt.eventId, { id: prompt.eventId, at: prompt.at, session: prompt.session.hash, source: sourceKey(prompt.session.source), date }]))
+    const { batches } = packBatches({ model: config.models[host], records, themes, items })
+    for (const list of batches) {
+      const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: batchBody({ model: config.models[host], records, themes, items: list }), maxTokens: caps.maxTokens, fingerprint })
+      batch.items = list.map(({ id }) => meta.get(id))
+      batch.recordRefs = Object.fromEntries(byRef)
+    }
+  }
+  saveState({ paths, state })
+}
+
+const readKey = (config) => {
+  if (!config.keyFile) return { key: null }
+  try {
+    return { key: readFileSync(config.keyFile, 'utf8').trim() }
+  } catch {
+    return { problem: 'the key file cannot be read' }
+  }
+}
+
+/** Why a host's text stays report-only tonight, or null when it may be classified. */
+export const providerProblem = ({ config, state, host, keyProblem = null }) => {
+  if (!config.endpoint) return 'no endpoint is configured'
+  // A key file that cannot be read holds back only the run that found it.
+  if (keyProblem) return keyProblem
+  const provider = state.providers[host]
+  if (!provider) return 'its provider has not passed a probe'
+  return provider.ok ? null : `its provider failed: ${provider.reason}`
+}
+
+const markOverCap = ({ state, host, entry }) => {
+  if (entry.status === 'over-cap') state.providers[host] = { ok: false, reason: entry.reason, at: entry.at }
+}
+
+/** Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two dispatches ever. */
+const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) => {
+  const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open').sort((a, b) => a.night.localeCompare(b.night))
+  for (const batch of open) {
+    while (batch.status === 'open' && !batch.dispatches.some(({ status }) => status === 'ok')) {
+      if (batch.dispatches.length >= caps.dispatchesPerBatch) {
+        batch.status = 'skipped'
+        saveState({ paths, state })
+        break
+      }
+      if (providerProblem({ config, state, host: batch.host, keyProblem }) || dispatchesSentOn({ state, day: localDate(Date.now()) }) >= caps.dispatchesPerNight) break
+      const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
+      markOverCap({ state, host: batch.host, entry })
+      saveState({ paths, state })
+    }
+  }
+}
+
+
+/**
+ * Writes ledger rows for every batch with a stored response, then marks it scored. A stored result
+ * is never requested again.
+ */
+const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes }) => {
+  const records = new Map(snapshot.guidance.map((record) => [record.id, record]))
+  const targetKeys = new Set(themes.map(({ key }) => key))
+  const denyTerms = allDenyTerms(config)
+  const scrub = (text) => scrubField({ text, guideRoot: paths.guideRoot, denyTerms })
+  for (const batch of Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')) {
+    const stored = storedResponse({ paths, batch })
+    if (!stored) continue
+    const refs = new Map(Object.entries(batch.recordRefs ?? {}))
+    const results = parseClassification({ content: stored.content, itemIds: batch.items.map(({ id }) => id), recordIds: new Set(refs.keys()), themeKeys: targetKeys }) ?? []
+    const rows = results.flatMap((result) => {
+      const meta = batch.items.find(({ id }) => id === result.id)
+      // A source removed from config since the batch was made is treated as work, the stricter kind.
+      const source = config.sources.find((entry) => sourceKey(entry) === meta.source) ?? { work: true, denyTerms: [] }
+      if (ledgerIds.has(meta.id)) return []
+      const mapped = { ...result, recordId: result.recordId ? refs.get(result.recordId) : null }
+      return [promptRow({ item: meta, result: mapped, meta: { ...meta, night: batch.night, host: batch.host, source, scrub, denyTerms }, records, hooks, targetKeys })]
+    })
+    appendJsonl({ path: paths.ledger, rows, root: paths.guideRoot })
+    rows.forEach(({ id }) => ledgerIds.add(id))
+    batch.status = 'scored'
+    batch.scored = rows.length
+    saveState({ paths, state })
+  }
+}
+
+const qualifiedPr = ({ pr, session }) => {
+  if (!pr || pr.includes('/')) return pr
+  try {
+    const origin = originOf({ repoRoot: session.cwds[0] })
+    const repo = origin?.replace(/^github\.com\//u, '')
+    return repo && repo !== origin ? `${repo}${pr}` : pr
+  } catch {
+    return pr
+  }
+}
+
+const mainThreadKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
+
+const dayReviewRows = ({ sessions, date, night, config, ledgerIds }) => sessions
+  .filter((session) => mainThreadKinds.has(session.kind) && session.cwds[0] && sourceFor({ path: session.cwds[0], sources: config.sources }))
+  .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))
+  .filter((row) => row.date === date && !ledgerIds.has(row.id))
+
+const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
+
+// Each earlier date that still has prompt rows in the ledger gets its row again when its scored
+// fields no longer match them: after late results, or after a crash between the ledger write and
+// the metrics write. A date whose rows were pruned keeps its row.
+const staleRows = ({ metrics, ledger, date }) => {
+  const prompts = ledger.filter((entry) => entry.kind === 'prompt')
+  const dates = new Set(prompts.map((entry) => entry.date))
+  return latestRows(metrics.filter((row) => row.instrument === 'nightly'))
+    .filter((row) => row.date !== date && dates.has(row.date))
+    .map((row) => [row, rescoredRow({ row, scored: prompts.filter((entry) => entry.date === row.date) })])
+    .filter(([row, fresh]) => JSON.stringify(fresh) !== JSON.stringify(row))
+    .map(([, fresh]) => fresh)
+}
+
+const weekSoFar = ({ metrics, date }) => {
+  const rows = latestRows(metrics.filter((row) => row.instrument === 'nightly' && row.week === isoWeek(date)))
+  return { target: rows.reduce((sum, row) => sum + row.target_theme_corrections, 0), scored: rows.reduce((sum, row) => sum + row.scored_prompts, 0), eligible: rows.reduce((sum, row) => sum + row.eligible_prompts, 0) }
+}
+
+const reviewValue = ({ ledger, metrics, date, listMerged }) => {
+  const rows = ledger.filter((row) => row.kind === 'review-round')
+  const lastWeek = isoWeek(dateBefore({ date, days: 7 }))
+  const since = dateBefore({ date, days: 12 * 7 })
+  const escaped = escapedBugs({ rows: rows.filter((row) => row.date >= since), since, listMerged })
+  const weekEscaped = escaped.weeks.find(({ week }) => week === lastWeek)
+  return {
+    lastWeek,
+    summary: reviewSummary(rows.filter((row) => isoWeek(row.date) === lastWeek)),
+    weeks: [...new Set(rows.map((row) => isoWeek(row.date)))].sort().map((week) => ({ week, ...reviewSummary(rows.filter((row) => isoWeek(row.date) === week)) })),
+    escaped,
+    reportLine: {
+      // Zero rounds means nothing only when the job read that week; a first week has no nights yet.
+      recorded: metrics.some((row) => row.instrument === 'nightly' && row.week === lastWeek),
+      yield: reviewSummary(rows.filter((row) => isoWeek(row.date) === lastWeek)).yield,
+      escaped: { status: escaped.status, fixes: weekEscaped?.escapedFixes ?? 0, reviewed: weekEscaped?.reviewedPrs ?? 0 },
+    },
+  }
+}
+
+const pruneRuns = ({ paths, night }) => {
+  if (!existsSync(paths.runs)) return
+  const oldest = dateBefore({ date: night, days: runsKeptDays })
+  for (const name of readdirSync(paths.runs)) {
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(name) && name < oldest) rmSync(join(paths.runs, name), { recursive: true, force: true })
+  }
+}
+
+const pruneBatches = ({ state, night }) => {
+  const oldest = dateBefore({ date: night, days: runsKeptDays })
+  for (const [id, batch] of Object.entries(state.batches)) {
+    if (batch.night < oldest) delete state.batches[id]
+  }
+}
+
+const modelNumbers = ({ state, night }) => {
+  const spend = nightSpend({ state, night })
+  return { dispatches: spend.dispatches, probes: spend.probes, body_bytes: spend.bodyBytes, output_tokens: spend.outputTokens, unknown: spend.unknown, over_cap: spend.overCap }
+}
+
+const providerNotes = ({ config, state, prompts, keyProblem }) => hosts.flatMap((host) => {
+  const problem = providerProblem({ config, state, host, keyProblem })
+  return problem && prompts.some(({ session }) => session.host === host) ? [`${host} text is report-only because ${problem}`] : []
+})
+
+/** Runs one night: the activity date is the day before it. */
+const runNight = async ({ paths, config, state, night, latest, skipped, listMerged }) => {
+  const date = dateBefore({ date: night, days: 1 })
+  const floor = config.since && date < config.since
+  const sessions = floor ? [] : readSessions({ date, config })
+  const hooks = hookSessions(readHookLog(paths.hookLog))
+  const counts = deterministicCounts({ sessions, date, hooks })
+  const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })
+  const themes = readThemes({ config, guideRoot: paths.guideRoot })
+  const ledgerIds = new Set(readJsonl(paths.ledger).map(({ id }) => id))
+  writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions, root: paths.guideRoot })
+  const { key, problem: keyProblem } = readKey(config)
+  planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
+  await dispatchOpen({ paths, config, state, night, key, keyProblem })
+  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
+  appendJsonl({ path: paths.ledger, rows: dayReviewRows({ sessions, date, night, config, ledgerIds }), root: paths.guideRoot })
+  const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
+  rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
+  const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
+  const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
+  const row = dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }) })
+  appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date })], root: paths.guideRoot })
+  const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
+  writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired }, root: paths.guideRoot })
+  const metrics = readJsonl(paths.metrics)
+  const review = reviewValue({ ledger, metrics, date, listMerged })
+  writeJsonDurably({ path: paths.reviewValue, value: review, root: paths.guideRoot })
+  const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: providerNotes({ config, state, prompts: counts.prompts, keyProblem }), skipped })
+  publishReport({ paths, night, text, latest })
+  state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
+  pruneRuns({ paths, night })
+  pruneBatches({ state, night })
+  saveState({ paths, state })
+  renderDashboard({ paths, state, metrics, ledger, queue, review })
+  return { night, date, text }
+}
+
+// Unfinished nights after the first run: those older than three days are closed as skipped and
+// reported; the oldest of the rest is the catch-up candidate.
+const settleOlderNights = ({ state, today }) => {
+  const first = state.firstNight ?? today
+  const skipped = []
+  const pending = []
+  for (let days = 7; days >= 1; days -= 1) {
+    const night = dateBefore({ date: today, days })
+    if (night < first || state.days[night]) continue
+    if (days > catchUpDays) {
+      state.days[night] = { status: 'skipped', at: new Date().toISOString() }
+      skipped.push(night)
+    } else {
+      pending.push(night)
+    }
+  }
+  return { skipped, catchUp: pending[0] ?? null }
+}
+
+const failureReport = ({ paths, state, night, error }) => {
+  const failure = scrubPaths({ text: error.message.split('\n')[0], guideRoot: paths.guideRoot }).slice(0, 200)
+  publishReport({ paths, night, latest: true, text: reportText({ paths, night, failure }) })
+  state.days[night] = { status: 'failed', at: new Date().toISOString() }
+  saveState({ paths, state })
+}
+
+const isDue = ({ state, today, now, config }) => new Date(now).getHours() >= config.reportHour && !state.days[today]
+
+/**
+ * Runs the nightly job under the runner lock. With ifDue, it exits at once unless local time is
+ * past the report hour and today is unfinished. It finishes today first and publishes its report,
+ * then catches up at most one older unfinished night.
+ */
+export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, now = Date.now(), listMerged }) => {
+  const paths = dreamPaths(guideRoot)
+  const config = readDreamConfig(paths)
+  if (!config) return { status: 'not-configured' }
+  return withRunLock({
+    paths,
+    action: async () => {
+      const state = loadState(paths)
+      recoverDispatches({ paths, state })
+      const today = forced ?? localDate(now)
+      if (ifDue && !isDue({ state, today, now, config })) return { status: 'not-due' }
+      state.firstNight ??= today
+      const { skipped, catchUp } = forced ? { skipped: [], catchUp: null } : settleOlderNights({ state, today })
+      saveState({ paths, state })
+      const results = []
+      for (const [night, latest] of [[today, true], ...(catchUp ? [[catchUp, false]] : [])]) {
+        try {
+          results.push(await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged }))
+        } catch (error) {
+          failureReport({ paths, state, night, error })
+          results.push({ night, failed: error.message })
+        }
+      }
+      return { status: 'ran', results }
+    },
+  })
+}
+
+const probeOk = ({ entry, stored }) => entry.status === 'ok' && stored?.content === probeReply
+
+/**
+ * Probes each provider once through the nightly request path and stores whether it passed: a
+ * reply with usage, no tool call, and output within the probe's max_tokens. A probe is a dispatch
+ * and counts against today's caps.
+ */
+export const probeProviders = async ({ guideRoot, now = Date.now() }) => {
+  const paths = dreamPaths(guideRoot)
+  const config = readDreamConfig(paths)
+  if (!config?.endpoint) throw new Error('config.json dream.endpoint is not set')
+  return withRunLock({
+    paths,
+    action: async () => {
+      const state = loadState(paths)
+      recoverDispatches({ paths, state })
+      const night = localDate(now)
+      const { key, problem } = readKey(config)
+      const results = {}
+      for (const host of hosts) {
+        if (problem) {
+          results[host] = { ok: false, reason: problem }
+          continue
+        } else if (dispatchesSentOn({ state, day: localDate(now) }) >= caps.dispatchesPerNight) {
+          results[host] = { ok: false, reason: 'today\'s dispatch cap is spent' }
+          continue
+        } else {
+          const batch = createBatch({ paths, state, host, kind: 'probe', date: night, night, items: [], body: probeBody({ model: config.models[host] }), maxTokens: caps.probeMaxTokens })
+          const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
+          batch.status = 'scored'
+          const ok = probeOk({ entry, stored: storedResponse({ paths, batch }) })
+          state.providers[host] = { ok, reason: ok ? null : entry.reason ?? 'unexpected reply', at: entry.at }
+        }
+        results[host] = state.providers[host]
+        saveState({ paths, state })
+      }
+      return results
+    },
+  })
+}
+
+/** Imports audit metrics files as weekly rows marked `instrument: audit`; a file imported again replaces its rows. */
+export const importAuditMetrics = ({ guideRoot, files }) => {
+  const paths = dreamPaths(guideRoot)
+  ensureDreamFolder(paths)
+  const imported = files.map((file) => {
+    const content = JSON.parse(readFileSync(file, 'utf8'))
+    return auditRows({ file: content, label: typeof content.machine === 'string' ? content.machine : 'audit' })
+  }).flat()
+  const labels = new Set(imported.map(({ machine }) => machine))
+  const kept = readJsonl(paths.metrics).filter((row) => !(row.instrument === 'audit' && labels.has(row.machine)))
+  rewriteJsonl({ path: paths.metrics, rows: [...kept, ...imported], root: paths.guideRoot })
+  return { rows: imported.length, machines: [...labels] }
+}

@@ -336,6 +336,15 @@ const apply = ({ home, force }) => {
   }
 }
 
+// On a machine with the Field Guide nightly timer, copies the pulled scripts into its runner and
+// rewrites its unit; the timer itself stays as it was. A machine without the timer gets nothing.
+// The installed unit keeps the guide root it was installed with.
+const refreshNightlyRunner = ({ home }) => {
+  const dreamScript = join(repoRoot, 'plugins', 'field-guide', 'skills', 'field-guide', 'scripts', 'field-guide-dream.mjs')
+  const result = spawnSync(process.execPath, [dreamScript, 'install', '--if-installed', '--no-enable'], { stdio: 'inherit', env: { ...process.env, HOME: home } })
+  if (result.status !== 0) fail('refreshing the Field Guide nightly runner failed')
+}
+
 // Pulls the checkout, then runs apply and, when the dotfile exists, field-guide-sync in new processes,
 // so the pulled script and sources apply.
 // host-config ships from main, so update refuses to pull and apply another branch.
@@ -345,6 +354,7 @@ const update = ({ home, force }) => {
   const pull = spawnSync('git', ['-C', repoRoot, 'pull', '--ff-only'], { stdio: 'inherit' })
   if (pull.status !== 0) fail('git pull --ff-only failed; resolve the checkout and rerun')
   const applied = spawnSync(process.execPath, [scriptPath, 'apply', '--home', home, ...(force ? ['--force'] : [])], { stdio: 'inherit' })
+  if (applied.status === 0) refreshNightlyRunner({ home })
   // Without a dotfile the machine has not opted in to syncing, so update creates none.
   if (applied.status !== 0 || !existsSync(sharedGuidancePath(home))) process.exit(applied.status ?? 1)
   const synced = spawnSync(process.execPath, [scriptPath, 'field-guide-sync', '--home', home], { stdio: 'inherit' })

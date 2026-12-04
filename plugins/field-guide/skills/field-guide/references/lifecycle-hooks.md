@@ -370,13 +370,23 @@ retirement, and delete, stop with an error until the plugin is updated. A
 malformed `annotations.json` stops them the same way, and `validate` reports
 it.
 
+## Nightly report
+
+When the nightly job has published a report, the first prompt the user types
+in a main thread claims it by creating a claim file under
+`~/.field-guide/dream/claims/` exclusively, and returns the report as its
+`systemMessage`, after any confirmation message. Two prompts at once produce
+one claim. A host notice, an agent's message, a subagent prompt, and an exact
+confirm prompt never claim it. A failed read or claim shows nothing; the report
+stays in `history.md`. See [nightly report](nightly-report.md#report-and-dashboard).
+
 ## Privacy boundary
 
 Besides `hook_event_name`, the adapter reads only the `session_id`, `cwd`, `source`,
 `prompt`, `agent_id`, `tool_input.command`, and `tool_response` fields, and the
 `T3CODE_THREAD_ID` environment variable. It runs Git in `cwd`, or the directory a command's `cd` or `--repo-root` names, to identify the repository and reads the
-local guidance store, including `retrieval.json`, `suppressed.json`, and
-`config.json`. It does not access source files or files referenced by
+local guidance store, including `retrieval.json`, `suppressed.json`,
+`config.json`, and the nightly `dream/report.json`. It does not access source files or files referenced by
 the event. It uses the prompt only as an in-memory retrieval query, to
 recognize a confirmation prompt, and to tell a typed prompt from one a host
 wrote, and never emits or persists it. It uses the

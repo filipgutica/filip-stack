@@ -1,0 +1,320 @@
+// Reads Claude and Codex transcripts for the nightly job and decides, per session, whether any of
+// its text may enter a model payload. Everything here is read-only and stays in memory; callers
+// persist only counts and scrubbed fields.
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, sep } from 'node:path'
+import { promptSource } from './field-guide.mjs'
+import { sha256Hex } from './dream-text.mjs'
+
+export const claudeRoot = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+export const codexRoot = () => process.env.CODEX_HOME || join(homedir(), '.codex')
+
+export const expandHome = (path) => {
+  if (path === '~' || path === '$HOME') return homedir()
+  const prefix = ['~/', '$HOME/', '${HOME}/'].find((start) => path.startsWith(start))
+  return prefix ? join(homedir(), path.slice(prefix.length)) : path
+}
+
+const walkJsonl = ({ dir, minMtimeMs, skipDir = () => false }) => {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) return skipDir(entry.name) ? [] : walkJsonl({ dir: path, minMtimeMs, skipDir })
+    return entry.isFile() && entry.name.endsWith('.jsonl') && statSync(path).mtimeMs >= minMtimeMs ? [path] : []
+  })
+}
+
+/** Lists main-thread transcript files changed since minMtimeMs. Claude subagent files are left out. */
+export const transcriptFiles = ({ minMtimeMs }) => [
+  ...walkJsonl({ dir: join(claudeRoot(), 'projects'), minMtimeMs, skipDir: (name) => name === 'subagents' }).map((path) => ({ host: 'claude', path })),
+  ...walkJsonl({ dir: join(codexRoot(), 'sessions'), minMtimeMs }).map((path) => ({ host: 'codex', path })),
+]
+
+/** Parses JSONL text; a line cut short by a writer that was still appending is skipped. */
+export const parseJsonLines = (text) => text.split('\n').flatMap((line) => {
+  if (!line.trim()) return []
+  try {
+    return [JSON.parse(line)]
+  } catch {
+    return []
+  }
+})
+
+const textOf = (content) => {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map((part) => (typeof part?.text === 'string' ? part.text : '')).filter(Boolean).join('\n')
+}
+
+const claudeBlockRows = ({ row, block }) => {
+  const base = { id: row.uuid, at: row.timestamp }
+  if (block.type === 'text' && row.type === 'assistant') return [{ ...base, kind: 'assistant', text: block.text }]
+  // Any tool block, including kinds this reader does not know, such as `mcp_tool_use`.
+  if (/tool_use$/u.test(String(block.type))) return [{ ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id }]
+  if (block.type === 'tool_result') return [{ ...base, kind: 'result', toolUseId: block.tool_use_id, text: textOf(block.content) }]
+  // Other blocks in a user row, such as text or an image, come from the host or a paste.
+  if (row.type === 'user') return [{ ...base, kind: 'injected' }]
+  return []
+}
+
+const claudeRowEvents = (row) => {
+  const content = row.message?.content
+  // A meta row, such as a loaded skill, is host text in the user role.
+  if (row.type === 'user' && typeof content === 'string') return [{ id: row.uuid, at: row.timestamp, ...(row.isMeta ? { kind: 'injected' } : { kind: 'user', text: content }) }]
+  if ((row.type === 'user' || row.type === 'assistant') && Array.isArray(content)) return content.flatMap((block) => claudeBlockRows({ row, block }))
+  return []
+}
+
+/** Normalizes one Claude transcript. Rows repeated by side-chat copies are read once, by uuid. */
+const readClaudeSession = (path) => {
+  const rows = parseJsonLines(readFileSync(path, 'utf8'))
+  const seen = new Set()
+  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: false }
+  for (const row of rows) {
+    if (typeof row.uuid === 'string') {
+      if (seen.has(row.uuid)) continue
+      seen.add(row.uuid)
+    }
+    session.id ??= typeof row.sessionId === 'string' ? row.sessionId : null
+    if (typeof row.cwd === 'string') session.cwds.push(row.cwd)
+    if (row.isSidechain === true) continue
+    session.events.push(...claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
+  }
+  session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
+  session.cwds = [...new Set(session.cwds)]
+  return session
+}
+
+const parseArguments = (value) => {
+  if (typeof value !== 'string') return value ?? {}
+  try {
+    return JSON.parse(value)
+  } catch {
+    return { command: value }
+  }
+}
+
+// Codex names an MCP tool by its server's namespace and the bare tool name. T3 Code's server
+// becomes the name Claude uses, so one list covers both hosts.
+const codexToolName = ({ namespace, name }) => {
+  if (!namespace) return name
+  return /^mcp__t3[_-]code(?:_\w+)?$/u.test(namespace) ? `mcp__t3-code__${name}` : `${namespace}__${name}`
+}
+
+// One message is one event with its text parts joined, as reviews read it. A user message with
+// several parts also keeps them in `parts`, which the session kind reads one by one. When it mixes
+// typed parts with others, such as the environment context or an agent's message, `typedParts`
+// holds only the typed ones: the prompt is made from them alone. A part that is not text, such as
+// an image, marks the message as pasted.
+const codexMessageEvents = ({ payload, base }) => {
+  const parts = Array.isArray(payload.content) ? payload.content : []
+  const texts = parts.map((part) => part?.text).filter((value) => typeof value === 'string')
+  const typed = payload.role === 'user' ? texts.filter((value) => userSource(value) === 'typed') : texts
+  const pasted = parts.some((part) => typeof part?.text !== 'string')
+  const text = texts.join('\n')
+  const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(typed.length < texts.length ? { typedParts: typed.join('\n') } : {}) }
+  return text || pasted ? [{ ...base, kind: payload.role, text, ...marks }] : []
+}
+
+const codexPayloadEvents = ({ payload, id, at }) => {
+  const base = { id, at }
+  if (payload.type === 'message' && (payload.role === 'user' || payload.role === 'assistant')) return codexMessageEvents({ payload, base })
+  // A developer or system message is host text the next reply can repeat.
+  if (payload.type === 'message') return [{ ...base, kind: 'injected' }]
+  if (payload.type === 'function_call') return [{ ...base, kind: 'tool', name: codexToolName(payload), input: parseArguments(payload.arguments), toolUseId: payload.call_id }]
+  if (payload.type === 'custom_tool_call') return [{ ...base, kind: 'tool', name: payload.name, input: { command: String(payload.input ?? '') }, toolUseId: payload.call_id }]
+  if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return [{ ...base, kind: 'result', toolUseId: payload.call_id, text: textOf(payload.output) }]
+  // Any other call, such as a web search or a kind this reader does not know, is an unknown tool.
+  if (/(?:_call|_tool_use)$/u.test(String(payload.type))) return [{ ...base, kind: 'tool', name: payload.name ?? payload.type, input: {}, toolUseId: payload.call_id }]
+  return []
+}
+
+/** Normalizes one Codex rollout. A subagent rollout carries an object source. */
+const readCodexSession = (path) => {
+  const rows = parseJsonLines(readFileSync(path, 'utf8'))
+  const meta = rows[0]?.type === 'session_meta' ? rows[0].payload ?? {} : {}
+  const session = { host: 'codex', id: typeof meta.id === 'string' ? meta.id : null, cwds: [], events: [], subagent: typeof meta.source !== 'string' }
+  if (typeof meta.cwd === 'string') session.cwds.push(meta.cwd)
+  rows.forEach((row, index) => {
+    const payload = row.payload ?? {}
+    if (row.type === 'turn_context' && typeof payload.cwd === 'string') session.cwds.push(payload.cwd)
+    if (row.type !== 'response_item') return
+    session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
+  })
+  session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
+  session.cwds = [...new Set(session.cwds)]
+  return session
+}
+
+// Messages a host or tool writes into the user role. The list follows the audit reader.
+const hostText = /^(?:\[T3 Code: scheduled task|Continue where you left off|Context handoff|Reply with (?:exactly|the single)|Delegated task node:|This session is being continued|Update on pull request|\[assistant-quote|Field-guide:|Field Guide:|<task-notification>|<command-|<local-command|Caveat:|<environment_context>|# AGENTS\.md|<user_instructions>|<permissions|<turn_aborted>|<subagent|<user_shell_command>)/u
+const scheduledPrompt = /^\[T3 Code: scheduled task/u
+const delegateBrief = /^(?:Act as (?:the|a|an)\b|Role:\s)/u
+const systemReminder = /<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gu
+// A reminder inside a typed prompt: the text leaves the prompt, but the next reply can repeat it.
+const inlineReminder = /<system-reminder>/u
+
+/** The text the user typed, without system reminders the host appended. */
+const typedText = (text) => text.replace(systemReminder, '').trim()
+
+/** Classifies a user-role message as `typed`, `agent`, `notice`, or `host`. */
+export const userSource = (text) => {
+  const trimmed = typedText(text)
+  if (trimmed === '' || hostText.test(trimmed)) return 'host'
+  return promptSource(trimmed)
+}
+
+/** The session's kind, from its first user text that is not host text, reading a message's parts one by one. */
+export const sessionKind = (session) => {
+  if (session.subagent) return 'subagent'
+  const first = session.events.filter((event) => event.kind === 'user').flatMap((event) => event.parts ?? [event.text])
+    .find((text) => scheduledPrompt.test(typedText(text)) || userSource(text) !== 'host')
+  if (first === undefined) return 'empty'
+  const text = typedText(first)
+  if (scheduledPrompt.test(text)) return 'scheduled'
+  const source = userSource(text)
+  // A T3 delegate child starts with the agent header, then its brief.
+  if (source === 'agent') return delegateBrief.test(text.split('\n').slice(1).join('\n').trimStart()) ? 'delegate' : 'agent-launched'
+  if (source === 'notice') return 'notice'
+  return delegateBrief.test(text) ? 'delegate' : 'interactive'
+}
+
+const maxTurnChars = 1500
+const pastedMarker = /\[File: pasted|\[Pasted text|<pasted_content|\[Image\b/u
+
+export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(`${host}\0${sessionId}\0${rowId}\0${kind}`).slice(0, 32)}`
+
+/**
+ * The typed prompts of a session, in order, each with the end of the assistant message before it.
+ * `before` is empty when no reply came after the previous typed prompt. It is null unless, since
+ * the previous typed prompt, the assistant used no tool or only file tools whose real paths stay
+ * inside the session's own roots (see scopeFor), no other user-role message arrived, and the
+ * previous prompt was not dropped and held no parts other than typed text and no system reminder. A prompt that holds a pasted marker or
+ * is longer than maxTurnChars is dropped; a dropped prompt still counts as a typed prompt.
+ */
+export const typedPrompts = (session, scope = null) => {
+  let before = ''
+  let withheld = false
+  // The calls since the last typed prompt whose results may reach the excerpt.
+  const allowed = new Set()
+  return session.events.flatMap((event) => {
+    if (event.kind === 'assistant') before = event.text
+    if (!isTypedPrompt(event)) {
+      withheld ||= bringsOutsideText({ event, scope, allowed })
+      return []
+    }
+    if (withheld) before = null
+    const prompt = typedPrompt({ session, event, before })
+    before = ''
+    allowed.clear()
+    withheld = prompt.dropped !== null || event.typedParts !== undefined || inlineReminder.test(promptText(event))
+    return [prompt]
+  })
+}
+
+/** A delegate's or subagent's result as it reaches the main thread. */
+export const agentHandback = /^(?:<task-notification>|Delegated task node:)/u
+
+// The text a user event offers as a prompt: only its typed parts when it has others.
+const promptText = (event) => event.typedParts ?? event.text
+
+const isTypedPrompt = (event) => event.kind === 'user' && userSource(promptText(event)) === 'typed'
+
+// Whether an event other than a typed prompt may carry text from outside the session's own roots
+// into the next assistant message: any other user-role message, any tool except a file tool whose
+// paths all stay inside the roots, and any result that does not answer such a call made since the
+// last typed prompt, such as a shell's output that arrives after a prompt typed while it ran.
+// Records each allowed call in `allowed`.
+const bringsOutsideText = ({ event, scope, allowed }) => {
+  if (event.kind === 'user' || event.kind === 'injected') return true
+  if (event.kind === 'result') return !allowed.has(event.toolUseId)
+  if (event.kind !== 'tool') return false
+  if (!scope?.insideFileTool(event)) return true
+  // A call without an id has no result that can match it.
+  if (typeof event.toolUseId === 'string') allowed.add(event.toolUseId)
+  return false
+}
+
+const typedPrompt = ({ session, event, before }) => {
+  const text = typedText(promptText(event))
+  const dropped = event.pasted || pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
+  return { eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped }
+}
+
+// The input fields of a file tool that name a path.
+const pathFields = ['file_path', 'path', 'notebook_path']
+/** Whether path is a root or inside one. */
+const insideAny = ({ path, roots }) => roots.some((root) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`))
+
+// Every path a patch names, including the new name of a moved file.
+const patchPaths = (text) => [...text.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gmu)].map((match) => match[1].trim())
+
+// The only tools after which the excerpt can be kept: their paths say everything they read. A
+// search is not one, since it reads every file under its path, links included.
+const fileTools = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'apply_patch'])
+
+// The paths a file tool names, as written.
+const fileToolPaths = (event) => {
+  const input = event.input ?? {}
+  if (event.name === 'apply_patch') return patchPaths(String(input.input ?? input.command ?? ''))
+  return pathFields.map((field) => input[field]).filter((value) => typeof value === 'string')
+}
+
+// The path the file system opens: each existing prefix has its symlinks resolved, so a `..` after
+// a link climbs from the link's target. A relative path without a working directory is null.
+const realPath = ({ path, cwd }) => {
+  const expanded = expandHome(path)
+  if (!isAbsolute(expanded) && !cwd) return null
+  return (isAbsolute(expanded) ? expanded : `${cwd}${sep}${expanded}`).split(sep).filter(Boolean).reduce((dir, part) => {
+    const next = part === '..' ? dirname(dir) : part === '.' ? dir : join(dir, part)
+    try {
+      return realpathSync(next)
+    } catch {
+      return next
+    }
+  }, sep)
+}
+
+/**
+ * The scope of a session: whether a file tool stays inside the roots of the session's own kind.
+ * Inside means the most specific source holding the real path is of that kind.
+ */
+export const scopeFor = ({ sources, source }) => {
+  const realSources = sources.map((entry) => ({ ...entry, root: realPath({ path: entry.root, cwd: null }) }))
+  const insideFileTool = (event) => {
+    if (!fileTools.has(event.name)) return false
+    const paths = fileToolPaths(event).map((path) => realPath({ path, cwd: event.cwd }))
+    return paths.length > 0 && paths.every((path) => path !== null && sourceFor({ path, sources: realSources })?.work === source.work)
+  }
+  return { insideFileTool }
+}
+
+/** The source a path is in: the most specific root that holds it, on path boundaries, or null. */
+export const sourceFor = ({ path, sources }) => sources.filter(({ root }) => insideAny({ path, roots: [root] }))
+  .reduce((best, entry) => (best && best.root.length >= entry.root.length ? best : entry), null)
+
+/**
+ * Applies the session rules: an interactive main thread whose first working directory is inside a
+ * source, both with symlinks resolved. Returns the configured source and either `eligible: true`
+ * or the reason it fails: its kind or `outside-sources`. What the session did later is judged per
+ * event by its scope (scopeFor).
+ */
+export const eligibility = ({ session, kind, sources }) => {
+  if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
+  const cwd = session.cwds[0] ? realPath({ path: session.cwds[0], cwd: null }) : null
+  const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
+  const match = cwd === null ? null : sourceFor({ path: cwd, sources: realSources })
+  return match ? { eligible: true, reason: null, source: match.source } : { eligible: false, reason: 'outside-sources', source: null }
+}
+
+const sessionHash = (sessionId) => sha256Hex(sessionId)
+
+/** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */
+export const readSession = ({ host, path, sources }) => {
+  const session = host === 'claude' ? readClaudeSession(path) : readCodexSession(path)
+  const kind = sessionKind(session)
+  const decision = eligibility({ session, kind, sources })
+  const scope = decision.eligible ? scopeFor({ sources, source: decision.source }) : null
+  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts: typedPrompts(session, scope) }
+}

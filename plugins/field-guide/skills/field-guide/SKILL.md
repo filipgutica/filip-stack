@@ -160,6 +160,8 @@ Report findings without changing memory. Maintenance and permanent deletion requ
 
 To consolidate overlapping guidance, undo a journaled change, or run nightly maintenance, read [references/dreaming.md](references/dreaming.md).
 
+To set up, run, or read the nightly report, which reads sessions and reports corrections and review loops without changing the store, read [references/nightly-report.md](references/nightly-report.md).
+
 ## Utility
 
 ### Local analytics
@@ -189,6 +191,7 @@ field-guide.mjs delete --repo-root <path> --input <json-file>
 field-guide.mjs init --repo-root <path>
 field-guide.mjs maintain --repo-root <path> --input <json-file>
 field-guide.mjs paths --repo-root <path>
+field-guide.mjs (report | history)
 field-guide.mjs retrieve --repo-root <path> ((--query <text> [--subject <key>]) | --subject <key> | --evidence-for <guidance-id> | --event <trigger>)
 field-guide.mjs standing (list | set <guidance-id>... | clear)
 field-guide.mjs submit --repo-root <path> --input <json-file>

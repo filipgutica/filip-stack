@@ -12,6 +12,12 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { claudeRoot, codexRoot } from './dream-reader.mjs'
+import { installed, install, uninstall } from './dream-install.mjs'
+import { nightSpend } from './dream-model.mjs'
+import { importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
+import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, writeDurably } from './dream-state.mjs'
+import { cutToJsonBytes, jsonBytes, scrubPaths } from './dream-text.mjs'
 import { appliesWith, applyDreamRun, audit, dreamState, installedPluginCopies, liveSources, redactUnsafeText, resolvePaths, reviewedRecord, runIfEntryPoint } from './field-guide.mjs'
 
 const scriptPath = fileURLToPath(import.meta.url)
@@ -22,8 +28,6 @@ const fail = (message) => {
 const maxLiveBytes = 32 * 1024
 const maxPacketBytes = 192 * 1024
 
-const claudeRoot = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-const codexRoot = () => process.env.CODEX_HOME || join(homedir(), '.codex')
 
 // The rendered global guidance and the contracts that stored guidance must not repeat. The
 // nightly job reads them and never edits them; it can only flag a proposed edit.
@@ -95,17 +99,6 @@ const digestsOf = (live) => {
   return Object.fromEntries(liveSources.map((source) => [source, present[source] ?? null]))
 }
 
-// Replaces the guide root and any home directory with placeholders, so no output names a local
-// path. The text is JSON, so a bare home directory, the form the new-text guard also refuses, ends
-// at a quote or an escape, and a backslash appears escaped. As in the guard, a drive-rooted home,
-// such as C:\users\<name>, /mnt/c/USERS/<name>, or /mnt/c/home/<name>, matches in any case.
-const scrubPaths = ({ text, guideRoot }) => text
-  .replaceAll(guideRoot, '<guide-root>')
-  .replaceAll(homedir(), '~')
-  .replace(/(?:\/mnt\/[a-z]\/(?:users|home)|[a-z]:(?:\\\\|\/)users)(?:\\\\|\/)[^\\/\s"]+/giu, '~')
-  .replace(/\/(?:Users|home)\/[^/\s"]+\//gu, '~/')
-  .replace(/(?<![\w.-])\/(?:Users|home)\/[^/\s"\\]+/gu, '~')
-
 // Redacts each string in a value on its own, so a prompt block in one item cannot hide the next.
 const redactStrings = (value) => {
   if (typeof value === 'string') return redactUnsafeText(value)
@@ -116,21 +109,8 @@ const redactStrings = (value) => {
 
 // The packet is measured as main prints it.
 const packetBytes = (packet) => Buffer.byteLength(JSON.stringify(packet, null, 2))
-const jsonBytes = (text) => Buffer.byteLength(JSON.stringify(text))
 // Room for each live entry's text and truncated fields beyond the text itself.
 const liveFieldBytes = 64
-
-// The longest start of text whose JSON string fits in maxBytes, never splitting a surrogate pair.
-const cutToJsonBytes = ({ text, maxBytes }) => {
-  if (jsonBytes(text) <= maxBytes) return text
-  let [low, high] = [0, text.length]
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if (jsonBytes(text.slice(0, middle)) <= maxBytes) low = middle
-    else high = middle - 1
-  }
-  return /[\uD800-\uDBFF]$/u.test(text.slice(0, low)) ? text.slice(0, low - 1) : text.slice(0, low)
-}
 
 // Shares the bytes left in the packet among the live texts, smallest first, so a short text is
 // never cut to make room for a long one. Each text is first capped at maxLiveBytes. A cut text is
@@ -279,7 +259,7 @@ const optionNames = new Map([
 const parseArgs = (argv) => {
   const [command, ...rest] = argv
   if (!['plan', 'apply'].includes(command)) {
-    fail('Usage: field-guide-dream.mjs <plan|apply> --repo-root <path> [--guide-root <path>] [--input <json-file> [--preview-token <token>]]')
+    fail(`Usage: field-guide-dream.mjs <plan|apply> --repo-root <path> [--guide-root <path>] [--input <json-file> [--preview-token <token>]]\n${jobUsage}`)
   }
   const options = {}
   for (let index = 0; index < rest.length; index += 2) {
@@ -294,7 +274,84 @@ const parseArgs = (argv) => {
   return { command, options, paths: resolvePaths({ repoRoot: options['repo-root'], guideRoot: options['guide-root'] }) }
 }
 
+// The nightly job's commands take no repository; each accepts --guide-root.
+const jobFlags = new Map([['--if-due', 'ifDue'], ['--no-enable', 'noEnable'], ['--if-installed', 'ifInstalled']])
+const jobValues = new Map([['--guide-root', 'guideRoot'], ['--night', 'night']])
+const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
+
+const parseJobArgs = (argv) => {
+  const [command, ...rest] = argv
+  const options = { files: [] }
+  for (let index = 0; index < rest.length; index += 1) {
+    const word = rest[index]
+    if (jobFlags.has(word)) options[jobFlags.get(word)] = true
+    else if (jobValues.has(word) && rest[index + 1] && !rest[index + 1].startsWith('--')) options[jobValues.get(word)] = rest[(index += 1)]
+    else if (command === 'metrics' && !word.startsWith('--')) options.files.push(word)
+    else fail(`Invalid argument: ${word}\n${jobUsage}`)
+  }
+  if (command === 'metrics' && (options.files.shift() !== 'import' || options.files.length === 0)) fail(jobUsage)
+  if (options.night && !/^\d{4}-\d{2}-\d{2}$/u.test(options.night)) fail('--night takes a YYYY-MM-DD date')
+  return { command, options: { ...options, guideRoot: resolve(options.guideRoot ?? join(homedir(), '.field-guide')) } }
+}
+
+const jobStatus = ({ guideRoot }) => {
+  const paths = dreamPaths(guideRoot)
+  const config = readDreamConfig(paths)
+  const state = loadState(paths)
+  const night = localDate(Date.now())
+  return {
+    configured: Boolean(config),
+    sources: config ? config.sources.map(({ work }) => (work ? 'work' : 'personal')) : [],
+    installed: installed(),
+    providers: Object.fromEntries(['claude', 'codex'].map((host) => [host, config ? providerProblem({ config, state, host }) ?? 'ok' : 'not configured'])),
+    tonight: nightSpend({ state, night }),
+    nights: Object.fromEntries(Object.entries(state.days).sort(([a], [b]) => b.localeCompare(a)).slice(0, 7).map(([date, { status }]) => [date, status])),
+  }
+}
+
+const jobHandlers = {
+  run: ({ guideRoot, ifDue, night }) => runJob({ guideRoot, ifDue, night: night ?? null }),
+  probe: ({ guideRoot }) => probeProviders({ guideRoot }),
+  status: jobStatus,
+  install: ({ guideRoot, noEnable, ifInstalled }) => install({ guideRoot, enable: !noEnable, ifInstalled }),
+  uninstall: ({ guideRoot }) => uninstall({ guideRoot }),
+  metrics: ({ guideRoot, files }) => importAuditMetrics({ guideRoot, files }),
+}
+
+// A scheduled run writes to a system log, so it prints one status line. The report stays under
+// the guide root, and error detail goes to dream/last-error.txt there, scrubbed.
+const scheduledLine = (result) => `field-guide nightly: ${result.status === 'ran'
+  ? result.results.map(({ night, failed }) => `${night} ${failed ? 'failed' : 'done'}`).join(', ')
+  : result.status}\n`
+
+const keepError = ({ guideRoot, error }) => {
+  try {
+    const paths = dreamPaths(guideRoot)
+    ensureDreamFolder(paths)
+    writeDurably({ path: join(paths.dir, 'last-error.txt'), content: `${redactUnsafeText(scrubPaths({ text: error.message, guideRoot }))}\n`, root: guideRoot })
+  } catch {
+    // The detail stays unwritten rather than leave the guide root.
+  }
+}
+
+const jobMain = async (argv) => {
+  const { command, options } = parseJobArgs(argv)
+  const scheduled = command === 'run' && options.ifDue === true
+  try {
+    const result = await jobHandlers[command](options)
+    process.stdout.write(scheduled ? scheduledLine(result) : `${scrubPaths({ text: JSON.stringify(result, null, 2), guideRoot: options.guideRoot })}\n`)
+  } catch (error) {
+    if (scheduled) keepError({ guideRoot: options.guideRoot, error })
+    process.stderr.write(scheduled ? 'field-guide nightly: failed; see dream/last-error.txt under the guide root\n' : `field-guide-dream.mjs: ${error.message}\n`)
+    process.exitCode = 1
+  }
+}
+
 const main = () => {
+  if (Object.hasOwn(jobHandlers, process.argv[2] ?? '')) {
+    jobMain(process.argv.slice(2))
+    return
+  }
   const { command, options, paths } = parseArgs(process.argv.slice(2))
   const result = command === 'plan'
     ? plan(paths)

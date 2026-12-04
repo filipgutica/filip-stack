@@ -238,6 +238,29 @@ const management = [
     </p>
   </section>
 
+  <section aria-labelledby="nightly">
+    <h2 id="nightly">Advanced: a nightly report</h2>
+    <div class="prose">
+      <p>
+        An optional nightly job reads the day's sessions in folders you opt
+        in, counts the corrections you made and how your review loops went,
+        and leaves a short report for your next prompt. It also writes a local
+        dashboard with weekly trends. It changes nothing in the guide: it only
+        lists proposals, such as a preference worth saving, for you to apply.
+      </p>
+      <p>
+        You choose the folders in <code>~/.field-guide/config.json</code>.
+        Only your typed prompts from sessions that start there are sent,
+        sometimes with a short excerpt of the reply before them. Names you
+        mark private, links, emails, and other identifiers are removed first.
+        A small model behind your own OpenAI-compatible endpoint on this
+        machine classifies them, within a fixed daily cap. See the
+        <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
+        to set it up and install its timer.
+      </p>
+    </div>
+  </section>
+
   <section aria-labelledby="sync">
     <h2 id="sync">Advanced: share preferences between machines</h2>
     <div class="prose">

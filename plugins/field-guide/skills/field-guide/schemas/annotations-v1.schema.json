@@ -60,7 +60,11 @@
       "required": ["id", "trigger", "at"],
       "properties": {
         "id": { "$ref": "#/$defs/entryId" },
-        "trigger": { "enum": ["handoff", "pr-created", "pr-merged", "secret-read"] },
+        "trigger": {
+          "description": "handoff, pr-created, pr-merged, or secret-read. Another value comes from a newer version: it is kept, not shown, and not retrievable.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
         "at": { "type": "string", "format": "date-time" }
       }
     }
