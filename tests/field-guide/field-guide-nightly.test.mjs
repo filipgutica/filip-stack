@@ -584,19 +584,27 @@ test('prompt batches dispatch before a follow-up batch built earlier', async () 
   })
 })
 
+// Tonight has a delegate follow-up; yesterday's night is unfinished, with one typed prompt, so a
+// run with no --night catches it up after tonight.
+const catchUpMachine = async ({ endpoint, spent = 0 }) => {
+  const machine = await followUpMachine(endpoint)
+  const { night, date, at } = nightDates()
+  delegateSession({ machine, followUps: [mixedFollowUp] })
+  const earlier = new Date(Date.parse(at(0)) - 86400000).toISOString()
+  writeClaudeSession({ machine, id: 'earlier', cwd: machine.personal, rows: [claude.user({ text: 'no, keep the old name CATCHUPOK', at: earlier })] })
+  if (spent) spendToday({ machine, night, count: spent })
+  writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...readState(machine), firstNight: date }))
+  return { machine, night, date }
+}
+
+// With no --night the job takes today from its own clock, so it shares this process's zone.
+const runTonight = async (machine) => json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
+
 test('a catch-up night\'s prompts are batched and sent before today\'s follow-ups', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
-    const { night, date, at } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    const earlier = new Date(Date.parse(at(0)) - 86400000).toISOString()
-    writeClaudeSession({ machine, id: 'earlier', cwd: machine.personal, rows: [claude.user({ text: 'no, keep the old name CATCHUPOK', at: earlier })] })
-    // Two dispatches are left today, and yesterday's night is unfinished, so it is caught up.
-    spendToday({ machine, night, count: 2 })
-    const state = readState(machine)
-    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...state, firstNight: date }))
-    // With no --night the job takes today from its own clock, so it shares this process's zone.
-    const result = json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
+    // Two dispatches are left today.
+    const { machine, night, date } = await catchUpMachine({ endpoint, spent: 2 })
+    const result = await runTonight(machine)
     assert.deepEqual(result.results.map(({ night: ran }) => ran), [night, date])
     const sent = endpoint.requests.map((body) => JSON.parse(body).messages[0].content.startsWith('You classify follow-up') ? 'follow-up' : body.includes('CATCHUPOK') ? 'catch-up prompt' : 'prompt')
     assert.deepEqual(sent, ['prompt', 'catch-up prompt'])
@@ -621,14 +629,8 @@ test('a follow-up scored on a later night refreshes its date\'s follow-up counts
 
 test('on a two-night run, the morning report is published after the last night scores today\'s follow-ups', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
-    const { night, date, at } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    const earlier = new Date(Date.parse(at(0)) - 86400000).toISOString()
-    writeClaudeSession({ machine, id: 'earlier', cwd: machine.personal, rows: [claude.user({ text: 'no, keep the old name CATCHUPOK', at: earlier })] })
-    const state = readState(machine)
-    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...state, firstNight: date }))
-    json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
+    const { machine, night } = await catchUpMachine({ endpoint })
+    await runTonight(machine)
     assert.equal(readLedger(machine).filter(({ kind }) => kind === 'follow-up-class').length, 1, 'the follow-up was scored on the catch-up night')
     const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
     assert.equal(report.night, night)
