@@ -203,36 +203,34 @@ role is one of `review`, `implementation`, `design`, `research`, `test`, or
 These counts need no model. With `followUps` on, each follow-up of the
 activity date is also classified, from an excerpt built in this order:
 
-1. A follow-up is withheld whole, counted but never sent, when any of its
-   text holds:
+1. Line breaks are read as LF.
+2. A follow-up is withheld whole, counted but never sent, when it holds:
+   - any character other than ASCII letters, digits, spaces, line breaks,
+     and `. , ; : ' " ? ! ( ) -`. So tags, comments, quotes, headings, code,
+     paths, links, and look-alike Unicode characters all withhold it;
+   - a word that starts with a dot, such as `.env` or `.123env`;
    - a labelled finding, settled or not: a severity in brackets or
-     parentheses anywhere, such as `[blocker]`, `[should]`, `(nit)`,
-     `[must]`, `[high]`, `[medium]`, `[low]`, or `[P0]` to `[P3]`, in any case
-     and bold or not; a finding ID such as `S1` or `S1.` followed by `[`,
-     `:`, `—`, or a severity word in any case; or a line that opens, after any bullet or number, with a
-     severity and a colon or hyphen, such as `Nit:` or `Should-fix`. A plain
-     word, such as a question that starts with "Should", is no label;
-   - any tag, such as `<user>` or `</tool_result>`, a line that starts with
-     `BEGIN`, `END`, or `-----BEGIN`, or a code fence of backticks or tildes;
-   - a `Delegated task node:` hand-back, a T3 agent header, or an `Update on
-     pull request` notice.
+     parentheses anywhere, such as `[blocker]`, `(nit)`, `[high]`, or `[P0]`
+     to `[P3]`; a finding ID of one to three letters and a number, such as
+     `S1`, `s9`, or `REV9`, in any case and anywhere, followed by `[`, `(`,
+     `:`, `—`, or a severity word in any case; or a line that opens, after any
+     bullet or number, with a severity and a colon or hyphen, such as `Nit:`
+     or `Should-fix`. A plain word, such as a question that starts with
+     "Should", is no label;
+   - a line that starts with `BEGIN` or `END`, a `Delegated task node:`
+     hand-back, or an `Update on pull request` notice;
+   - any non-empty line that is not a sentence. After at most one `- ` or
+     `N. ` marker, a sentence is not indented, starts with a letter, does not
+     open with a finding ID such as `G3)` or a severity word in any case (a
+     question may open with one, as in "Should we keep the old name?"), and
+     has at least 5 words, at least 7 in 10 of them plain words once file
+     names with an extension become `[path]`. Version numbers stay.
 
    A labelled finding also sets its cause, `review-finding`, locally.
-2. Inline code spans are removed, across lines too.
-3. Every non-empty line must then read as a sentence, or the follow-up is
-   withheld whole; no line is dropped on its own. After one optional bullet
-   or number marker, a line is a sentence when it is not indented, has no
-   `|`, does not open as a quote, a heading, a finding ID such as `S1.` or
-   `G3)`, or a severity word in any case (a question may open with one, as
-   in "Should we keep the old name?"), and has at least 5 words, at least 7
-   in 10 of them plain words. Path-like tokens become `[path]` before that
-   test: a token with a slash or backslash, a dotfile such as `.env` or
-   `.123env`, or a file name with an extension, bracketed or not. Version
-   numbers stay. So a `---` or `===` underline, a comment delimiter, or a
-   quoted marker line withholds the whole follow-up.
-4. The sentences are scrubbed like every other field, with every source's
-   deny terms.
-5. At most the first 600 characters are kept. An excerpt shorter than 80
+3. The sentences are joined into one line, with every run of spaces and line
+   breaks as one space, and scrubbed like every other field with every
+   source's deny terms, so a deny term split across a line break is found.
+4. At most the first 600 characters are kept. An excerpt shorter than 80
    characters is not sent; its follow-up is still counted.
 
 An item holds that excerpt, the child's role, the follow-up's number for that
@@ -454,7 +452,10 @@ agent's message, a subagent, and an exact confirm prompt never claim it. A
 catch-up night adds to the history without replacing the latest report.
 On a run with a catch-up night, tonight's report is published once, after
 the catch-up night has dispatched and scored, so the hook never claims one
-that says a follow-up waits. Its proposals are those that night added.
+that says a follow-up waits. Its proposals are those that night added. While
+it waits, a copy is saved in `state.json` with its ID; if the run is killed
+before it is published, the next run publishes that copy first, once, even
+when that run is not due.
 
 `dashboard.html` is one self-contained local page, regenerated each run: tiles
 for the done numbers, each for the latest week with data and naming it; weekly
