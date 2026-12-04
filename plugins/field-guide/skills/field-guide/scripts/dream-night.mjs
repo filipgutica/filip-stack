@@ -291,15 +291,25 @@ const dayDelegateRows = ({ delegation, date, night, config, ledgerIds }) => dele
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
-// Each earlier date that still has prompt rows in the ledger gets its row again when its scored
-// fields no longer match them: after late results, or after a crash between the ledger write and
-// the metrics write. A date whose rows were pruned keeps its row.
+// An earlier date's row with its scored fields and its delegation block taken again from the
+// ledger rows it still has; a kind whose rows were pruned keeps its fields.
+const refreshedRow = ({ row, prompts, delegation }) => {
+  const scored = prompts.filter((entry) => entry.date === row.date)
+  const delegates = delegation.filter((entry) => entry.date === row.date)
+  const fresh = scored.length > 0 ? rescoredRow({ row, scored }) : row
+  return row.delegation && delegates.length > 0
+    ? { ...fresh, delegation: delegationBlock({ rows: delegates, otherSends: row.delegation.sends_to_other_threads }) }
+    : fresh
+}
+
+// Each earlier date gets its row again when its fields no longer match the ledger rows it still
+// has: after late results, or after a crash between the ledger write and the metrics write.
 const staleRows = ({ metrics, ledger, date }) => {
   const prompts = ledger.filter((entry) => entry.kind === 'prompt')
-  const dates = new Set(prompts.map((entry) => entry.date))
+  const delegation = ledger.filter((entry) => delegateKinds.has(entry.kind))
   return latestRows(metrics.filter((row) => row.instrument === 'nightly'))
-    .filter((row) => row.date !== date && dates.has(row.date))
-    .map((row) => [row, rescoredRow({ row, scored: prompts.filter((entry) => entry.date === row.date) })])
+    .filter((row) => row.date !== date)
+    .map((row) => [row, refreshedRow({ row, prompts, delegation })])
     .filter(([row, fresh]) => JSON.stringify(fresh) !== JSON.stringify(row))
     .map(([, fresh]) => fresh)
 }

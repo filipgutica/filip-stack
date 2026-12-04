@@ -586,6 +586,22 @@ test('a catch-up night\'s prompts are batched and sent before today\'s follow-up
   })
 })
 
+test('a follow-up scored on a later night refreshes its date\'s follow-up counts', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await followUpMachine(endpoint)
+    const { night, date } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    spendToday({ machine, night })
+    json(await dream(machine, ['run', '--night', night]))
+    passADay({ machine })
+    json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
+    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'follow-up-class').length, 1)
+    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    const { scored_follow_ups: scored, causes } = metrics.filter((row) => row.date === date).at(-1).delegation
+    assert.deepEqual({ scored, causes }, { scored: 1, causes: { 'brief-gap': 1 } })
+  })
+})
+
 test('turning follow-ups off drops an open follow-up body unsent', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await followUpMachine(endpoint)
