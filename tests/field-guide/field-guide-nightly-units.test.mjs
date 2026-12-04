@@ -665,6 +665,22 @@ const delegateCall = ({ toolUseId, task, thread, role = 'implementation', title 
 })
 const sendCall = ({ toolUseId, thread, message = 'Please also cover the empty case.', when = at }) => ({ name: 'mcp__t3-code__t3_thread_send', toolUseId, at: when, input: { threadId: thread, message, mode: 'queue' } })
 
+test('a hand-back marks later follow-ups by the node its delegate_task result named, or by a native call\'s tool-use id', () => {
+  const node = 'delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Aexport'
+  const session = parent({
+    calls: [
+      { ...delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), result: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1', childNodeId: `node:${node}` }) },
+      { name: 'Agent', toolUseId: 'toolu_agent_1', input: { subagent_type: 'reviewer', description: 'Review' }, result: 'Started.\nagentId: ag-12345678' },
+    ],
+    extra: [
+      { kind: 'user', id: 'h1', at, text: `Delegated task node:${node} (Export) [completed]:\nDone` },
+      { kind: 'user', id: 'h2', at, text: '<task-notification>\n<tool-use-id>toolu_agent_1</tool-use-id>\nDone\n</task-notification>' },
+    ],
+  })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ handbacks }) => handbacks.length), [1, 1])
+})
+
 test('a send to the sender\'s child is a follow-up, a send to another thread is not, and SendMessage to an agent ID is one', () => {
   const session = parent({ calls: [
     delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),

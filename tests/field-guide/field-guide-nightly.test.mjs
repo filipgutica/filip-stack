@@ -478,11 +478,13 @@ test('a truncated or empty reply is a failed dispatch: the batch stays open and 
 const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task = 'task-1', followUps }) => {
   const { at } = nightDates()
   const call = `toolu_delegate_${task}`
+  // T3 Code names the node `node:<id>` in the result and `<id>` in the hand-back.
+  const node = `delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3A${task}`
   writeClaudeSession({ machine, id, cwd, rows: [
     claude.user({ text: 'Build the export', at: at(0) }),
     claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: at(1), input: { role: 'implementation', title: 'Export', task: 'PLANTBRIEF build it' } }),
-    claude.result({ toolUseId: call, at: at(1), text: JSON.stringify({ taskId: task, childThreadId: `thread-${task}`, childNodeId: `node-${task}`, providerInstanceId: 'codex' }) }),
-    claude.user({ text: `Delegated task node:node-${task}\nPLANTHANDBACK done`, at: at(2) }),
+    claude.result({ toolUseId: call, at: at(1), text: JSON.stringify({ taskId: task, childThreadId: `thread-${task}`, childNodeId: `node:${node}`, providerInstanceId: 'codex' }) }),
+    claude.user({ text: `Delegated task node:${node} (Export) [completed]:\nPLANTHANDBACK done`, at: at(2) }),
     ...followUps.map((message, index) => claude.tool({ name: 'mcp__t3-code__t3_thread_send', at: at(3 + index), input: { threadId: `thread-${task}`, message, mode: 'queue' } })),
     claude.tool({ name: 'mcp__t3-code__task_cancel', at: at(9), input: { taskId: task } }),
   ] })

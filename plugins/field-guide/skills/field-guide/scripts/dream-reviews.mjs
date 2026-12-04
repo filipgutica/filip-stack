@@ -155,7 +155,7 @@ const groupRuns = ({ calls, sessionId }) => {
 
 // The ids a hand-back names: a Claude task notification's task and tool-use ids, or the node of a
 // T3 Code delegate.
-const handbackIds = (text) => [
+export const handbackIds = (text) => [
   ...[...text.matchAll(/<(?:task-id|tool-use-id)>([^<]+)</gu)].map((match) => match[1].trim()),
   ...[...text.matchAll(/^Delegated task node:\s*(\S+)/gmu)].map((match) => match[1]),
 ]

@@ -2,7 +2,7 @@
 // started, the follow-up messages it sent that child, and the cancels. A child transcript is not
 // needed, so remote and Antigravity children count too. Rows hold counts, enums, and hashes only.
 import { agentHandback } from './dream-reader.mjs'
-import { findingsIn } from './dream-reviews.mjs'
+import { findingsIn, handbackIds } from './dream-reviews.mjs'
 import { proposalScope } from './dream-metrics.mjs'
 import { isoWeek, localDate } from './dream-state.mjs'
 import { namesWorkContext, scrubField, sha256Hex } from './dream-text.mjs'
@@ -28,7 +28,6 @@ const t3Delegate = ({ event, result }) => {
   return {
     taskId,
     threads: [resultField({ text: result, field: 'childThreadId' }), remote].filter(Boolean),
-    nodes: [resultField({ text: result, field: 'childNodeId' }), taskId].filter(Boolean),
     provider: providerOf(resultField({ text: result, field: 'providerInstanceId' })),
     remote: remote !== null,
     native: false,
@@ -41,7 +40,7 @@ const t3Delegate = ({ event, result }) => {
 const nativeDelegate = ({ event, result, host }) => {
   const agentId = result.match(/\bagentId: ([\w-]+)/u)?.[1]
   if (!agentId) return null
-  return { taskId: agentId, threads: [agentId], nodes: [], provider: host, remote: false, native: true, role: roleOf(event.input?.subagent_type), title: titleKeyOf(event.input?.description) }
+  return { taskId: agentId, threads: [agentId], provider: host, remote: false, native: true, role: roleOf(event.input?.subagent_type), title: titleKeyOf(event.input?.description) }
 }
 
 const delegateOf = ({ event, result, host }) => {
@@ -61,22 +60,15 @@ const cancelTargetOf = (event) => {
   return event.name === 'TaskStop' ? event.input?.task_id : undefined
 }
 
-// The node and task IDs a hand-back names.
-const handbackNodes = (text) => [
-  ...[...text.matchAll(/^Delegated task node:\s*(\S+)/gmu)].map((match) => match[1]),
-  ...[...text.matchAll(/<task-id>([^<]+)</gu)].map((match) => match[1].trim()),
-]
-
-const newState = () => ({ seen: new Set(), delegates: [], byThread: new Map(), byNode: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
+const newState = () => ({ seen: new Set(), delegates: [], byThread: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
 
 const addDelegate = ({ state, event, result, session }) => {
   const found = delegateOf({ event, result, host: session.host })
   if (!found) return
-  const delegate = { ...found, host: session.host, session, at: event.at, followUps: [], handbacks: [] }
+  const delegate = { ...found, host: session.host, session, at: event.at, call: event.toolUseId, result, followUps: [], handbacks: [] }
   state.delegates.push(delegate)
   state.byTask.set(delegate.taskId, delegate)
   for (const thread of delegate.threads) state.byThread.set(thread, delegate)
-  for (const node of delegate.nodes) state.byNode.set(node, delegate)
 }
 
 const readToolEvent = ({ state, event, results, session }) => {
@@ -93,15 +85,20 @@ const readSessionEvents = ({ state, session }) => {
   const results = new Map(session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event.text]))
   for (const event of session.events) {
     if (event.kind === 'tool') readToolEvent({ state, event, results, session })
-    if (event.kind === 'user' && agentHandback.test(event.text.trim())) state.handbacks = [...(state.handbacks ?? []), { nodes: handbackNodes(event.text), at: event.at }]
+    if (event.kind === 'user' && agentHandback.test(event.text.trim())) state.handbacks = [...(state.handbacks ?? []), { ids: handbackIds(event.text), at: event.at }]
   }
 }
+
+// A hand-back names its delegate by the native call's tool-use id, or by an id the delegate_task
+// result holds: T3 Code writes the node as `node:<id>` there and as `<id>` in the hand-back. As in
+// review rounds, only a long id is matched inside the result.
+const namesDelegate = ({ id, delegate }) => id === delegate.call || (id.length >= 8 && delegate.result.includes(id))
 
 // Links sends, hand-backs, and cancels to their delegates, once every session is read, so a
 // follow-up in a forked copy of the transcript still finds its delegate.
 const link = (state) => {
-  for (const { nodes, at } of state.handbacks ?? []) {
-    const delegate = nodes.map((node) => state.byNode.get(node)).find(Boolean)
+  for (const { ids, at } of state.handbacks ?? []) {
+    const delegate = state.delegates.find((candidate) => ids.some((id) => namesDelegate({ id, delegate: candidate })))
     if (delegate) delegate.handbacks.push(at)
   }
   for (const send of state.sends) {
