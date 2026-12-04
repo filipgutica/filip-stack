@@ -38,6 +38,10 @@ const readSessions = ({ date, config }) => {
 // State names a source by a hash of its root, so no file the job writes holds a local path.
 export const sourceKey = (source) => sha256Hex(source.root).slice(0, 16)
 
+// Every field from every source loses every source's deny terms, since a personal session or a
+// record may name what a work session taught.
+export const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms }) => denyTerms))]
+
 const sourceKind = (source) => (source?.work ? 'work' : 'personal')
 
 const identityOf = (cwd) => {

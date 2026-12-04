@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { storeSnapshot } from './field-guide.mjs'
-import { catchUpDays, readNight, readingVersion, sourceKey } from './dream-read.mjs'
+import { allDenyTerms, catchUpDays, readNight, readingVersion, sourceKey } from './dream-read.mjs'
 import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, appliedGuidanceCommit, dateBefore, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
@@ -47,9 +47,6 @@ const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
   return { records, byRef: new Map(entries.slice(0, records.length).map(({ ref, record }) => [ref, record.id])) }
 }
 
-// Every field from every source loses every source's deny terms, since a personal session or a
-// record may name what a work session taught.
-export const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms }) => denyTerms))]
 
 // A prompt in any batch, open, scored, or skipped, is never batched again; one in a dropped batch
 // may be.

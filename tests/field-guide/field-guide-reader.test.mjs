@@ -181,10 +181,15 @@ test('a file a sidechain row read restricts its session, though the sidechain is
   assert.deepEqual(shareOf({ session, sources }).strict, ['work-path'])
 })
 
-test('a work source cannot set shareText', () => {
+test('a work source cannot set shareText, and shareText is a boolean', () => {
   const root = mkdtempSync(join(tmpdir(), 'fg-share-c-'))
-  writeFileSync(join(root, 'config.json'), JSON.stringify({ dream: { sources: [{ root, work: true, shareText: true }] } }))
-  assert.throws(() => readDreamConfig(dreamPaths(root)), /a work source cannot set shareText/u)
+  const configWith = (source) => {
+    writeFileSync(join(root, 'config.json'), JSON.stringify({ dream: { sources: [{ root, ...source }] } }))
+    return () => readDreamConfig(dreamPaths(root))
+  }
+  assert.throws(configWith({ work: true, shareText: true }), /a work source cannot set shareText/u)
+  assert.throws(configWith({ shareText: 'yes' }), /shareText must be true or false/u)
+  assert.equal(configWith({ shareText: true })().sources[0].shareText, true)
 })
 
 // Wire rows. One valid row of each kind; each test changes one field.
@@ -205,11 +210,23 @@ test('every row kind serializes its closed field list', () => {
   for (const [kind, row] of Object.entries(validRows)) assert.equal(serializeRow(row), JSON.stringify(row), kind)
 })
 
-test('any other string fails to serialize: an extra field, free text in a listed field, or a plain hash for a keyed ID', () => {
+// One copy of a row for each string value in it, nested ones included, with free text appended to
+// that value. A JSON string followed by a colon is a key, not a value.
+const textVariants = (row) => {
+  const json = JSON.stringify(row)
+  return [...json.matchAll(/"(?:[^"\\]|\\.)*"(:?)/gu)].filter(({ 1: colon }) => colon === '').map(({ index, 0: literal }) => {
+    const end = index + literal.length - 1
+    return JSON.parse(`${json.slice(0, end)} example/project${json.slice(end)}`)
+  })
+}
+
+test('any other string fails to serialize: an extra field, free text in any listed field, or a plain hash for a keyed ID', () => {
   for (const [kind, row] of Object.entries(validRows)) {
     assert.throws(() => serializeRow({ ...row, note: 'example/project' }), /fails at note/u, `${kind} took an extra field`)
-    const [field, value] = Object.entries(row).find(([name, entry]) => typeof entry === 'string' && !['kind', 'share', 'prompt'].includes(name))
-    assert.throws(() => serializeRow({ ...row, [field]: `${value} example/project` }), new RegExp(`fails at ${field}`, 'u'), `${kind}.${field} took free text`)
+    // Only the personal prompt's own text may hold free text.
+    const variants = textVariants(row).filter((variant) => !(kind === 'prompt:personal' && variant.prompt !== row.prompt))
+    assert.ok(variants.length >= 2, `${kind} has too few string values to test`)
+    for (const variant of variants) assert.throws(() => serializeRow(variant), /wire row/u, `${kind} took free text: ${JSON.stringify(variant)}`)
   }
   assert.throws(() => serializeRow({ ...validRows.session, session: 'a'.repeat(64) }), /fails at session/u)
   assert.throws(() => serializeRow({ ...validRows.session, models: [{ ...validRows.session.models[0], model: 'internal-model' }] }), /fails at models/u)
@@ -294,7 +311,8 @@ test('read --print shows the rows that would leave and the share rule counts, wr
       strict: { restricted: 5, reasons: { shell: 2, tool: 2, 'unshared-dir': 1 } },
       relaxed: { restricted: 4, reasons: { shell: 1, tool: 2, 'unshared-dir': 1 } },
     })
-    // A second print keys every ID the same way.
+    // The printed rows are the serializer's rows, and a second print keys every ID the same way.
+    assert.deepEqual(previewNight({ guideRoot: machine.guideRoot, night }).rows, printed.rows)
     assert.deepEqual(json(await dream(machine, ['read', '--print', '--night', night])).rows, printed.rows)
   } finally {
     await endpoint.close()
@@ -331,6 +349,13 @@ test('the wire key is made once with mode 0600, and a key file anyone else can r
   assert.ok(lstatSync(path).isSymbolicLink())
   assert.throws(() => wireKey({ guideRoot }), /ELOOP|link/u)
   assert.ok(existsSync(elsewhere))
+  rmSync(path)
+  mkdirSync(path, { mode: 0o700 })
+  chmodSync(path, 0o600)
+  assert.throws(() => wireKey({ guideRoot }), /regular file/u)
+  rmSync(path, { recursive: true })
+  writeFileSync(path, 'not a key\n', { mode: 0o600 })
+  assert.throws(() => wireKey({ guideRoot }), /not a wire key/u)
 })
 
 test('read takes --print, and only read does', async () => {
