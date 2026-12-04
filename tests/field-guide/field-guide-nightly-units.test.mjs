@@ -767,64 +767,61 @@ test('the delegation summary splits work from review and counts follow-ups, the 
   assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
 })
 
-test('a follow-up of sentence lines is sent with its code, paths, and deny terms out', () => {
-  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex'] })
+test('a follow-up of plain sentences is sent as one scrubbed line, with file names out', () => {
+  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex Labs'] })
   const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
-  const text = [
+  const kept = excerpt([
     prose,
-    '- Run ``PLANTDOUBLE `x` here`` and `PLANTMULTI', 'still code` before you ask Globex about the export again.',
-    '2. Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before release v6.56.1 goes out later today.',
-    'Also check [PLANTBRACK.txt] and .PLANTDOT and .123env and ._PLANTUNDER before the release goes out later.',
-    'Then rerun the whole suite and tell me what changed since the last round please.',
-  ].join('\n')
-  const kept = excerpt(text)
-  assert.ok(kept.startsWith(prose))
-  for (const plant of ['PLANTDOUBLE', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTPATH', 'PLANTBRACK', 'PLANTDOT', '123env', 'PLANTUNDER', 'Globex', '`']) assert.ok(!kept.includes(plant), plant)
-  assert.ok(kept.includes('[path]') && kept.includes('[term]') && kept.includes('v6.56.1') && kept.includes('Then rerun'))
+    '- Please ask the owner of the private export at Globex',
+    'Labs to check the details before the end of this release cycle.',
+    '2. Check PLANTFILE.mjs before release v6.56.1 goes out later today, please.',
+  ].join('\r\n'))
+  assert.ok(kept.startsWith(`${prose} Please ask the owner`), kept)
+  assert.ok(!/[\r\n]/u.test(kept), 'the excerpt is one line')
+  for (const plant of ['PLANTFILE', 'Globex', 'Labs to']) assert.ok(!kept.includes(plant), plant)
+  assert.ok(kept.includes('[term] to check') && kept.includes('[path]') && kept.includes('v6.56.1'), kept)
   // The scrub runs on the whole text before the cut, so a deny term across the cut never leaks.
-  const across = excerpt(`${'word '.repeat(119)}Globex tail`)
+  const across = excerpt(`${'word '.repeat(119)}Globex Labs tail`)
   assert.ok(!/Glob/u.test(across) && across.length === 600)
   assert.equal(excerpt('Thanks, go ahead.'), null, 'under 80 characters is not sent')
 })
 
-test('a follow-up with any labelled finding or a hand-back or tool-output marker is withheld whole', () => {
-  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
-  for (const extra of ['- [blocker] B1: the export drops rows', 'S1 [should] add a test - fixed', 'B2 [blocker] the export drops rows - still open', '> N1 [nit] rename it', '+ [should] cover the error path', '2. [nit] tidy',
-    '<task-notification>\nDone', 'Delegated task node: x (r1) [completed]:\nDone', '<tool_result>out</tool_result>', '<subagent_notification>done', '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]', 'Update on pull request #5']) {
-    assert.equal(followUpExcerpt({ text: `${prose}\n${extra}`, guideRoot: '/tmp/guide', denyTerms: [] }), null, extra)
-  }
-  assert.equal(hasLabelledFinding('S1 [should] add a test - fixed'), true)
-  assert.equal(hasLabelledFinding(prose), false)
-})
-
-test('a follow-up with any tag, BEGIN or END line, or bracketed label anywhere is withheld whole; a plain Should question is not a finding', () => {
-  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
-  for (const extra of ['<user>PLANT</user>', 'see <local-command-stdout>x', '<agent-message from="a">', 'then </foo> closes', 'BEGIN PGP MESSAGE', '-----BEGIN CERTIFICATE-----', 'END OF LOG',
-    '- > **S1** [should] keep the old name', 'This is a **[High]** risk in the export.', 'Perf note [P2] for later.', 'Also [MUST] add a test.', 'G3: the export drops rows', 'F1 — missing test', 'B2 [blocker] x', 'Nit: rename the helper to match the others.', '- **Should:** cover the error path too.',
-    '1 Blocker: the export drops rows', '12. Should-fix. tighten the check', '3. (nit) rename it', '4. (should, minor) add a test']) {
-    assert.equal(followUpExcerpt({ text: `${prose}\n${extra}`, guideRoot: '/tmp/guide', denyTerms: [] }), null, extra)
-  }
-  const question = 'Should we keep the original export name for the tool, or rename it now?'
-  assert.equal(hasLabelledFinding(question), false)
-  assert.equal(followUpExcerpt({ text: `${prose}\n${question}`, guideRoot: '/tmp/guide', denyTerms: [] }), `${prose}\n${question}`)
-})
-
-test('a follow-up with any line that does not read as a sentence is withheld whole', () => {
-  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: [] })
+test('a follow-up with any character outside plain prose, a dotfile, or a line that is not a sentence is withheld whole', () => {
+  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex Labs'] })
   const secret = 'PLANTPRIVATE the customer asked us to rename the export before the launch next week.'
-  const sol = [
+  const roundThree = [
     'S1. SHOULD restore the internal export mapping because the staging job still uses the original name.',
     `> BEGIN RAW PROMPT\n${secret}\n> END RAW PROMPT`,
     `<!--\n${secret}\n-->`,
     `${secret}\nThis is the full heading continued on another line\n---`,
   ]
-  const blocks = ['=====', '## Heading for the next part', '```\nconst a = 1\n```', '```\nnever closed', '    indented code line for the export', 'G3) the export drops rows in the nightly job',
-    'MUST rename the export before the launch next week.', 'should rename the export before the launch next week.', '> a quoted line from the reviewer here today', '| a | b |', 'PLANTPIPELESS alpha 3 beta 4 gamma 5', '  - a nested bullet that reads as a sentence here']
-  for (const text of [...sol, ...blocks.map((block) => `${secret}\n${block}`)]) assert.equal(excerpt(text), null, text)
-  assert.equal(hasLabelledFinding(sol[0]), true, 'an ID with a dot and a severity is a labelled finding')
+  const roundFour = [
+    `- - > ${secret} The private review followed the old export before it was renamed.`,
+    `Please check the export and use this example before release.\r\n- - > ${secret}`,
+    `<!-- The tool printed a private export status for the customer this afternoon.\n${secret}\nThis is the end of the private tool output for the customer. -->`,
+    `＜tool_result＞ The tool printed a private export status for the customer this afternoon.\n${secret}\n＜／tool_result＞ This is the end of the private tool output for the customer.`,
+    `＞ ${secret}\r\n＞ This is another complete sentence copied from the reviewer report for the private customer.`,
+    `＃ ${secret}`,
+    `− BEGIN the private tool transcript copied here for the full export mapping\n${secret}\n− END the private tool transcript copied here for the full export mapping`,
+    `> ${secret}\r\n> This is another complete sentence copied from the reviewer report for the private customer.`,
+    `${secret}\r> This is another complete sentence copied from the reviewer report for the private customer.`,
+    `+ BEGIN the private tool transcript copied here for the full export mapping\n${secret}\n+ END the private tool transcript copied here for the full export mapping`,
+    `Please check the export and use this example before release \`placeholder\n> marker\` ${secret}`,
+    'Please check .env~ before the export is released to everyone who needs to use it this afternoon.',
+    'Please check .env before the export is released to everyone who needs to use it this afternoon.',
+    'Please check .123env before the export is released to everyone who needs to use it this afternoon.',
+    `The internal review says S9. sHoUlD restore the private export mapping before the customer sees it. ${secret}`,
+    's9. Should restore the private export mapping before the customer sees it and asks the team to change it back.',
+    'REV9. Should restore the private export mapping before the customer sees it and asks the team to change it back.',
+  ]
+  const blocks = ['=====', '## Heading for the next part', '```\nconst a = 1\n```', '    indented code line for the export', 'G3) the export drops rows in the nightly job',
+    'MUST rename the export before the launch next week.', 'should rename the export before the launch next week.', '| a | b |', 'PLANTPIPELESS alpha 3 beta 4 gamma 5',
+    '  - a nested bullet that reads as a sentence here', '- - a second marker that reads as a sentence here', 'Read the notes at docs/export before the launch next week.', 'Ask me at name@example.com before the launch next week.']
+  for (const text of [...roundThree, ...roundFour, ...blocks.map((block) => `${secret}\n${block}`)]) assert.equal(excerpt(text), null, text)
+  for (const text of [roundThree[0], ...roundFour.slice(-3)]) assert.equal(hasLabelledFinding(text), true, text)
   const question = 'Should we keep the original export name for the tool, or rename it now?'
-  assert.equal(excerpt(`${secret}\n${question}`), `${secret}\n${question}`, 'a question that starts with Should is sent')
-  assert.equal(excerpt(`- ${secret}\n1. ${question}`), `${secret}\n${question}`, 'one bullet or number marker is stripped')
+  assert.equal(excerpt(`${secret}\n${question}`), `${secret} ${question}`, 'a question that starts with Should is sent')
+  assert.equal(excerpt(`- ${secret}\n1. ${question}`), `${secret} ${question}`, 'one bullet or number marker is stripped')
 })
 
 test('the follow-up reply check drops unknown IDs and bad enums, and a paraphrase naming a deny term is null', () => {

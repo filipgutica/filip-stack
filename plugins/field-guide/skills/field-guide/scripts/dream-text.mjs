@@ -8,7 +8,7 @@ export const sha256Hex = (text) => createHash('sha256').update(text).digest('hex
 
 // Raise when the scrub or the eligibility rules change what a request body may hold: open bodies
 // built under an older version are then dropped unsent.
-export const scrubVersion = 3
+export const scrubVersion = 4
 
 export const jsonBytes = (text) => Buffer.byteLength(JSON.stringify(text))
 

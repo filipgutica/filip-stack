@@ -204,49 +204,52 @@ export const delegateRows = ({ delegates, date, night, sourceOf }) => delegates.
   ...(delegate.cancel ? [cancelRow({ delegate, night })] : []),
 ]).filter((row) => row.date === date)
 
-// Text another agent, tool, or file may have written: any tag, a BEGIN or END marker line, a
-// hand-back, an agent header, or a pull request notice; and any code fence. A follow-up holding
-// one is withheld whole.
-const quotedOutput = /<\/?[A-Za-z]|^\s*-*\s*(?:BEGIN|END)\b|Delegated task node:|\[T3 Code: the agent in T3 thread|Update on pull request|^\s*(?:`{3,}|~{3,})/mu
+// What a follow-up may hold to be sent: ASCII letters and digits, spaces, line breaks, and plain
+// punctuation. Anything else, such as a tag, quote, heading, code, path, or look-alike character,
+// withholds it whole.
+const plainText = /^[A-Za-z0-9 \n.,;:'"?!()-]*$/u
+// A word that starts with a dot, such as a dotfile.
+const dotWord = /(?:^|[\s("'])\.[A-Za-z0-9_]/u
+// Another agent's or tool's text written in plain characters: a BEGIN or END marker line, a
+// hand-back, or a pull request notice.
+const quotedOutput = /^\s*-*\s*(?:BEGIN|END)\b|Delegated task node:|Update on pull request/mu
 const excerptChars = 600
 const minExcerptChars = 80
 
-// Drops inline code: a run of backticks closes only on a run of the same length, across lines too.
-const withoutCodeSpans = (text) => text.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, '')
-
-// A token with a slash or backslash, a dotfile, or a file name with an extension, bracketed or
-// not; a version number is none of these.
-const pathToken = /^[("'[]*(?:\S*[\\/]\S*|\.[A-Za-z0-9_][\w.-]*|[\w.-]*[A-Za-z][\w-]*\.[A-Za-z][A-Za-z0-9]{1,7})$/u
-const plainWord = /^[A-Za-z]+(?:['’-][A-Za-z]+)*[.,;:!?)"']*$/u
-const listMarker = /^(?:[-*+]|\d+[.)])\s+/u
-const severityStart = /^(?:\*\*)?(?:blocker|should|nit|must)\b/iu
+// A file name with an extension; a version number is none.
+const fileName = /^[("']*[\w.-]*[A-Za-z][\w-]*\.[A-Za-z][A-Za-z0-9]{1,7}$/u
+const plainWord = /^[A-Za-z]+(?:['-][A-Za-z]+)*[.,;:!?)"']*$/u
+const listMarker = /^(?:- |\d+\. )/u
+const severityStart = /^(?:blocker|should|nit|must)\b/iu
 
 /**
- * A line as a sentence, or null when it is not one. A line is one when it is not indented, has no
- * `|`, and, after one bullet or number marker, does not open as a quote, heading, finding ID, or
- * severity (a question may open with one), and has at least five words, seven in ten of them plain
- * words once path-like tokens are `[path]`.
+ * A line as a sentence, or null when it is not one. After at most one `- ` or `N. ` marker, a
+ * sentence is not indented, starts with a letter, does not open with a finding ID or a severity (a
+ * question may open with one), and has at least five words, seven in ten of them plain words once
+ * file names are `[path]`.
  */
 const sentenceOf = (line) => {
   const body = line.replace(listMarker, '')
-  if (/^\s/u.test(line) || line.includes('|') || /^(?:>|#|(?:\*\*)?[A-Z]{1,2}\d+\b)/u.test(body)) return null
+  if (/^\s/u.test(line) || !/^[A-Za-z]/u.test(body) || /^[A-Za-z]{1,3}\d+\b/u.test(body)) return null
   if (severityStart.test(body) && !/\?\s*$/u.test(body)) return null
-  const tokens = body.split(/\s+/u).filter(Boolean).map((token) => (pathToken.test(token.replace(/[.,;:!?)\]"']+$/u, '')) ? '[path]' : token))
+  const tokens = body.split(/\s+/u).filter(Boolean).map((token) => (fileName.test(token.replace(/[.,;:!?)"']+$/u, '')) ? '[path]' : token))
   return tokens.length >= 5 && tokens.filter((token) => plainWord.test(token)).length >= tokens.length * 0.7 ? tokens.join(' ') : null
 }
 
 /**
- * The part of a follow-up that may leave the machine, or null when none may. A follow-up holding a
- * labelled finding, settled or not, a tag, a BEGIN or END line, a code fence, or another agent's
- * output is withheld whole. So is one with any line, once inline code is gone, that is not a
- * sentence. Otherwise its sentences are scrubbed and cut to 600 characters; fewer than 80 are not
- * sent.
+ * The part of a follow-up that may leave the machine, or null when none may. Line breaks are read
+ * as LF. A follow-up is withheld whole when it holds a character outside plain prose, a word that
+ * starts with a dot, a labelled finding, another agent's output, or any line that is not a
+ * sentence. Otherwise its sentences become one line, which is scrubbed and cut to 600 characters;
+ * fewer than 80 are not sent.
  */
 export const followUpExcerpt = ({ text, guideRoot, denyTerms }) => {
-  if (hasLabelledFinding(text) || quotedOutput.test(text)) return null
-  const sentences = withoutCodeSpans(text).split('\n').filter((line) => line.trim() !== '').map(sentenceOf)
+  const normalized = text.replace(/\r\n?/gu, '\n')
+  if (!plainText.test(normalized) || dotWord.test(normalized) || hasLabelledFinding(normalized) || quotedOutput.test(normalized)) return null
+  const sentences = normalized.split('\n').filter((line) => line.trim() !== '').map(sentenceOf)
   if (sentences.includes(null)) return null
-  const excerpt = scrubField({ text: sentences.join('\n'), guideRoot, denyTerms }).slice(0, excerptChars)
+  // One line, so a deny term split across a line break is still found.
+  const excerpt = scrubField({ text: sentences.join(' ').replace(/\s+/gu, ' ').trim(), guideRoot, denyTerms }).slice(0, excerptChars)
   return excerpt.length < minExcerptChars ? null : excerpt
 }
 

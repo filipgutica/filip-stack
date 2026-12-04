@@ -100,7 +100,7 @@ test('private text in every excluded place reaches neither the request body nor 
     const machine = await followUpMachine(endpoint)
     const { night, at } = nightDates()
     // Delegates: the brief and the hand-back are never sent; of a follow-up, only its prose is.
-    delegateSession({ machine, followUps: [mixedFollowUp, blockFollowUp, findingFollowUp, settledFollowUp, handbackFollowUp, toolResultFollowUp] })
+    delegateSession({ machine, followUps: [mixedFollowUp, blockFollowUp, codePathFollowUp, findingFollowUp, settledFollowUp, handbackFollowUp, toolResultFollowUp] })
     delegateSession({ machine, id: 'work-parent', cwd: machine.work, task: 'task-w', followUps: ['You missed the Hooli retry rule WORKFOLLOWOK, so add it to the export and keep the existing tests passing.'] })
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
@@ -513,11 +513,14 @@ const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task 
 
 // A follow-up with prose to send and lines that must stay: a list item, a quote, a table row, a
 // heading, inline code, a path, and a deny term.
-// Every line reads as a sentence, so it is sent, with its code, paths, and deny term out.
-const mixedFollowUp = 'You missed the empty case FOLLOWOK, so add a test for it and keep the change small and focused, please.\n'
-  + 'Run `PLANTINLINE` and ``PLANTMULTI\nstill code`` before you ask Globex about it again.\n'
-  + '- Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before the release goes out later today.\n'
-  + '2. Also look at .PLANTDOT and [PLANTBRACK.txt] since they changed in the last round too.'
+// Every line is a plain sentence, so it is sent as one line, with its file name and the deny
+// term split across a line break out.
+const mixedFollowUp = 'You missed the empty case FOLLOWOK, so add a test for it and keep the change small and focused, please.\r\n'
+  + '- Check PLANTFILE.mjs before the release goes out later today, and ask the people at Globex\n'
+  + 'Labs about the export again before you hand it back.\n'
+  + '2. Also look at the export tests since they changed in the last round too.'
+// Withheld whole: code, a path, and a dotfile.
+const codePathFollowUp = 'Run `PLANTINLINE` and check ~/PLANTPATH/x.js and .PLANTDOT before you hand this back today.'
 // Withheld whole: its first line reads as a sentence, but no other line does.
 const blockFollowUp = 'Please address the items below before you continue PLANTBLOCKPROSE with the export work today.\n'
   + '- PLANTLIST item\n> PLANTQUOTE\n| PLANTTABLE |\n## PLANTHEADING\n    const PLANTINDENT = 1\nPLANTPIPELESS alpha 3 beta 4 gamma 5\n'
