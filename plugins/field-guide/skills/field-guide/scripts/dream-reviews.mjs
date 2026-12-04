@@ -51,14 +51,16 @@ const pullRequestOf = (text) => {
 
 const stemOf = (text) => text.split('\n')[0].replace(/\(.*?\)/gu, '').replace(/\bround \d+\b|\br\d+(?![\w.])/giu, '').replace(/[^a-z0-9]+/giu, ' ').trim().toLowerCase().slice(0, 60)
 
-const findingLabel = String.raw`(?:\*\*)?(?:([A-Za-z]{0,3}\d+)\s*[:.)-]?\s*)?(?:\*\*)?\s*[[(]?(blocker|should|nit)\b[\])]?`
-const findingLine = new RegExp(String.raw`^\s*(?:[-*]\s+|\d+[.)]\s+)?${findingLabel}`, 'iu')
-// Any bullet or a quote may lead a label anywhere a finding is quoted on.
-const quotedFindingLine = new RegExp(String.raw`^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?${findingLabel}`, 'iu')
+const findingLine = /^\s*(?:[-*]\s+|\d+[.)]\s+)?(?:\*\*)?(?:([A-Za-z]{0,3}\d+)\s*[:.)-]?\s*)?(?:\*\*)?\s*[[(]?(blocker|should|nit)\b[\])]?/iu
 const settledLine = /\b(?:resolved|fixed|still open|declined|addressed|withdrawn)\b/iu
 
-/** Whether any line holds a labelled finding, settled or not, under any bullet or quote. */
-export const hasLabelledFinding = (text) => text.split('\n').some((line) => quotedFindingLine.test(line))
+// A bracketed severity anywhere in a line, bold or not; or a finding ID such as S1 followed by
+// `[`, `:`, `—`, or a severity word. A plain word such as a leading "Should" is no label.
+const bracketedLabel = /\[\s*(?:\*\*)?\s*(?:blocker|should|nit|must|high|medium|low|p[0-3])\s*(?:\*\*)?\s*\]/iu
+const idLabel = /(?<!\w)(?:\*\*)?[A-Z]{1,2}\d+(?:\*\*)?\s*(?:[[:—]|(?:[Bb]locker|[Ss]hould|[Nn]it|[Mm]ust)\b)/u
+
+/** Whether the text holds a labelled finding anywhere, settled or not. */
+export const hasLabelledFinding = (text) => bracketedLabel.test(text) || idLabel.test(text)
 
 /** Labelled findings in a hand-back, one per finding ID or line, without settled ones. */
 export const findingsIn = (text) => {

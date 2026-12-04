@@ -803,6 +803,26 @@ test('a follow-up with any labelled finding or a hand-back or tool-output marker
   assert.equal(hasLabelledFinding(prose), false)
 })
 
+test('a follow-up with any tag, BEGIN or END line, or bracketed label anywhere is withheld whole; a plain Should question is not a finding', () => {
+  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
+  for (const extra of ['<user>PLANT</user>', 'see <local-command-stdout>x', '<agent-message from="a">', 'then </foo> closes', 'BEGIN PGP MESSAGE', '-----BEGIN CERTIFICATE-----', 'END OF LOG',
+    '- > **S1** [should] keep the old name', 'This is a **[High]** risk in the export.', 'Perf note [P2] for later.', 'Also [MUST] add a test.', 'G3: the export drops rows', 'F1 — missing test', 'B2 [blocker] x']) {
+    assert.equal(followUpExcerpt({ text: `${prose}\n${extra}`, guideRoot: '/tmp/guide', denyTerms: [] }), null, extra)
+  }
+  const question = 'Should we keep the original export name for the tool, or rename it now?'
+  assert.equal(hasLabelledFinding(question), false)
+  assert.equal(followUpExcerpt({ text: `${prose}\n${question}`, guideRoot: '/tmp/guide', denyTerms: [] }), `${prose}\n${question}`)
+})
+
+test('a follow-up excerpt drops a setext heading with its underline, and dotfiles and bracketed file names become paths', () => {
+  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
+  const text = [prose, 'PLANTSETEXT summary of what changed in this round', '=====', 'PLANTDASH notes about the export and the old name', '---',
+    'Check [PLANTBRACK.txt] and .PLANTDOT and .npmrc before release v6.56.1 goes out later today for everyone here.'].join('\n')
+  const kept = followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: [] })
+  for (const plant of ['PLANTSETEXT', 'PLANTDASH', 'PLANTBRACK', 'PLANTDOT', 'npmrc', '===', '---']) assert.ok(!kept.includes(plant), plant)
+  assert.ok(kept.includes('Check [path] and [path] and [path] before release v6.56.1'), kept)
+})
+
 test('the follow-up reply check drops unknown IDs and bad enums, and a paraphrase naming a deny term is null', () => {
   const item = { id: 'f1', correction: true, cause: 'brief-gap', durable: true, target: 'brief', confidence: 'high', paraphrase: 'Ask Globex first.', generality: 'repo-specific' }
   const content = JSON.stringify({ items: [item, { ...item, id: 'f9' }, { ...item, id: 'f2', cause: 'typo' }, { ...item, id: 'f3', target: 'user' }] })
