@@ -681,6 +681,17 @@ test('a hand-back marks later follow-ups by the node its delegate_task result na
   assert.deepEqual(delegates.map(({ handbacks }) => handbacks.length), [1, 1])
 })
 
+test('a hand-back for round 1 does not mark a sibling delegate whose node id starts with the same text', () => {
+  const node = (round) => `delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Asol-loop-pr-${round}`
+  const call = (round, toolUseId) => ({ ...delegateCall({ toolUseId, task: `task-${round}`, thread: `thread-${round}` }), result: JSON.stringify({ taskId: `task-${round}`, childThreadId: `thread-${round}`, childNodeId: `node:${node(round)}` }) })
+  const session = parent({
+    calls: [call('r12', 'd12'), call('r1', 'd1')],
+    extra: [{ kind: 'user', id: 'h1', at, text: `Delegated task node:${node('r1')} (Review) [completed]:\nDone` }],
+  })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ taskId, handbacks }) => [taskId, handbacks.length]), [['task-r12', 0], ['task-r1', 1]])
+})
+
 test('a send to the sender\'s child is a follow-up, a send to another thread is not, and SendMessage to an agent ID is one', () => {
   const session = parent({ calls: [
     delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),

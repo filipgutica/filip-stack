@@ -28,6 +28,8 @@ const t3Delegate = ({ event, result }) => {
   return {
     taskId,
     threads: [resultField({ text: result, field: 'childThreadId' }), remote].filter(Boolean),
+    // T3 Code writes the node as `node:<id>` here and as `<id>` in the hand-back.
+    keys: [taskId, resultField({ text: result, field: 'childNodeId' })?.replace(/^node:/u, '')].filter(Boolean),
     provider: providerOf(resultField({ text: result, field: 'providerInstanceId' })),
     remote: remote !== null,
     native: false,
@@ -40,7 +42,7 @@ const t3Delegate = ({ event, result }) => {
 const nativeDelegate = ({ event, result, host }) => {
   const agentId = result.match(/\bagentId: ([\w-]+)/u)?.[1]
   if (!agentId) return null
-  return { taskId: agentId, threads: [agentId], provider: host, remote: false, native: true, role: roleOf(event.input?.subagent_type), title: titleKeyOf(event.input?.description) }
+  return { taskId: agentId, threads: [agentId], keys: [agentId], provider: host, remote: false, native: true, role: roleOf(event.input?.subagent_type), title: titleKeyOf(event.input?.description) }
 }
 
 const delegateOf = ({ event, result, host }) => {
@@ -60,15 +62,17 @@ const cancelTargetOf = (event) => {
   return event.name === 'TaskStop' ? event.input?.task_id : undefined
 }
 
-const newState = () => ({ seen: new Set(), delegates: [], byThread: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
+const newState = () => ({ seen: new Set(), delegates: [], byThread: new Map(), byKey: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
 
 const addDelegate = ({ state, event, result, session }) => {
   const found = delegateOf({ event, result, host: session.host })
   if (!found) return
-  const delegate = { ...found, host: session.host, session, at: event.at, call: event.toolUseId, result, followUps: [], handbacks: [] }
+  const delegate = { ...found, host: session.host, session, at: event.at, followUps: [], handbacks: [] }
   state.delegates.push(delegate)
   state.byTask.set(delegate.taskId, delegate)
   for (const thread of delegate.threads) state.byThread.set(thread, delegate)
+  // A hand-back names its delegate by one of these keys, or a native one by the call's tool-use id.
+  for (const key of [...delegate.keys, event.toolUseId]) state.byKey.set(key, delegate)
 }
 
 const readToolEvent = ({ state, event, results, session }) => {
@@ -89,16 +93,11 @@ const readSessionEvents = ({ state, session }) => {
   }
 }
 
-// A hand-back names its delegate by the native call's tool-use id, or by an id the delegate_task
-// result holds: T3 Code writes the node as `node:<id>` there and as `<id>` in the hand-back. As in
-// review rounds, only a long id is matched inside the result.
-const namesDelegate = ({ id, delegate }) => id === delegate.call || (id.length >= 8 && delegate.result.includes(id))
-
 // Links sends, hand-backs, and cancels to their delegates, once every session is read, so a
 // follow-up in a forked copy of the transcript still finds its delegate.
 const link = (state) => {
   for (const { ids, at } of state.handbacks ?? []) {
-    const delegate = state.delegates.find((candidate) => ids.some((id) => namesDelegate({ id, delegate: candidate })))
+    const delegate = ids.map((id) => state.byKey.get(id)).find(Boolean)
     if (delegate) delegate.handbacks.push(at)
   }
   for (const send of state.sends) {
