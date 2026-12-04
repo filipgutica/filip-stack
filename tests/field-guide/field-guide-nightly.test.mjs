@@ -2,7 +2,8 @@
 // the spend caps and reservations under kills, the morning report and its one delivery attempt,
 // the timer rules, install, and the audit import. A fake endpoint stands in for the model.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -688,6 +689,36 @@ test('a follow-up body an earlier build queued under an older scrub version is d
     json(await dream(machine, ['run', '--night', night]))
     assert.ok(!endpoint.requests.some((request) => request.includes('PLANTOLDBODY')), 'the old body was sent')
     assert.ok(endpoint.requests.some((request) => request.includes('FOLLOWOK')), 'a body built again under the current rules was sent')
+  })
+})
+
+test('a run killed during the catch-up night leaves tonight\'s report for the next scheduled run to publish once', async () => {
+  let child = null
+  let killed = false
+  const respond = ({ parsed }) => {
+    if (child && JSON.stringify(parsed).includes('CATCHUPOK')) {
+      killed = true
+      child.kill('SIGKILL')
+    }
+    return null
+  }
+  await withEndpoint({ respond }, async (endpoint) => {
+    const { machine, night } = await catchUpMachine({ endpoint })
+    writeConfig({ machine, endpoint: endpoint.url, extra: { followUps: true, reportHour: 0 } })
+    const env = { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone }
+    child = spawn(process.execPath, [fileURLToPath(new URL('skills/field-guide/scripts/field-guide-dream.mjs', fieldGuidePluginRoot)), 'run', '--if-due', '--guide-root', machine.guideRoot], { env: { ...machine.env, ...env } })
+    const [, signal] = await once(child, 'close')
+    child = null
+    assert.deepEqual([signal, killed], ['SIGKILL', true])
+    const reportPath = join(machine.guideRoot, 'dream', 'report.json')
+    const historyEntries = () => readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8').split(`## ${night}\n`).length - 1
+    assert.equal((await dream(machine, ['run', '--if-due'], { env })).status, 0)
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'))
+    assert.equal(report.night, night)
+    assert.equal(historyEntries(), 1)
+    assert.equal((await dream(machine, ['run', '--if-due'], { env })).status, 0)
+    assert.equal(JSON.parse(readFileSync(reportPath, 'utf8')).id, report.id, 'the report is published once')
+    assert.equal(historyEntries(), 1)
   })
 })
 

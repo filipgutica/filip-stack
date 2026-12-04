@@ -407,17 +407,25 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const review = reviewValue({ ledger, metrics, date, listMerged })
   writeJsonDurably({ path: paths.reviewValue, value: review, root: paths.guideRoot })
   // The report reads metrics and open batches when it is written, so with `deferReport` it waits
-  // for a later night of the same run to dispatch and score. Its proposals are this night's.
-  const report = () => {
+  // for a later night of the same run to dispatch and score. Its proposals are this night's. Its ID
+  // is fixed, so a pending copy saved for a killed run is published at most once.
+  const id = `report:${night}:${Date.now()}`
+  const reportNow = () => {
     const current = readJsonl(paths.metrics)
-    const text = reportText({
+    return reportText({
       paths, night, row: latestRows(current.filter((entry) => entry.instrument === 'nightly' && entry.date === date))[0] ?? row, week: weekSoFar({ metrics: current, date }),
       queue, review: review.reportLine,
       problems: [...waitingNotes({ state, date }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped,
     })
-    publishReport({ paths, night, text, latest })
+  }
+  const report = () => {
+    const text = reportNow()
+    publishReport({ paths, night, text, latest, id })
+    if (state.pendingReport?.id === id) delete state.pendingReport
+    saveState({ paths, state })
     return text
   }
+  if (deferReport) state.pendingReport = { night, id, text: reportNow() }
   const text = deferReport ? null : report()
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
   pruneRuns({ paths, night })
@@ -455,6 +463,16 @@ const failureReport = ({ paths, state, night, error }) => {
 
 const isDue = ({ state, today, now, config }) => new Date(now).getHours() >= config.reportHour && !state.days[today]
 
+// Tonight's report, saved when a catch-up night followed it and the run was killed before it was
+// published. It goes out once: a report.json that already holds its ID is not published again.
+const publishPendingReport = ({ paths, state }) => {
+  const pending = state.pendingReport
+  if (!pending) return
+  if (readJsonFile({ path: paths.report, fallback: null })?.id !== pending.id) publishReport({ paths, ...pending, latest: true })
+  delete state.pendingReport
+  saveState({ paths, state })
+}
+
 /**
  * Runs the nightly job under the runner lock. With ifDue, it exits at once unless local time is
  * past the report hour and today is unfinished. It finishes today first and publishes its report,
@@ -469,6 +487,7 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
     action: async () => {
       const state = loadState(paths)
       recoverDispatches({ paths, state })
+      publishPendingReport({ paths, state })
       const today = forced ?? localDate(now)
       if (ifDue && !isDue({ state, today, now, config })) return { status: 'not-due' }
       state.firstNight ??= today
