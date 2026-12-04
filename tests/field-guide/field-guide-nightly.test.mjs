@@ -595,7 +595,8 @@ test('a catch-up night\'s prompts are batched and sent before today\'s follow-up
     spendToday({ machine, night, count: 2 })
     const state = readState(machine)
     writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...state, firstNight: date }))
-    const result = json(await dream(machine, ['run']))
+    // With no --night the job takes today from its own clock, so it shares this process's zone.
+    const result = json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
     assert.deepEqual(result.results.map(({ night: ran }) => ran), [night, date])
     const sent = endpoint.requests.map((body) => JSON.parse(body).messages[0].content.startsWith('You classify follow-up') ? 'follow-up' : body.includes('CATCHUPOK') ? 'catch-up prompt' : 'prompt')
     assert.deepEqual(sent, ['prompt', 'catch-up prompt'])
