@@ -1,3 +1,10 @@
+## [6.56.1](https://github.com/filipgutica/filip-stack/compare/v6.56.0...v6.56.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **field-guide:** turn reasoning off in nightly classify requests and retry cut-off replies ([#345](https://github.com/filipgutica/filip-stack/issues/345)) ([4ed8efc](https://github.com/filipgutica/filip-stack/commit/4ed8efc00f00623da53b3c120c0addf90118b0c3))
+
 # [6.56.0](https://github.com/filipgutica/filip-stack/compare/v6.55.0...v6.56.0) (2026-12-04)
 
 
