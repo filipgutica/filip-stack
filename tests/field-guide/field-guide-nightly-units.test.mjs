@@ -83,6 +83,17 @@ test('before is withheld after any user message that was not typed, or after a d
   assert.equal(afterDropped('Look at this'), 'After')
 })
 
+test('a tool result withholds before unless it answers an allowed file tool since the last typed prompt', () => {
+  const { cwd, scope } = allowScope()
+  const result = (toolUseId) => ({ kind: 'result', id: `r-${toolUseId}`, at, toolUseId, text: 'PLANTOUT' })
+  const lastBefore = (events) => typedPrompts(session({ cwd, events: [typed('Start'), ...events, { kind: 'assistant', id: 'a', at, text: 'It printed PLANTOUT' }, { ...typed('no'), id: 'u9' }].map((event) => ({ cwd, ...event })) }), scope).at(-1).before
+  // A prompt typed while the shell runs; the shell's output arrives after it.
+  assert.equal(lastBefore([{ ...tool('Bash', { command: 'cat ~/x' }), toolUseId: 'b1' }, { ...typed('steer'), id: 'u2' }, result('b1')]), null)
+  assert.equal(lastBefore([{ ...tool('Read', { file_path: 'src/a.js' }), toolUseId: 'r1' }, result('r1')]), 'It printed PLANTOUT')
+  assert.equal(lastBefore([{ ...tool('Read', { file_path: 'src/a.js' }), toolUseId: 'r1' }, { ...typed('steer'), id: 'u2' }, result('r1')]), null, 'a result from before the last typed prompt')
+  assert.equal(lastBefore([result(undefined)]), null, 'a result that names no call')
+})
+
 test('before holds only a reply that came after the previous typed prompt', () => {
   const prompts = typedPrompts(session({ events: [typed('Start'), { kind: 'assistant', id: 'a', at, text: 'Old reply' }, { ...typed('one'), id: 'u2' }, { ...typed('two'), id: 'u3' }] }))
   assert.deepEqual(prompts.map(({ before }) => before), ['', 'Old reply', ''])

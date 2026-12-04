@@ -141,6 +141,9 @@ between the previous typed prompt and this one:
 - the assistant used no tools, or only `Read`, `Edit`, `Write`, `MultiEdit`,
   `NotebookEdit`, or `apply_patch`, and every path they name, with symlinks
   resolved, is inside the roots of the session's kind;
+- every tool result answers one of those calls, made since the previous typed
+  prompt, so a shell's output that arrives after a prompt typed while it ran
+  withholds it;
 - no other message arrived in the user role, such as a host notice, a Claude
   meta message such as a loaded skill, an agent's message, or a delegate's
   hand-back;

@@ -192,15 +192,18 @@ export const eventIdFor = ({ host, sessionId, rowId, kind }) => `ev:${sha256Hex(
 export const typedPrompts = (session, scope = null) => {
   let before = ''
   let withheld = false
+  // The calls since the last typed prompt whose results may reach the excerpt.
+  const allowed = new Set()
   return session.events.flatMap((event) => {
     if (event.kind === 'assistant') before = event.text
     if (!isTypedPrompt(event)) {
-      withheld ||= bringsOutsideText({ event, scope })
+      withheld ||= bringsOutsideText({ event, scope, allowed })
       return []
     }
     if (withheld) before = null
     const prompt = typedPrompt({ session, event, before })
     before = ''
+    allowed.clear()
     withheld = prompt.dropped !== null || event.typedParts !== undefined
     return [prompt]
   })
@@ -215,11 +218,18 @@ const promptText = (event) => event.typedParts ?? event.text
 const isTypedPrompt = (event) => event.kind === 'user' && userSource(promptText(event)) === 'typed'
 
 // Whether an event other than a typed prompt may carry text from outside the session's own roots
-// into the next assistant message: any other user-role message, and any tool except a file tool
-// whose paths all stay inside the roots.
-const bringsOutsideText = ({ event, scope }) => {
+// into the next assistant message: any other user-role message, any tool except a file tool whose
+// paths all stay inside the roots, and any result that does not answer such a call made since the
+// last typed prompt, such as a shell's output that arrives after a prompt typed while it ran.
+// Records each allowed call in `allowed`.
+const bringsOutsideText = ({ event, scope, allowed }) => {
   if (event.kind === 'user' || event.kind === 'injected') return true
-  return event.kind === 'tool' && !scope?.insideFileTool(event)
+  if (event.kind === 'result') return !allowed.has(event.toolUseId)
+  if (event.kind !== 'tool') return false
+  if (!scope?.insideFileTool(event)) return true
+  // A call without an id has no result that can match it.
+  if (typeof event.toolUseId === 'string') allowed.add(event.toolUseId)
+  return false
 }
 
 const typedPrompt = ({ session, event, before }) => {
