@@ -30,6 +30,21 @@ test('eligibility rule 1: the working directory must be inside an opted-in sourc
   assert.equal(decide([], join(homedir(), 'elsewhere')).reason, 'outside-sources')
 })
 
+test('eligibility matches the real path of the start folder against the real source roots', () => {
+  const base = mkdtempSync(join(tmpdir(), 'fg-start-'))
+  mkdirSync(join(base, 'code', 'app'), { recursive: true })
+  mkdirSync(join(base, 'private'))
+  symlinkSync(join(base, 'private'), join(base, 'code', 'out'))
+  symlinkSync(join(base, 'code', 'app'), join(base, 'in'))
+  const local = [{ root: join(base, 'code'), work: false, denyTerms: [] }]
+  const decideAt = (cwd) => {
+    const value = session({ cwd, events: [typed('Fix the bug')] })
+    return eligibility({ session: value, kind: sessionKind(value), sources: local })
+  }
+  assert.equal(decideAt(join(base, 'code', 'out')).reason, 'outside-sources', 'a link inside a root that points out of it')
+  assert.equal(decideAt(join(base, 'in')).source, local[0], 'a link outside the roots that points into one')
+})
+
 // A temporary source with a symlink that points out of it.
 const allowScope = () => {
   const base = mkdtempSync(join(tmpdir(), 'fg-allow-'))

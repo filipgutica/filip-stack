@@ -95,8 +95,9 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 
 A session's prompts may enter a model payload only when both of these hold:
 
-1. Its first working directory is inside a source root. When roots nest, the
-   most specific one decides whether the session is work or personal.
+1. Its first working directory is inside a source root, both with symlinks
+   resolved. When roots nest, the most specific one decides whether the
+   session is work or personal.
 2. It is an interactive main thread: its first message was typed by the user,
    not a scheduled task, an agent's message, or a delegate brief. Subagent
    transcripts are not read.

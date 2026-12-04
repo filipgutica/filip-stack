@@ -296,13 +296,16 @@ export const sourceFor = ({ path, sources }) => sources.filter(({ root }) => ins
 
 /**
  * Applies the session rules: an interactive main thread whose first working directory is inside a
- * source. Returns the matching source and either `eligible: true` or the reason it fails: its kind
- * or `outside-sources`. What the session did later is judged per event by its scope (scopeFor).
+ * source, both with symlinks resolved. Returns the configured source and either `eligible: true`
+ * or the reason it fails: its kind or `outside-sources`. What the session did later is judged per
+ * event by its scope (scopeFor).
  */
 export const eligibility = ({ session, kind, sources }) => {
   if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
-  const source = session.cwds[0] ? sourceFor({ path: session.cwds[0], sources }) : null
-  return source ? { eligible: true, reason: null, source } : { eligible: false, reason: 'outside-sources', source: null }
+  const cwd = session.cwds[0] ? realPath({ path: session.cwds[0], cwd: null }) : null
+  const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
+  const match = cwd === null ? null : sourceFor({ path: cwd, sources: realSources })
+  return match ? { eligible: true, reason: null, source: match.source } : { eligible: false, reason: 'outside-sources', source: null }
 }
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
