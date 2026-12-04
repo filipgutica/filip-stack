@@ -169,9 +169,9 @@ const defaultFollowUp = ({ item }) => {
 
 // A chat completion that classifies every item of a batch, by the batch's instructions, or
 // answers a probe with "ok".
-const classified = ({ parsed, classify, classifyFollowUp }) => {
+const classified = ({ parsed, classify }) => {
   const content = parsed.messages[1].content
-  const answer = parsed.messages[0].content.startsWith('You classify follow-up') ? classifyFollowUp : classify
+  const answer = parsed.messages[0].content.startsWith('You classify follow-up') ? defaultFollowUp : classify
   const reply = content.startsWith('{') ? JSON.stringify({ items: JSON.parse(content).items.map((item) => answer({ item })) }) : 'ok'
   return { choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 12 } }
 }
@@ -180,7 +180,7 @@ const classified = ({ parsed, classify, classifyFollowUp }) => {
  * A fake OpenAI-compatible endpoint. Records every request body as text. `respond` decides the
  * reply for each request; the default classifies every item with `classify`.
  */
-export const startEndpoint = async ({ respond = null, classify = defaultClassify, classifyFollowUp = defaultFollowUp } = {}) => {
+export const startEndpoint = async ({ respond = null, classify = defaultClassify } = {}) => {
   const requests = []
   const server = createServer(async (request, response) => {
     const chunks = []
@@ -188,7 +188,7 @@ export const startEndpoint = async ({ respond = null, classify = defaultClassify
     const body = Buffer.concat(chunks).toString('utf8')
     requests.push(body)
     const parsed = JSON.parse(body)
-    const reply = respond?.({ parsed, index: requests.length - 1 }) ?? { body: classified({ parsed, classify, classifyFollowUp }) }
+    const reply = respond?.({ parsed, index: requests.length - 1 }) ?? { body: classified({ parsed, classify }) }
     response.writeHead(reply.status ?? 200, { 'content-type': 'application/json', ...reply.headers })
     response.end(typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body))
   })

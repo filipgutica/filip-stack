@@ -236,8 +236,8 @@ const standingProposals = ({ rows, snapshot }) => {
 
 // A lesson for delegation, from durable follow-up corrections with one cause and target in two
 // distinct delegates. A brief lesson carries ready submit input; a worker lesson is listed only,
-// since the place to apply it is roles.md, which the job never edits. A work row keeps the
-// proposal with the project.
+// since the place to apply it is roles.md, which the job never edits. A project-scoped row keeps
+// the proposal with the project.
 const delegationProposals = ({ rows }) => {
   const groups = Map.groupBy(rows.filter((row) => row.durable && row.target && row.paraphrase), (row) => `${row.cause}:${row.target}`)
   return [...groups].filter(([, list]) => new Set(list.map(({ task }) => task)).size >= 2).map(([key, list]) => {
