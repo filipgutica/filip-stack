@@ -199,7 +199,7 @@ const childMarkOf = (session) => {
 export const sessionKind = (session) => {
   if (session.subagent) return 'subagent'
   const opener = openerOf(session)
-  if (opener === null) return childMarkOf(session) === undefined ? 'empty' : 'agent-launched'
+  if (opener === null) return 'empty'
   const text = typedText(opener.text)
   if (scheduledPrompt.test(text)) return 'scheduled'
   const agentPart = childMarkOf(session)
