@@ -165,13 +165,24 @@ export const userSource = (text) => {
   return promptSource(trimmed)
 }
 
-/** The session's kind, from its first user text that is not host text, reading a message's parts one by one. */
+/**
+ * The session's opener: its first user text that is not host text, reading a message's parts one
+ * by one, with the event that holds it, or null.
+ */
+const openerOf = (session) => {
+  for (const event of session.events.filter(({ kind }) => kind === 'user')) {
+    const text = (event.parts ?? [event.text]).find((part) => scheduledPrompt.test(typedText(part)) || userSource(part) !== 'host')
+    if (text !== undefined) return { event, text }
+  }
+  return null
+}
+
+/** The session's kind, from its opener. */
 export const sessionKind = (session) => {
   if (session.subagent) return 'subagent'
-  const first = session.events.filter((event) => event.kind === 'user').flatMap((event) => event.parts ?? [event.text])
-    .find((text) => scheduledPrompt.test(typedText(text)) || userSource(text) !== 'host')
-  if (first === undefined) return 'empty'
-  const text = typedText(first)
+  const opener = openerOf(session)
+  if (opener === null) return 'empty'
+  const text = typedText(opener.text)
   if (scheduledPrompt.test(text)) return 'scheduled'
   const source = userSource(text)
   // A T3 delegate child starts with the agent header, then its brief.
@@ -314,10 +325,10 @@ export const eligibility = ({ session, kind, sources }) => {
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
 
-// In a child thread, the first message is the brief, never a prompt, even when it reads as
-// typed; and the excerpt is never sent, since the reply before a prompt there serves the parent's task.
+// In a child thread, the opener is the brief, never a prompt, even when it reads as typed; and
+// the excerpt is never sent, since the reply before a prompt there serves the parent's task.
 const childPrompts = ({ session, prompts }) => {
-  const brief = session.events.find(({ kind }) => kind === 'user')
+  const brief = openerOf(session)?.event
   const briefId = brief ? eventIdFor({ host: session.host, sessionId: session.id, rowId: brief.id, kind: 'prompt' }) : null
   return prompts.filter(({ eventId }) => eventId !== briefId).map((prompt) => ({ ...prompt, before: null }))
 }

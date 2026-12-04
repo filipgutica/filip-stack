@@ -799,6 +799,19 @@ test('a delegation lesson needs one cause and target in two delegates; a worker 
   assert.deepEqual([worker.target, worker.submission, worker.applyIn], ['worker', undefined, 'roles.md'])
 })
 
+test('a child thread\'s brief after a separate host event is still the brief, never a prompt', () => {
+  const path = writeRows('codex-env.jsonl', [
+    { type: 'session_meta', payload: { id: 'c2', cwd: root, source: 'cli' } },
+    codexUser([codexText('<environment_context>cwd</environment_context>')]),
+    codexUser([codexText('Role: Reviewer. Review the export diff PLANTBRIEF.')]),
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Reviewed.' }] } },
+    codexUser([codexText('thanks, now check the tests')]),
+  ])
+  const value = readSession({ host: 'codex', path, sources })
+  assert.equal(value.kind, 'delegate')
+  assert.deepEqual(value.prompts.map(({ text }) => text), ['thanks, now check the tests'])
+})
+
 test('a prompt the user typed in a T3 child thread is eligible without before; the brief that opened it is not a prompt', () => {
   const path = writeRows('claude.jsonl', [
     { type: 'user', uuid: 'u1', message: { content: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nAct as the implementation sub-agent. Build it.' } },
