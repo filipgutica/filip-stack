@@ -583,6 +583,22 @@ test('a later night finds a late launch result in a transcript last changed befo
   })
 })
 
+test('a night adds no late delegate rows for a date before since', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date } = nightDates()
+    const next = (from) => new Date(Date.parse(`${from}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    const launch = claude.tool({ name: 'mcp__t3-code__delegate_task', id: 'toolu_floor', at: `${date}T10:01:00.000Z`, input: { role: 'implementation', title: 'Export' } })
+    writeClaudeSession({ machine, id: 'floor', cwd: machine.personal, rows: [claude.user({ text: 'Build the export', at: `${date}T10:00:00.000Z` }), launch] })
+    json(await dream(machine, ['run', '--night', night]))
+    const result = claude.result({ toolUseId: 'toolu_floor', at: `${night}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-floor', childThreadId: 'thread-floor' }) })
+    writeClaudeSession({ machine, id: 'floor', cwd: machine.personal, rows: [claude.user({ text: 'Build the export', at: `${date}T10:00:00.000Z` }), launch, result] })
+    writeConfig({ machine, endpoint: endpoint.url, extra: { since: night } })
+    json(await dream(machine, ['run', '--night', next(night)]))
+    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate'), [])
+  })
+})
+
 test('a parent in a linked folder is read from its real folder: into work it is work, outside every source it is not read', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })

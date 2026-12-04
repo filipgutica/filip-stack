@@ -254,9 +254,10 @@ const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
 const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel', 'other-send'])
 
 // The date's delegate rows, and rows a night already measured but did not write for an earlier
-// date in the catch-up window, such as a delegate whose launch result came after midnight.
+// date in the catch-up window, such as a delegate whose launch result came after midnight. No date
+// before `since` gets rows.
 const dayDelegateRows = ({ delegation, date, night, config, ledgerIds, measured }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
-  .filter((day) => day === date || measured.has(day))
+  .filter((day) => (day === date || measured.has(day)) && !(config.since && day < config.since))
   .flatMap((day) => delegateRows({ ...delegation, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
   .filter((row) => !ledgerIds.has(row.id))
 
