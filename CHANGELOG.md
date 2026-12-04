@@ -1,3 +1,10 @@
+# [6.58.0](https://github.com/filipgutica/filip-stack/compare/v6.57.1...v6.58.0) (2026-12-04)
+
+
+### Features
+
+* **field-guide:** record local session facts and token use ([#351](https://github.com/filipgutica/filip-stack/issues/351)) ([0cfb523](https://github.com/filipgutica/filip-stack/commit/0cfb523c21d53f7901591c3383adb98ffb6da770))
+
 ## [6.57.1](https://github.com/filipgutica/filip-stack/compare/v6.57.0...v6.57.1) (2026-12-04)
 
 
