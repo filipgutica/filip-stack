@@ -294,14 +294,18 @@ export const scopeFor = ({ sources, source }) => {
 export const sourceFor = ({ path, sources }) => sources.filter(({ root }) => insideAny({ path, roots: [root] }))
   .reduce((best, entry) => (best && best.root.length >= entry.root.length ? best : entry), null)
 
+// T3 child threads: the user can type in them, and an agent's message there carries the T3
+// header, so typed text can be told apart. A native subagent cannot, so it stays out.
+const childKinds = new Set(['delegate', 'agent-launched'])
+
 /**
- * Applies the session rules: an interactive main thread whose first working directory is inside a
- * source, both with symlinks resolved. Returns the configured source and either `eligible: true`
- * or the reason it fails: its kind or `outside-sources`. What the session did later is judged per
- * event by its scope (scopeFor).
+ * Applies the session rules: an interactive main thread or a T3 child thread whose first working
+ * directory is inside a source, both with symlinks resolved. Returns the configured source and
+ * either `eligible: true` or the reason it fails: its kind or `outside-sources`. What the session
+ * did later is judged per event by its scope (scopeFor).
  */
 export const eligibility = ({ session, kind, sources }) => {
-  if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
+  if (kind !== 'interactive' && !childKinds.has(kind)) return { eligible: false, reason: kind, source: null }
   const cwd = session.cwds[0] ? realPath({ path: session.cwds[0], cwd: null }) : null
   const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
   const match = cwd === null ? null : sourceFor({ path: cwd, sources: realSources })
@@ -310,11 +314,20 @@ export const eligibility = ({ session, kind, sources }) => {
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
 
+// In a child thread, the first message is the brief, never a prompt, even when it reads as
+// typed; and the excerpt is never sent, since the reply before a prompt there serves the parent's task.
+const childPrompts = ({ session, prompts }) => {
+  const brief = session.events.find(({ kind }) => kind === 'user')
+  const briefId = brief ? eventIdFor({ host: session.host, sessionId: session.id, rowId: brief.id, kind: 'prompt' }) : null
+  return prompts.filter(({ eventId }) => eventId !== briefId).map((prompt) => ({ ...prompt, before: null }))
+}
+
 /** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */
 export const readSession = ({ host, path, sources }) => {
   const session = host === 'claude' ? readClaudeSession(path) : readCodexSession(path)
   const kind = sessionKind(session)
   const decision = eligibility({ session, kind, sources })
   const scope = decision.eligible ? scopeFor({ sources, source: decision.source }) : null
-  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts: typedPrompts(session, scope) }
+  const prompts = typedPrompts(session, scope)
+  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts: childKinds.has(kind) ? childPrompts({ session, prompts }) : prompts }
 }
