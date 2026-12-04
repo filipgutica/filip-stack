@@ -113,10 +113,14 @@ A session's prompts may enter a model payload only when all of these hold:
    text is set aside. In Claude, that is a plain string, not a meta row and not
    a list of blocks. In Codex, every part is text. No line, read with the line
    after it, may start host text, an agent's header, a hand-back, or a notice,
-   and the message may hold no system reminder. Any other first message keeps
-   the session to counts only. Codex usually opens a session with host
-   context, such as `AGENTS.md` or the environment, so such a session is
-   counted only.
+   and the message may hold no system reminder. Tool results are no user
+   message. Before it may come only listed host openers, each matched whole by
+   its fixed shape in every part of the message, with no marker inside: Codex's
+   `AGENTS.md` instructions, environment context, user instructions, and
+   permissions, and Claude Code's slash-command tags and the skill they load
+   (`Base directory for this skill:`). An agent's header, a hand-back, or a
+   task notification on any line of an opener still makes the session a child.
+   Any other first message keeps the session to counts only.
 
 Once a session started in a source, all its typed prompts count, wherever the
 work goes later, such as into another repository. This is safe because the only
