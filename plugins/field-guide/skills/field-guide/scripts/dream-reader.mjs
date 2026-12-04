@@ -180,17 +180,29 @@ const openerOf = (session) => {
 // The opener's part with an agent's header or a hand-back, in any position, or undefined.
 const agentPartOf = (event) => (event.parts ?? [event.text]).map(typedText).find((part) => userSource(part) === 'agent' || agentHandback.test(part))
 
+// The first part with an agent's header, a hand-back, or a task notification in any user event up
+// to and including the first typed prompt, host-only events included, or undefined.
+const childMarkOf = (session) => {
+  for (const event of session.events.filter(({ kind }) => kind === 'user')) {
+    const part = agentPartOf(event)
+    if (part !== undefined) return part
+    if (isTypedPrompt(event)) return undefined
+  }
+  return undefined
+}
+
 /**
- * The session's kind, from its opener. An opener with an agent's header or a hand-back in any part
- * starts a child thread, read for counts only.
+ * The session's kind, from its opener. A session with an agent's header, a hand-back, or a task
+ * notification in any part of any message up to its first typed prompt is a child thread, read for
+ * counts only.
  */
 export const sessionKind = (session) => {
   if (session.subagent) return 'subagent'
   const opener = openerOf(session)
-  if (opener === null) return 'empty'
+  if (opener === null) return childMarkOf(session) === undefined ? 'empty' : 'agent-launched'
   const text = typedText(opener.text)
   if (scheduledPrompt.test(text)) return 'scheduled'
-  const agentPart = agentPartOf(opener.event)
+  const agentPart = childMarkOf(session)
   // A T3 delegate child starts with the agent header, then its brief.
   if (agentPart !== undefined) return [agentPart.split('\n').slice(1).join('\n').trimStart(), text].some((brief) => delegateBrief.test(brief)) ? 'delegate' : 'agent-launched'
   if (userSource(text) === 'notice') return 'notice'

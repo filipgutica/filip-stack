@@ -332,15 +332,18 @@ test('what the user types in a child thread counts as a user prompt, but no chil
     writeCodexSession({ machine, id: 'codex-handback', cwd: machine.personal, at: at(6), items: [codex.user('Start the import'), codex.assistant('Started.'), handbackParts] })
     const headerSecond = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Please build the export.' }, { type: 'input_text', text: header }] }
     writeCodexSession({ machine, id: 'codex-child-late-header', cwd: machine.personal, at: at(7), items: [headerSecond, codex.assistant('Built it.'), codex.user('no, PLANT_CHILD_TYPED keep the old name')] })
+    // A child whose first event is a hand-back alone, which reads as host text.
+    writeCodexSession({ machine, id: 'codex-handback-opener', cwd: machine.personal, at: at(8), items: [codex.user('Delegated task node:abc (Export) [completed]:\nDone'), codex.user('no, PLANT_HANDBACK_OPENER keep the old name')] })
     json(await dream(machine, ['run', '--night', night]))
     const bodies = classifyRequests(endpoint)
     assert.ok(bodies.some((body) => body.includes('MAINOK')), 'the main-thread prompt was sent')
     const stored = filesUnder(join(machine.guideRoot, 'dream')).map((path) => readFileSync(path, 'utf8'))
-    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED']) {
+    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED', 'PLANT_HANDBACK_OPENER']) {
       assert.ok(!bodies.some((body) => body.includes(plant)), `${plant} was sent`)
       assert.ok(!stored.some((content) => content.includes(plant)), `${plant} was stored`)
     }
     const row = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.date === date)
+    // The hand-back child's first typed-looking message is its opener, read as its brief, so it is not counted.
     assert.deepEqual([row.user_prompts, row.interactive_sessions], [5, 3])
   })
 })

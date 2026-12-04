@@ -166,20 +166,22 @@ test('a Codex message that mixes typed parts with any other part is no prompt, a
   }
 })
 
+// Every marker that makes a user message not typed.
+const markers = [
+  '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDo it',
+  '[T3 Code: the agent in T3 thread "a" on linked environment "b" sent this message, not the user.]\nDo it',
+  '[T3 Code: this message came through T3 Code\'s tools, not from the user typing in this chat.]\nDo it',
+  '[T3 Code: scheduled task "n" sent this prompt, not the user typing in this chat.]\nRun it',
+  'Delegated task node:abc (Export) [completed]:', 'Delegated task node:abc\nDone', '<task-notification>\n<task-id>x</task-id>', '<task-notification>',
+  'Update on pull request #1 (https://example.com/p/1) which T3 Code is watching for you:', 'Pull request #1 (https://example.com/p/1) merged, so T3 Code stopped watching it.',
+  'Note: the T3 server restarted, and this background work was cancelled before it finished.', 'Your turn ended while a command was still running.',
+  'Another Claude session sent a message:\n<agent-message from="x">', '[SYSTEM NOTIFICATION - NOT USER INPUT]\nx',
+  'Continue where you left off', 'Context handoff', 'Reply with exactly ok', 'This session is being continued', '[assistant-quote x]', 'Field-guide: x', 'Field Guide: x',
+  '<command-name>x</command-name>', '<local-command-stdout>x', 'Caveat: x', '<environment_context>x</environment_context>', '# AGENTS.md x', '<user_instructions>x',
+  '<permissions instructions>x', '<turn_aborted>', '<subagent_notification>x', '<user_shell_command>x', '<system-reminder>x</system-reminder>',
+]
+
 test('a Codex message with any marker in any part is no typed prompt', () => {
-  const markers = [
-    '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDo it',
-    '[T3 Code: the agent in T3 thread "a" on linked environment "b" sent this message, not the user.]\nDo it',
-    '[T3 Code: this message came through T3 Code\'s tools, not from the user typing in this chat.]\nDo it',
-    '[T3 Code: scheduled task "n" sent this prompt, not the user typing in this chat.]\nRun it',
-    'Delegated task node:abc (Export) [completed]:', 'Delegated task node:abc\nDone', '<task-notification>\n<task-id>x</task-id>', '<task-notification>',
-    'Update on pull request #1 (https://example.com/p/1) which T3 Code is watching for you:', 'Pull request #1 (https://example.com/p/1) merged, so T3 Code stopped watching it.',
-    'Note: the T3 server restarted, and this background work was cancelled before it finished.', 'Your turn ended while a command was still running.',
-    'Another Claude session sent a message:\n<agent-message from="x">', '[SYSTEM NOTIFICATION - NOT USER INPUT]\nx',
-    'Continue where you left off', 'Context handoff', 'Reply with exactly ok', 'This session is being continued', '[assistant-quote x]', 'Field-guide: x', 'Field Guide: x',
-    '<command-name>x</command-name>', '<local-command-stdout>x', 'Caveat: x', '<environment_context>x</environment_context>', '# AGENTS.md x', '<user_instructions>x',
-    '<permissions instructions>x', '<turn_aborted>', '<subagent_notification>x', '<user_shell_command>x', '<system-reminder>x</system-reminder>',
-  ]
   const typed = [codexText('use tabs PLANTA'), codexText('and spaces PLANTB')]
   for (const marker of markers) {
     for (const position of [0, 1, 2]) {
@@ -200,6 +202,24 @@ test('an opener with an agent header or a hand-back in any part starts a child t
       const value = readSession({ host: 'codex', path, sources })
       assert.ok(['delegate', 'agent-launched'].includes(value.kind) && !value.eligible, `${marker} at ${position}: ${value.kind}`)
     }
+  }
+})
+
+test('an opener with any marker in any part is no prompt; an agent header, hand-back, or notification makes the session a child', () => {
+  const childMarker = /^(?:\[T3 Code: (?:the agent|this message came)|Delegated task node:|<task-notification>)/u
+  const typed = [codexText('use tabs PLANTA'), codexText('and spaces PLANTB')]
+  for (const marker of markers) {
+    for (const position of [0, 1, 2]) {
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser(typed.toSpliced(position, 0, codexText(marker))), codexUser([codexText('no, keep the old name')])])
+      const value = readSession({ host: 'codex', path, sources })
+      assert.ok(!value.prompts.some(({ text }) => text.includes('PLANT')), `${marker} at ${position}: the opener was a prompt`)
+      if (childMarker.test(marker)) assert.equal(value.eligible, false, `${marker} at ${position}: ${value.kind}`)
+    }
+  }
+  // A hand-back alone in a host-only event before the first typed prompt.
+  for (const handback of ['Delegated task node:abc (Export) [completed]:\nDone', '<task-notification>\n<task-id>x</task-id>']) {
+    const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText(handback)]), codexUser([codexText('no, PLANT_CHILD_TYPED keep the old name')])])
+    assert.equal(readSession({ host: 'codex', path, sources }).eligible, false, handback)
   }
 })
 
