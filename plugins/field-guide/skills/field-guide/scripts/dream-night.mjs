@@ -370,16 +370,17 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   // for a later night of the same run to dispatch and score. Its proposals are this night's. Its ID
   // is fixed, so a pending copy saved for a killed run is published at most once.
   const id = `report:${night}:${Date.now()}`
-  const reportNow = () => {
+  const reportNow = (failure = null) => {
     const current = readJsonl(paths.metrics)
     return reportText({
       paths, night, row: latestRows(current.filter((entry) => entry.instrument === 'nightly' && entry.date === date))[0] ?? row, week: weekSoFar({ metrics: current, date }),
-      queue, review: review.reportLine,
+      queue, review: review.reportLine, failure,
       problems: [...waitingNotes({ state, date }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped,
     })
   }
-  const report = () => {
-    const text = reportNow()
+  // `failure` is a catch-up night's, which tonight's report carries.
+  const report = (failure = null) => {
+    const text = reportNow(failure)
     publishReport({ paths, night, text, latest, id })
     if (state.pendingReport?.id === id) delete state.pendingReport
     saveState({ paths, state })
@@ -414,11 +415,14 @@ const settleOlderNights = ({ state, today }) => {
   return { skipped, catchUp: pending[0] ?? null }
 }
 
-const failureReport = ({ paths, state, night, error }) => {
+// A failed night's report, for the history and, when `latest`, for the hook. Returns the scrubbed
+// first line of the error.
+const failureReport = ({ paths, state, night, error, latest }) => {
   const failure = scrubPaths({ text: error.message.split('\n')[0], guideRoot: paths.guideRoot }).slice(0, 200)
-  publishReport({ paths, night, latest: true, text: reportText({ paths, night, failure }) })
+  publishReport({ paths, night, latest, text: reportText({ paths, night, failure }) })
   state.days[night] = { status: 'failed', at: new Date().toISOString() }
   saveState({ paths, state })
+  return failure
 }
 
 const isDue = ({ state, today, now, config }) => new Date(now).getHours() >= config.reportHour && !state.days[today]
@@ -431,6 +435,31 @@ const publishPendingReport = ({ paths, state }) => {
   if (readJsonFile({ path: paths.report, fallback: null })?.id !== pending.id) publishReport({ paths, ...pending, latest: true })
   delete state.pendingReport
   saveState({ paths, state })
+}
+
+/**
+ * Runs tonight, then the catch-up night if there is one. Tonight's report is published once, after
+ * the catch-up night has run, so its week counts take that night in. A catch-up night's failure
+ * goes to the history only, and tonight's report carries it.
+ */
+const runNights = async ({ paths, config, state, today, catchUp, skipped, listMerged }) => {
+  const nights = [[today, true], ...(catchUp ? [[catchUp, false]] : [])]
+  const results = []
+  let tonight = null
+  let catchUpFailure = null
+  for (const [index, [night, latest]] of nights.entries()) {
+    try {
+      const { result, report } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, deferReport: index < nights.length - 1 })
+      results.push(result)
+      if (latest) tonight = { result, report }
+    } catch (error) {
+      const failure = failureReport({ paths, state, night, error, latest })
+      if (!latest) catchUpFailure = `the catch-up night of ${night}: ${failure}`
+      results.push({ night, failed: error.message })
+    }
+  }
+  if (tonight && catchUp) tonight.result.text = tonight.report(catchUpFailure)
+  return results
 }
 
 /**
@@ -453,22 +482,7 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
       state.firstNight ??= today
       const { skipped, catchUp } = forced ? { skipped: [], catchUp: null } : settleOlderNights({ state, today })
       saveState({ paths, state })
-      const results = []
-      const nights = [[today, true], ...(catchUp ? [[catchUp, false]] : [])]
-      let tonight = null
-      for (const [index, [night, latest]] of nights.entries()) {
-        try {
-          const { result, report } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, deferReport: index < nights.length - 1 })
-          results.push(result)
-          if (latest) tonight = { result, report }
-        } catch (error) {
-          failureReport({ paths, state, night, error })
-          results.push({ night, failed: error.message })
-        }
-      }
-      // Tonight's report is published once, after a catch-up night has run, so its week counts take
-      // that night in.
-      if (tonight && nights.length > 1) tonight.result.text = tonight.report()
+      const results = await runNights({ paths, config, state, today, catchUp, skipped, listMerged })
       return { status: 'ran', results }
     },
   })

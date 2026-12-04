@@ -614,6 +614,22 @@ test('on a two-night run, tonight\'s report is published once, after the catch-u
   })
 })
 
+test('a catch-up night that fails goes to the history, and tonight\'s one report says so', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night, date } = await catchUpMachine({ endpoint })
+    // The catch-up night cannot write its run folder.
+    mkdirSync(join(machine.guideRoot, 'dream', 'runs'), { recursive: true })
+    writeFileSync(join(machine.guideRoot, 'dream', 'runs', date), 'not a folder')
+    const result = await runTonight(machine)
+    assert.deepEqual(result.results.map((entry) => [entry.night, Boolean(entry.failed)]), [[night, false], [date, true]])
+    const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
+    assert.equal(report.night, night)
+    assert.match(report.text, /^The run failed: the catch-up night of .+: /mu)
+    const history = readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8')
+    assert.deepEqual([night, date].map((day) => history.split(`## ${day}\n`).length - 1), [1, 1])
+  })
+})
+
 test('a run killed during the catch-up night leaves tonight\'s report for the next scheduled run to publish once', async () => {
   let child = null
   let killed = false
