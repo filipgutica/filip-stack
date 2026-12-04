@@ -657,14 +657,20 @@ test('on a two-night run, tonight\'s report is published once, after the last ni
   })
 })
 
+// A night whose follow-up batch stays open, since the day's dispatches were spent.
+const openFollowUpMachine = async (endpoint) => {
+  const machine = await followUpMachine(endpoint)
+  const { night } = nightDates()
+  delegateSession({ machine, followUps: [mixedFollowUp] })
+  spendToday({ machine, night })
+  json(await dream(machine, ['run', '--night', night]))
+  const [open] = followUpBatches(machine)
+  return { machine, night, open }
+}
+
 test('a follow-up body an earlier build queued under an older scrub version is dropped unsent and built again', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
-    const { night } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    spendToday({ machine, night })
-    json(await dream(machine, ['run', '--night', night]))
-    const [open] = followUpBatches(machine)
+    const { machine, night, open } = await openFollowUpMachine(endpoint)
     const config = readDreamConfig(dreamPaths(machine.guideRoot))
     const fingerprint = (version) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), since: config.since ?? null, followUps: config.followUps, scrubVersion: version }))
     assert.equal(open.fingerprint, fingerprint(scrubVersion), 'the test computes the fingerprint as the job does')
@@ -698,12 +704,7 @@ test('a night that adds no proposal reports nothing new, after a night that adde
 
 test('turning follow-ups off drops an open follow-up body unsent', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
-    const { night } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    spendToday({ machine, night })
-    json(await dream(machine, ['run', '--night', night]))
-    const [open] = followUpBatches(machine)
+    const { machine, night, open } = await openFollowUpMachine(endpoint)
     assert.equal(open.status, 'open')
     writeConfig({ machine, endpoint: endpoint.url })
     passADay({ machine })
