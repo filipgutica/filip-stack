@@ -2,10 +2,9 @@
 // started, the follow-up messages it sent that child, and the cancels. A child transcript is not
 // needed, so remote and Antigravity children count too. Rows hold counts, enums, and hashes only.
 import { agentHandback } from './dream-reader.mjs'
-import { handbackIds, hasLabelledFinding } from './dream-reviews.mjs'
-import { proposalScope } from './dream-metrics.mjs'
+import { handbackIds } from './dream-reviews.mjs'
 import { isoWeek, localDate } from './dream-state.mjs'
-import { namesWorkContext, scrubField, sha256Hex } from './dream-text.mjs'
+import { sha256Hex } from './dream-text.mjs'
 
 const t3 = (name) => `mcp__t3-code__${name}`
 const nativeTools = new Set(['Agent', 'Task'])
@@ -152,9 +151,6 @@ const taskHash = (delegate) => sha256Hex(`${delegate.host}\0${delegate.taskId}`)
 const followUpId = ({ delegate, send }) => `follow-up:${sha256Hex(`${taskHash(delegate)}\0${send.event.toolUseId}`).slice(0, 24)}`
 const afterHandback = ({ delegate, send }) => delegate.handbacks.some((at) => Date.parse(at) < Date.parse(send.event.at))
 
-/** The ledger ID of a follow-up's classification. */
-export const classIdOf = (followUp) => `follow-up-class:${followUp.slice('follow-up:'.length)}`
-
 const delegateRow = ({ delegate, night }) => ({
   id: `delegate:${taskHash(delegate)}`,
   kind: 'delegate',
@@ -187,7 +183,6 @@ const followUpRow = ({ delegate, send, n, night, source }) => ({
   afterHandback: afterHandback({ delegate, send }),
   chars: send.text.length,
   source,
-  cause: hasLabelledFinding(send.text) ? 'review-finding' : null,
 })
 
 const cancelRow = ({ delegate, night }) => ({
@@ -204,117 +199,15 @@ export const delegateRows = ({ delegates, date, night, sourceOf }) => delegates.
   ...(delegate.cancel ? [cancelRow({ delegate, night })] : []),
 ]).filter((row) => row.date === date)
 
-// What a follow-up may hold to be sent: ASCII letters and digits, spaces, line breaks, and plain
-// punctuation. Anything else, such as a tag, quote, heading, code, path, or look-alike character,
-// withholds it whole.
-const plainText = /^[A-Za-z0-9 \n.,;:'"?!()-]*$/u
-// A word that starts with a dot, such as a dotfile.
-const dotWord = /(?:^|[\s("'])\.[A-Za-z0-9_]/u
-// Another agent's or tool's text written in plain characters: a BEGIN or END marker line, a
-// hand-back, or a pull request notice.
-const quotedOutput = /^\s*-*\s*(?:BEGIN|END)\b|Delegated task node:|Update on pull request/mu
-const excerptChars = 600
-const minExcerptChars = 80
-
-// A file name with an extension; a version number is none.
-const fileName = /^[("']*[\w.-]*[A-Za-z][\w-]*\.[A-Za-z][A-Za-z0-9]{1,7}$/u
-const plainWord = /^[A-Za-z]+(?:['-][A-Za-z]+)*[.,;:!?)"']*$/u
-const listMarker = /^(?:- |\d+\. )/u
-const severityStart = /^(?:blocker|should|nit|must)\b/iu
-
-/**
- * A line as a sentence, or null when it is not one. After at most one `- ` or `N. ` marker, a
- * sentence is not indented, starts with a letter, does not open with a finding ID or a severity (a
- * question may open with one), and has at least five words, seven in ten of them plain words once
- * file names are `[path]`.
- */
-const sentenceOf = (line) => {
-  const body = line.replace(listMarker, '')
-  if (/^\s/u.test(line) || !/^[A-Za-z]/u.test(body) || /^[A-Za-z]{1,3}\d+\b/u.test(body)) return null
-  if (severityStart.test(body) && !/\?\s*$/u.test(body)) return null
-  const tokens = body.split(/\s+/u).filter(Boolean).map((token) => (fileName.test(token.replace(/[.,;:!?)"']+$/u, '')) ? '[path]' : token))
-  return tokens.length >= 5 && tokens.filter((token) => plainWord.test(token)).length >= tokens.length * 0.7 ? tokens.join(' ') : null
-}
-
-/**
- * The part of a follow-up that may leave the machine, or null when none may. Line breaks are read
- * as LF. A follow-up is withheld whole when it holds a character outside plain prose, a word that
- * starts with a dot, a labelled finding, another agent's output, or any line that is not a
- * sentence. Otherwise its sentences become one line, which is scrubbed and cut to 600 characters;
- * fewer than 80 are not sent.
- */
-export const followUpExcerpt = ({ text, guideRoot, denyTerms }) => {
-  const normalized = text.replace(/\r\n?/gu, '\n')
-  if (!plainText.test(normalized) || dotWord.test(normalized) || hasLabelledFinding(normalized) || quotedOutput.test(normalized)) return null
-  const sentences = normalized.split('\n').filter((line) => line.trim() !== '').map(sentenceOf)
-  if (sentences.includes(null)) return null
-  // One line, so a deny term split across a line break is still found.
-  const excerpt = scrubField({ text: sentences.join(' ').replace(/\s+/gu, ' ').trim(), guideRoot, denyTerms }).slice(0, excerptChars)
-  return excerpt.length < minExcerptChars ? null : excerpt
-}
-
-/**
- * The follow-ups of the date that may be classified, each with its payload item and the facts its
- * ledger row keeps. Routing is by the sender's host, whose model wrote the text, and the source is
- * the sender's.
- */
-export const followUpItems = ({ delegates, date, sourceOf, guideRoot, denyTerms }) => delegates
-  .flatMap((delegate) => delegate.followUps.map((send, index) => ({ delegate, send, n: index + 1 })))
-  .filter(({ send }) => localDate(send.event.at) === date)
-  .flatMap(({ delegate, send, n }) => {
-    const text = followUpExcerpt({ text: send.text, guideRoot, denyTerms })
-    if (text === null) return []
-    const source = sourceOf(send.session)
-    const id = followUpId({ delegate, send })
-    return [{
-      host: send.session.host,
-      source,
-      item: { id, text, role: delegate.role, n, mode: send.mode, afterHandback: afterHandback({ delegate, send }), ...(source.work ? { work: true } : {}) },
-      meta: { id, at: send.event.at, date, task: taskHash(delegate) },
-    }]
-  })
-
-/**
- * A ledger row for one classified follow-up. The paraphrase is scrubbed, and dropped when it still
- * names work context; a work source's lesson stays with the project unless it is general.
- */
-export const followUpClassRow = ({ meta, result, source, scrub, denyTerms, night, host }) => {
-  const paraphrase = result.correction ? scrub(result.paraphrase) : null
-  const generality = source.work ? result.generality : null
-  return {
-    id: classIdOf(meta.id),
-    kind: 'follow-up-class',
-    night,
-    date: meta.date,
-    at: meta.at,
-    host,
-    task: meta.task,
-    source: source.work ? 'work' : 'personal',
-    correction: result.correction,
-    cause: result.cause,
-    durable: result.durable,
-    target: result.target,
-    confidence: result.confidence,
-    paraphrase: paraphrase !== null && namesWorkContext({ text: paraphrase, denyTerms }) ? null : paraphrase,
-    generality,
-    scope: result.durable ? proposalScope({ source, generality, paraphrase: paraphrase ?? '', denyTerms }) : null,
-  }
-}
-
 const count = (rows, test) => rows.filter(test).length
 
 /** The daily row's delegation block, from the date's ledger rows. */
 export const delegationBlock = ({ rows, otherSends }) => {
   const delegates = rows.filter(({ kind }) => kind === 'delegate')
-  const causes = {}
-  // A labelled finding gives its follow-up's cause locally; the classifier gives the others'.
-  for (const { cause } of rows.filter((row) => row.cause && (row.kind === 'follow-up' || (row.kind === 'follow-up-class' && row.correction)))) causes[cause] = (causes[cause] ?? 0) + 1
   return {
     delegates: { work: count(delegates, ({ group }) => group === 'work'), review: count(delegates, ({ group }) => group === 'review') },
     follow_ups: count(rows, ({ kind }) => kind === 'follow-up'),
     with_follow_ups: new Set(rows.filter(({ kind }) => kind === 'follow-up').map(({ task }) => task)).size,
-    scored_follow_ups: count(rows, ({ kind }) => kind === 'follow-up-class'),
-    causes,
     cancelled: count(rows, ({ kind }) => kind === 'delegate-cancel'),
     restarts: count(delegates, ({ restart }) => restart),
     sends_to_other_threads: otherSends,

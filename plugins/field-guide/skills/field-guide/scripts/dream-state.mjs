@@ -226,8 +226,6 @@ export const readDreamConfig = (paths) => {
       claude: optionalString({ value: config.models?.claude, label: 'models.claude' }) ?? defaultModels.claude,
       codex: optionalString({ value: config.models?.codex, label: 'models.codex' }) ?? defaultModels.codex,
     },
-    // Off unless set: follow-up excerpts are agent-written text, a weaker guarantee than typed prompts.
-    followUps: config.followUps === true,
     reportHour: Number.isSafeInteger(config.reportHour) && config.reportHour >= 0 && config.reportHour < 24 ? config.reportHour : 3,
   }
 }

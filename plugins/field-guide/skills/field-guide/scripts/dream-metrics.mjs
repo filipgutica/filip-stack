@@ -234,21 +234,6 @@ const standingProposals = ({ rows, snapshot }) => {
   }).map(([recordId, seen]) => ({ id: `standing:${recordId.slice('guidance:v1:'.length, 'guidance:v1:'.length + 12)}`, kind: 'standing', recordId, sessions: seen.size, theme: rows.find((row) => row.recordId === recordId)?.theme ?? null }))
 }
 
-// A lesson for delegation, from durable follow-up corrections with one cause and target in two
-// distinct delegates. A brief lesson carries ready submit input; a worker lesson is listed only,
-// since the place to apply it is roles.md, which the job never edits. A project-scoped row keeps
-// the proposal with the project.
-const delegationProposals = ({ rows }) => {
-  const groups = Map.groupBy(rows.filter((row) => row.durable && row.target && row.paraphrase), (row) => `${row.cause}:${row.target}`)
-  return [...groups].filter(([, list]) => new Set(list.map(({ task }) => task)).size >= 2).map(([key, list]) => {
-    const [row] = list
-    const scope = list.some((entry) => entry.scope === 'project') ? 'project' : 'shared'
-    const base = { id: `delegation:${key}`, kind: 'delegation', cause: row.cause, target: row.target, delegates: new Set(list.map(({ task }) => task)).size, source: list.some((entry) => entry.source === 'work') ? 'work' : 'personal', scope }
-    if (row.target === 'worker') return { ...base, paraphrase: row.paraphrase, applyIn: 'roles.md' }
-    return { ...base, submission: { ...captureSubmission({ ...row, scope, theme: 'delegation' }), evidence: { summary: 'The nightly report found the same durable follow-up correction in two delegates.', pointers: [{ kind: 'manual', sourceLabel: 'Nightly report' }] } } }
-  })
-}
-
 const queueLimit = 5
 const queueDays = 30
 
@@ -257,12 +242,10 @@ const queueDays = 30
  * proposals fill the free places up to five. Proposals come from the last 30 days of the ledger.
  */
 export const nextQueue = ({ queue, ledger, snapshot, now }) => {
-  const within = (row) => now - Date.parse(row.at) <= queueDays * dayMs
-  const recent = ledger.filter((row) => row.kind === 'prompt' && within(row))
+  const recent = ledger.filter((row) => row.kind === 'prompt' && now - Date.parse(row.at) <= queueDays * dayMs)
   const proposals = [
     ...standingProposals({ rows: recent, snapshot }),
     ...captureProposals({ rows: recent, withdrawn: recentlyWithdrawn({ snapshot, now }) }),
-    ...delegationProposals({ rows: ledger.filter((row) => row.kind === 'follow-up-class' && within(row)) }),
   ]
   const expired = queue.items.filter((item) => now - Date.parse(item.createdAt) > queueDays * dayMs)
   const kept = queue.items.filter((item) => !expired.includes(item))

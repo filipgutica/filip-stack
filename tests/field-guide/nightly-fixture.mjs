@@ -154,25 +154,10 @@ const defaultClassify = ({ item }) => {
   }
 }
 
-/**
- * Default follow-up classifier: a message that says "missed" is a durable brief-gap correction
- * for the brief; any other is no correction.
- */
-const defaultFollowUp = ({ item }) => {
-  const correction = /\bmissed\b/iu.test(item.text)
-  return {
-    id: item.id, correction, cause: correction ? 'brief-gap' : 'none', durable: correction, target: correction ? 'brief' : null, confidence: 'high',
-    paraphrase: correction ? 'Name the edge cases a task must cover in the brief.' : '',
-    ...(item.work ? { generality: 'general' } : {}),
-  }
-}
-
-// A chat completion that classifies every item of a batch, by the batch's instructions, or
-// answers a probe with "ok".
+// A chat completion that classifies every item of a batch, or answers a probe with "ok".
 const classified = ({ parsed, classify }) => {
   const content = parsed.messages[1].content
-  const answer = parsed.messages[0].content.startsWith('You classify follow-up') ? defaultFollowUp : classify
-  const reply = content.startsWith('{') ? JSON.stringify({ items: JSON.parse(content).items.map((item) => answer({ item })) }) : 'ok'
+  const reply = content.startsWith('{') ? JSON.stringify({ items: JSON.parse(content).items.map((item) => classify({ item })) }) : 'ok'
   return { choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 12 } }
 }
 

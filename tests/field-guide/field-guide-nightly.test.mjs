@@ -14,8 +14,6 @@ import {
   writeClaudeSession, writeCodexSession, writeConfig,
 } from './nightly-fixture.mjs'
 import { fieldGuidePluginRoot, repositoryRoot } from './plugin-paths.mjs'
-import { dreamPaths, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
-import { scrubVersion, sha256Hex } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 
 const hookScript = fileURLToPath(new URL('hooks/field-guide-lifecycle.mjs', fieldGuidePluginRoot))
 const repoPath = fileURLToPath(repositoryRoot)
@@ -78,13 +76,6 @@ const simpleNight = async (endpoint) => {
   return { machine, night }
 }
 
-// A machine with follow-up classification turned on.
-const followUpMachine = async (endpoint) => {
-  const machine = await setupMachine({ endpoint })
-  writeConfig({ machine, endpoint: endpoint.url, extra: { followUps: true } })
-  return machine
-}
-
 const setupMachine = async ({ endpoint }) => {
   const machine = createMachine()
   writeConfig({ machine, endpoint: endpoint.url })
@@ -98,10 +89,10 @@ const storeDigest = (machine) => Object.fromEntries(['memory.md', 'memory.json',
 
 test('private text in every excluded place reaches neither the request body nor any file the job writes', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
+    const machine = await setupMachine({ endpoint })
     const { night, at } = nightDates()
-    // Delegates: the brief and the hand-back are never sent; of a follow-up, only its prose is.
-    delegateSession({ machine, followUps: [mixedFollowUp, blockFollowUp, codePathFollowUp, findingFollowUp, settledFollowUp, handbackFollowUp, toolResultFollowUp] })
+    // Delegates: the brief, the hand-back, and every follow-up are counted and never sent.
+    delegateSession({ machine, followUps: ['You missed the empty case FOLLOWOK, so add a test for it.', 'Run `PLANTINLINE` and check ~/PLANTPATH/x.js before you hand back.'] })
     delegateSession({ machine, id: 'work-parent', cwd: machine.work, task: 'task-w', followUps: ['You missed the Hooli retry rule WORKFOLLOWOK, so add it to the export and keep the existing tests passing.'] })
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
@@ -187,14 +178,6 @@ test('private text in every excluded place reaches neither the request body nor 
     assert.ok(bodies.some((body) => body.includes('PLANTT3OK')), 'the session that used only T3 Code tools was sent')
     assert.ok(bodies.some((body) => body.includes('CONNECTOROK')), 'the session that used a connector was sent')
     for (const text of ['TMPOK', 'GUIDEOK', 'BEFOREMOVE', 'AFTERMOVEOK']) assert.ok(bodies.some((body) => body.includes(text)), `${text} was sent`)
-    const followUpBodies = bodies.filter((body) => body.includes('FOLLOWOK') || body.includes('WORKFOLLOWOK'))
-    assert.ok(followUpBodies.some((body) => body.includes('FOLLOWOK') && body.includes('[path]') && body.includes('[term]')), 'the follow-up prose was sent scrubbed')
-    const followUpItemsSent = followUpBodies.flatMap((body) => JSON.parse(JSON.parse(body).messages[1].content).items)
-    assert.equal(followUpItemsSent.find(({ text }) => text.includes('WORKFOLLOWOK'))?.work, true, 'the work follow-up was sent marked as work')
-    // A Claude parent's follow-up to a Codex child goes to the Claude model only.
-    for (const body of followUpBodies) assert.equal(JSON.parse(body).model, 'claude-haiku-5-5')
-    assert.equal(readLedger(machine).find(({ kind, chars }) => kind === 'follow-up' && chars === findingFollowUp.length).cause, 'review-finding')
-    assert.equal(readLedger(machine).find(({ kind, chars }) => kind === 'follow-up' && chars === settledFollowUp.length).cause, 'review-finding', 'a settled finding is still a review finding')
     // Theme names and record subjects are scrubbed too: no deny term in any case.
     assert.ok(!bodies.some((body) => /hooli/iu.test(body)), 'a theme or subject names a deny term')
     assert.ok(bodies.some((body) => body.includes('term-escalations')), 'the theme key comes from the scrubbed text')
@@ -203,9 +186,7 @@ test('private text in every excluded place reaches neither the request body nor 
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
       'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345',
-      'PLANTBRIEF', 'PLANTHANDBACK', 'PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINLINE', 'PLANTPATH', 'PLANTFINDING',
-      'PLANTINDENT', 'PLANTPIPELESS', 'PLANTNESTED', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTSETTLED', 'PLANTHANDBLOCK', 'PLANTTOOLBLOCK',
-      'PLANTBLOCKPROSE', 'PLANTSETEXT', 'PLANTDOT', 'PLANTBRACK']
+      'PLANTBRIEF', 'PLANTHANDBACK', 'FOLLOWOK', 'WORKFOLLOWOK', 'PLANTINLINE', 'PLANTPATH']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -512,38 +493,17 @@ const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task 
   ] })
 }
 
-// A follow-up with prose to send and lines that must stay: a list item, a quote, a table row, a
-// heading, inline code, a path, and a deny term.
-// Every line is a plain sentence, so it is sent as one line, with its file name and the deny
-// term split across a line break out.
-const mixedFollowUp = 'You missed the empty case FOLLOWOK, so add a test for it and keep the change small and focused, please.\r\n'
-  + '- Check PLANTFILE.mjs before the release goes out later today, and ask the people at Globex\n'
-  + 'Labs about the export again before you hand it back.\n'
-  + '2. Also look at the export tests since they changed in the last round too.'
-// Withheld whole: code, a path, and a dotfile.
-const codePathFollowUp = 'Run `PLANTINLINE` and check ~/PLANTPATH/x.js and .PLANTDOT before you hand this back today.'
-// Withheld whole: its first line reads as a sentence, but no other line does.
-const blockFollowUp = 'Please address the items below before you continue PLANTBLOCKPROSE with the export work today.\n'
-  + '- PLANTLIST item\n> PLANTQUOTE\n| PLANTTABLE |\n## PLANTHEADING\n    const PLANTINDENT = 1\nPLANTPIPELESS alpha 3 beta 4 gamma 5\n'
-  + 'PLANTSETEXT continued on another line\n---\n````\n```\nPLANTNESTED\n```\n````'
-const findingFollowUp = '- [blocker] B1: PLANTFINDING the export drops rows\nPlease fix it and add coverage for the dropped rows in the export path, then hand back.'
-// Withheld whole, though each has prose that would pass on its own.
-const settledFollowUp = 'Thanks for the update, please carry on with PLANTSETTLED the remaining work before handing back.\nB1 [blocker] the export drops rows - still open\nS1 [should] add a test - fixed'
-const handbackFollowUp = 'Here is what the reviewer said, please address PLANTHANDBLOCK all of it before you continue.\n<task-notification>\n<task-id>x</task-id>\nVERDICT: CHANGES\n</task-notification>'
-const toolResultFollowUp = 'The command output is below, please fix PLANTTOOLBLOCK the failing case and rerun it.\n<tool_result>\nFAIL export\n</tool_result>'
-
 test('a night counts delegates, follow-ups, and cancels from the parent, with no text in any file', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     delegateSession({ machine, followUps: ['PLANTFOLLOW cover the empty case too.', 'PLANTFOLLOW and the error path.'] })
     const { night, date } = nightDates()
     json(await dream(machine, ['run', '--night', night]))
-    assert.ok(!endpoint.requests.some((body) => body.includes('PLANTFOLLOW')), 'with follow-ups off, none is sent')
-    assert.ok(!Object.values(readState(machine).batches).some(({ purpose }) => purpose === 'follow-up'), 'with follow-ups off, no follow-up batch is built')
+    assert.ok(!endpoint.requests.some((body) => body.includes('PLANTFOLLOW')), 'a follow-up was sent')
     const rows = readLedger(machine).filter(({ kind }) => ['delegate', 'follow-up', 'delegate-cancel'].includes(kind))
     assert.deepEqual(rows.map(({ kind, afterHandback }) => [kind, afterHandback ?? null]), [['delegate', null], ['follow-up', true], ['follow-up', true], ['delegate-cancel', null]])
     const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, with_follow_ups: 1, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
+    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, with_follow_ups: 1, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
     assert.match(readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8'), /^Delegates yesterday: 1 work, 1 with follow-ups \(2 follow-ups\), 1 cancelled\.$/mu)
     for (const file of filesUnder(join(machine.guideRoot, 'dream'))) {
       for (const plant of ['PLANTFOLLOW', 'PLANTBRIEF', 'PLANTHANDBACK']) assert.ok(!readFileSync(file, 'utf8').includes(plant), `${plant} in ${file}`)
@@ -574,36 +534,14 @@ const spendToday = ({ machine, night, count = 4 }) => {
   writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
 }
 
-const followUpBatches = (machine) => Object.values(readState(machine).batches).filter(({ purpose }) => purpose === 'follow-up')
-
-test('prompt batches dispatch before a follow-up batch built earlier', async () => {
-  await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
-    const { night, at } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    spendToday({ machine, night })
-    json(await dream(machine, ['run', '--night', night]))
-    assert.deepEqual(followUpBatches(machine).map(({ status }) => status), ['open'])
-    // A day later, more prompts of the same date need every dispatch of the day.
-    passADay({ machine })
-    const rows = Array.from({ length: 220 }, (_, index) => claude.user({ text: `no, explain simply ${index} ${'detail '.repeat(150)}`, at: at(index) }))
-    writeClaudeSession({ machine, id: 'busy', cwd: machine.personal, rows })
-    json(await dream(machine, ['run', '--night', night]))
-    assert.equal(endpoint.requests.length, 4)
-    assert.ok(endpoint.requests.every((body) => !JSON.parse(body).messages[0].content.startsWith('You classify follow-up')), 'every dispatch went to prompts')
-    assert.deepEqual(followUpBatches(machine).map(({ status }) => status), ['open'])
-  })
-})
-
-// Tonight has a delegate follow-up; yesterday's night is unfinished, with one typed prompt, so a
-// run with no --night catches it up after tonight.
-const catchUpMachine = async ({ endpoint, spent = 0 }) => {
-  const machine = await followUpMachine(endpoint)
+// Tonight has a delegate and a typed prompt; yesterday's night is unfinished, with one typed
+// prompt, so a run with no --night catches it up after tonight.
+const catchUpMachine = async ({ endpoint }) => {
+  const machine = await setupMachine({ endpoint })
   const { night, date, at } = nightDates()
-  delegateSession({ machine, followUps: [mixedFollowUp] })
+  delegateSession({ machine, followUps: ['Cover the empty case too.'] })
   const earlier = new Date(Date.parse(at(0)) - 86400000).toISOString()
   writeClaudeSession({ machine, id: 'earlier', cwd: machine.personal, rows: [claude.user({ text: 'no, keep the old name CATCHUPOK', at: earlier })] })
-  if (spent) spendToday({ machine, night, count: spent })
   writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...readState(machine), firstNight: date }))
   return { machine, night, date }
 }
@@ -611,34 +549,22 @@ const catchUpMachine = async ({ endpoint, spent = 0 }) => {
 // With no --night the job takes today from its own clock, so it shares this process's zone.
 const runTonight = async (machine) => json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
 
-test('a catch-up night\'s prompts are batched and sent before today\'s follow-ups', async () => {
+test('a later run rewrites an earlier date whose delegation counts lag its ledger rows', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    // Two dispatches are left today.
-    const { machine, night, date } = await catchUpMachine({ endpoint, spent: 2 })
-    const result = await runTonight(machine)
-    assert.deepEqual(result.results.map(({ night: ran }) => ran), [night, date])
-    const sent = endpoint.requests.map((body) => JSON.parse(body).messages[0].content.startsWith('You classify follow-up') ? 'follow-up' : body.includes('CATCHUPOK') ? 'catch-up prompt' : 'prompt')
-    assert.deepEqual(sent, ['prompt', 'catch-up prompt'])
-  })
-})
-
-test('a follow-up scored on a later night refreshes its date\'s follow-up counts', async () => {
-  await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
+    const machine = await setupMachine({ endpoint })
     const { night, date } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    spendToday({ machine, night })
+    delegateSession({ machine, followUps: ['Cover the empty case too.', 'And the error path.'] })
     json(await dream(machine, ['run', '--night', night]))
-    passADay({ machine })
+    const metricsPath = join(machine.guideRoot, 'dream', 'metrics.jsonl')
+    const delegationOf = () => readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.date === date).at(-1).delegation
+    const row = JSON.parse(readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).at(-1))
+    writeFileSync(metricsPath, `${JSON.stringify({ ...row, delegation: { ...row.delegation, follow_ups: 0 } })}\n`)
     json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
-    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'follow-up-class').length, 1)
-    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    const { scored_follow_ups: scored, causes } = metrics.filter((row) => row.date === date).at(-1).delegation
-    assert.deepEqual({ scored, causes }, { scored: 1, causes: { 'brief-gap': 1 } })
+    assert.equal(delegationOf().follow_ups, 2)
   })
 })
 
-test('on a two-night run, tonight\'s report is published once, after the last night scores its follow-ups', async () => {
+test('on a two-night run, tonight\'s report is published once, after the catch-up night', async () => {
   // Whether a report was there for the prompt hook to claim while the catch-up request was in flight.
   let reportPath = null
   const claimable = []
@@ -651,44 +577,12 @@ test('on a two-night run, tonight\'s report is published once, after the last ni
     reportPath = join(machine.guideRoot, 'dream', 'report.json')
     await runTonight(machine)
     assert.deepEqual(claimable, [false], 'no report could be claimed during the catch-up night')
-    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'follow-up-class').length, 1, 'the follow-up was scored on the catch-up night')
     const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
     assert.equal(report.night, night)
     assert.doesNotMatch(report.text, /wait/u)
     const history = readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8')
     assert.equal(history.split(`## ${night}\n`).length - 1, 1, 'tonight has one history entry')
     assert.doesNotMatch(history.split(`## ${night}\n`)[1].split('## ')[0], /wait/u)
-  })
-})
-
-// A night whose follow-up batch stays open, since the day's dispatches were spent.
-const openFollowUpMachine = async (endpoint) => {
-  const machine = await followUpMachine(endpoint)
-  const { night } = nightDates()
-  delegateSession({ machine, followUps: [mixedFollowUp] })
-  spendToday({ machine, night })
-  json(await dream(machine, ['run', '--night', night]))
-  const [open] = followUpBatches(machine)
-  return { machine, night, open }
-}
-
-test('a follow-up body an earlier build queued under an older scrub version is dropped unsent and built again', async () => {
-  await withEndpoint(undefined, async (endpoint) => {
-    const { machine, night, open } = await openFollowUpMachine(endpoint)
-    const config = readDreamConfig(dreamPaths(machine.guideRoot))
-    const fingerprint = (version) => sha256Hex(JSON.stringify({ sources: config.sources.map(({ root, work, denyTerms }) => ({ root, work, denyTerms })), since: config.since ?? null, followUps: config.followUps, scrubVersion: version }))
-    assert.equal(open.fingerprint, fingerprint(scrubVersion), 'the test computes the fingerprint as the job does')
-    // The build before the whole-message gate (scrub version 2) queued private text.
-    const state = readState(machine)
-    state.batches[open.id].fingerprint = fingerprint(2)
-    passADay({ machine, state })
-    const path = join(machine.guideRoot, 'dream', open.request)
-    const body = JSON.parse(readFileSync(path, 'utf8'))
-    body.messages[1].content = body.messages[1].content.replace('FOLLOWOK', '<user>PLANTOLDBODY</user> FOLLOWOK')
-    writeFileSync(path, JSON.stringify(body))
-    json(await dream(machine, ['run', '--night', night]))
-    assert.ok(!endpoint.requests.some((request) => request.includes('PLANTOLDBODY')), 'the old body was sent')
-    assert.ok(endpoint.requests.some((request) => request.includes('FOLLOWOK')), 'a body built again under the current rules was sent')
   })
 })
 
@@ -704,7 +598,7 @@ test('a run killed during the catch-up night leaves tonight\'s report for the ne
   }
   await withEndpoint({ respond }, async (endpoint) => {
     const { machine, night } = await catchUpMachine({ endpoint })
-    writeConfig({ machine, endpoint: endpoint.url, extra: { followUps: true, reportHour: 0 } })
+    writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
     const env = { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone }
     child = spawn(process.execPath, [fileURLToPath(new URL('skills/field-guide/scripts/field-guide-dream.mjs', fieldGuidePluginRoot)), 'run', '--if-due', '--guide-root', machine.guideRoot], { env: { ...machine.env, ...env } })
     const [, signal] = await once(child, 'close')
@@ -722,51 +616,40 @@ test('a run killed during the catch-up night leaves tonight\'s report for the ne
   })
 })
 
-test('a night that adds no proposal reports nothing new, after a night that added a delegation lesson', async () => {
+test('a follow-up batch an earlier build queued is dropped and never sent, even under the current fingerprint', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const machine = await followUpMachine(endpoint)
-    const { night } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    delegateSession({ machine, id: 'parent-2', task: 'task-2', followUps: [mixedFollowUp] })
-    const report = () => JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8')).text
+    const { machine, night } = await simpleNight(endpoint)
+    const state = readState(machine)
+    const [prompt] = Object.values(state.batches).filter(({ kind }) => kind === 'classify')
+    const request = prompt.request.replace(/[^/]+$/u, 'legacy-follow-up.request.json')
+    const body = { model: 'm', messages: [{ role: 'system', content: 'You classify follow-up messages' }, { role: 'user', content: JSON.stringify({ items: [{ id: 'follow-up:x', text: 'PLANTOLDFOLLOWUP' }] }) }] }
+    writeFileSync(join(machine.guideRoot, 'dream', request), JSON.stringify(body))
+    state.batches.legacy = { ...prompt, id: 'legacy', purpose: 'follow-up', request, items: [{ id: 'follow-up:x' }], dispatches: [], status: 'open' }
+    passADay({ machine, state })
+    const sent = endpoint.requests.length
     json(await dream(machine, ['run', '--night', night]))
-    assert.match(report(), /^Proposed: 1 delegation lesson\b/mu)
-    json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
-    assert.match(report(), /^Proposed: nothing new\.$/mu)
+    assert.equal(endpoint.requests.length, sent)
+    assert.ok(!endpoint.requests.some((request) => request.includes('PLANTOLDFOLLOWUP')))
+    assert.equal(readState(machine).batches.legacy.status, 'dropped')
+    assert.equal(existsSync(join(machine.guideRoot, 'dream', request)), false)
   })
 })
 
-test('turning follow-ups off drops an open follow-up body unsent', async () => {
-  await withEndpoint(undefined, async (endpoint) => {
-    const { machine, night, open } = await openFollowUpMachine(endpoint)
-    assert.equal(open.status, 'open')
-    writeConfig({ machine, endpoint: endpoint.url })
-    passADay({ machine })
-    json(await dream(machine, ['run', '--night', night]))
-    assert.equal(readState(machine).batches[open.id].status, 'dropped')
-    assert.equal(existsSync(join(machine.guideRoot, 'dream', open.request)), false)
-    assert.ok(!endpoint.requests.some((body) => body.includes('FOLLOWOK')))
-  })
-})
-
-test('a follow-up batch built again after the flag goes off and on keeps its dispatches, so the day stays at four', async () => {
-  const followUpRequest = (parsed) => parsed.messages[0].content.startsWith('You classify follow-up')
-  await withEndpoint({ respond: ({ parsed }) => (followUpRequest(parsed) ? { status: 500, body: { error: 'down' } } : null) }, async (endpoint) => {
+test('a batch built again after the config changes and changes back keeps its dispatches, so the day stays at four', async () => {
+  await withEndpoint({ respond: () => ({ status: 500, body: { error: 'down' } }) }, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
     const { night } = nightDates()
-    delegateSession({ machine, followUps: [mixedFollowUp] })
-    const run = async (followUps) => {
-      writeConfig({ machine, endpoint: endpoint.url, extra: { followUps } })
+    spendToday({ machine, night, count: 3 })
+    const run = async (extra) => {
+      writeConfig({ machine, endpoint: endpoint.url, extra })
       json(await dream(machine, ['run', '--night', night]))
     }
-    await run(false)
-    spendToday({ machine, night, count: 2 })
-    await run(true)
-    assert.equal(endpoint.requests.length, 2, 'the prompt batch, then the failed follow-up on the last dispatch')
-    await run(false)
-    await run(true)
-    assert.equal(endpoint.requests.length, 2, 'no fifth request today')
-    assert.deepEqual(followUpBatches(machine).map(({ status, dispatches }) => [status, dispatches.length]), [['open', 1]])
+    await run({})
+    assert.equal(endpoint.requests.length, 1, 'the one dispatch left today')
+    await run({ since: '2000-01-01' })
+    await run({})
+    assert.equal(endpoint.requests.length, 1, 'no fifth request today')
   })
 })
 

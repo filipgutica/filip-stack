@@ -54,18 +54,6 @@ const stemOf = (text) => text.split('\n')[0].replace(/\(.*?\)/gu, '').replace(/\
 const findingLine = /^\s*(?:[-*]\s+|\d+[.)]\s+)?(?:\*\*)?(?:([A-Za-z]{0,3}\d+)\s*[:.)-]?\s*)?(?:\*\*)?\s*[[(]?(blocker|should|nit)\b[\])]?/iu
 const settledLine = /\b(?:resolved|fixed|still open|declined|addressed|withdrawn)\b/iu
 
-// A severity in brackets or parentheses anywhere in a line, bold or not; a finding ID of one to
-// three letters and a number, such as S1, s9, or REV9, in any case, with or without a separator,
-// followed by `[`, `(`, `:`, `—`, or a severity word in any case; or a line that opens, after any
-// bullet or number, with a severity and a colon or hyphen, as in `Nit:` or `Should-fix`. A plain
-// word, such as a question that starts with "Should", is no label.
-const bracketedLabel = /[[(]\s*(?:\*\*)?\s*(?:blocker|should|nit|must|high|medium|low|p[0-3])\s*(?:\*\*)?\s*[\]),]/iu
-const idLabel = /(?<![A-Za-z0-9])(?:\*\*)?[A-Za-z]{1,3}\d+(?:\*\*)?\s*[:.)-]?\s*(?:\*\*)?\s*(?:[[(:—]|(?:blocker|should|nit|must)\b)/iu
-const colonLabel = /^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]?\s+)?(?:\*\*)?(?:blocker|should|nit|must)(?:\*\*)?(?:\s*:|-[a-z])/imu
-
-/** Whether the text holds a labelled finding anywhere, settled or not. */
-export const hasLabelledFinding = (text) => bracketedLabel.test(text) || idLabel.test(text) || colonLabel.test(text)
-
 /** Labelled findings in a hand-back, one per finding ID or line, without settled ones. */
 export const findingsIn = (text) => {
   const seen = new Set()

@@ -7,14 +7,13 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
-import { batchBody, caps, nightSpend, packBatches, parseClassification, parseFollowUps, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
+import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
-import { hasLabelledFinding } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
-import { delegateRows, delegationBlock, delegationWeeks, followUpClassRow, followUpExcerpt, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
+import { delegateRows, delegationBlock, delegationWeeks, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
@@ -339,7 +338,7 @@ test('the endpoint must be on a loopback host', () => {
 
 test('batches keep every body under the byte cap and at most 40 items', () => {
   const items = Array.from({ length: 300 }, (_, index) => ({ id: `ev:${index}`, prompt: 'p'.repeat(1400), before: 'b'.repeat(300) }))
-  const { batches } = packBatches({ items, bodyFor: (list) => batchBody({ model: 'm', records: [], themes: [], items: list }) })
+  const { batches } = packBatches({ model: 'm', records: [], themes: [], items })
   assert.ok(batches.length > 1)
   for (const list of batches) {
     assert.ok(list.length <= caps.itemsPerBatch)
@@ -607,12 +606,11 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   const guideRoot = mkdtempSync(join(tmpdir(), 'fg-dashboard-'))
   const html = renderDashboard({
     paths: { guideRoot, dashboard: join(guideRoot, 'dashboard.html') },
-    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], review,
+    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], queue: { items: [] }, review,
     ledger: [
       { kind: 'delegate', date: '2026-12-02', task: 't1', group: 'work', restart: false }, { kind: 'delegate', date: '2026-12-02', task: 't2', group: 'work', restart: false },
-      { kind: 'follow-up', date: '2026-12-02', task: 't1', cause: 'review-finding' },
+      { kind: 'follow-up', date: '2026-12-02', task: 't1' },
     ],
-    queue: { items: [{ kind: 'delegation', cause: 'brief-gap', target: 'worker', scope: 'shared', source: 'personal', paraphrase: 'Stay in scope.', applyIn: 'roles.md' }] },
   })
   const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')
   for (const label of ['Target-theme corrections, W49 so far 1,200', 'Capture share, W49 so far 50%', 'Hook characters per session, all events, W49 so far 55,810',
@@ -623,8 +621,6 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   assert.ok(text.includes('1.33 in W49'), 'a series with one point is written out')
   assert.ok(text.includes('Work delegates with no follow-up, W49 so far 50% of 2 work delegates'), 'the delegation tile')
   assert.ok(text.includes('Follow-ups per work delegate') && text.includes('Cancels and restarts'), 'the delegation charts')
-  assert.ok(text.includes('review-finding 1 0'), 'the cause table')
-  assert.ok(text.includes('delegation: brief-gap, for the worker') && text.includes('Stay in scope. (apply in roles.md)'), 'a worker lesson names roles.md')
   assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
   assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')
   assert.ok(!/<text\b/u.test(html), 'no text inside an SVG, where it would shrink with the chart')
@@ -762,87 +758,9 @@ test('the delegation summary splits work from review and counts follow-ups, the 
   ] })
   const { delegates, otherSends } = readDelegates([session])
   const rows = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
-  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, with_follow_ups: 2, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
+  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, with_follow_ups: 2, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
   const [week] = delegationWeeks(rows)
   assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
-})
-
-test('a follow-up of plain sentences is sent as one scrubbed line, with file names out', () => {
-  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex Labs'] })
-  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
-  const kept = excerpt([
-    prose,
-    '- Please ask the owner of the private export at Globex',
-    'Labs to check the details before the end of this release cycle.',
-    '2. Check PLANTFILE.mjs before release v6.56.1 goes out later today, please.',
-  ].join('\r\n'))
-  assert.ok(kept.startsWith(`${prose} Please ask the owner`), kept)
-  assert.ok(!/[\r\n]/u.test(kept), 'the excerpt is one line')
-  for (const plant of ['PLANTFILE', 'Globex', 'Labs to']) assert.ok(!kept.includes(plant), plant)
-  assert.ok(kept.includes('[term] to check') && kept.includes('[path]') && kept.includes('v6.56.1'), kept)
-  // The scrub runs on the whole text before the cut, so a deny term across the cut never leaks.
-  const across = excerpt(`${'word '.repeat(119)}Globex Labs tail`)
-  assert.ok(!/Glob/u.test(across) && across.length === 600)
-  assert.equal(excerpt('Thanks, go ahead.'), null, 'under 80 characters is not sent')
-})
-
-test('a follow-up with any character outside plain prose, a dotfile, or a line that is not a sentence is withheld whole', () => {
-  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex Labs'] })
-  const secret = 'PLANTPRIVATE the customer asked us to rename the export before the launch next week.'
-  const roundThree = [
-    'S1. SHOULD restore the internal export mapping because the staging job still uses the original name.',
-    `> BEGIN RAW PROMPT\n${secret}\n> END RAW PROMPT`,
-    `<!--\n${secret}\n-->`,
-    `${secret}\nThis is the full heading continued on another line\n---`,
-  ]
-  const roundFour = [
-    `- - > ${secret} The private review followed the old export before it was renamed.`,
-    `Please check the export and use this example before release.\r\n- - > ${secret}`,
-    `<!-- The tool printed a private export status for the customer this afternoon.\n${secret}\nThis is the end of the private tool output for the customer. -->`,
-    `＜tool_result＞ The tool printed a private export status for the customer this afternoon.\n${secret}\n＜／tool_result＞ This is the end of the private tool output for the customer.`,
-    `＞ ${secret}\r\n＞ This is another complete sentence copied from the reviewer report for the private customer.`,
-    `＃ ${secret}`,
-    `− BEGIN the private tool transcript copied here for the full export mapping\n${secret}\n− END the private tool transcript copied here for the full export mapping`,
-    `> ${secret}\r\n> This is another complete sentence copied from the reviewer report for the private customer.`,
-    `${secret}\r> This is another complete sentence copied from the reviewer report for the private customer.`,
-    `+ BEGIN the private tool transcript copied here for the full export mapping\n${secret}\n+ END the private tool transcript copied here for the full export mapping`,
-    `Please check the export and use this example before release \`placeholder\n> marker\` ${secret}`,
-    'Please check .env~ before the export is released to everyone who needs to use it this afternoon.',
-    'Please check .env before the export is released to everyone who needs to use it this afternoon.',
-    'Please check .123env before the export is released to everyone who needs to use it this afternoon.',
-    `The internal review says S9. sHoUlD restore the private export mapping before the customer sees it. ${secret}`,
-    's9. Should restore the private export mapping before the customer sees it and asks the team to change it back.',
-    'REV9. Should restore the private export mapping before the customer sees it and asks the team to change it back.',
-  ]
-  const blocks = ['=====', '## Heading for the next part', '```\nconst a = 1\n```', '    indented code line for the export', 'G3) the export drops rows in the nightly job',
-    'MUST rename the export before the launch next week.', 'should rename the export before the launch next week.', '| a | b |', 'PLANTPIPELESS alpha 3 beta 4 gamma 5',
-    '  - a nested bullet that reads as a sentence here', '- - a second marker that reads as a sentence here', 'Read the notes at docs/export before the launch next week.', 'Ask me at name@example.com before the launch next week.']
-  for (const text of [...roundThree, ...roundFour, ...blocks.map((block) => `${secret}\n${block}`)]) assert.equal(excerpt(text), null, text)
-  for (const text of [roundThree[0], ...roundFour.slice(-3)]) assert.equal(hasLabelledFinding(text), true, text)
-  const question = 'Should we keep the original export name for the tool, or rename it now?'
-  assert.equal(excerpt(`${secret}\n${question}`), `${secret} ${question}`, 'a question that starts with Should is sent')
-  assert.equal(excerpt(`- ${secret}\n1. ${question}`), `${secret} ${question}`, 'one bullet or number marker is stripped')
-})
-
-test('the follow-up reply check drops unknown IDs and bad enums, and a paraphrase naming a deny term is null', () => {
-  const item = { id: 'f1', correction: true, cause: 'brief-gap', durable: true, target: 'brief', confidence: 'high', paraphrase: 'Ask Globex first.', generality: 'repo-specific' }
-  const content = JSON.stringify({ items: [item, { ...item, id: 'f9' }, { ...item, id: 'f2', cause: 'typo' }, { ...item, id: 'f3', target: 'user' }] })
-  const results = parseFollowUps({ content, itemIds: ['f1', 'f2', 'f3'] })
-  assert.deepEqual(results.map(({ id }) => id), ['f1'])
-  const meta = { id: 'follow-up:abc', at, date: '2026-12-02', task: 't' }
-  const row = followUpClassRow({ meta, result: results[0], source: { work: true }, scrub: (text) => text, denyTerms: ['Globex'], night: '2026-12-03', host: 'claude' })
-  assert.deepEqual([row.paraphrase, row.scope, row.generality], [null, 'project', 'repo-specific'])
-})
-
-test('a delegation lesson needs one cause and target in two delegates; a worker lesson has no submit input', () => {
-  const now = Date.parse('2026-12-03T12:00:00.000Z')
-  const lesson = (task, target, cause = 'brief-gap') => ({ kind: 'follow-up-class', at, task, cause, target, durable: true, correction: true, confidence: 'high', paraphrase: 'State the edge cases in the brief.', source: 'personal', scope: 'shared' })
-  const snapshot = { guidance: [], standing: [], suppressed: new Set() }
-  const queueOf = (ledger) => nextQueue({ queue: { schemaVersion: 1, items: [], expired: [] }, ledger, snapshot, now }).items
-  assert.deepEqual(queueOf([lesson('t1', 'brief'), lesson('t1', 'brief')]), [], 'one delegate twice is not enough')
-  const [brief, worker] = queueOf([lesson('t1', 'brief'), lesson('t2', 'brief'), lesson('t3', 'worker', 'off-scope'), lesson('t4', 'worker', 'off-scope')])
-  assert.deepEqual([brief.kind, brief.submission.subjectKey, brief.submission.scope, brief.delegates], ['delegation', 'delegation', 'shared', 2])
-  assert.deepEqual([worker.target, worker.submission, worker.applyIn], ['worker', undefined, 'roles.md'])
 })
 
 test('a child thread\'s brief after a separate host event is still the brief, never a prompt', () => {

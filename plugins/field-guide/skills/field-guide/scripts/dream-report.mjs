@@ -17,10 +17,8 @@ const proposedLine = (queue) => {
   const fresh = queue.items.slice(-queue.added)
   const captures = fresh.filter(({ kind }) => kind === 'capture').length
   const standing = fresh.filter(({ kind }) => kind === 'standing')
-  const delegation = fresh.filter(({ kind }) => kind === 'delegation').length
   const parts = [
     ...(captures ? [plural({ n: captures, one: 'capture' })] : []),
-    ...(delegation ? [plural({ n: delegation, one: 'delegation lesson' })] : []),
     ...(standing.length ? [`${plural({ n: standing.length, one: 'standing record' })} (${standing.map(({ theme }) => `"${theme ?? 'a missed record'}"`).join(', ')})`] : []),
   ]
   return `Proposed: ${parts.join(', ')}. Say "field guide review".`

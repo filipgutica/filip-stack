@@ -211,20 +211,6 @@ const delegationCharts = ({ ledger, weeks }) => {
   ]
 }
 
-// Causes of follow-up corrections in the last 28 days: labelled findings, counted locally, and
-// the classifier's causes.
-const causeRows = ({ ledger, today }) => {
-  const since = dateBefore({ date: today, days: 28 })
-  const rows = ledger.filter((row) => row.date >= since && row.cause && (row.kind === 'follow-up' || (row.kind === 'follow-up-class' && row.correction)))
-  return Object.entries(Object.groupBy(rows, ({ cause }) => cause)).sort(([, a], [, b]) => b.length - a.length)
-    .map(([cause, list]) => [cause, list.length, list.filter(({ durable }) => durable).length])
-}
-
-const queueRow = (item) => {
-  if (item.kind === 'delegation') return [`delegation: ${item.cause}, for the ${item.target}`, item.scope, item.source, '', item.submission?.learning ?? `${item.paraphrase} (apply in ${item.applyIn})`]
-  return [item.kind === 'capture' ? `capture: ${item.theme}` : `standing: ${item.theme ?? item.recordId}`, item.scope ?? 'shared', item.source ?? '', item.generality ?? '', item.submission?.learning ?? `missed while not shown in ${item.sessions} sessions`]
-}
-
 const table = ({ caption, head, rows }) => (rows.length === 0
   ? `<section><h2>${escapeHtml(caption)}</h2><p class="muted">None.</p></section>`
   : `<section><h2>${escapeHtml(caption)}</h2><div class="table"><table><thead><tr>${head.map(({ label, numeric }) => `<th${numeric ? ' class="n"' : ''}>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, index) => `<td${head[index].numeric ? ' class="n"' : ''}>${escapeHtml(finite(cell) ? formatNumber(cell) : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`)
@@ -269,10 +255,9 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }
     ].join('')}</div></section>`,
     `<section><h2>Review loops</h2><div class="charts">${reviewCharts({ review, weeks }).join('')}</div></section>`,
     `<section><h2>Delegation</h2><div class="charts">${delegationCharts({ ledger, weeks }).join('')}</div></section>`,
-    table({ caption: 'Follow-up causes, last 28 days', head: [{ label: 'Cause' }, { label: 'Follow-ups', numeric: true }, { label: 'Durable', numeric: true }], rows: causeRows({ ledger, today }) }),
     table({ caption: 'Themes, last 28 days', head: [{ label: 'Theme' }, { label: 'Target' }, { label: 'Corrections', numeric: true }, { label: 'Shown', numeric: true }, { label: 'Not shown', numeric: true }], rows: themeRows({ ledger, today }) }),
     `<section><h2>Guidance candidates</h2>${guidanceCandidates({ ledger, today }).length ? `<ul>${guidanceCandidates({ ledger, today }).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</section>`,
-    table({ caption: 'Queue', head: [{ label: 'Proposal' }, { label: 'Scope' }, { label: 'Source' }, { label: 'Generality' }, { label: 'Text' }], rows: (queue?.items ?? []).map(queueRow) }),
+    table({ caption: 'Queue', head: [{ label: 'Proposal' }, { label: 'Scope' }, { label: 'Source' }, { label: 'Generality' }, { label: 'Text' }], rows: (queue?.items ?? []).map((item) => [item.kind === 'capture' ? `capture: ${item.theme}` : `standing: ${item.theme ?? item.recordId}`, item.scope ?? 'shared', item.source ?? '', item.generality ?? '', item.submission?.learning ?? `missed while not shown in ${item.sessions} sessions`]) }),
     table({ caption: 'Last 14 nights', head: [{ label: 'Night' }, { label: 'Status' }, { label: 'Scored', numeric: true }, { label: 'Classify requests', numeric: true }, { label: 'Probes', numeric: true }, { label: 'Request bytes', numeric: true }], rows: nightRows({ state, metrics }) }),
   ].join('\n')
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Field Guide nightly</title><style>${styles}</style></head><body><main>${body}</main></body></html>\n`
