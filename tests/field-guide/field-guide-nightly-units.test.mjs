@@ -723,6 +723,17 @@ test('a restart is found through a fork whichever copy is read first', () => {
   }
 })
 
+test('a launch, send, and cancel made through T3 Code\'s generic tool_call count like direct calls', () => {
+  const wrap = ({ toolUseId, name, args, result }) => ({ name: 'mcp__t3-code__tool_call', toolUseId, input: { name, arguments: args }, result })
+  const session = parent({ calls: [
+    wrap({ toolUseId: 'd1', name: 'delegate_task', args: JSON.stringify({ role: 'implementation', title: 'Build the export' }), result: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1' }) }),
+    wrap({ toolUseId: 's1', name: 'mcp__t3-code__t3_thread_send', args: { threadId: 'thread-1', message: 'Cover the empty case too.', mode: 'steer' } }),
+    wrap({ toolUseId: 'x1', name: 'task_cancel', args: { taskId: 'task-1' } }),
+  ] })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ role, followUps, cancel }) => [role, followUps.map(({ mode }) => mode), cancel?.toolUseId]), [['implementation', ['steer'], 'x1']])
+})
+
 test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
   const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
     .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))

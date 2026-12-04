@@ -84,9 +84,27 @@ const addDelegate = ({ state, event, result, session }) => {
   for (const key of [...delegate.keys, event.toolUseId]) state.byKey.set(key, delegate)
 }
 
-const readToolEvent = ({ state, event, results, session }) => {
-  if (state.seen.has(event.toolUseId)) return
-  state.seen.add(event.toolUseId)
+const argumentsOf = (value) => {
+  if (typeof value !== 'string') return value ?? {}
+  try {
+    return JSON.parse(value)
+  } catch {
+    return {}
+  }
+}
+
+// A call through T3 Code's generic tool_call names the tool it runs, bare or in full, and its
+// arguments, as an object or JSON text; it is read as that tool's call, under the same tool-use ID.
+const unwrapped = (event) => {
+  if (event.name !== t3('tool_call')) return event
+  const name = String(event.input?.name ?? '')
+  return { ...event, name: name.startsWith('mcp__') ? name : t3(name), input: argumentsOf(event.input?.arguments) }
+}
+
+const readToolEvent = ({ state, event: raw, results, session }) => {
+  if (state.seen.has(raw.toolUseId)) return
+  state.seen.add(raw.toolUseId)
+  const event = unwrapped(raw)
   addDelegate({ state, event, result: results.get(event.toolUseId) ?? '', session })
   const send = sendOf(event)
   if (send) state.sends.push({ ...send, event, session })
