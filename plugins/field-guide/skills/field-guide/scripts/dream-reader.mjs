@@ -694,7 +694,10 @@ const sessionPrompts = ({ session, scope, kind }) => {
  */
 export const transcriptSessionHashes = ({ host, path, native = false }) => {
   const { rows } = transcriptRows(path)
-  if (host === 'codex') return [sessionHash(codexSessionId({ meta: codexMeta(rows), path }))]
+  if (host === 'codex') {
+    const named = rows.filter((row) => row?.type === 'session_meta' && typeof row.payload?.id === 'string').map((row) => row.payload.id)
+    return [...new Set([codexSessionId({ meta: codexMeta(rows), path }), ...named])].map(sessionHash)
+  }
   const named = [...new Set(rows.map((row) => row?.sessionId).filter((id) => typeof id === 'string'))]
   return (named.length > 0 ? named : [null]).map((sessionId) => sessionHash(claudeSessionId({ sessionId, path, native })))
 }

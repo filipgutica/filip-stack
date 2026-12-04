@@ -317,7 +317,8 @@ keyed IDs, and a row with any other field or string fails to serialize:
   (null for Codex or a session it cannot join), and the prompt and excerpt a
   model request holds, scrubbed the same way, then cut into
   whitespace-delimited words before the length cut: a word with a slash or a
-  backslash, such as a path, `owner/repo#12`, or a URL, becomes `[path]`, and
+  backslash, full-width ones included, such as a path, `owner/repo#12`, or a
+  URL, becomes `[path]`, and
   any other word with a dot, colons, or `@` between two letters or digits, such
   as a host name, `host:port`, or an email address, becomes `[host]`. Some
   plain words, such as `e.g.`, a version, or a time, become `[host]` too. A

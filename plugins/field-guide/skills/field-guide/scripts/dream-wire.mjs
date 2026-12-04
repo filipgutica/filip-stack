@@ -137,14 +137,15 @@ const shownIds = ({ prompt, hooks }) => {
 }
 
 // What the nightly model scrub keeps but no wire row may hold, replaced after that scrub and
-// before any cut, one whitespace-delimited word at a time. A word with a slash or a backslash,
-// such as a path, a repository reference, or a URL, becomes `[path]`. Any other word with a dot
+// before any cut, one whitespace-delimited word at a time. A word with a slash or a backslash
+// (or a full-width or other slash-like one), such as a path, a repository reference, or a URL,
+// becomes `[path]`. Any other word with a dot
 // (or an ideographic or full-width one), colons, or an `@` between two letters, digits, marks,
 // invisible format characters, or underscores, such as a host name, a host and port, an IPv6
 // address, or an email address, becomes `[host]`; so do `e.g.`, versions, and times.
 const hostShape = /[\p{L}\p{N}\p{M}\p{Cf}_](?:[.@\u3002\uFF0E\uFF61]|:+)[\p{L}\p{N}\p{M}\p{Cf}_]/u
 const outboundWord = (word) => {
-  if (/[\\/]/u.test(word)) return '[path]'
+  if (/[\\/\uFF0F\uFF3C\u2215\u2044]/u.test(word)) return '[path]'
   return hostShape.test(word) ? '[host]' : word
 }
 

@@ -294,6 +294,15 @@ const shareMachine = async (endpoint) => {
   return fixture
 }
 
+// The strict counts describe the prompt rows the preview printed: one session per distinct keyed
+// session among them, restricted when any of its rows is.
+const assertCountsMatchRows = ({ rows, shareRules }) => {
+  const prompts = rows.filter(({ kind }) => kind === 'prompt')
+  const sessionsOf = (list) => new Set(list.map(({ session }) => session)).size
+  assert.equal(shareRules.sessions, sessionsOf(prompts))
+  assert.equal(shareRules.strict.restricted, sessionsOf(prompts.filter(({ share }) => share === 'restricted')))
+}
+
 const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]))
 const treeDigest = (dir) => Object.fromEntries(filesUnder(dir).map((file) => [file, createHash('sha256').update(readFileSync(file)).digest('hex')]))
 
@@ -328,6 +337,7 @@ test('read --print shows the rows that would leave and the share rule counts, wr
       strict: { restricted: 5, reasons: { shell: 2, tool: 2, 'unshared-dir': 1 } },
       relaxed: { restricted: 4, reasons: { shell: 1, tool: 2, 'unshared-dir': 1 } },
     })
+    assertCountsMatchRows(printed)
     // The printed rows are the serializer's rows, and a second print keys every ID the same way.
     assert.deepEqual(previewNight({ guideRoot: machine.guideRoot, night }).rows, printed.rows)
     assert.deepEqual(json(await dream(machine, ['read', '--print', '--night', night])).rows, printed.rows)
@@ -535,13 +545,13 @@ test('the preview replaces every word with a slash, a backslash, or a host-like 
   const reading = promptReading({ personal: { strict: [], relaxed: [] } })
   reading.day.prompts = reading.day.prompts.slice(0, 1).map((prompt) => ({
     ...prompt,
-    text: 'no, compare acme/widget#42 and acme/widget with bare.dev.internal under /opt/local/contract and ~/code/app then /etc and build01:8443',
+    text: 'no, compare acme/widget#42 and acme/widget with bare.dev.internal under /opt/local/contract and ~/code/app then /etc and build01:8443 and \uFF0Fetc\uFF0Fpasswd',
     before: 'Read C:\\work\\contract.md \\\\internal-build\\share\\notes /srv/acme/notes fe80::1 ops@corp 日本.jp and corp\u200B.com',
   }))
   const [row] = wireRows({ reading, key: 'e'.repeat(64), hooks: new Map(), snapshot: { guidance: [], standing: [], suppressed: new Set() }, observations: [], guideRoot: '/nowhere', denyTerms: [] })
     .map((text) => JSON.parse(text)).filter(({ kind }) => kind === 'prompt')
   assert.equal(row.share, 'personal')
-  assert.equal(row.prompt, 'no, compare [path] and [path] with [host] under [path] and [path] then [path] and [host]')
+  assert.equal(row.prompt, 'no, compare [path] and [path] with [host] under [path] and [path] then [path] and [host] and [path]')
   // The nightly scrub already replaces the IPv6 address.
   assert.equal(row.before, 'Read [path] [path] [path] [ip] [host] [host] and [host]')
 })
@@ -595,6 +605,7 @@ test('the share rule counts come from the decision that builds the prompt rows, 
   assert.deepEqual(preview.rows.filter(({ kind }) => kind === 'prompt').map(({ share }) => share), ['restricted'])
   const counted = { restricted: 1, reasons: { 'wire-key': 1 } }
   assert.deepEqual(preview.shareRules, { sessions: 1, strict: counted, relaxed: counted })
+  assertCountsMatchRows(preview)
 })
 
 test('read --print fails with one fixed line that names only the kind of failure', async () => {
