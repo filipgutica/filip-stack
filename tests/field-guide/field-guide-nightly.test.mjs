@@ -539,10 +539,10 @@ test('a parent in a linked folder is read from its real folder: into work it is 
   })
 })
 
-// Spends all four of today's dispatches, so nothing is sent until a day passes.
-const spendToday = ({ machine, night }) => {
+// Spends today's dispatches, all four by default, so nothing is sent until a day passes.
+const spendToday = ({ machine, night, count = 4 }) => {
   const state = readState(machine)
-  const spent = Array.from({ length: 4 }, (_, index) => ({ n: index + 1, night, at: new Date().toISOString(), bodyBytes: 1, maxTokens: 1, status: 'ok', outputTokens: 1 }))
+  const spent = Array.from({ length: count }, (_, index) => ({ n: index + 1, night, at: new Date().toISOString(), bodyBytes: 1, maxTokens: 1, status: 'ok', outputTokens: 1 }))
   state.batches.spent = { id: 'spent', kind: 'classify', host: 'codex', date: night, night, items: [], dispatches: spent, status: 'skipped' }
   writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
 }
@@ -583,6 +583,27 @@ test('turning follow-ups off drops an open follow-up body unsent', async () => {
     assert.equal(readState(machine).batches[open.id].status, 'dropped')
     assert.equal(existsSync(join(machine.guideRoot, 'dream', open.request)), false)
     assert.ok(!endpoint.requests.some((body) => body.includes('FOLLOWOK')))
+  })
+})
+
+test('a follow-up batch built again after the flag goes off and on keeps its dispatches, so the day stays at four', async () => {
+  const followUpRequest = (parsed) => parsed.messages[0].content.startsWith('You classify follow-up')
+  await withEndpoint({ respond: ({ parsed }) => (followUpRequest(parsed) ? { status: 500, body: { error: 'down' } } : null) }, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    const run = async (followUps) => {
+      writeConfig({ machine, endpoint: endpoint.url, extra: { followUps } })
+      json(await dream(machine, ['run', '--night', night]))
+    }
+    await run(false)
+    spendToday({ machine, night, count: 2 })
+    await run(true)
+    assert.equal(endpoint.requests.length, 2, 'the prompt batch, then the failed follow-up on the last dispatch')
+    await run(false)
+    await run(true)
+    assert.equal(endpoint.requests.length, 2, 'no fifth request today')
+    assert.deepEqual(followUpBatches(machine).map(({ status, dispatches }) => [status, dispatches.length]), [['open', 1]])
   })
 })
 

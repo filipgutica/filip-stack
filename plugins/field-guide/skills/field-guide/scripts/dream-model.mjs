@@ -251,7 +251,10 @@ export const createBatch = ({ paths, state, host, kind, date, night, items, body
   const path = join(paths.runs, night, `${file}.request.json`)
   // The stored request is the body sent, byte for byte, so a retry sends what was reserved.
   writeDurably({ path, content: body, root: paths.guideRoot })
-  state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, fingerprint, dispatches: [], status: 'open' }
+  // A batch built again under the same ID, after it was dropped, keeps its dispatches, so neither
+  // the daily cap nor the batch's two dispatches start over.
+  const dispatches = state.batches[id]?.dispatches ?? []
+  state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, fingerprint, dispatches, status: 'open' }
   return state.batches[id]
 }
 
