@@ -276,6 +276,7 @@ export const delegationBlock = ({ rows, otherSends }) => {
   return {
     delegates: { work: count(delegates, ({ group }) => group === 'work'), review: count(delegates, ({ group }) => group === 'review') },
     follow_ups: count(rows, ({ kind }) => kind === 'follow-up'),
+    with_follow_ups: new Set(rows.filter(({ kind }) => kind === 'follow-up').map(({ task }) => task)).size,
     scored_follow_ups: count(rows, ({ kind }) => kind === 'follow-up-class'),
     causes,
     cancelled: count(rows, ({ kind }) => kind === 'delegate-cancel'),

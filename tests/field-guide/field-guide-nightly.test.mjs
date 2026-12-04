@@ -505,7 +505,8 @@ test('a night counts delegates, follow-ups, and cancels from the parent, with no
     const rows = readLedger(machine).filter(({ kind }) => ['delegate', 'follow-up', 'delegate-cancel'].includes(kind))
     assert.deepEqual(rows.map(({ kind, afterHandback }) => [kind, afterHandback ?? null]), [['delegate', null], ['follow-up', true], ['follow-up', true], ['delegate-cancel', null]])
     const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
+    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, with_follow_ups: 1, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
+    assert.match(readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8'), /^Delegates yesterday: 1 work, 1 with follow-ups \(2 follow-ups\), 1 cancelled\.$/mu)
     for (const file of filesUnder(join(machine.guideRoot, 'dream'))) {
       for (const plant of ['PLANTFOLLOW', 'PLANTBRIEF', 'PLANTHANDBACK']) assert.ok(!readFileSync(file, 'utf8').includes(plant), `${plant} in ${file}`)
     }

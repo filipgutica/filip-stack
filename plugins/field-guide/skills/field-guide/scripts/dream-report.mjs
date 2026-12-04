@@ -17,8 +17,10 @@ const proposedLine = (queue) => {
   const fresh = queue.items.slice(-queue.added)
   const captures = fresh.filter(({ kind }) => kind === 'capture').length
   const standing = fresh.filter(({ kind }) => kind === 'standing')
+  const delegation = fresh.filter(({ kind }) => kind === 'delegation').length
   const parts = [
     ...(captures ? [plural({ n: captures, one: 'capture' })] : []),
+    ...(delegation ? [plural({ n: delegation, one: 'delegation lesson' })] : []),
     ...(standing.length ? [`${plural({ n: standing.length, one: 'standing record' })} (${standing.map(({ theme }) => `"${theme ?? 'a missed record'}"`).join(', ')})`] : []),
   ]
   return `Proposed: ${parts.join(', ')}. Say "field guide review".`
@@ -30,6 +32,11 @@ const sourceNote = (row) => (row.by_source.work.prompts > 0
 
 const yesterdayLine = ({ row, week }) => `Yesterday: ${plural({ n: row.corrections, one: 'correction' })}, ${row.target_theme_corrections} on target themes${sourceNote(row)}. `
   + `This week so far: ${week.target} on target themes in ${plural({ n: week.scored, one: 'scored prompt' })} (${week.eligible} eligible).`
+
+const delegatesLine = (block) => {
+  if (!block || block.delegates.work + block.delegates.review + block.follow_ups + block.cancelled === 0) return null
+  return `Delegates yesterday: ${block.delegates.work} work, ${block.with_follow_ups} with follow-ups (${plural({ n: block.follow_ups, one: 'follow-up' })}), ${block.cancelled} cancelled.`
+}
 
 const perRound = (value) => (value === null || value === undefined ? '–' : String(value))
 
@@ -72,7 +79,7 @@ export const reportText = ({ paths, night, row, week, queue, review, problems = 
   if (failure) lines.push(`The run failed: ${failure}.`)
   if (row) {
     lines.push(proposedLine(queue), yesterdayLine({ row, week }))
-    lines.push(...[reviewsLine(review), excludedLine(row), modelLine({ row, problems })].filter(Boolean))
+    lines.push(...[reviewsLine(review), delegatesLine(row.delegation), excludedLine(row), modelLine({ row, problems })].filter(Boolean))
   }
   if (skipped.length) lines.push(`Skipped: ${skipped.map(dayLabel).join(', ')} (older than 3 days).`)
   lines.push(`History: ${display(paths.history)}   Dashboard: ${display(paths.dashboard)}`)

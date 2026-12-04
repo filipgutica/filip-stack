@@ -597,7 +597,12 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   const guideRoot = mkdtempSync(join(tmpdir(), 'fg-dashboard-'))
   const html = renderDashboard({
     paths: { guideRoot, dashboard: join(guideRoot, 'dashboard.html') },
-    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], ledger: [], queue: { items: [] }, review,
+    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], review,
+    ledger: [
+      { kind: 'delegate', date: '2026-12-02', task: 't1', group: 'work', restart: false }, { kind: 'delegate', date: '2026-12-02', task: 't2', group: 'work', restart: false },
+      { kind: 'follow-up', date: '2026-12-02', task: 't1', cause: 'review-finding' },
+    ],
+    queue: { items: [{ kind: 'delegation', cause: 'brief-gap', target: 'worker', scope: 'shared', source: 'personal', paraphrase: 'Stay in scope.', applyIn: 'roles.md' }] },
   })
   const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')
   for (const label of ['Target-theme corrections, W49 so far 1,200', 'Capture share, W49 so far 50%', 'Hook characters per session, all events, W49 so far 55,810',
@@ -606,6 +611,10 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   assert.ok(text.includes('Target-theme corrections per 100 scored prompts'))
   assert.ok(text.includes('Classify requests Probes Request bytes') && text.includes('finished 40 of 50 2 2 192,000'), 'the nights table splits classify requests from probes')
   assert.ok(text.includes('1.33 in W49'), 'a series with one point is written out')
+  assert.ok(text.includes('Work delegates with no follow-up, W49 so far 50% of 2 work delegates'), 'the delegation tile')
+  assert.ok(text.includes('Follow-ups per work delegate') && text.includes('Cancels and restarts'), 'the delegation charts')
+  assert.ok(text.includes('review-finding 1 0'), 'the cause table')
+  assert.ok(text.includes('delegation: brief-gap, for the worker') && text.includes('Stay in scope. (apply in roles.md)'), 'a worker lesson names roles.md')
   assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
   assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')
   assert.ok(!/<text\b/u.test(html), 'no text inside an SVG, where it would shrink with the chart')
@@ -691,7 +700,7 @@ test('the delegation summary splits work from review and counts follow-ups, the 
   ] })
   const { delegates, otherSends } = readDelegates([session])
   const rows = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
-  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
+  assert.deepEqual(delegationBlock({ rows, otherSends: otherSends.length }), { delegates: { work: 2, review: 1 }, follow_ups: 3, with_follow_ups: 2, scored_follow_ups: 0, causes: {}, cancelled: 1, restarts: 1, sends_to_other_threads: 0 })
   const [week] = delegationWeeks(rows)
   assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
 })
@@ -719,4 +728,15 @@ test('the follow-up reply check drops unknown IDs and bad enums, and a paraphras
   const meta = { id: 'follow-up:abc', at, date: '2026-12-02', task: 't' }
   const row = followUpClassRow({ meta, result: results[0], source: { work: true }, scrub: (text) => text, denyTerms: ['Globex'], night: '2026-12-03', host: 'claude' })
   assert.deepEqual([row.paraphrase, row.scope, row.generality], [null, 'project', 'repo-specific'])
+})
+
+test('a delegation lesson needs one cause and target in two delegates; a worker lesson has no submit input', () => {
+  const now = Date.parse('2026-12-03T12:00:00.000Z')
+  const lesson = (task, target, cause = 'brief-gap') => ({ kind: 'follow-up-class', at, task, cause, target, durable: true, correction: true, confidence: 'high', paraphrase: 'State the edge cases in the brief.', source: 'personal', scope: 'shared' })
+  const snapshot = { guidance: [], standing: [], suppressed: new Set() }
+  const queueOf = (ledger) => nextQueue({ queue: { schemaVersion: 1, items: [], expired: [] }, ledger, snapshot, now }).items
+  assert.deepEqual(queueOf([lesson('t1', 'brief'), lesson('t1', 'brief')]), [], 'one delegate twice is not enough')
+  const [brief, worker] = queueOf([lesson('t1', 'brief'), lesson('t2', 'brief'), lesson('t3', 'worker', 'off-scope'), lesson('t4', 'worker', 'off-scope')])
+  assert.deepEqual([brief.kind, brief.submission.subjectKey, brief.submission.scope, brief.delegates], ['delegation', 'delegation', 'shared', 2])
+  assert.deepEqual([worker.target, worker.submission, worker.applyIn], ['worker', undefined, 'roles.md'])
 })
