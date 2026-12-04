@@ -66,7 +66,7 @@ const nativeDelegate = ({ event, result, host }) => {
 
 // A Codex native agent: spawn_agent returns the child's task path, such as `/root/review`, or, in
 // earlier Codex, its agent ID; sends and close_agent name it as `target` or `id`, the path in full
-// or by its last part. Two parents can reuse a path, so the delegate is the spawn call, and a send
+// or, bare, by its last part. Two parents can reuse a path, so the delegate is the spawn call, and a send
 // finds it only in the sender's own transcript.
 const codexDelegate = ({ event, result, host }) => {
   const parsed = argumentsOf(result)
@@ -143,15 +143,13 @@ const readSessionEvents = ({ state, session, results }) => {
   }
 }
 
-// The delegate a send or cancel names: one launched in the sender's transcript or a fork of it, by
-// a thread the send names in full or by its last part, the latest launched by then.
-const ownDelegate = ({ state, target, session, at }) => {
-  const key = String(target ?? '')
-  return (state.byThread.get(key) ?? state.byThread.get(key.split('/').at(-1)) ?? [])
-    .filter((delegate) => state.calls.get(session).has(delegate.call) && !(Date.parse(delegate.at) > Date.parse(at)))
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-    .at(-1) ?? null
-}
+// The delegate a send or cancel names: one launched in the sender's transcript or a fork of it,
+// the latest launched by then. A Codex path matches only in full; a bare name matches a path's
+// last part, which each Codex delegate also registers.
+const ownDelegate = ({ state, target, session, at }) => (state.byThread.get(String(target ?? '')) ?? [])
+  .filter((delegate) => state.calls.get(session).has(delegate.call) && !(Date.parse(delegate.at) > Date.parse(at)))
+  .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  .at(-1) ?? null
 
 // Links sends, hand-backs, and cancels to their delegates, once every session is read, so a
 // follow-up in a forked copy of the transcript still finds its delegate.

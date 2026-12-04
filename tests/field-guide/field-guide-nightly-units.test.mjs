@@ -830,6 +830,10 @@ test('Codex native agents with one task path in two parents stay apart; a relati
   const send = (id, target, minute) => ({ name: 'send_message', toolUseId: id, at: later(minute), input: { target, message: 'Check the tests too.' } })
   const a = { ...parent({ id: 'a', calls: [spawn('ca'), send('a1', '/root/review', 2), send('a2', 'review', 3), { name: 'close_agent', toolUseId: 'a3', at: later(4), input: { target: '/root/review' } }] }), host: 'codex' }
   const b = { ...parent({ id: 'b', calls: [spawn('cb'), send('b1', '/root/review', 2)] }), host: 'codex' }
+  // A full path to another agent's child never matches the local one by its last part.
+  const peer = { ...parent({ id: 'peer', calls: [spawn('cp'), send('p1', '/root/peer/review', 2), { name: 'close_agent', toolUseId: 'p2', at: later(4), input: { target: '/root/peer/review' } }] }), host: 'codex' }
+  const { delegates: [own], otherSends: external } = readDelegates([peer])
+  assert.deepEqual([own.followUps.length, Boolean(own.cancel), external.length], [0, false, 1])
   for (const sessions of [[a, b], [b, a]]) {
     const { delegates, otherSends } = readDelegates(sessions)
     const bySession = Object.fromEntries(delegates.map((delegate) => [delegate.session.id, [delegate.followUps.length, Boolean(delegate.cancel)]]))
