@@ -162,7 +162,8 @@ const readLimited = async ({ response, limit }) => {
 /**
  * Sends one request and reads at most responseBytes. Returns { ok, content, outputTokens } or
  * { ok: false, status, reason }. A response over the byte ceiling, without usage, with a tool call,
- * or with more output tokens than max_tokens is `over-cap`.
+ * or with more output tokens than max_tokens is `over-cap`. A reply cut off at max_tokens or with
+ * empty content is `failed`, so its batch stays open for another dispatch.
  */
 const postRequest = async ({ endpoint, key, body, maxTokens }) => {
   const controller = new AbortController()
@@ -194,12 +195,15 @@ const checkedResponse = ({ text, maxTokens }) => {
   } catch {
     return { ok: false, status: 'failed', reason: 'response is not JSON' }
   }
-  const message = parsed?.choices?.[0]?.message
+  const choice = parsed?.choices?.[0]
+  const message = choice?.message
   const outputTokens = parsed?.usage?.completion_tokens
   if (!Number.isSafeInteger(outputTokens) || outputTokens < 0) return { ok: false, status: 'over-cap', reason: 'no usable usage returned' }
   if (outputTokens > maxTokens) return { ok: false, status: 'over-cap', reason: 'output over max_tokens' }
   if (message?.tool_calls?.length || message?.function_call) return { ok: false, status: 'over-cap', reason: 'tool call returned' }
   if (typeof message?.content !== 'string') return { ok: false, status: 'failed', reason: 'no message content' }
+  if (choice.finish_reason === 'length') return { ok: false, status: 'failed', reason: 'reply cut off at max_tokens' }
+  if (message.content.trim() === '') return { ok: false, status: 'failed', reason: 'empty reply' }
   return { ok: true, content: message.content, outputTokens }
 }
 
