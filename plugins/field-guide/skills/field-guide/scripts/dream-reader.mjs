@@ -53,24 +53,41 @@ const claudeBlockRows = ({ row, block }) => {
   // Any tool block, including kinds this reader does not know, such as `mcp_tool_use`.
   if (/tool_use$/u.test(String(block.type))) return [{ ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id }]
   if (block.type === 'tool_result') return [{ ...base, kind: 'result', toolUseId: block.tool_use_id, text: textOf(block.content) }]
-  // Other blocks in a user row, such as text or an image, come from the host or a paste.
-  if (row.type === 'user') return [{ ...base, kind: 'injected' }]
+  // Other blocks in a user row, such as text or an image, come from the host or a paste. A text
+  // block keeps its raw text, which only the child-thread check reads.
+  if (row.type === 'user') return [{ ...base, kind: 'injected', ...(typeof block.text === 'string' ? { raw: [block.text] } : {}) }]
   return []
 }
 
 const claudeRowEvents = (row) => {
   const content = row.message?.content
-  // A meta row, such as a loaded skill, is host text in the user role.
-  if (row.type === 'user' && typeof content === 'string') return [{ id: row.uuid, at: row.timestamp, ...(row.isMeta ? { kind: 'injected' } : { kind: 'user', text: content }) }]
+  // A meta row, such as a loaded skill, is host text in the user role. It keeps its raw text, which
+  // only the child-thread check reads.
+  // A listed host opener is never a typed prompt.
+  if (row.type === 'user' && typeof content === 'string') return [{ id: row.uuid, at: row.timestamp, ...(row.isMeta ? { kind: 'injected', raw: [content] } : { kind: 'user', text: content, ...(hostOpening([content]) ? { untyped: true } : {}) }) }]
   if ((row.type === 'user' || row.type === 'assistant') && Array.isArray(content)) return content.flatMap((block) => claudeBlockRows({ row, block }))
   return []
 }
 
-/** Normalizes one Claude transcript. Rows repeated by side-chat copies are read once, by uuid. */
+// A Claude user row in the opening check: null when it is no message, only tool results, or only
+// listed host openers; otherwise whether it is a plain string, not meta, typed on every line.
+const claudeOpening = (row) => {
+  const content = row.message?.content
+  const blocks = Array.isArray(content) ? content : [{ type: 'text', text: content }]
+  if (blocks.length > 0 && blocks.every((block) => block?.type === 'tool_result')) return null
+  if (blocks.every((block) => block?.type === 'text' && typeof block.text === 'string') && hostOpening(blocks.map(({ text }) => text))) return null
+  return typeof content === 'string' && row.isMeta !== true && plainTyped(content)
+}
+
+/**
+ * Normalizes one Claude transcript. Rows repeated by side-chat copies are read once, by uuid.
+ * `plainOpening` says whether the first user message after any listed host openers is plainly
+ * typed (see claudeOpening).
+ */
 const readClaudeSession = (path) => {
   const rows = parseJsonLines(readFileSync(path, 'utf8'))
   const seen = new Set()
-  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: false }
+  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: false, plainOpening: null }
   for (const row of rows) {
     if (typeof row.uuid === 'string') {
       if (seen.has(row.uuid)) continue
@@ -79,6 +96,7 @@ const readClaudeSession = (path) => {
     session.id ??= typeof row.sessionId === 'string' ? row.sessionId : null
     if (typeof row.cwd === 'string') session.cwds.push(row.cwd)
     if (row.isSidechain === true) continue
+    if (row.type === 'user') session.plainOpening ??= claudeOpening(row)
     session.events.push(...claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
   }
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
@@ -103,17 +121,17 @@ const codexToolName = ({ namespace, name }) => {
 }
 
 // One message is one event with its text parts joined, as reviews read it. A user message with
-// several parts also keeps them in `parts`, which the session kind reads one by one. When it mixes
-// typed parts with others, such as the environment context or an agent's message, `typedParts`
-// holds only the typed ones: the prompt is made from them alone. A part that is not text, such as
-// an image, marks the message as pasted.
+// several parts also keeps them in `parts`, which the session kind and hand-backs read one by one.
+// It is typed only when every part is: a part with any other marker, such as an agent's header, a
+// hand-back, a notice, or host text, makes the whole message `untyped`, as does a listed host
+// opener. A part that is not text, such as an image, marks the message as pasted.
 const codexMessageEvents = ({ payload, base }) => {
   const parts = Array.isArray(payload.content) ? payload.content : []
   const texts = parts.map((part) => part?.text).filter((value) => typeof value === 'string')
-  const typed = payload.role === 'user' ? texts.filter((value) => userSource(value) === 'typed') : texts
+  const untyped = payload.role === 'user' && ((texts.length > 1 && texts.some((value) => userSource(value) !== 'typed')) || hostOpening(texts))
   const pasted = parts.some((part) => typeof part?.text !== 'string')
   const text = texts.join('\n')
-  const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(typed.length < texts.length ? { typedParts: typed.join('\n') } : {}) }
+  const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(untyped ? { untyped: true } : {}) }
   return text || pasted ? [{ ...base, kind: payload.role, text, ...marks }] : []
 }
 
@@ -130,16 +148,31 @@ const codexPayloadEvents = ({ payload, id, at }) => {
   return []
 }
 
-/** Normalizes one Codex rollout. A subagent rollout carries an object source. */
+// Whether a Codex user message is plainly typed: every part is text, typed on every line.
+const plainCodexMessage = (payload) => Array.isArray(payload.content) && payload.content.length > 0
+  && payload.content.every((part) => typeof part?.text === 'string' && plainTyped(part.text))
+
+// A Codex user message in the opening check: null when every part is a listed host opener;
+// otherwise whether it is plainly typed in every part.
+const codexOpening = (payload) => {
+  const parts = Array.isArray(payload.content) ? payload.content : []
+  return parts.every((part) => typeof part?.text === 'string') && hostOpening(parts.map(({ text }) => text)) ? null : plainCodexMessage(payload)
+}
+
+/**
+ * Normalizes one Codex rollout. A subagent rollout carries an object source. `plainOpening` says
+ * whether the first user message after any listed host openers is plainly typed in every part.
+ */
 const readCodexSession = (path) => {
   const rows = parseJsonLines(readFileSync(path, 'utf8'))
   const meta = rows[0]?.type === 'session_meta' ? rows[0].payload ?? {} : {}
-  const session = { host: 'codex', id: typeof meta.id === 'string' ? meta.id : null, cwds: [], events: [], subagent: typeof meta.source !== 'string' }
+  const session = { host: 'codex', id: typeof meta.id === 'string' ? meta.id : null, cwds: [], events: [], subagent: typeof meta.source !== 'string', plainOpening: null }
   if (typeof meta.cwd === 'string') session.cwds.push(meta.cwd)
   rows.forEach((row, index) => {
     const payload = row.payload ?? {}
     if (row.type === 'turn_context' && typeof payload.cwd === 'string') session.cwds.push(payload.cwd)
     if (row.type !== 'response_item') return
+    if (payload.type === 'message' && payload.role === 'user') session.plainOpening ??= codexOpening(payload)
     session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
   })
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
@@ -158,6 +191,44 @@ const inlineReminder = /<system-reminder>/u
 /** The text the user typed, without system reminders the host appended. */
 const typedText = (text) => text.replace(systemReminder, '').trim()
 
+/**
+ * Whether raw text holds a marker: a system reminder, or a line that, read with the line after it,
+ * starts host text, an agent's header, or a notice.
+ */
+const markedText = (text) => {
+  const lines = text.split('\n')
+  return inlineReminder.test(text) || lines.some((line, index) => line.trim() !== '' && userSource(`${line}\n${lines[index + 1] ?? ''}`) !== 'typed')
+}
+
+/** Whether raw user text is plainly typed: not empty, and with no marker (see markedText). */
+const plainTyped = (text) => text.trim() !== '' && !markedText(text)
+
+// The host messages that may come before the first typed message, each matched whole by its fixed
+// shape. The text inside, `body`, may hold no marker, and its raw text is still read for child
+// marks. Any other message before the first typed one keeps the session to counts only.
+const hostOpenerShapes = [
+  // Codex: the AGENTS.md files it loaded, for a folder or not.
+  /^# AGENTS\.md instructions(?: for [^\n]+)?\n\n<INSTRUCTIONS>\n(?<body>[\s\S]*)\n<\/INSTRUCTIONS>$/u,
+  // Codex: the working folder, shell, date, time zone, and file system.
+  /^<environment_context>\n(?<body>[\s\S]*)\n<\/environment_context>$/u,
+  // Codex: instructions from the user's config.
+  /^<user_instructions>\n(?<body>[\s\S]*)\n<\/user_instructions>$/u,
+  // Codex: its sandbox and approval rules.
+  /^<permissions instructions>\n(?<body>[\s\S]*)\n<\/permissions instructions>$/u,
+  // Claude Code: a slash command the user ran, its message and name in either order, then its arguments.
+  /^(?:<command-message>[^<\n]*<\/command-message>\n<command-name>[^<\n]*<\/command-name>|<command-name>[^<\n]*<\/command-name>\n<command-message>[^<\n]*<\/command-message>)(?:\n<command-args>(?<body>[\s\S]*)<\/command-args>)?$/u,
+  // Claude Code: the skill a slash command loaded.
+  /^Base directory for this skill: [^\n]+\n(?<body>[\s\S]*)$/u,
+]
+
+const hostOpenerPart = (text) => {
+  const match = hostOpenerShapes.map((shape) => shape.exec(text)).find(Boolean)
+  return match !== undefined && !markedText(match.groups?.body ?? '')
+}
+
+/** Whether every part of a message is a listed host opener. */
+const hostOpening = (texts) => texts.length > 0 && texts.every(hostOpenerPart)
+
 /** Classifies a user-role message as `typed`, `agent`, `notice`, or `host`. */
 export const userSource = (text) => {
   const trimmed = typedText(text)
@@ -165,18 +236,54 @@ export const userSource = (text) => {
   return promptSource(trimmed)
 }
 
-/** The session's kind, from its first user text that is not host text, reading a message's parts one by one. */
+/**
+ * The session's opener: its first user text that is not host text, reading a message's parts one
+ * by one, with the event that holds it, or null.
+ */
+const openerOf = (session) => {
+  for (const event of session.events.filter(({ kind }) => kind === 'user')) {
+    const text = (event.parts ?? [event.text]).find((part) => scheduledPrompt.test(typedText(part)) || userSource(part) !== 'host')
+    if (text !== undefined) return { event, text }
+  }
+  return null
+}
+
+// A line that may start an agent's header, a hand-back, or a task notification.
+const childLine = /^(?:\[T3 Code: (?:the agent|this message came)|Delegated task node:|<task-notification>)/gmu
+
+// The event's text from a line with an agent's header or a hand-back, in any part and on any line,
+// or undefined. A Claude meta row or text block is read from its raw text.
+const agentPartOf = (event) => (event.raw ?? event.parts ?? [event.text]).map(typedText)
+  .flatMap((part) => [...part.matchAll(childLine)].map(({ index }) => part.slice(index)))
+  .find((part) => userSource(part) === 'agent' || agentHandback.test(part))
+
+// The first part with an agent's header, a hand-back, or a task notification in any user-role
+// event up to and including the first typed prompt, host-only events, Claude meta rows, and text
+// blocks included, or undefined.
+const childMarkOf = (session) => {
+  for (const event of session.events.filter(({ kind, raw }) => kind === 'user' || raw)) {
+    const part = agentPartOf(event)
+    if (part !== undefined) return part
+    if (isTypedPrompt(event)) return undefined
+  }
+  return undefined
+}
+
+/**
+ * The session's kind, from its opener. A session with an agent's header, a hand-back, or a task
+ * notification in any part of any message up to its first typed prompt is a child thread, read for
+ * counts only.
+ */
 export const sessionKind = (session) => {
   if (session.subagent) return 'subagent'
-  const first = session.events.filter((event) => event.kind === 'user').flatMap((event) => event.parts ?? [event.text])
-    .find((text) => scheduledPrompt.test(typedText(text)) || userSource(text) !== 'host')
-  if (first === undefined) return 'empty'
-  const text = typedText(first)
+  const opener = openerOf(session)
+  if (opener === null) return 'empty'
+  const text = typedText(opener.text)
   if (scheduledPrompt.test(text)) return 'scheduled'
-  const source = userSource(text)
+  const agentPart = childMarkOf(session)
   // A T3 delegate child starts with the agent header, then its brief.
-  if (source === 'agent') return delegateBrief.test(text.split('\n').slice(1).join('\n').trimStart()) ? 'delegate' : 'agent-launched'
-  if (source === 'notice') return 'notice'
+  if (agentPart !== undefined) return [agentPart.split('\n').slice(1).join('\n').trimStart(), text].some((brief) => delegateBrief.test(brief)) ? 'delegate' : 'agent-launched'
+  if (userSource(text) === 'notice') return 'notice'
   return delegateBrief.test(text) ? 'delegate' : 'interactive'
 }
 
@@ -208,7 +315,7 @@ export const typedPrompts = (session, scope = null) => {
     const prompt = typedPrompt({ session, event, before })
     before = ''
     allowed.clear()
-    withheld = prompt.dropped !== null || event.typedParts !== undefined || inlineReminder.test(promptText(event))
+    withheld = prompt.dropped !== null || inlineReminder.test(event.text)
     return [prompt]
   })
 }
@@ -216,10 +323,7 @@ export const typedPrompts = (session, scope = null) => {
 /** A delegate's or subagent's result as it reaches the main thread. */
 export const agentHandback = /^(?:<task-notification>|Delegated task node:)/u
 
-// The text a user event offers as a prompt: only its typed parts when it has others.
-const promptText = (event) => event.typedParts ?? event.text
-
-const isTypedPrompt = (event) => event.kind === 'user' && userSource(promptText(event)) === 'typed'
+const isTypedPrompt = (event) => event.kind === 'user' && !event.untyped && userSource(event.text) === 'typed'
 
 // Whether an event other than a typed prompt may carry text from outside the session's own roots
 // into the next assistant message: any other user-role message, any tool except a file tool whose
@@ -237,7 +341,7 @@ const bringsOutsideText = ({ event, scope, allowed }) => {
 }
 
 const typedPrompt = ({ session, event, before }) => {
-  const text = typedText(promptText(event))
+  const text = typedText(event.text)
   const dropped = event.pasted || pastedMarker.test(text) ? 'pasted' : text.length > maxTurnChars ? 'long' : null
   return { eventId: eventIdFor({ host: session.host, sessionId: session.id, rowId: event.id, kind: 'prompt' }), at: event.at, text, before, dropped }
 }
@@ -294,21 +398,41 @@ export const scopeFor = ({ sources, source }) => {
 export const sourceFor = ({ path, sources }) => sources.filter(({ root }) => insideAny({ path, roots: [root] }))
   .reduce((best, entry) => (best && best.root.length >= entry.root.length ? best : entry), null)
 
+/** The configured source an absolute path is in once the path and every root have their symlinks resolved, or null. */
+export const realSourceFor = ({ path, sources }) => {
+  const real = realPath({ path, cwd: null })
+  const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
+  return real === null ? null : sourceFor({ path: real, sources: realSources })?.source ?? null
+}
+
+// T3 child threads: what the user types there is counted, never sent. An agent's message there
+// carries the T3 header, so typed text can be told apart; a native subagent cannot.
+export const childKinds = new Set(['delegate', 'agent-launched'])
+
 /**
- * Applies the session rules: an interactive main thread whose first working directory is inside a
- * source, both with symlinks resolved. Returns the configured source and either `eligible: true`
- * or the reason it fails: its kind or `outside-sources`. What the session did later is judged per
+ * Applies the session rules: an interactive main thread whose first user message is plainly typed
+ * (see plainTyped) and whose first working directory is inside a source, both with symlinks
+ * resolved. Returns the configured source and either `eligible: true` or the reason it fails: its
+ * kind, `opening`, or `outside-sources`. What the session did later is judged per
  * event by its scope (scopeFor).
  */
 export const eligibility = ({ session, kind, sources }) => {
   if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
-  const cwd = session.cwds[0] ? realPath({ path: session.cwds[0], cwd: null }) : null
-  const realSources = sources.map((source) => ({ source, root: realPath({ path: source.root, cwd: null }) })).filter(({ root }) => root !== null)
-  const match = cwd === null ? null : sourceFor({ path: cwd, sources: realSources })
-  return match ? { eligible: true, reason: null, source: match.source } : { eligible: false, reason: 'outside-sources', source: null }
+  if (session.plainOpening !== true) return { eligible: false, reason: 'opening', source: null }
+  const source = session.cwds[0] ? realSourceFor({ path: session.cwds[0], sources }) : null
+  return source ? { eligible: true, reason: null, source } : { eligible: false, reason: 'outside-sources', source: null }
 }
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
+
+// In a child thread, an opener that is a brief is never a prompt, even when it reads as typed.
+const childPrompts = ({ session, prompts }) => {
+  const opener = openerOf(session)
+  // Only a real brief leaves the prompts; a typed turn after a hand-back stays.
+  const brief = opener && delegateBrief.test(typedText(opener.text)) ? opener.event : null
+  const briefId = brief ? eventIdFor({ host: session.host, sessionId: session.id, rowId: brief.id, kind: 'prompt' }) : null
+  return prompts.filter(({ eventId }) => eventId !== briefId)
+}
 
 /** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */
 export const readSession = ({ host, path, sources }) => {
@@ -316,5 +440,6 @@ export const readSession = ({ host, path, sources }) => {
   const kind = sessionKind(session)
   const decision = eligibility({ session, kind, sources })
   const scope = decision.eligible ? scopeFor({ sources, source: decision.source }) : null
-  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts: typedPrompts(session, scope) }
+  const prompts = typedPrompts(session, scope)
+  return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts: childKinds.has(kind) ? childPrompts({ session, prompts }) : prompts }
 }

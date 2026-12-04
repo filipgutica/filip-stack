@@ -243,18 +243,23 @@ const management = [
     <div class="prose">
       <p>
         An optional nightly job reads the day's sessions in folders you opt
-        in, counts the corrections you made and how your review loops went,
-        and leaves a short report for your next prompt. It also writes a local
+        in, counts the corrections you made, how your review loops went, and
+        how often delegates needed a follow-up, and leaves a short report for
+        your next prompt. It also writes a local
         dashboard with weekly trends. It changes nothing in the guide: it only
         lists proposals, such as a preference worth saving, for you to apply.
       </p>
       <p>
         You choose the folders in <code>~/.field-guide/config.json</code>.
-        Only your typed prompts from sessions that start there are sent,
-        sometimes with a short excerpt of the reply before them. Names you
+        Only your typed prompts are sent, from sessions that start there and
+        open with a message you typed, after the host's own setup such as
+        <code>AGENTS.md</code>. A prompt may come with a short excerpt of the
+        reply before it. Names you
         mark private, links, emails, and other identifiers are removed first.
         A small model behind your own OpenAI-compatible endpoint on this
-        machine classifies them, within a fixed daily cap. See the
+        machine classifies them, within a fixed daily cap. Follow-ups to
+        delegates are only counted: nothing from them, or from a brief, is
+        sent. See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.
       </p>

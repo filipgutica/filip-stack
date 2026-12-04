@@ -31,6 +31,11 @@ const sourceNote = (row) => (row.by_source.work.prompts > 0
 const yesterdayLine = ({ row, week }) => `Yesterday: ${plural({ n: row.corrections, one: 'correction' })}, ${row.target_theme_corrections} on target themes${sourceNote(row)}. `
   + `This week so far: ${week.target} on target themes in ${plural({ n: week.scored, one: 'scored prompt' })} (${week.eligible} eligible).`
 
+const delegatesLine = (block) => {
+  if (!block || block.delegates.work + block.delegates.review + block.follow_ups + block.cancelled === 0) return null
+  return `Delegates yesterday: ${block.delegates.work} work, ${block.with_follow_ups} with follow-ups (${plural({ n: block.follow_ups, one: 'follow-up' })}), ${block.cancelled} cancelled.`
+}
+
 const perRound = (value) => (value === null || value === undefined ? '–' : String(value))
 
 const reviewsLine = (review) => {
@@ -72,7 +77,7 @@ export const reportText = ({ paths, night, row, week, queue, review, problems = 
   if (failure) lines.push(`The run failed: ${failure}.`)
   if (row) {
     lines.push(proposedLine(queue), yesterdayLine({ row, week }))
-    lines.push(...[reviewsLine(review), excludedLine(row), modelLine({ row, problems })].filter(Boolean))
+    lines.push(...[reviewsLine(review), delegatesLine(row.delegation), excludedLine(row), modelLine({ row, problems })].filter(Boolean))
   }
   if (skipped.length) lines.push(`Skipped: ${skipped.map(dayLabel).join(', ')} (older than 3 days).`)
   lines.push(`History: ${display(paths.history)}   Dashboard: ${display(paths.dashboard)}`)
@@ -83,14 +88,17 @@ const historyHeader = '# Field Guide nightly reports\n\nNewest first. Each repor
 const historyEntries = 400
 
 /**
- * Publishes a report: history.md gains it at the top; report.json, the one the hook offers, is
- * replaced only when `latest` is true.
+ * Publishes a report under `id`: history.md gains it at the top, once per ID, so a report published
+ * again after a crash adds no second entry; report.json, the one the hook offers, is replaced only
+ * when `latest` is true.
  */
-export const publishReport = ({ paths, night, text, latest }) => {
-  const id = `report:${night}:${Date.now()}`
+export const publishReport = ({ paths, night, text, latest, id = `report:${night}:${Date.now()}` }) => {
   const previous = readHistoryEntries(paths)
-  const entry = `## ${night}\n\n\`\`\`text\n${text}\n\`\`\`\n`
-  writeDurably({ path: paths.history, content: `${historyHeader}\n${[entry, ...previous].slice(0, historyEntries).join('\n')}`, root: paths.guideRoot })
+  const marker = `<!-- ${id} -->`
+  if (!previous.some((entry) => entry.includes(marker))) {
+    const entry = `## ${night}\n\n${marker}\n\n\`\`\`text\n${text}\n\`\`\`\n`
+    writeDurably({ path: paths.history, content: `${historyHeader}\n${[entry, ...previous].slice(0, historyEntries).join('\n')}`, root: paths.guideRoot })
+  }
   if (latest) writeJsonDurably({ path: paths.report, value: { schemaVersion: 1, id, night, at: new Date().toISOString(), text }, root: paths.guideRoot })
   pruneClaims(paths)
   return id

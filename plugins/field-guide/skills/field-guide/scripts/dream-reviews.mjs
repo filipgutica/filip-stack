@@ -155,7 +155,7 @@ const groupRuns = ({ calls, sessionId }) => {
 
 // The ids a hand-back names: a Claude task notification's task and tool-use ids, or the node of a
 // T3 Code delegate.
-const handbackIds = (text) => [
+export const handbackIds = (text) => [
   ...[...text.matchAll(/<(?:task-id|tool-use-id)>([^<]+)</gu)].map((match) => match[1].trim()),
   ...[...text.matchAll(/^Delegated task node:\s*(\S+)/gmu)].map((match) => match[1]),
 ]
@@ -171,7 +171,7 @@ const callResults = ({ session, call }) => {
   const own = later.filter((event) => event.kind === 'result' && event.toolUseId === toolUseId).map(({ text }) => text)
   // A short id could appear in any result by chance, so only a long one is matched inside it.
   const names = (id) => id === toolUseId || (id.length >= 8 && own.some((text) => text.includes(id)))
-  const handbacks = later.filter((event) => event.kind === 'user' && agentHandback.test(event.text.trim()) && handbackIds(event.text).some(names))
+  const handbacks = later.filter((event) => event.kind === 'user' && (event.parts ?? [event.text]).some((part) => agentHandback.test(part.trim())) && handbackIds(event.text).some(names))
   return [...own, ...handbacks.map(({ text }) => text)].join('\n')
 }
 

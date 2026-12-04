@@ -1,6 +1,7 @@
 // The local dashboard: one self-contained HTML file, regenerated each run. It embeds the design
 // system's token values, so it loads no font, script, or stylesheet from anywhere.
 import { dateBefore, isoWeek, writeDurably } from './dream-state.mjs'
+import { delegationWeeks } from './dream-delegates.mjs'
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 
@@ -154,18 +155,20 @@ const hookCharsOf = (rows) => {
   return top ? { value: top.values[Math.floor((top.values.length - 1) / 2)], note: `median of ${formatNumber(top.sessions)} Claude ${top.sessions === 1 ? 'session' : 'sessions'} with ${top.bucket} prompts` } : null
 }
 
-const tiles = ({ weekly, review, today }) => {
+const tiles = ({ weekly, review, ledger, today }) => {
   const week = weekly.findLast(({ rows }) => rows.length > 0)
   const rows = week?.rows ?? []
   const base = sum(rows, (row) => row.capture_base)
   const hook = hookCharsOf(rows)
   const sol = (review?.weeks ?? []).findLast((entry) => entry.sol_loop_runs > 0)
   const name = weekTitle({ week: week?.week, today })
+  const delegation = delegationWeeks(ledger).findLast(({ work }) => work > 0)
   const items = [
     { label: `Target-theme corrections, ${name}`, value: week ? formatNumber(week.target) : '–', note: finite(week?.rate) ? `${formatNumber(week.rate)} per 100 scored prompts (${week.coverage}% scored)` : '' },
     { label: `Capture share, ${name}`, value: base ? `${Math.round((100 * sum(rows, (row) => row.captured)) / base)}%` : '–', note: 'durable corrections captured within a day' },
     { label: `Hook characters per session, all events, ${name}`, value: formatNumber(hook?.value), note: hook?.note ?? '' },
     { label: `Sol rounds per run, ${weekTitle({ week: sol?.week, today })}`, value: formatNumber(sol?.rounds_per_run.mean), note: sol ? `${formatNumber(sol.sol_loop_runs)} runs` : '' },
+    { label: `Work delegates with no follow-up, ${weekTitle({ week: delegation?.week, today })}`, value: delegation ? `${Math.round(100 * delegation.shareNoFollowUp)}%` : '–', note: delegation ? `of ${formatNumber(delegation.work)} work delegates` : '' },
   ]
   return `<section class="tiles" aria-label="Done numbers">${items.map(({ label, value, note }) => `<div class="tile"><span class="muted">${escapeHtml(label)}</span><b>${escapeHtml(value)}</b>${note ? `<span class="muted">${escapeHtml(note)}</span>` : ''}</div>`).join('')}</section>`
 }
@@ -195,6 +198,16 @@ const reviewCharts = ({ review, weeks }) => {
     figure({ title: 'Escaped fixes per week', chart: lineChart({ labels: weeks, series: [{ label: 'escaped fixes', className: '', values: weeks.map((week) => escaped.get(week)?.escapedFixes ?? null) }, { label: 'reviewed PRs', className: 'audit', values: weeks.map((week) => escaped.get(week)?.reviewedPrs ?? null) }] }), key: review?.escaped?.status === 'measured' ? 'Fix PRs merged within 7 days that touch a reviewed PR\'s files.' : 'Not measured: gh was unavailable.' }),
     figure({ title: 'Round-1 findings an author could prevent', chart: lineChart({ labels: weeks, percent: true, series: [{ label: 'share', className: '', values: weeks.map((week) => byWeek.get(week)?.yield.round1PreventableShare ?? null) }] }), key: 'Docs drift, unsupported PR claims, viewport and accessibility, tests that pass without the fix.' }),
     figure({ title: 'Sol rounds per run', chart: lineChart({ labels: weeks, series: [{ label: 'rounds per run', className: '', values: weeks.map((week) => byWeek.get(week)?.rounds_per_run.mean ?? null) }] }) }),
+  ]
+}
+
+const delegationCharts = ({ ledger, weeks }) => {
+  const byWeek = new Map(delegationWeeks(ledger).map((entry) => [entry.week, entry]))
+  const of = (field) => weeks.map((week) => byWeek.get(week)?.[field] ?? null)
+  return [
+    figure({ title: 'Follow-ups per work delegate', chart: lineChart({ labels: weeks, series: [{ label: 'follow-ups', className: '', values: of('followUpsPerWork') }] }), key: 'Review delegates are left out: they get no follow-up by rule.' }),
+    figure({ title: 'Work delegates with no follow-up', chart: lineChart({ labels: weeks, percent: true, series: [{ label: 'share', className: '', values: of('shareNoFollowUp') }] }) }),
+    figure({ title: 'Cancels and restarts', chart: lineChart({ labels: weeks, series: [{ label: 'cancelled', className: '', values: of('cancelled') }, { label: 'restarts', className: 'second', values: of('restarts') }] }), key: 'A restart is a proxy: a work delegate whose role and title repeat an earlier one in its session.' }),
   ]
 }
 
@@ -235,12 +248,13 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }
   const status = state.days[today]?.status ?? 'not run'
   const body = [
     `<header><h1>Field Guide</h1><p class="muted">Night of ${escapeHtml(today)}: ${escapeHtml(status)}. The nightly job changes nothing in the store.</p></header>`,
-    tiles({ weekly, review, today }),
+    tiles({ weekly, review, ledger, today }),
     `<section><h2>Corrections</h2><div class="charts">${[
       figure({ title: 'Target-theme corrections per 100 scored prompts', chart: lineChart({ labels: weeks, series: [{ label: 'this job', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Audit figures count durable corrections per 100 prompts: context only, never a gate.' }),
       figure({ title: 'Eligible and scored prompts, last 28 days', chart: lineChart({ labels: days, series: [{ label: 'eligible', className: 'audit', values: daily.map((row) => row.eligible_prompts) }, { label: 'scored', className: '', values: daily.map((row) => row.scored_prompts) }] }) }),
     ].join('')}</div></section>`,
     `<section><h2>Review loops</h2><div class="charts">${reviewCharts({ review, weeks }).join('')}</div></section>`,
+    `<section><h2>Delegation</h2><div class="charts">${delegationCharts({ ledger, weeks }).join('')}</div></section>`,
     table({ caption: 'Themes, last 28 days', head: [{ label: 'Theme' }, { label: 'Target' }, { label: 'Corrections', numeric: true }, { label: 'Shown', numeric: true }, { label: 'Not shown', numeric: true }], rows: themeRows({ ledger, today }) }),
     `<section><h2>Guidance candidates</h2>${guidanceCandidates({ ledger, today }).length ? `<ul>${guidanceCandidates({ ledger, today }).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</section>`,
     table({ caption: 'Queue', head: [{ label: 'Proposal' }, { label: 'Scope' }, { label: 'Source' }, { label: 'Generality' }, { label: 'Text' }], rows: (queue?.items ?? []).map((item) => [item.kind === 'capture' ? `capture: ${item.theme}` : `standing: ${item.theme ?? item.recordId}`, item.scope ?? 'shared', item.source ?? '', item.generality ?? '', item.submission?.learning ?? `missed while not shown in ${item.sessions} sessions`]) }),

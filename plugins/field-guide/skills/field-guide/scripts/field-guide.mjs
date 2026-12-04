@@ -1692,7 +1692,8 @@ const noticePatterns = [
 // A message another agent sent through T3 Code, such as a delegate's brief, carries task content,
 // so it is matched, but it is not the user's.
 const agentPatterns = [
-  /^\[T3 Code: the agent in T3 thread "[^"\n]*" sent this message, not the user\.\](?:\n|$)/u,
+  // A child on another machine adds the environment it runs in.
+  /^\[T3 Code: the agent in T3 thread "[^"\n]*"(?: on linked environment "[^"\n]*")? sent this message, not the user\.\](?:\n|$)/u,
   /^\[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat\.\](?:\n|$)/u,
 ]
 

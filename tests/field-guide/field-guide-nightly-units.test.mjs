@@ -2,7 +2,7 @@
 // review metrics, queue rules, and the audit import.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
@@ -10,20 +10,30 @@ import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/f
 import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
-import { dateBefore, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { dateBefore, dreamPaths, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
+import { publishReport } from '../../plugins/field-guide/skills/field-guide/scripts/dream-report.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
+import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
+import { delegateRows, delegationBlock, delegationWeeks, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
 const sources = [{ root, work: false, denyTerms: [] }, { root: work, work: true, denyTerms: ['Globex'] }]
 const at = '2026-12-02T10:00:00.000Z'
-const session = ({ cwd = join(root, 'app'), events = [], subagent = false } = {}) => ({ host: 'claude', id: 's1', cwds: [cwd], events, subagent })
+// A normalized session whose first user message was plainly typed, as the readers record it.
+const session = ({ cwd = join(root, 'app'), events = [], subagent = false } = {}) => ({ host: 'claude', id: 's1', cwds: [cwd], events, subagent, plainOpening: true })
 const typed = (text) => ({ kind: 'user', id: `u-${text.length}`, at, text })
 const tool = (name, input = {}) => ({ kind: 'tool', id: `t-${name}`, at, name, input })
 const decide = (events, cwd) => {
   const value = session({ cwd, events: [typed('Fix the bug'), ...events] })
   return eligibility({ session: value, kind: sessionKind(value), sources })
 }
+
+test('an agent message from a linked environment is an agent message, for the hook and the reader', () => {
+  const text = '[T3 Code: the agent in T3 thread "a" on linked environment "b" sent this message, not the user.]\nno, use tabs'
+  assert.equal(promptSource(text), 'agent')
+  assert.equal(userSource(text), 'agent')
+})
 
 test('eligibility rule 1: the working directory must be inside an opted-in source', () => {
   assert.equal(decide([], join(root, 'app')).eligible, true)
@@ -139,7 +149,7 @@ test('a Claude meta row is injected text, so the reply that repeats it is not th
 const codexUser = (content) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content } })
 const codexText = (text) => ({ type: 'input_text', text })
 
-test('only typed parts of a Codex message form its prompt; any other part withholds the next excerpt, in either order', () => {
+test('a Codex message that mixes typed parts with any other part is no prompt, and withholds the next excerpt, in either order', () => {
   const reply = { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'It says PLANT' }] } }
   const others = [
     '<environment_context>PLANTENV</environment_context>',
@@ -149,11 +159,193 @@ test('only typed parts of a Codex message form its prompt; any other part withho
   ]
   for (const other of others) {
     for (const parts of [[codexText(other), codexText('use tabs')], [codexText('use tabs'), codexText(other)]]) {
-      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser(parts), reply, codexUser([codexText('no')])])
+      // A typed opener keeps the session interactive, whatever the mixed message holds.
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText('Start')]), codexUser(parts), reply, codexUser([codexText('no')])])
       const prompts = readSession({ host: 'codex', path, sources }).prompts
-      assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['use tabs', ''], ['no', null]], `${parts[0].text} first`)
+      assert.deepEqual(prompts.map(({ text, before }) => [text, before]), [['Start', ''], ['no', null]], `${parts[0].text} first`)
     }
   }
+})
+
+// Every marker that makes a user message not typed.
+const markers = [
+  '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDo it',
+  '[T3 Code: the agent in T3 thread "a" on linked environment "b" sent this message, not the user.]\nDo it',
+  '[T3 Code: this message came through T3 Code\'s tools, not from the user typing in this chat.]\nDo it',
+  '[T3 Code: scheduled task "n" sent this prompt, not the user typing in this chat.]\nRun it',
+  'Delegated task node:abc (Export) [completed]:', 'Delegated task node:abc\nDone', '<task-notification>\n<task-id>x</task-id>', '<task-notification>',
+  'Update on pull request #1 (https://example.com/p/1) which T3 Code is watching for you:', 'Pull request #1 (https://example.com/p/1) merged, so T3 Code stopped watching it.',
+  'Note: the T3 server restarted, and this background work was cancelled before it finished.', 'Your turn ended while a command was still running.',
+  'Another Claude session sent a message:\n<agent-message from="x">', '[SYSTEM NOTIFICATION - NOT USER INPUT]\nx',
+  'Continue where you left off', 'Context handoff', 'Reply with exactly ok', 'This session is being continued', '[assistant-quote x]', 'Field-guide: x', 'Field Guide: x',
+  '<command-name>x</command-name>', '<local-command-stdout>x', 'Caveat: x', '<environment_context>x</environment_context>', '# AGENTS.md x', '<user_instructions>x',
+  '<permissions instructions>x', '<turn_aborted>', '<subagent_notification>x', '<user_shell_command>x', '<system-reminder>x</system-reminder>',
+]
+
+test('a Codex message with any marker in any part is no typed prompt', () => {
+  const typed = [codexText('use tabs PLANTA'), codexText('and spaces PLANTB')]
+  for (const marker of markers) {
+    for (const position of [0, 1, 2]) {
+      const parts = typed.toSpliced(position, 0, codexText(marker))
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText('Start')]), codexUser(parts)])
+      const prompts = readSession({ host: 'codex', path, sources }).prompts
+      assert.deepEqual(prompts.map(({ text }) => text), ['Start'], `${marker} at ${position}`)
+    }
+  }
+})
+
+test('an opener with an agent header or a hand-back in any part starts a child thread, never eligible', () => {
+  const header = '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]'
+  for (const marker of [header, `${header}\nRole: implementation. Build it.`, 'Delegated task node:abc (Export) [completed]:', '<task-notification>\n<task-id>x</task-id>']) {
+    for (const position of [0, 1, 2]) {
+      const parts = [codexText('Please build the export.'), codexText('Keep it small.')].toSpliced(position, 0, codexText(marker))
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser(parts), codexUser([codexText('no, keep the old name')])])
+      const value = readSession({ host: 'codex', path, sources })
+      assert.ok(['delegate', 'agent-launched'].includes(value.kind) && !value.eligible, `${marker} at ${position}: ${value.kind}`)
+    }
+  }
+})
+
+test('an opener with any marker in any part is no prompt; an agent header, hand-back, or notification makes the session a child', () => {
+  const childMarker = /^(?:\[T3 Code: (?:the agent|this message came)|Delegated task node:|<task-notification>)/u
+  const typed = [codexText('use tabs PLANTA'), codexText('and spaces PLANTB')]
+  for (const marker of markers) {
+    for (const position of [0, 1, 2]) {
+      const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser(typed.toSpliced(position, 0, codexText(marker))), codexUser([codexText('no, keep the old name')])])
+      const value = readSession({ host: 'codex', path, sources })
+      assert.ok(!value.prompts.some(({ text }) => text.includes('PLANT')), `${marker} at ${position}: the opener was a prompt`)
+      if (childMarker.test(marker)) assert.equal(value.eligible, false, `${marker} at ${position}: ${value.kind}`)
+    }
+  }
+  // A hand-back alone in a host-only event before the first typed prompt.
+  for (const handback of ['Delegated task node:abc (Export) [completed]:\nDone', '<task-notification>\n<task-id>x</task-id>']) {
+    const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText(handback)]), codexUser([codexText('no, PLANT_CHILD_TYPED keep the old name')])])
+    assert.equal(readSession({ host: 'codex', path, sources }).eligible, false, handback)
+  }
+})
+
+const claudeRows = (rows) => writeRows('claude.jsonl', rows.map((row, index) => ({ type: 'user', uuid: `u${index}`, sessionId: 'c1', cwd: root, ...row })))
+const later = { message: { content: 'no, keep the old name' } }
+
+test('a session is eligible only when its first user message is plainly typed: a Claude string with no marker on any line', () => {
+  assert.equal(readSession({ host: 'claude', path: claudeRows([{ message: { content: 'use tabs\nand spaces' } }, later]), sources }).eligible, true, 'plain string')
+  for (const marker of markers) {
+    const forms = {
+      whole: [{ message: { content: marker } }, later],
+      start: [{ message: { content: `${marker}\nuse tabs` } }, later],
+      middle: [{ message: { content: `use tabs\n${marker}\nand spaces` } }, later],
+      end: [{ message: { content: `use tabs\n${marker}` } }, later],
+      meta: [{ isMeta: true, message: { content: marker } }, later],
+      'first block': [{ message: { content: [{ type: 'text', text: marker }, { type: 'text', text: 'use tabs' }] } }, later],
+      'later block': [{ message: { content: [{ type: 'text', text: 'use tabs' }, { type: 'text', text: marker }] } }, later],
+    }
+    for (const [form, rows] of Object.entries(forms)) assert.equal(readSession({ host: 'claude', path: claudeRows(rows), sources }).eligible, false, `${marker} as ${form}`)
+  }
+  // No marker, but not a plain string: a meta row, a text block, or text with an image.
+  for (const content of ['use tabs', [{ type: 'text', text: 'use tabs' }], [{ type: 'image', source: {} }, { type: 'text', text: 'use tabs' }]]) {
+    const first = typeof content === 'string' ? { isMeta: true, message: { content } } : { message: { content } }
+    assert.equal(readSession({ host: 'claude', path: claudeRows([first, later]), sources }).eligible, false, JSON.stringify(first))
+  }
+})
+
+test('a Claude agent header, hand-back, or task notification in a meta row or a text block before the first typed prompt makes the session a child', () => {
+  for (const marker of ['<task-notification>\n<task-id>x</task-id>', 'Delegated task node:abc (Export) [completed]:\nDone', '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDo it']) {
+    for (const first of [{ isMeta: true, message: { content: marker } }, { message: { content: [{ type: 'text', text: 'Start' }, { type: 'text', text: marker }] } }]) {
+      const value = readSession({ host: 'claude', path: claudeRows([first, later]), sources })
+      assert.ok(['delegate', 'agent-launched'].includes(value.kind) && !value.eligible, `${marker}: ${value.kind}`)
+    }
+  }
+})
+
+test('a Codex session is eligible only when every part of its first user message is typed', () => {
+  const meta = { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }
+  const next = codexUser([codexText('no, keep the old name')])
+  assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, codexUser([codexText('use tabs'), codexText('and spaces')]), next]), sources }).eligible, true, 'typed parts')
+  for (const marker of markers) {
+    for (const position of [0, 1, 2]) {
+      const first = codexUser([codexText('use tabs'), codexText('and spaces')].toSpliced(position, 0, codexText(marker)))
+      assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, first, next]), sources }).eligible, false, `${marker} at ${position}`)
+    }
+    // A marker on a later line of a typed part.
+    const inline = codexUser([codexText(`use tabs\n${marker}`)])
+    assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, inline, next]), sources }).eligible, false, `${marker} inline`)
+  }
+  // Host text that is not a listed opener, in its own message before the typed one, and an image part.
+  for (const first of [codexUser([codexText('<turn_aborted>')]), codexUser([{ type: 'input_image', image_url: 'x' }, codexText('use tabs')])]) {
+    assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, first, next]), sources }).eligible, false, JSON.stringify(first))
+  }
+})
+
+// Each listed host opener, built around the text inside it.
+const hostOpeners = {
+  'AGENTS.md for a folder': (body) => `# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\n${body}\n</INSTRUCTIONS>`,
+  'AGENTS.md': (body) => `# AGENTS.md instructions\n\n<INSTRUCTIONS>\n${body}\n</INSTRUCTIONS>`,
+  'environment context': (body) => `<environment_context>\n  <cwd>/repo</cwd>\n${body}\n</environment_context>`,
+  'user instructions': (body) => `<user_instructions>\n${body}\n</user_instructions>`,
+  permissions: (body) => `<permissions instructions>\n${body}\n</permissions instructions>`,
+  'slash command': (body) => `<command-message>grill-me</command-message>\n<command-name>/grill-me</command-name>\n<command-args>${body}</command-args>`,
+  'slash command, name first': (body) => `<command-name>/grill-me</command-name>\n<command-message>grill-me</command-message>\n<command-args>${body}</command-args>`,
+  skill: (body) => `Base directory for this skill: /skills/grill-me\n\n${body}`,
+}
+const codexMeta = { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }
+// The session with one opener before a typed message, as a Codex part, a Claude string, a meta row, and a text block.
+const openerSessions = (opener) => ({
+  codex: () => writeRows('codex.jsonl', [codexMeta, codexUser([codexText(opener)]), codexUser([codexText('no, keep the old name')])]),
+  'claude string': () => claudeRows([{ message: { content: opener } }, later]),
+  'claude meta': () => claudeRows([{ isMeta: true, message: { content: opener } }, later]),
+  'claude block': () => claudeRows([{ message: { content: [{ type: 'text', text: opener }] } }, later]),
+})
+const hostOf = (form) => (form === 'codex' ? 'codex' : 'claude')
+
+test('a listed host opener before the first typed message is skipped: the typed message decides, and the opener is never a prompt', () => {
+  for (const [kind, build] of Object.entries(hostOpeners)) {
+    for (const [form, path] of Object.entries(openerSessions(build('Keep it short.')))) {
+      const value = readSession({ host: hostOf(form), path: path(), sources })
+      assert.deepEqual([value.kind, value.eligible, value.prompts.map(({ text }) => text)], ['interactive', true, ['no, keep the old name']], `${kind} as ${form}`)
+    }
+  }
+  // Codex sends AGENTS.md and the environment as two parts of one message.
+  const both = writeRows('codex.jsonl', [codexMeta, codexUser([codexText(hostOpeners['AGENTS.md for a folder']('Be brief.')), codexText(hostOpeners['environment context']('  <shell>zsh</shell>'))]), codexUser([codexText('no, keep the old name')])])
+  assert.equal(readSession({ host: 'codex', path: both, sources }).eligible, true)
+  // Tool results between the opener and the typed message are no user message.
+  const toolResult = { message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'done' }] } }
+  assert.equal(readSession({ host: 'claude', path: claudeRows([{ message: { content: hostOpeners['slash command']('') } }, { isMeta: true, message: { content: hostOpeners.skill('Steps') } }, toolResult, later]), sources }).eligible, true)
+})
+
+test('a listed host opener with any marker inside is never skipped; an agent header, hand-back, or notification inside makes the session a child', () => {
+  const childMarker = /^(?:\[T3 Code: (?:the agent|this message came)|Delegated task node:|<task-notification>)/u
+  for (const [kind, build] of Object.entries(hostOpeners)) {
+    for (const marker of markers) {
+      for (const [form, path] of Object.entries(openerSessions(build(`Keep it short.\n${marker}`)))) {
+        const value = readSession({ host: hostOf(form), path: path(), sources })
+        assert.equal(value.eligible, false, `${marker} in ${kind} as ${form}`)
+        if (childMarker.test(marker)) assert.ok(['delegate', 'agent-launched'].includes(value.kind), `${marker} in ${kind} as ${form}: ${value.kind}`)
+      }
+    }
+  }
+})
+
+test('an unlisted host-like opener, or a listed one with another part beside it, keeps the session ineligible', () => {
+  // Host text with no listed shape, and a listed tag with text after it.
+  const unlisted = ['<turn_aborted>', '<local-command-stdout>done</local-command-stdout>', 'Caveat: The messages below were generated by the user while running local commands.', 'Context handoff (full_thread_summary):\nDone', '<environment_context>\n  <cwd>/repo</cwd>\n</environment_context>\nand more']
+  for (const opener of unlisted) {
+    for (const [form, path] of Object.entries(openerSessions(opener))) assert.equal(readSession({ host: hostOf(form), path: path(), sources }).eligible, false, `${opener} as ${form}`)
+  }
+  const env = hostOpeners['environment context']('  <shell>zsh</shell>')
+  const codexExtra = writeRows('codex.jsonl', [codexMeta, codexUser([codexText(env), codexText('<turn_aborted>')]), codexUser([codexText('no, keep the old name')])])
+  const codexImage = writeRows('codex.jsonl', [codexMeta, codexUser([codexText(env), { type: 'input_image', image_url: 'x' }]), codexUser([codexText('no, keep the old name')])])
+  const claudeExtra = claudeRows([{ isMeta: true, message: { content: [{ type: 'text', text: hostOpeners.skill('Steps') }, { type: 'text', text: '<turn_aborted>' }] } }, later])
+  const claudeImage = claudeRows([{ message: { content: [{ type: 'text', text: hostOpeners.skill('Steps') }, { type: 'image', source: {} }] } }, later])
+  for (const [host, path] of [['codex', codexExtra], ['codex', codexImage], ['claude', claudeExtra], ['claude', claudeImage]]) assert.equal(readSession({ host, path, sources }).eligible, false, path)
+})
+
+test('what the user types after a hand-back opener counts as a prompt; a real brief does not', () => {
+  const meta = { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }
+  const handback = codexUser([codexText('Delegated task node:abc (Export) [completed]:\nDone')])
+  const typedTurn = readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, handback, codexUser([codexText('no, keep the old name')])]), sources })
+  assert.deepEqual([typedTurn.kind, typedTurn.eligible, typedTurn.prompts.map(({ text }) => text)], ['agent-launched', false, ['no, keep the old name']])
+  const brief = readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, handback, codexUser([codexText('Act as the Reviewer. Review it.')]), codexUser([codexText('no, keep the old name')])]), sources })
+  assert.deepEqual([brief.kind, brief.prompts.map(({ text }) => text)], ['delegate', ['no, keep the old name']])
 })
 
 test('a Codex scheduled-task or delegate rollout keeps its kind after a typed reply, behind a leading context part too', () => {
@@ -168,8 +360,10 @@ test('a Codex scheduled-task or delegate rollout keeps its kind after a typed re
       codexUser([codexText('thanks, now fix the bug')]),
     ])
     const value = readSession({ host: 'codex', path, sources })
+    // What the user types in a delegate thread is counted, never sent; its brief is never a prompt.
     assert.deepEqual([value.kind, value.eligible], [kind, false], parts.at(-1).text)
-    if (kind === 'scheduled') assert.ok(!value.prompts.some(({ text }) => text.includes('Run the report')), 'the scheduled prompt is not a typed prompt')
+    assert.ok(!value.prompts.some(({ text }) => text.includes('Run the report')), 'the first message is never a typed prompt')
+    if (kind === 'delegate') assert.deepEqual(value.prompts.map(({ text }) => text), ['thanks, now fix the bug'])
   }
 })
 
@@ -248,8 +442,14 @@ test('eligibility rule 3: only an interactive main thread is eligible', () => {
   assert.equal(kindOf('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\n\nAct as the reviewer.'), 'delegate')
   assert.equal(kindOf('Fix it', { subagent: true }), 'subagent')
   assert.equal(decide([], undefined).eligible, true)
-  const delegate = session({ events: [typed('Role: Reviewer. Review the diff.')] })
-  assert.equal(eligibility({ session: delegate, kind: sessionKind(delegate), sources }).reason, 'delegate')
+  const decideKind = (events, extra = {}) => {
+    const value = { ...session({ events }), ...extra }
+    return eligibility({ session: value, kind: sessionKind(value), sources })
+  }
+  assert.equal(decideKind([typed('Role: Reviewer. Review the diff.')]).reason, 'delegate')
+  assert.equal(decideKind([typed('[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nFix it')]).reason, 'agent-launched')
+  assert.equal(decideKind([typed('[T3 Code: scheduled task "x" sent this prompt, not the user typing in this chat.]\nrun')]).reason, 'scheduled')
+  assert.equal(decideKind([typed('Fix it')], { subagent: true }).reason, 'subagent', 'a native subagent has no way to tell typed text apart')
 })
 
 test('typed prompts drop system reminders, skip host text, and mark long and pasted turns', () => {
@@ -589,7 +789,11 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   const guideRoot = mkdtempSync(join(tmpdir(), 'fg-dashboard-'))
   const html = renderDashboard({
     paths: { guideRoot, dashboard: join(guideRoot, 'dashboard.html') },
-    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], ledger: [], queue: { items: [] }, review,
+    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], queue: { items: [] }, review,
+    ledger: [
+      { kind: 'delegate', date: '2026-12-02', task: 't1', group: 'work', restart: false }, { kind: 'delegate', date: '2026-12-02', task: 't2', group: 'work', restart: false },
+      { kind: 'follow-up', date: '2026-12-02', task: 't1' },
+    ],
   })
   const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')
   for (const label of ['Target-theme corrections, W49 so far 1,200', 'Capture share, W49 so far 50%', 'Hook characters per session, all events, W49 so far 55,810',
@@ -598,6 +802,8 @@ test('the dashboard names each tile\'s week, separates thousands, writes lone po
   assert.ok(text.includes('Target-theme corrections per 100 scored prompts'))
   assert.ok(text.includes('Classify requests Probes Request bytes') && text.includes('finished 40 of 50 2 2 192,000'), 'the nights table splits classify requests from probes')
   assert.ok(text.includes('1.33 in W49'), 'a series with one point is written out')
+  assert.ok(text.includes('Work delegates with no follow-up, W49 so far 50% of 2 work delegates'), 'the delegation tile')
+  assert.ok(text.includes('Follow-ups per work delegate') && text.includes('Cancels and restarts'), 'the delegation charts')
   assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
   assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')
   assert.ok(!/<text\b/u.test(html), 'no text inside an SVG, where it would shrink with the chart')
@@ -623,4 +829,244 @@ test('night spend counts probes apart from classify requests, and both against t
   } }
   const spend = nightSpend({ state, night: '2026-12-03' })
   assert.deepEqual([spend.dispatches, spend.probes, spend.bodyBytes], [3, 2, 7388])
+})
+
+// A parent session for the delegate tests: each call is a tool event with its result.
+const parent = ({ id = 'p1', calls, extra = [] }) => ({
+  host: 'claude', id, hash: `h-${id}`, cwds: [root], kind: 'interactive',
+  events: [...calls.flatMap(({ name, input, result, at: when = at, toolUseId }) => [
+    { kind: 'tool', id: toolUseId, at: when, name, input, toolUseId },
+    ...(result === undefined ? [] : [{ kind: 'result', id: `r-${toolUseId}`, at: when, toolUseId, text: result }]),
+  ]), ...extra],
+})
+const delegateCall = ({ toolUseId, task, thread, role = 'implementation', title = 'Build the export', when = at }) => ({
+  name: 'mcp__t3-code__delegate_task', toolUseId, at: when, input: { role, title },
+  result: JSON.stringify({ taskId: task, childThreadId: thread, childNodeId: `node-${task}`, providerInstanceId: 'codex' }),
+})
+const sendCall = ({ toolUseId, thread, message = 'Please also cover the empty case.', when = at }) => ({ name: 'mcp__t3-code__t3_thread_send', toolUseId, at: when, input: { threadId: thread, message, mode: 'queue' } })
+
+test('a hand-back marks later follow-ups by the node its delegate_task result named, or by a native call\'s tool-use id', () => {
+  const node = 'delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Aexport'
+  const session = parent({
+    calls: [
+      { ...delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), result: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1', childNodeId: `node:${node}` }) },
+      { name: 'Agent', toolUseId: 'toolu_agent_1', input: { subagent_type: 'reviewer', description: 'Review' }, result: 'Started.\nagentId: ag-12345678' },
+    ],
+    extra: [
+      { kind: 'user', id: 'h1', at, text: `Delegated task node:${node} (Export) [completed]:\nDone` },
+      { kind: 'user', id: 'h2', at, text: '<task-notification>\n<tool-use-id>toolu_agent_1</tool-use-id>\nDone\n</task-notification>' },
+    ],
+  })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ handbacks }) => handbacks.length), [1, 1])
+})
+
+test('a hand-back for round 1 does not mark a sibling delegate whose node id starts with the same text', () => {
+  const node = (round) => `delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Asol-loop-pr-${round}`
+  const call = (round, toolUseId) => ({ ...delegateCall({ toolUseId, task: `task-${round}`, thread: `thread-${round}` }), result: JSON.stringify({ taskId: `task-${round}`, childThreadId: `thread-${round}`, childNodeId: `node:${node(round)}` }) })
+  const session = parent({
+    calls: [call('r12', 'd12'), call('r1', 'd1')],
+    extra: [{ kind: 'user', id: 'h1', at, text: `Delegated task node:${node('r1')} (Review) [completed]:\nDone` }],
+  })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ taskId, handbacks }) => [taskId, handbacks.length]), [['task-r12', 0], ['task-r1', 1]])
+})
+
+test('a send links to a delegate only from the transcript that launched it or a fork of it', () => {
+  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
+  const launcher = parent({ id: 'personal-parent', calls: [launch] })
+  const fork = parent({ id: 'fork', calls: [launch, sendCall({ toolUseId: 's-fork', thread: 'thread-1' })] })
+  const workParent = parent({ id: 'work-parent', calls: [sendCall({ toolUseId: 's-work', thread: 'thread-1' })] })
+  const codexParent = { ...parent({ id: 'codex-parent', calls: [sendCall({ toolUseId: 's-codex', thread: 'thread-1' })] }), host: 'codex' }
+  const { delegates, otherSends } = readDelegates([launcher, fork, workParent, codexParent])
+  assert.deepEqual(delegates[0].followUps.map(({ event }) => event.toolUseId), ['s-fork'])
+  assert.deepEqual(otherSends.map(({ event }) => event.toolUseId).sort(), ['s-codex', 's-work'])
+})
+
+test('a launch whose result only another copy holds is found whichever copy is read first', () => {
+  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
+  // A fork copied the call before its result came back.
+  const fork = parent({ id: 'fork', calls: [{ ...launch, result: undefined }] })
+  const launcher = parent({ id: 'launcher', calls: [launch, sendCall({ toolUseId: 's1', thread: 'thread-1' })] })
+  for (const sessions of [[fork, launcher], [launcher, fork]]) {
+    const { delegates } = readDelegates(sessions)
+    assert.deepEqual(delegates.map(({ followUps }) => followUps.length), [1], sessions[0].id)
+  }
+})
+
+test('a restart is found through a fork whichever copy is read first', () => {
+  const first = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
+  const again = delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', when: '2026-12-02T11:00:00.000Z' })
+  const fork = parent({ id: 'fork', calls: [first] })
+  const launcher = parent({ id: 'launcher', calls: [first, again] })
+  for (const sessions of [[fork, launcher], [launcher, fork]]) {
+    const { delegates } = readDelegates(sessions)
+    assert.deepEqual(delegates.map(({ taskId, restart }) => [taskId, restart]).sort(), [['task-1', false], ['task-2', true]], sessions[0].id)
+  }
+})
+
+test('a launch, send, and cancel made through T3 Code\'s generic tool_call count like direct calls', () => {
+  const wrap = ({ toolUseId, name, args, result }) => ({ name: 'mcp__t3-code__tool_call', toolUseId, input: { name, arguments: args }, result })
+  const session = parent({ calls: [
+    wrap({ toolUseId: 'd1', name: 'delegate_task', args: JSON.stringify({ role: 'implementation', title: 'Build the export' }), result: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1' }) }),
+    wrap({ toolUseId: 's1', name: 'mcp__t3-code__t3_thread_send', args: { threadId: 'thread-1', message: 'Cover the empty case too.', mode: 'steer' } }),
+    wrap({ toolUseId: 'x1', name: 'task_cancel', args: { taskId: 'task-1' } }),
+  ] })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ role, followUps, cancel }) => [role, followUps.map(({ mode }) => mode), cancel?.toolUseId]), [['implementation', ['steer'], 'x1']])
+})
+
+test('a hand-back in a later part of a Codex message, after a host part, marks later follow-ups', () => {
+  const parts = ['<environment_context>cwd</environment_context>', 'Delegated task node:node-task-1 (Export) [completed]:\nDone']
+  const session = parent({
+    calls: [delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), sendCall({ toolUseId: 's1', thread: 'thread-1', when: '2026-12-02T11:00:00.000Z' })],
+    extra: [{ kind: 'user', id: 'h1', at: '2026-12-02T10:30:00.000Z', text: parts.join('\n'), parts }],
+  })
+  const rows = delegateRows({ ...readDelegates([session]), date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
+  assert.deepEqual(rows.filter(({ kind }) => kind === 'follow-up').map(({ afterHandback }) => afterHandback), [true])
+})
+
+test('a Codex native agent counts as a delegate, with its sends and its close, in a raw rollout', () => {
+  const when = (minute) => `2026-12-02T10:${String(minute).padStart(2, '0')}:00.000Z`
+  const call = ({ minute, id, name, args, namespace = 'collaboration' }) => ({ type: 'response_item', timestamp: when(minute), payload: { type: 'function_call', ...(namespace ? { namespace } : {}), name, arguments: JSON.stringify(args), call_id: id } })
+  const output = ({ minute, id, value }) => ({ type: 'response_item', timestamp: when(minute), payload: { type: 'function_call_output', call_id: id, output: JSON.stringify(value) } })
+  const path = writeRows('codex-native.jsonl', [
+    { type: 'session_meta', timestamp: when(0), payload: { id: 'native-parent', cwd: root, source: 'cli', timestamp: when(0) } },
+    { ...codexUser([codexText('Build the export')]), timestamp: when(0) },
+    // Current Codex: the collaboration namespace, and the child's task path.
+    call({ minute: 1, id: 'c1', name: 'spawn_agent', args: { task_name: 'export', agent_type: 'worker', message: 'Build it.' } }),
+    output({ minute: 1, id: 'c1', value: { task_name: '/root/export' } }),
+    call({ minute: 2, id: 'c2', name: 'send_message', args: { target: '/root/export', message: 'Cover the empty case too.' } }),
+    call({ minute: 3, id: 'c3', name: 'followup_task', args: { target: '/root/export', message: 'And the error path.' } }),
+    // An earlier Codex: no namespace, and an agent ID.
+    call({ minute: 4, id: 'c4', name: 'spawn_agent', namespace: null, args: { agent_type: 'reviewer', message: 'Review it.' } }),
+    output({ minute: 4, id: 'c4', value: { agent_id: 'native-child' } }),
+    call({ minute: 5, id: 'c5', name: 'send_input', namespace: null, args: { id: 'native-child', message: 'Check the tests too.' } }),
+    call({ minute: 6, id: 'c6', name: 'close_agent', namespace: null, args: { id: 'native-child' } }),
+  ])
+  const session = readSession({ host: 'codex', path, sources })
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ role, native, followUps, cancel }) => [role, native, followUps.length, Boolean(cancel)]), [['general', true, 2, false], ['review', true, 1, true]])
+})
+
+test('Codex native agents with one task path in two parents stay apart; a relative target finds the sender\'s own child', () => {
+  const later = (minute) => `2026-12-02T10:${String(minute).padStart(2, '0')}:00.000Z`
+  const spawn = (id) => ({ name: 'spawn_agent', toolUseId: id, at: later(1), input: { task_name: 'review', agent_type: 'reviewer' }, result: JSON.stringify({ task_name: '/root/review' }) })
+  const send = (id, target, minute) => ({ name: 'send_message', toolUseId: id, at: later(minute), input: { target, message: 'Check the tests too.' } })
+  const a = { ...parent({ id: 'a', calls: [spawn('ca'), send('a1', '/root/review', 2), send('a2', 'review', 3), { name: 'close_agent', toolUseId: 'a3', at: later(4), input: { target: '/root/review' } }] }), host: 'codex' }
+  const b = { ...parent({ id: 'b', calls: [spawn('cb'), send('b1', '/root/review', 2)] }), host: 'codex' }
+  // A full path to another agent's child never matches the local one by its last part.
+  const peer = { ...parent({ id: 'peer', calls: [spawn('cp'), send('p1', '/root/peer/review', 2), { name: 'close_agent', toolUseId: 'p2', at: later(4), input: { target: '/root/peer/review' } }] }), host: 'codex' }
+  const { delegates: [own], otherSends: external } = readDelegates([peer])
+  assert.deepEqual([own.followUps.length, Boolean(own.cancel), external.length], [0, false, 1])
+  for (const sessions of [[a, b], [b, a]]) {
+    const { delegates, otherSends } = readDelegates(sessions)
+    const bySession = Object.fromEntries(delegates.map((delegate) => [delegate.session.id, [delegate.followUps.length, Boolean(delegate.cancel)]]))
+    assert.deepEqual([bySession, otherSends.length], [{ a: [2, true], b: [1, false] }, 0], sessions[0].id)
+    const ids = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] }).filter(({ kind }) => kind === 'delegate').map(({ id }) => id)
+    assert.equal(new Set(ids).size, 2)
+  }
+})
+
+test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
+  const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
+    .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))
+  const { delegates } = readDelegates([parent({ calls })])
+  assert.deepEqual(delegates.map(({ role }) => role), ['review', 'review', 'implementation', 'design', 'research', 'test', 'general', 'general', 'general'])
+})
+
+test('work delegates whose titles are empty once rounds and digits go are never restarts', () => {
+  const calls = ['', 'Round 2', 'r3', 'Export', 'Export round 2']
+    .map((title, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, title }))
+  const { delegates } = readDelegates([parent({ calls })])
+  assert.deepEqual(delegates.map(({ restart }) => restart), [false, false, false, false, true])
+})
+
+test('a send to the sender\'s child is a follow-up, a send to another thread is not, and SendMessage to an agent ID is one', () => {
+  const session = parent({ calls: [
+    delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),
+    sendCall({ toolUseId: 's1', thread: 'thread-1' }),
+    sendCall({ toolUseId: 's2', thread: 'thread-peer' }),
+    { name: 'Agent', toolUseId: 'a1', input: { subagent_type: 'reviewer', description: 'Review' }, result: 'Done.\nagentId: ag-1' },
+    { name: 'SendMessage', toolUseId: 'm1', input: { to: 'ag-1', message: 'Check the tests too.' } },
+  ] })
+  const { delegates, otherSends } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ native, followUps }) => [native, followUps.length]), [[false, 1], [true, 1]])
+  assert.equal(otherSends.length, 1)
+})
+
+test('a Codex result yields the task and child IDs, whether its JSON is plain or escaped in a string', () => {
+  const escaped = JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ taskId: 'task-2', childThreadId: 'thread-2' }) }] })
+  const remote = `Started.\n${JSON.stringify({ taskId: 'task-3', remoteChild: { threadId: 'thread-3', environmentId: 'e' } })}`
+  const session = { ...parent({ calls: [
+    { name: 'mcp__t3-code__delegate_task', toolUseId: 'c1', input: { role: 'implementation' }, result: escaped },
+    { name: 'mcp__t3-code__delegate_task', toolUseId: 'c2', input: { role: 'implementation' }, result: remote },
+    sendCall({ toolUseId: 'c3', thread: 'thread-2' }), sendCall({ toolUseId: 'c4', thread: 'thread-3' }),
+  ] }), host: 'codex' }
+  const { delegates } = readDelegates([session])
+  assert.deepEqual(delegates.map(({ taskId, remote: isRemote, followUps }) => [taskId, isRemote, followUps.length]), [['task-2', false, 1], ['task-3', true, 1]])
+})
+
+test('a forked copy of a parent transcript adds no rows', () => {
+  const calls = [delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), sendCall({ toolUseId: 's1', thread: 'thread-1' })]
+  const rowsOf = (sessions) => delegateRows({ ...readDelegates(sessions), date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
+  assert.deepEqual(rowsOf([parent({ calls }), parent({ id: 'fork', calls })]).map(({ kind }) => kind), rowsOf([parent({ calls })]).map(({ kind }) => kind))
+  assert.deepEqual(rowsOf([parent({ calls })]).map(({ kind }) => kind), ['delegate', 'follow-up'])
+})
+
+test('the delegation summary splits work from review and counts follow-ups, the no-follow-up share, cancels, and restarts', () => {
+  const later = '2026-12-02T11:00:00.000Z'
+  const session = parent({ calls: [
+    delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),
+    sendCall({ toolUseId: 's1', thread: 'thread-1' }), sendCall({ toolUseId: 's2', thread: 'thread-1' }),
+    { name: 'mcp__t3-code__task_cancel', toolUseId: 'x1', input: { taskId: 'task-1' } },
+    delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', title: 'Build the export round 2', when: later }),
+    delegateCall({ toolUseId: 'd3', task: 'task-3', thread: 'thread-3', role: 'review', title: 'Review', when: later }),
+    sendCall({ toolUseId: 's3', thread: 'thread-3', when: later }),
+    sendCall({ toolUseId: 's4', thread: 'thread-elsewhere', when: later }),
+  ] })
+  const { delegates, otherSends } = readDelegates([session])
+  const rows = delegateRows({ delegates, otherSends, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
+  assert.deepEqual(delegationBlock({ rows }), { delegates: { work: 2, review: 1 }, follow_ups: 3, with_follow_ups: 2, cancelled: 1, restarts: 1, sends_to_other_threads: 1 })
+  const [week] = delegationWeeks(rows)
+  assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
+})
+
+test('a child thread\'s brief after a separate host event is still the brief, never a prompt', () => {
+  const path = writeRows('codex-env.jsonl', [
+    { type: 'session_meta', payload: { id: 'c2', cwd: root, source: 'cli' } },
+    codexUser([codexText('<environment_context>cwd</environment_context>')]),
+    codexUser([codexText('Role: Reviewer. Review the export diff PLANTBRIEF.')]),
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Reviewed.' }] } },
+    codexUser([codexText('thanks, now check the tests')]),
+  ])
+  const value = readSession({ host: 'codex', path, sources })
+  assert.equal(value.kind, 'delegate')
+  assert.deepEqual(value.prompts.map(({ text }) => text), ['thanks, now check the tests'])
+})
+
+test('a prompt the user typed in a T3 child thread is counted but not eligible; the brief that opened it is not a prompt', () => {
+  const path = writeRows('claude.jsonl', [
+    { type: 'user', uuid: 'u1', message: { content: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nAct as the implementation sub-agent. Build it.' } },
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'text', text: 'Built it.' }] } },
+    { type: 'user', uuid: 'u2', message: { content: 'Act as if the cache is cold, then rerun.' } },
+    { type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: 'Reran.' }] } },
+    { type: 'user', uuid: 'u3', message: { content: 'no, keep the old name' } },
+  ].map((row) => ({ ...row, sessionId: 'child', cwd: root })))
+  const value = readSession({ host: 'claude', path, sources })
+  assert.deepEqual([value.kind, value.eligible], ['delegate', false])
+  assert.deepEqual(value.prompts.map(({ text }) => text), ['Act as if the cache is cold, then rerun.', 'no, keep the old name'])
+})
+
+test('a report published again under its ID adds no second history entry; a new ID adds one', () => {
+  const guideRoot = mkdtempSync(join(tmpdir(), 'fg-history-'))
+  const paths = dreamPaths(guideRoot)
+  mkdirSync(paths.dir, { recursive: true })
+  const night = '2026-12-03'
+  publishReport({ paths, night, text: 'Tonight.', latest: true, id: `report:${night}:1` })
+  // As after a crash between the history and report.json writes: recovery publishes it again.
+  publishReport({ paths, night, text: 'Tonight.', latest: true, id: `report:${night}:1` })
+  publishReport({ paths, night, text: 'A rerun.', latest: true, id: `report:${night}:2` })
+  assert.equal(readFileSync(paths.history, 'utf8').split(`## ${night}\n`).length - 1, 2)
+  assert.equal(JSON.parse(readFileSync(paths.report, 'utf8')).id, `report:${night}:2`)
 })

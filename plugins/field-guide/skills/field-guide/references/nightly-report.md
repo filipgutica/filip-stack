@@ -93,14 +93,34 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 
 ## Eligibility
 
-A session's prompts may enter a model payload only when both of these hold:
+A session's prompts may enter a model payload only when all of these hold:
 
 1. Its first working directory is inside a source root, both with symlinks
    resolved. When roots nest, the most specific one decides whether the
    session is work or personal.
 2. It is an interactive main thread: its first message was typed by the user,
-   not a scheduled task, an agent's message, or a delegate brief. Subagent
-   transcripts are not read.
+   not a scheduled task, an agent's message, or a delegate brief. An agent's
+   message carries the T3 header, with or without the linked environment it
+   came from, so it is never read as typed. T3 child threads, a delegate or a
+   thread an agent's message started, are read for counts only: what the user
+   types there counts as a user prompt and is never sent; only a delegate's
+   brief is left out. A session is such a child when any part of any message up
+   to its first typed prompt, host-only messages, Claude meta rows, and text
+   blocks included, has an agent's header, a hand-back, or a task
+   notification.
+   Subagent transcripts are not read.
+3. Its first user message is plainly typed, read as stored, before any host
+   text is set aside. In Claude, that is a plain string, not a meta row and not
+   a list of blocks. In Codex, every part is text. No line, read with the line
+   after it, may start host text, an agent's header, a hand-back, or a notice,
+   and the message may hold no system reminder. Tool results are no user
+   message. Before it may come only listed host openers, each matched whole by
+   its fixed shape in every part of the message, with no marker inside: Codex's
+   `AGENTS.md` instructions, environment context, user instructions, and
+   permissions, and Claude Code's slash-command tags and the skill they load
+   (`Base directory for this skill:`). An agent's header, a hand-back, or a
+   task notification on any line of an opener still makes the session a child.
+   Any other first message keeps the session to counts only.
 
 Once a session started in a source, all its typed prompts count, wherever the
 work goes later, such as into another repository. This is safe because the only
@@ -118,9 +138,10 @@ text a request takes from a session is:
 Inside an eligible session, a prompt longer than 1,500 characters or with a
 pasted-content marker is dropped. A Codex message is one prompt with its text
 parts joined; one with any other part, such as an image, is dropped as pasted.
-Only the text parts the user typed form the prompt. Any other part, such as
-the environment context, an agent's message, or a hand-back, is left out and
-withholds the next excerpt. The session's kind is read from each part in turn,
+A Codex message is a prompt only when every part is typed: one part with any
+other marker, such as an agent's header, a hand-back, a notice, the
+environment context, or other host text, makes the whole message no prompt,
+and it withholds the next excerpt. The session's kind is read from each part in turn,
 so a scheduled task or a delegate brief behind the environment context keeps
 its kind.
 Excluded sessions still count in the deterministic numbers, and
@@ -167,9 +188,44 @@ The record index is the user's own active guidance from the store: shared
 records, which the hooks already show in every session, and the project
 records of repositories the batch's sessions started in. Each is scrubbed the
 same way and cut to 600 bytes; suppressed records are left out. Host guidance,
-project instructions, tool output, review findings, and audit details never
-enter a payload. Claude-session text goes only to the Claude model and
+project instructions, tool output, review findings, delegate briefs,
+hand-backs, and follow-ups, and audit details never enter a payload. Claude-session text goes only to the Claude model and
 Codex-session text only to the Codex model.
+
+## Delegates
+
+The job reads delegates from the parent's transcript, so remote and
+Antigravity children count too. A parent is a main thread, interactive,
+agent-launched, or scheduled, whose first working directory, with symlinks
+resolved, is in a source. It links each `delegate_task` call to its child by
+the task and thread IDs in the call's result, each native Claude `Agent` call
+by the `agentId` in its result, and each Codex `spawn_agent` call by the
+`task_name` or `agent_id` in its result. Two parents can reuse a Codex task
+path, so a Codex native agent is its spawn call, and a send or close finds
+it in the sender's transcript by the full path, or by its last part when the
+target is a bare name. A
+call made through T3 Code's
+generic `tool_call` is read as the tool it names. A follow-up is a later
+`t3_thread_send` to that child's thread, a `SendMessage` to that agent, or a
+Codex `send_message`, `followup_task`, or `send_input` to that agent, from
+the transcript that launched it or a fork of it; any other send, including
+one from another parent or host, is only counted as a send to another
+thread. A cancel is a `task_cancel`, `TaskStop`, or Codex `close_agent` that
+names the delegate. Forked copies of a transcript add nothing, since each call
+is read once by its tool-use ID, and a call's result is found in whichever
+copy holds it. A hand-back is found in any part of a Codex message. A
+role is one of `review`, `implementation`, `design`, `research`, `test`, or
+`general`; a native reviewer or critic is `review`, and any other role is
+`general`.
+
+These counts need no model. No delegate text, whether brief, hand-back, or
+follow-up, leaves the machine or reaches a file the job writes. Each night also
+adds rows that an earlier night missed for a date it measured in the three
+days before, never before `since`, such as a delegate whose launch result
+came after midnight. Sends to other threads are ledger rows too. Each send has
+one row, so when a later night links it to another delegate, such as through a
+late launch result or a newer delegate with the same name, that row is
+replaced and the send moves to its new count.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in
@@ -183,8 +239,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   output budget thinking and return no content.
 - Per local day: at most 4 dispatches, probes included, each with a complete
   body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
-  a catch-up night or another `--night` run that day shares the same 4. A
-  batch holds at most 40 prompts.
+  a catch-up night or another `--night` run that day shares the same 4; a
+  batch old enough to prune stays until the day ends when it has a dispatch
+  from that day. A batch holds at most 40 prompts. A batch built again under the same ID, after a config change dropped it, keeps its earlier dispatches, so
+  neither the day's cap nor the batch's two dispatches start over.
 - The response is read through a 64 KiB ceiling. A response over it, without
   usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
@@ -194,7 +252,8 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 - Each batch body is stored with a fingerprint of the sources, their kinds and
   deny terms, the `since` date, and the scrub version. When the fingerprint changes, an open
   body with no answer is dropped unsent and deleted; the prompts of the night
-  being run are batched again, and those of a finished night are not sent.
+  being run are batched again, and those of a finished night are not sent. A
+  follow-up batch that an earlier build queued is dropped, answered or not.
 - One runner lock covers an invocation; a lock whose process is gone is
   removed. `state.json` is written to a flushed temporary file and renamed.
 - A dispatch is sent only after its reservation is in `state.json`. A
@@ -215,11 +274,12 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 2. Close unfinished nights older than three days as skipped. Run tonight, then
    catch up at most one older unfinished night; the first night is the first
    run.
-3. Read transcripts changed since the activity date, apply eligibility, and
-   count.
+3. Read transcripts changed since the oldest date the night may still add
+   delegate rows for, three days before the activity date and never before
+   `since`; apply eligibility, and count the activity date.
 4. Batch eligible prompts, dispatch within the caps, and write a ledger row per
    classified prompt.
-5. Write review rows, the daily metrics row, the queue, the review values, the
+5. Write review and delegate rows, the daily metrics row, the queue, the review values, the
    report, and the dashboard. Mark the night finished.
 
 A run that fails publishes a report that says so and marks the night `failed`.
@@ -254,6 +314,16 @@ and is logged.
   distinct sessions in 30 days. A work session's miss counts only when it was
   judged `general`.
 
+Delegate rows hold counts, enums, and hashes, never text: a `delegate` row
+(role, `review` or `work` group, child provider, native, remote, and whether it
+is a restart), a `follow-up` row (its number, mode, whether the child had
+handed back, length, and source kind), a `delegate-cancel` row, and an
+`other-send` row for a send to a thread that is no delegate of its sender's.
+A restart is a proxy: a work delegate whose role and title, without round
+words and digits, repeat an earlier one launched in the same transcript or a
+fork of it. A title with nothing
+left once those go is never a restart.
+
 ## Metrics
 
 `metrics.jsonl` gets one row per night for its activity date, with the audit's
@@ -267,12 +337,18 @@ names: `interactive_sessions`, `scheduled_runs`, `user_prompts`,
 host and typed-prompt bucket 1, 2-5, 6+, summed over a session's hook events
 on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
 personal counts), `store`, `changes`, `model` (dispatches, the probes among
-them, body bytes, output tokens, unknown, over-cap), and `yield`. Correction
-counts cover scored prompts only. Every run recomputes the scored fields of
-each earlier date that still has prompt rows in the ledger, and writes that
-date's row again when they no longer match, such as after late results or a
-crash between the ledger and metrics writes. A date whose ledger rows were
-pruned keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
+them, body bytes, output tokens, unknown, over-cap), `yield`, and
+`delegation` (work and review delegates started, follow-ups and the
+delegates they went to, cancels, restarts, and
+sends to other threads). `user_prompts` counts what the user typed in
+interactive main threads and T3 child threads; `interactive_sessions` counts
+main threads only. Correction counts cover scored prompts only. Every run
+recomputes the scored fields and the `delegation` block of each earlier date
+that still has prompt or delegate rows in the ledger, and writes that date's
+row again when they no longer match, such as after late results or a crash
+between the ledger and metrics writes. A row written before delegation was
+counted gains the block. A date whose ledger rows were pruned
+keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 
@@ -282,7 +358,7 @@ eligible prompts, and at least 90% of them scored.
 ### Review loops
 
 Review rows come from main-thread sessions that start inside a source, with no
-model; they hold counts, and no finding text leaves the machine.
+model; they hold counts, and no labelled finding leaves the machine.
 A delegate brief with a review role, or no role, is a sol-loop round when it
 names sol-loop or a round number, and a council round when it names a council
 (not its designer, arbiter, or fix implementer). A brief that fixes a round's
@@ -333,8 +409,8 @@ week, or says it was not measured when the job recorded no night that week.
 The report starts with the night and "Nothing was changed.", then the new
 proposals, yesterday's corrections (with work and personal counts when a work
 source had prompts), this week's target-theme corrections out of its scored
-prompts, the review line,
-excluded sessions by reason, unscored prompts and report-only providers, and
+prompts, the review line, yesterday's work delegates, those with follow-ups,
+and cancels, excluded sessions by reason, unscored prompts and report-only providers, and
 the history and dashboard paths. A night that fails reports the first line of
 its error, with home paths shortened to `~`.
 
@@ -345,13 +421,25 @@ its user-visible message. A claim is one delivery attempt, not proof the user
 saw it; `report` and the history always hold it. A scheduled-task prompt, an
 agent's message, a subagent, and an exact confirm prompt never claim it. A
 catch-up night adds to the history without replacing the latest report.
+On a run with a catch-up night, tonight's report is published once, after
+the catch-up night has run, so its week counts include that night. Its
+proposals are those that night added. A catch-up night that fails goes to the
+history only, and tonight's report says so. The history holds each report
+once, by its ID. While
+it waits, a copy is saved in `state.json` with its ID, and with a catch-up
+night's failure once there is one; if the run is killed
+before it is published, the next run publishes that copy first, once, even
+when that run is not due.
 
 `dashboard.html` is one self-contained local page, regenerated each run: tiles
 for the done numbers, each for the latest week with data and naming it; weekly
 lines for 12 weeks with audit rows dashed; target-theme corrections are per 100
 scored prompts, with the share of eligible prompts that were scored; daily eligible and scored prompts
-for 28 days; review-loop charts; a theme table; guidance candidates; the
-queue; and the last 14 nights. Each chart has a legend with each series's
+for 28 days; review-loop charts; delegation charts (follow-ups per work
+delegate, the share of work delegates with no follow-up, and cancels and
+restarts), computed from the ledger so a late follow-up never restates a past
+row; a theme table; guidance
+candidates; the queue; and the last 14 nights. Each chart has a legend with each series's
 latest value, and a series with fewer than two points is written as its value.
 
 ## Files
@@ -361,7 +449,7 @@ latest value, and a series with fewer than two points is written as its value.
 | `dream/state.json` | Nights, batches with their dispatches, and provider probes | Batches 14 days |
 | `dream/run.lock` | The runner lock, while a run holds it | During a run |
 | `dream/runs/<night>/` | Request bodies, model responses, and `excluded.json` | 14 days |
-| `dream/ledger.jsonl` | Prompt and review rows | 180 days |
+| `dream/ledger.jsonl` | Prompt, review, and delegate rows | 180 days |
 | `dream/metrics.jsonl` | Daily rows and imported audit rows | Kept |
 | `dream/queue.json` | Open and expired proposals | Current |
 | `dream/review-value.json` | Review summaries and escaped bugs per week | Current |

@@ -2,7 +2,8 @@
 // the spend caps and reservations under kills, the morning report and its one delivery attempt,
 // the timer rules, install, and the audit import. A fake endpoint stands in for the model.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -90,6 +91,9 @@ test('private text in every excluded place reaches neither the request body nor 
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, at } = nightDates()
+    // Delegates: the brief, the hand-back, and every follow-up are counted and never sent.
+    delegateSession({ machine, followUps: ['You missed the empty case FOLLOWOK, so add a test for it.', 'Run `PLANTINLINE` and check ~/PLANTPATH/x.js before you hand back.'] })
+    delegateSession({ machine, id: 'work-parent', cwd: machine.work, task: 'task-w', followUps: ['You missed the Hooli retry rule WORKFOLLOWOK, so add it to the export and keep the existing tests passing.'] })
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
     const tempNotes = join(machine.root, 'notes.txt')
@@ -181,7 +185,8 @@ test('private text in every excluded place reaches neither the request body nor 
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
-      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345']
+      'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345',
+      'PLANTBRIEF', 'PLANTHANDBACK', 'FOLLOWOK', 'WORKFOLLOWOK', 'PLANTINLINE', 'PLANTPATH']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -304,6 +309,50 @@ test('a run held by a live process\'s lock sends nothing, and the since floor re
     json(await dream(machine, ['run', '--night', night]))
     assert.equal(endpoint.requests.length, 0)
     assert.equal(JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').trim()).interactive_sessions, 0)
+  })
+})
+
+test('what the user types in a child thread counts as a user prompt, but no child text and no agent message reaches a request', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date, at } = nightDates()
+    const header = '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]'
+    writeClaudeSession({ machine, id: 'main', cwd: machine.personal, rows: [claude.user({ text: 'no, explain simply MAINOK', at: at(0) })] })
+    writeClaudeSession({ machine, id: 'child', cwd: machine.personal, rows: [
+      claude.user({ text: `${header}\nAct as the implementation sub-agent. Build it.`, at: at(1) }),
+      claude.assistant({ text: 'Built it.', at: at(2) }),
+      claude.user({ text: 'no, keep the old name PLANTCHILDTYPED', at: at(3) }),
+    ] })
+    // An agent's message as two parts, the header in the first: in a child thread and in a main thread.
+    const agentParts = (text) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text: header }, { type: 'input_text', text }] })
+    writeCodexSession({ machine, id: 'codex-child', cwd: machine.personal, at: at(4), items: [codex.user(`${header}\nRole: implementation. Build it.`), codex.assistant('Built it.'), agentParts('no, PLANTCHILDPARTS cover the empty case')] })
+    writeCodexSession({ machine, id: 'codex-main', cwd: machine.personal, at: at(5), items: [codex.user('Start the export'), codex.assistant('Started.'), agentParts('no, PLANTMAINPARTS cover the empty case')] })
+    // A hand-back split across parts in a main thread, and a child whose opener has the header second.
+    const handbackParts = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Delegated task node:abc (Export) [completed]:' }, { type: 'input_text', text: 'no, PLANT_HAND_BACK_BODY the export is done' }] }
+    writeCodexSession({ machine, id: 'codex-handback', cwd: machine.personal, at: at(6), items: [codex.user('Start the import'), codex.assistant('Started.'), handbackParts] })
+    const headerSecond = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Please build the export.' }, { type: 'input_text', text: header }] }
+    writeCodexSession({ machine, id: 'codex-child-late-header', cwd: machine.personal, at: at(7), items: [headerSecond, codex.assistant('Built it.'), codex.user('no, PLANT_CHILD_TYPED keep the old name')] })
+    // A child whose first event is a hand-back alone, which reads as host text.
+    writeCodexSession({ machine, id: 'codex-handback-opener', cwd: machine.personal, at: at(8), items: [codex.user('Delegated task node:abc (Export) [completed]:\nDone'), codex.user('no, PLANT_HANDBACK_OPENER keep the old name')] })
+    // A Codex main thread that opens with its AGENTS.md and environment, as Codex does.
+    const context = { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\nPLANT_AGENTS_MD be brief\n</INSTRUCTIONS>' }, { type: 'input_text', text: '<environment_context>\n  <cwd>/repo</cwd>\n</environment_context>' }] }
+    writeCodexSession({ machine, id: 'codex-context', cwd: machine.personal, at: at(13), items: [context, codex.user('no, explain simply CODEXOPENEROK')] })
+    // Claude threads whose first message is a task notification as a meta row or as a text block.
+    const notification = '<task-notification>\n<task-id>x</task-id>\nPLANT_RAW_NOTE done'
+    writeClaudeSession({ machine, id: 'meta-notification', cwd: machine.personal, rows: [claude.user({ text: notification, at: at(9), isMeta: true }), claude.user({ text: 'no, PLANT_META_NOTIFICATION keep the old name', at: at(10) })] })
+    writeClaudeSession({ machine, id: 'block-notification', cwd: machine.personal, rows: [claude.user({ text: [{ type: 'text', text: notification }], at: at(11) }), claude.user({ text: 'no, PLANT_BLOCK_NOTIFICATION keep the old name', at: at(12) })] })
+    json(await dream(machine, ['run', '--night', night]))
+    const bodies = classifyRequests(endpoint)
+    assert.ok(bodies.some((body) => body.includes('MAINOK')), 'the main-thread prompt was sent')
+    assert.ok(bodies.some((body) => body.includes('CODEXOPENEROK')), 'the typed prompt after the Codex context was sent')
+    const stored = filesUnder(join(machine.guideRoot, 'dream')).map((path) => readFileSync(path, 'utf8'))
+    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED', 'PLANT_HANDBACK_OPENER', 'PLANT_META_NOTIFICATION', 'PLANT_BLOCK_NOTIFICATION', 'PLANT_RAW_NOTE', 'PLANT_AGENTS_MD']) {
+      assert.ok(!bodies.some((body) => body.includes(plant)), `${plant} was sent`)
+      assert.ok(!stored.some((content) => content.includes(plant)), `${plant} was stored`)
+    }
+    const row = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.date === date)
+    // Each child's typed turn counts; only a real brief does not.
+    assert.deepEqual([row.user_prompts, row.interactive_sessions], [9, 4])
   })
 })
 
@@ -453,6 +502,336 @@ test('a truncated or empty reply is a failed dispatch: the batch stays open and 
     passADay({ machine })
     json(await dream(machine, ['run', '--night', night]))
     assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 2)
+  })
+})
+
+// A main thread that starts one implementation delegate, sends it follow-ups, and cancels it.
+const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task = 'task-1', followUps }) => {
+  const { at } = nightDates()
+  const call = `toolu_delegate_${task}`
+  // T3 Code names the node `node:<id>` in the result and `<id>` in the hand-back.
+  const node = `delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3A${task}`
+  writeClaudeSession({ machine, id, cwd, rows: [
+    claude.user({ text: 'Build the export', at: at(0) }),
+    claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: at(1), input: { role: 'implementation', title: 'Export', task: 'PLANTBRIEF build it' } }),
+    claude.result({ toolUseId: call, at: at(1), text: JSON.stringify({ taskId: task, childThreadId: `thread-${task}`, childNodeId: `node:${node}`, providerInstanceId: 'codex' }) }),
+    claude.user({ text: `Delegated task node:${node} (Export) [completed]:\nPLANTHANDBACK done`, at: at(2) }),
+    ...followUps.map((message, index) => claude.tool({ name: 'mcp__t3-code__t3_thread_send', at: at(3 + index), input: { threadId: `thread-${task}`, message, mode: 'queue' } })),
+    claude.tool({ name: 'mcp__t3-code__task_cancel', at: at(9), input: { taskId: task } }),
+  ] })
+}
+
+test('a night counts delegates, follow-ups, and cancels from the parent, with no text in any file', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    delegateSession({ machine, followUps: ['PLANTFOLLOW cover the empty case too.', 'PLANTFOLLOW and the error path.'] })
+    const { night, date } = nightDates()
+    json(await dream(machine, ['run', '--night', night]))
+    assert.ok(!endpoint.requests.some((body) => body.includes('PLANTFOLLOW')), 'a follow-up was sent')
+    const rows = readLedger(machine).filter(({ kind }) => ['delegate', 'follow-up', 'delegate-cancel'].includes(kind))
+    assert.deepEqual(rows.map(({ kind, afterHandback }) => [kind, afterHandback ?? null]), [['delegate', null], ['follow-up', true], ['follow-up', true], ['delegate-cancel', null]])
+    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    assert.deepEqual(metrics.find((row) => row.date === date).delegation, { delegates: { work: 1, review: 0 }, follow_ups: 2, with_follow_ups: 1, cancelled: 1, restarts: 0, sends_to_other_threads: 0 })
+    assert.match(readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8'), /^Delegates yesterday: 1 work, 1 with follow-ups \(2 follow-ups\), 1 cancelled\.$/mu)
+    for (const file of filesUnder(join(machine.guideRoot, 'dream'))) {
+      for (const plant of ['PLANTFOLLOW', 'PLANTBRIEF', 'PLANTHANDBACK']) assert.ok(!readFileSync(file, 'utf8').includes(plant), `${plant} in ${file}`)
+    }
+  })
+})
+
+test('a delegate whose launch result came after midnight is counted on its launch date by the next night; an unmeasured date gets none', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date } = nightDates()
+    const call = 'toolu_late'
+    const rows = [
+      claude.user({ text: 'Build the export', at: `${date}T23:59:00.000Z` }),
+      claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: `${date}T23:59:50.000Z`, input: { role: 'implementation', title: 'Export' } }),
+      // Until the result comes, this send goes to no known delegate.
+      claude.tool({ name: 'mcp__t3-code__t3_thread_send', at: `${date}T23:59:55.000Z`, input: { threadId: 'thread-late', message: 'Cover the empty case too.', mode: 'queue' } }),
+    ]
+    writeClaudeSession({ machine, id: 'late', cwd: machine.personal, rows })
+    // A delegate of the date before, which no night measured.
+    const unmeasured = new Date(Date.parse(`${date}T12:00:00Z`) - 86400000).toISOString().slice(0, 10)
+    writeClaudeSession({ machine, id: 'unmeasured', cwd: machine.personal, rows: [
+      claude.user({ text: 'Build the import', at: `${unmeasured}T10:00:00.000Z` }),
+      claude.tool({ name: 'mcp__t3-code__delegate_task', id: 'toolu_unmeasured', at: `${unmeasured}T10:01:00.000Z`, input: { role: 'implementation', title: 'Import' } }),
+      claude.result({ toolUseId: 'toolu_unmeasured', at: `${unmeasured}T10:01:00.000Z`, text: JSON.stringify({ taskId: 'task-unmeasured', childThreadId: 'thread-unmeasured' }) }),
+    ] })
+    json(await dream(machine, ['run', '--night', night]))
+    const result = claude.result({ toolUseId: call, at: `${night}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-late', childThreadId: 'thread-late' }) })
+    writeClaudeSession({ machine, id: 'late', cwd: machine.personal, rows: [...rows, result] })
+    json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
+    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate').map((row) => row.date), [date])
+    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    const { delegates, follow_ups: followUps, sends_to_other_threads: other } = metrics.filter((row) => row.date === date).at(-1).delegation
+    assert.deepEqual([delegates.work, followUps, other], [1, 1, 0])
+  })
+})
+
+test('a later night finds a late launch result in a transcript last changed before its own date', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date } = nightDates()
+    const day = (offset) => new Date(Date.parse(`${date}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10)
+    const call = 'toolu_old'
+    const rows = [
+      claude.user({ text: 'Build the export', at: `${date}T23:59:00.000Z` }),
+      claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: `${date}T23:59:50.000Z`, input: { role: 'implementation', title: 'Export' } }),
+    ]
+    writeClaudeSession({ machine, id: 'old', cwd: machine.personal, rows })
+    json(await dream(machine, ['run', '--night', night]))
+    const result = claude.result({ toolUseId: call, at: `${day(1)}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-old', childThreadId: 'thread-old' }) })
+    const path = writeClaudeSession({ machine, id: 'old', cwd: machine.personal, rows: [...rows, result] })
+    const changed = Date.parse(`${day(1)}T00:00:06Z`) / 1000
+    utimesSync(path, changed, changed)
+    // Two nights later, with nothing run between.
+    json(await dream(machine, ['run', '--night', day(3)]))
+    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate').map((row) => row.date), [date])
+  })
+})
+
+test('a send whose delegate changes between nights keeps one row, attributed to the latest delegate', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date, at } = nightDates()
+    const next = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    const spawn = (id) => ({ type: 'function_call', namespace: 'collaboration', name: 'spawn_agent', arguments: JSON.stringify({ task_name: 'review', agent_type: 'reviewer', message: 'Review it.' }), call_id: id })
+    const output = (id, path) => ({ type: 'function_call_output', call_id: id, output: JSON.stringify({ task_name: path }) })
+    const send = { type: 'function_call', namespace: 'collaboration', name: 'send_message', arguments: JSON.stringify({ target: 'review', message: 'Check the tests too.' }), call_id: 'call_send' }
+    // The second spawn's path comes back only after the first night.
+    const items = [codex.user('Review the export'), spawn('call_first'), output('call_first', '/root/review'), spawn('call_second'), send]
+    writeCodexSession({ machine, id: 'moved', cwd: machine.personal, at: at(0), items })
+    json(await dream(machine, ['run', '--night', night]))
+    writeCodexSession({ machine, id: 'moved', cwd: machine.personal, at: at(0), items: [...items, output('call_second', '/root/fork/review')] })
+    json(await dream(machine, ['run', '--night', next]))
+    const sends = readLedger(machine).filter(({ kind }) => kind === 'follow-up' || kind === 'other-send')
+    const second = readLedger(machine).filter(({ kind }) => kind === 'delegate').at(-1)
+    assert.deepEqual(sends.map(({ kind, task }) => [kind, task]), [['follow-up', second.task]])
+    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    const { delegates, follow_ups: followUps, with_follow_ups: withFollowUps } = metrics.filter((row) => row.date === date).at(-1).delegation
+    assert.deepEqual([delegates.review, followUps, withFollowUps], [2, 1, 1])
+  })
+})
+
+test('a night adds no late delegate rows for a date before since', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date } = nightDates()
+    const next = (from) => new Date(Date.parse(`${from}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    const launch = claude.tool({ name: 'mcp__t3-code__delegate_task', id: 'toolu_floor', at: `${date}T10:01:00.000Z`, input: { role: 'implementation', title: 'Export' } })
+    writeClaudeSession({ machine, id: 'floor', cwd: machine.personal, rows: [claude.user({ text: 'Build the export', at: `${date}T10:00:00.000Z` }), launch] })
+    json(await dream(machine, ['run', '--night', night]))
+    const result = claude.result({ toolUseId: 'toolu_floor', at: `${night}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-floor', childThreadId: 'thread-floor' }) })
+    writeClaudeSession({ machine, id: 'floor', cwd: machine.personal, rows: [claude.user({ text: 'Build the export', at: `${date}T10:00:00.000Z` }), launch, result] })
+    writeConfig({ machine, endpoint: endpoint.url, extra: { since: night } })
+    json(await dream(machine, ['run', '--night', next(night)]))
+    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate'), [])
+  })
+})
+
+test('a parent in a linked folder is read from its real folder: into work it is work, outside every source it is not read', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    mkdirSync(join(machine.work, 'repo'), { recursive: true })
+    mkdirSync(machine.outside, { recursive: true })
+    symlinkSync(join(machine.work, 'repo'), join(machine.personal, 'to-work'))
+    symlinkSync(machine.outside, join(machine.personal, 'to-outside'))
+    delegateSession({ machine, id: 'linked-work', cwd: join(machine.personal, 'to-work'), task: 'task-lw', followUps: ['Cover the empty case too.'] })
+    delegateSession({ machine, id: 'linked-out', cwd: join(machine.personal, 'to-outside'), task: 'task-lo', followUps: ['Cover the empty case too.'] })
+    json(await dream(machine, ['run', '--night', nightDates().night]))
+    const rows = readLedger(machine).filter(({ kind }) => ['delegate', 'follow-up'].includes(kind))
+    assert.deepEqual(rows.map(({ kind, source }) => [kind, source ?? null]), [['delegate', null], ['follow-up', 'work']])
+  })
+})
+
+// Spends today's dispatches, all four by default, so nothing is sent until a day passes.
+const spendToday = ({ machine, night, count = 4 }) => {
+  const state = readState(machine)
+  const spent = Array.from({ length: count }, (_, index) => ({ n: index + 1, night, at: new Date().toISOString(), bodyBytes: 1, maxTokens: 1, status: 'ok', outputTokens: 1 }))
+  state.batches.spent = { id: 'spent', kind: 'classify', host: 'codex', date: night, night, items: [], dispatches: spent, status: 'skipped' }
+  writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+}
+
+// Tonight has a delegate and a typed prompt; yesterday's night is unfinished, with one typed
+// prompt, so a run with no --night catches it up after tonight.
+const catchUpMachine = async ({ endpoint }) => {
+  const machine = await setupMachine({ endpoint })
+  const { night, date, at } = nightDates()
+  delegateSession({ machine, followUps: ['Cover the empty case too.'] })
+  const earlier = new Date(Date.parse(at(0)) - 86400000).toISOString()
+  writeClaudeSession({ machine, id: 'earlier', cwd: machine.personal, rows: [claude.user({ text: 'no, keep the old name CATCHUPOK', at: earlier })] })
+  writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...readState(machine), firstNight: date }))
+  return { machine, night, date }
+}
+
+// With no --night the job takes today from its own clock, so it shares this process's zone.
+const runTonight = async (machine) => json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
+
+test('a later run rewrites an earlier date whose delegation counts lag its ledger rows, or that has none yet', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date } = nightDates()
+    delegateSession({ machine, followUps: ['Cover the empty case too.', 'And the error path.'] })
+    json(await dream(machine, ['run', '--night', night]))
+    const metricsPath = join(machine.guideRoot, 'dream', 'metrics.jsonl')
+    const delegationOf = () => readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.date === date).at(-1).delegation
+    const row = JSON.parse(readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).at(-1))
+    writeFileSync(metricsPath, `${JSON.stringify({ ...row, delegation: { ...row.delegation, follow_ups: 0 } })}\n`)
+    const tomorrow = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    json(await dream(machine, ['run', '--night', tomorrow]))
+    assert.equal(delegationOf().follow_ups, 2)
+    // A row written before delegation was counted.
+    const { delegation, ...older } = readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.date === date).at(-1)
+    writeFileSync(metricsPath, `${JSON.stringify(older)}\n`)
+    json(await dream(machine, ['run', '--night', tomorrow]))
+    assert.deepEqual(delegationOf(), delegation)
+  })
+})
+
+test('on a two-night run, tonight\'s report is published once, after the catch-up night', async () => {
+  // Whether a report was there for the prompt hook to claim while the catch-up request was in flight.
+  let reportPath = null
+  const claimable = []
+  const respond = ({ parsed }) => {
+    if (reportPath && JSON.stringify(parsed).includes('CATCHUPOK')) claimable.push(existsSync(reportPath))
+    return null
+  }
+  await withEndpoint({ respond }, async (endpoint) => {
+    const { machine, night } = await catchUpMachine({ endpoint })
+    reportPath = join(machine.guideRoot, 'dream', 'report.json')
+    await runTonight(machine)
+    assert.deepEqual(claimable, [false], 'no report could be claimed during the catch-up night')
+    const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
+    assert.equal(report.night, night)
+    assert.doesNotMatch(report.text, /wait/u)
+    const history = readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8')
+    assert.equal(history.split(`## ${night}\n`).length - 1, 1, 'tonight has one history entry')
+    assert.doesNotMatch(history.split(`## ${night}\n`)[1].split('## ')[0], /wait/u)
+  })
+})
+
+// A two-night run whose catch-up night cannot write its run folder, so it fails.
+const failingCatchUpMachine = async ({ endpoint }) => {
+  const { machine, night, date } = await catchUpMachine({ endpoint })
+  writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
+  mkdirSync(join(machine.guideRoot, 'dream', 'runs'), { recursive: true })
+  writeFileSync(join(machine.guideRoot, 'dream', 'runs', date), 'not a folder')
+  return { machine, night, date }
+}
+
+test('a catch-up night that fails goes to the history, and tonight\'s one report says so', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night, date } = await failingCatchUpMachine({ endpoint })
+    const result = await runTonight(machine)
+    assert.deepEqual(result.results.map((entry) => [entry.night, Boolean(entry.failed)]), [[night, false], [date, true]])
+    const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
+    assert.equal(report.night, night)
+    assert.match(report.text, /^The run failed: the catch-up night of .+: /mu)
+    const history = readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8')
+    assert.deepEqual([night, date].map((day) => history.split(`## ${day}\n`).length - 1), [1, 1])
+  })
+})
+
+test('a run killed after a catch-up night fails leaves tonight\'s report, with that failure, for the next run', async () => {
+  const faultEnv = (machine, crashAfter) => ({ TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, FG_FAULT_ROOT: machine.guideRoot, FG_CRASH_AFTER: String(crashAfter) })
+  let crashAfter
+  await withEndpoint(undefined, async (endpoint) => {
+    // A whole run, to find the state write that marks the catch-up night failed: the last one
+    // between the failure's history write and tonight's.
+    const { machine } = await failingCatchUpMachine({ endpoint })
+    const { stderr } = await dream(machine, ['run'], { preload: faultPreload, env: faultEnv(machine, 100000) })
+    const writes = [...stderr.matchAll(/^FG_WRITE (\d+) \w+ (.+)$/gmu)].map(([, n, path]) => ({ n: Number(n), path }))
+    const [failed, tonight] = writes.filter(({ path }) => path.endsWith('history.md')).slice(-2).map(({ n }) => n)
+    crashAfter = writes.findLast(({ n, path }) => n > failed && n < tonight && path.endsWith('state.json'))?.n
+  })
+  assert.ok(crashAfter, 'the failed catch-up night is saved before tonight\'s report')
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night } = await failingCatchUpMachine({ endpoint })
+    assert.equal((await dream(machine, ['run'], { preload: faultPreload, env: faultEnv(machine, crashAfter) })).status, 86)
+    assert.equal((await dream(machine, ['run', '--if-due'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } })).status, 0)
+    const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
+    assert.equal(report.night, night)
+    assert.match(report.text, /^The run failed: the catch-up night of .+: /mu)
+  })
+})
+
+test('a run killed during the catch-up night leaves tonight\'s report for the next scheduled run to publish once', async () => {
+  let child = null
+  let killed = false
+  const respond = ({ parsed }) => {
+    if (child && JSON.stringify(parsed).includes('CATCHUPOK')) {
+      killed = true
+      child.kill('SIGKILL')
+    }
+    return null
+  }
+  await withEndpoint({ respond }, async (endpoint) => {
+    const { machine, night } = await catchUpMachine({ endpoint })
+    writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
+    const env = { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone }
+    child = spawn(process.execPath, [fileURLToPath(new URL('skills/field-guide/scripts/field-guide-dream.mjs', fieldGuidePluginRoot)), 'run', '--if-due', '--guide-root', machine.guideRoot], { env: { ...machine.env, ...env } })
+    const [, signal] = await once(child, 'close')
+    child = null
+    assert.deepEqual([signal, killed], ['SIGKILL', true])
+    const reportPath = join(machine.guideRoot, 'dream', 'report.json')
+    const historyEntries = () => readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8').split(`## ${night}\n`).length - 1
+    assert.equal((await dream(machine, ['run', '--if-due'], { env })).status, 0)
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'))
+    assert.equal(report.night, night)
+    assert.equal(historyEntries(), 1)
+    assert.equal((await dream(machine, ['run', '--if-due'], { env })).status, 0)
+    assert.equal(JSON.parse(readFileSync(reportPath, 'utf8')).id, report.id, 'the report is published once')
+    assert.equal(historyEntries(), 1)
+  })
+})
+
+test('a follow-up batch an earlier build queued is dropped and never sent, even under the current fingerprint', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night } = await simpleNight(endpoint)
+    const state = readState(machine)
+    const [prompt] = Object.values(state.batches).filter(({ kind }) => kind === 'classify')
+    const request = prompt.request.replace(/[^/]+$/u, 'legacy-follow-up.request.json')
+    const body = { model: 'm', messages: [{ role: 'system', content: 'You classify follow-up messages' }, { role: 'user', content: JSON.stringify({ items: [{ id: 'follow-up:x', text: 'PLANTOLDFOLLOWUP' }] }) }] }
+    writeFileSync(join(machine.guideRoot, 'dream', request), JSON.stringify(body))
+    state.batches.legacy = { ...prompt, id: 'legacy', purpose: 'follow-up', request, items: [{ id: 'follow-up:x' }], dispatches: [], status: 'open' }
+    passADay({ machine, state })
+    const sent = endpoint.requests.length
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(endpoint.requests.length, sent)
+    assert.ok(!endpoint.requests.some((request) => request.includes('PLANTOLDFOLLOWUP')))
+    assert.equal(readState(machine).batches.legacy.status, 'dropped')
+    assert.equal(existsSync(join(machine.guideRoot, 'dream', request)), false)
+  })
+})
+
+test('a batch built again after the config changes and changes back keeps its dispatches, so the day stays at four', async () => {
+  await withEndpoint({ respond: () => ({ status: 500, body: { error: 'down' } }) }, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    simpleSession({ machine })
+    const { night } = nightDates()
+    spendToday({ machine, night, count: 3 })
+    const run = async (extra) => {
+      writeConfig({ machine, endpoint: endpoint.url, extra })
+      json(await dream(machine, ['run', '--night', night]))
+    }
+    await run({})
+    assert.equal(endpoint.requests.length, 1, 'the one dispatch left today')
+    await run({ since: '2000-01-01' })
+    await run({})
+    assert.equal(endpoint.requests.length, 1, 'no fifth request today')
+  })
+})
+
+test('a batch pruned for age keeps today\'s dispatches counted until the day ends', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night } = nightDates()
+    // Four dispatches sent today, for a batch of a night older than the 14 kept.
+    spendToday({ machine, night: new Date(Date.parse(`${night}T12:00:00Z`) - 20 * 86400000).toISOString().slice(0, 10) })
+    json(await dream(machine, ['run', '--night', night]))
+    json(await dream(machine, ['probe']))
+    assert.equal(endpoint.requests.length, 0, 'no fifth request today')
   })
 })
 
