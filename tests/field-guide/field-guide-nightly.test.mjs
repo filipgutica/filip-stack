@@ -615,7 +615,7 @@ const catchUpMachine = async ({ endpoint }) => {
 // With no --night the job takes today from its own clock, so it shares this process's zone.
 const runTonight = async (machine) => json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
 
-test('a later run rewrites an earlier date whose delegation counts lag its ledger rows', async () => {
+test('a later run rewrites an earlier date whose delegation counts lag its ledger rows, or that has none yet', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, date } = nightDates()
@@ -625,8 +625,14 @@ test('a later run rewrites an earlier date whose delegation counts lag its ledge
     const delegationOf = () => readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.date === date).at(-1).delegation
     const row = JSON.parse(readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).at(-1))
     writeFileSync(metricsPath, `${JSON.stringify({ ...row, delegation: { ...row.delegation, follow_ups: 0 } })}\n`)
-    json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
+    const tomorrow = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    json(await dream(machine, ['run', '--night', tomorrow]))
     assert.equal(delegationOf().follow_ups, 2)
+    // A row written before delegation was counted: sends to other threads were not measured.
+    const { delegation, ...older } = readFileSync(metricsPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.date === date).at(-1)
+    writeFileSync(metricsPath, `${JSON.stringify(older)}\n`)
+    json(await dream(machine, ['run', '--night', tomorrow]))
+    assert.deepEqual(delegationOf(), { ...delegation, sends_to_other_threads: null })
   })
 })
 

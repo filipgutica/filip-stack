@@ -263,13 +263,14 @@ const dayDelegateRows = ({ delegation, date, night, config, ledgerIds, measured 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
 // An earlier date's row with its scored fields and its delegation block taken again from the
-// ledger rows it still has; a kind whose rows were pruned keeps its fields.
+// ledger rows it still has; a kind whose rows were pruned keeps its fields. A row written before
+// delegation was counted gains the block, with sends to other threads unmeasured (null).
 const refreshedRow = ({ row, prompts, delegation }) => {
   const scored = prompts.filter((entry) => entry.date === row.date)
   const delegates = delegation.filter((entry) => entry.date === row.date)
   const fresh = scored.length > 0 ? rescoredRow({ row, scored }) : row
-  return row.delegation && delegates.length > 0
-    ? { ...fresh, delegation: delegationBlock({ rows: delegates, otherSends: row.delegation.sends_to_other_threads }) }
+  return delegates.length > 0
+    ? { ...fresh, delegation: delegationBlock({ rows: delegates, otherSends: row.delegation?.sends_to_other_threads ?? null }) }
     : fresh
 }
 
