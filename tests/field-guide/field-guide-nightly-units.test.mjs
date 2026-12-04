@@ -712,6 +712,17 @@ test('a launch whose result only another copy holds is found whichever copy is r
   }
 })
 
+test('a restart is found through a fork whichever copy is read first', () => {
+  const first = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
+  const again = delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', when: '2026-12-02T11:00:00.000Z' })
+  const fork = parent({ id: 'fork', calls: [first] })
+  const launcher = parent({ id: 'launcher', calls: [first, again] })
+  for (const sessions of [[fork, launcher], [launcher, fork]]) {
+    const { delegates } = readDelegates(sessions)
+    assert.deepEqual(delegates.map(({ taskId, restart }) => [taskId, restart]).sort(), [['task-1', false], ['task-2', true]], sessions[0].id)
+  }
+})
+
 test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
   const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
     .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))

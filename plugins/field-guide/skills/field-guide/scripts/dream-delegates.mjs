@@ -122,14 +122,15 @@ const link = (state) => {
   }
 }
 
-// A work delegate whose role and title repeat an earlier one in its session: a restart proxy.
-const markRestarts = (delegates) => {
-  const seen = new Set()
-  for (const delegate of [...delegates].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
-    const key = `${delegate.session.id}\0${delegate.role}\0${delegate.title}`
-    delegate.restart = groupOf(delegate.role) === 'work' && delegate.title !== null && seen.has(key)
-    if (delegate.title !== null) seen.add(key)
-  }
+// A work delegate whose role and title repeat an earlier one launched in the same transcript or a
+// fork of it, whichever copy was read first: a restart proxy.
+const markRestarts = ({ delegates, calls }) => {
+  const together = (a, b) => [...calls.values()].some((held) => held.has(a.call) && held.has(b.call))
+  const sorted = [...delegates].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  sorted.forEach((delegate, index) => {
+    delegate.restart = groupOf(delegate.role) === 'work' && delegate.title !== null
+      && sorted.slice(0, index).some((earlier) => earlier.role === delegate.role && earlier.title === delegate.title && together(earlier, delegate))
+  })
 }
 
 /**
@@ -144,7 +145,7 @@ export const readDelegates = (sessions) => {
   const results = new Map(sessions.flatMap((session) => session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event.text])))
   for (const session of sessions) readSessionEvents({ state, session, results })
   link(state)
-  markRestarts(state.delegates)
+  markRestarts({ delegates: state.delegates, calls: state.calls })
   for (const delegate of state.delegates) delegate.followUps.sort((a, b) => Date.parse(a.event.at) - Date.parse(b.event.at))
   return { delegates: state.delegates, otherSends: state.others }
 }
