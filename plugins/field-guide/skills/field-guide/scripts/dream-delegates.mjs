@@ -64,13 +64,18 @@ const nativeDelegate = ({ event, result, host }) => {
   return { taskId: agentId, threads: [agentId], keys: [agentId], provider: host, remote: false, native: true, role: roleOf(event.input?.subagent_type), title: titleKeyOf(event.input?.description) }
 }
 
-// A Codex native agent: spawn_agent returns the child's task path or, in earlier Codex, its agent
-// ID; sends and close_agent name it as `target` or `id`.
+// A Codex native agent: spawn_agent returns the child's task path, such as `/root/review`, or, in
+// earlier Codex, its agent ID; sends and close_agent name it as `target` or `id`, the path in full
+// or by its last part. Two parents can reuse a path, so the delegate is the spawn call, and a send
+// finds it only in the sender's own transcript.
 const codexDelegate = ({ event, result, host }) => {
   const parsed = argumentsOf(result)
   const agentId = parsed?.task_name ?? parsed?.agent_id
   if (typeof agentId !== 'string') return null
-  return { taskId: agentId, threads: [agentId], keys: [agentId], provider: host, remote: false, native: true, role: roleOf(event.input?.agent_type), title: titleKeyOf(event.input?.task_name) }
+  return {
+    taskId: `spawn:${event.toolUseId}`, threads: [...new Set([agentId, agentId.split('/').at(-1)])], keys: [],
+    provider: host, remote: false, native: true, role: roleOf(event.input?.agent_type), title: titleKeyOf(event.input?.task_name),
+  }
 }
 const codexSends = new Set(['send_message', 'followup_task', 'send_input'])
 const codexTarget = (input) => input?.target ?? input?.id ?? input?.agent_id
@@ -103,7 +108,7 @@ const addDelegate = ({ state, event, result, session }) => {
   const delegate = { ...found, host: session.host, session, at: event.at, call: event.toolUseId, followUps: [], handbacks: [] }
   state.delegates.push(delegate)
   state.byTask.set(delegate.taskId, delegate)
-  for (const thread of delegate.threads) state.byThread.set(thread, delegate)
+  for (const thread of delegate.threads) state.byThread.set(thread, [...(state.byThread.get(thread) ?? []), delegate])
   // A hand-back names its delegate by one of these keys, or a native one by the call's tool-use id.
   for (const key of [...delegate.keys, event.toolUseId]) state.byKey.set(key, delegate)
 }
@@ -126,7 +131,7 @@ const readToolEvent = ({ state, event: raw, results, session }) => {
   const send = sendOf(event)
   if (send) state.sends.push({ ...send, event, session })
   const cancel = cancelTargetOf(event)
-  if (typeof cancel === 'string') state.cancels.push({ target: cancel, event })
+  if (typeof cancel === 'string') state.cancels.push({ target: cancel, event, session })
 }
 
 const readSessionEvents = ({ state, session, results }) => {
@@ -136,6 +141,16 @@ const readSessionEvents = ({ state, session, results }) => {
     // A Codex message keeps its parts, so a hand-back behind a host part is still found.
     if (event.kind === 'user' && (event.parts ?? [event.text]).some((part) => agentHandback.test(part.trim()))) state.handbacks = [...(state.handbacks ?? []), { ids: handbackIds(event.text), at: event.at }]
   }
+}
+
+// The delegate a send or cancel names: one launched in the sender's transcript or a fork of it, by
+// a thread the send names in full or by its last part, the latest launched by then.
+const ownDelegate = ({ state, target, session, at }) => {
+  const key = String(target ?? '')
+  return (state.byThread.get(key) ?? state.byThread.get(key.split('/').at(-1)) ?? [])
+    .filter((delegate) => state.calls.get(session).has(delegate.call) && !(Date.parse(delegate.at) > Date.parse(at)))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .at(-1) ?? null
 }
 
 // Links sends, hand-backs, and cancels to their delegates, once every session is read, so a
@@ -148,12 +163,12 @@ const link = (state) => {
   // A send is a follow-up only from a transcript that holds the delegate's launch: the one that
   // started it, or a fork of it. Any other send goes to another thread.
   for (const send of state.sends) {
-    const delegate = state.byThread.get(send.target)
-    if (delegate && state.calls.get(send.session).has(delegate.call)) delegate.followUps.push(send)
+    const delegate = ownDelegate({ state, target: send.target, session: send.session, at: send.event.at })
+    if (delegate) delegate.followUps.push(send)
     else state.others.push(send)
   }
   for (const cancel of state.cancels) {
-    const delegate = state.byTask.get(cancel.target)
+    const delegate = state.byTask.get(cancel.target) ?? ownDelegate({ state, target: cancel.target, session: cancel.session, at: cancel.event.at })
     if (delegate) delegate.cancel ??= cancel.event
   }
 }

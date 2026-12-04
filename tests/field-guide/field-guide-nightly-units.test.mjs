@@ -804,6 +804,21 @@ test('a Codex native agent counts as a delegate, with its sends and its close, i
   assert.deepEqual(delegates.map(({ role, native, followUps, cancel }) => [role, native, followUps.length, Boolean(cancel)]), [['general', true, 2, false], ['review', true, 1, true]])
 })
 
+test('Codex native agents with one task path in two parents stay apart; a relative target finds the sender\'s own child', () => {
+  const later = (minute) => `2026-12-02T10:${String(minute).padStart(2, '0')}:00.000Z`
+  const spawn = (id) => ({ name: 'spawn_agent', toolUseId: id, at: later(1), input: { task_name: 'review', agent_type: 'reviewer' }, result: JSON.stringify({ task_name: '/root/review' }) })
+  const send = (id, target, minute) => ({ name: 'send_message', toolUseId: id, at: later(minute), input: { target, message: 'Check the tests too.' } })
+  const a = { ...parent({ id: 'a', calls: [spawn('ca'), send('a1', '/root/review', 2), send('a2', 'review', 3), { name: 'close_agent', toolUseId: 'a3', at: later(4), input: { target: '/root/review' } }] }), host: 'codex' }
+  const b = { ...parent({ id: 'b', calls: [spawn('cb'), send('b1', '/root/review', 2)] }), host: 'codex' }
+  for (const sessions of [[a, b], [b, a]]) {
+    const { delegates, otherSends } = readDelegates(sessions)
+    const bySession = Object.fromEntries(delegates.map((delegate) => [delegate.session.id, [delegate.followUps.length, Boolean(delegate.cancel)]]))
+    assert.deepEqual([bySession, otherSends.length], [{ a: [2, true], b: [1, false] }, 0], sessions[0].id)
+    const ids = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] }).filter(({ kind }) => kind === 'delegate').map(({ id }) => id)
+    assert.equal(new Set(ids).size, 2)
+  }
+})
+
 test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
   const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
     .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))
