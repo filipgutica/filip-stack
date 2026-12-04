@@ -93,7 +93,7 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 
 ## Eligibility
 
-A session's prompts may enter a model payload only when both of these hold:
+A session's prompts may enter a model payload only when all of these hold:
 
 1. Its first working directory is inside a source root, both with symlinks
    resolved. When roots nest, the most specific one decides whether the
@@ -103,11 +103,20 @@ A session's prompts may enter a model payload only when both of these hold:
    message carries the T3 header, with or without the linked environment it
    came from, so it is never read as typed. T3 child threads, a delegate or a
    thread an agent's message started, are read for counts only: what the user
-   types there counts as a user prompt and is never sent. A session is such a
-   child when any part of any message up to its first typed prompt, host-only
-   messages included, has an agent's header, a hand-back, or a task
+   types there counts as a user prompt and is never sent; only a delegate's
+   brief is left out. A session is such a child when any part of any message up
+   to its first typed prompt, host-only messages, Claude meta rows, and text
+   blocks included, has an agent's header, a hand-back, or a task
    notification.
    Subagent transcripts are not read.
+3. Its first user message is plainly typed, read as stored, before any host
+   text is set aside. In Claude, that is a plain string, not a meta row and not
+   a list of blocks. In Codex, every part is text. No line, read with the line
+   after it, may start host text, an agent's header, a hand-back, or a notice,
+   and the message may hold no system reminder. Any other first message keeps
+   the session to counts only. Codex usually opens a session with host
+   context, such as `AGENTS.md` or the environment, so such a session is
+   counted only.
 
 Once a session started in a source, all its typed prompts count, wherever the
 work goes later, such as into another repository. This is safe because the only
@@ -209,9 +218,10 @@ These counts need no model. No delegate text, whether brief, hand-back, or
 follow-up, leaves the machine or reaches a file the job writes. Each night also
 adds rows that an earlier night missed for a date it measured in the three
 days before, never before `since`, such as a delegate whose launch result
-came after midnight. Sends to other threads are ledger rows too, so a send
-that a late launch result turns into a follow-up moves from one count to the
-other.
+came after midnight. Sends to other threads are ledger rows too. Each send has
+one row, so when a later night links it to another delegate, such as through a
+late launch result or a newer delegate with the same name, that row is
+replaced and the send moves to its new count.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in
