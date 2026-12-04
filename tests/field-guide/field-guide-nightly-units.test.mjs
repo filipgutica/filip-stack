@@ -270,10 +270,73 @@ test('a Codex session is eligible only when every part of its first user message
     const inline = codexUser([codexText(`use tabs\n${marker}`)])
     assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, inline, next]), sources }).eligible, false, `${marker} inline`)
   }
-  // Host context in its own message before the typed one, and an image part.
-  for (const first of [codexUser([codexText('<environment_context>cwd</environment_context>')]), codexUser([{ type: 'input_image', image_url: 'x' }, codexText('use tabs')])]) {
+  // Host text that is not a listed opener, in its own message before the typed one, and an image part.
+  for (const first of [codexUser([codexText('<turn_aborted>')]), codexUser([{ type: 'input_image', image_url: 'x' }, codexText('use tabs')])]) {
     assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, first, next]), sources }).eligible, false, JSON.stringify(first))
   }
+})
+
+// Each listed host opener, built around the text inside it.
+const hostOpeners = {
+  'AGENTS.md for a folder': (body) => `# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\n${body}\n</INSTRUCTIONS>`,
+  'AGENTS.md': (body) => `# AGENTS.md instructions\n\n<INSTRUCTIONS>\n${body}\n</INSTRUCTIONS>`,
+  'environment context': (body) => `<environment_context>\n  <cwd>/repo</cwd>\n${body}\n</environment_context>`,
+  'user instructions': (body) => `<user_instructions>\n${body}\n</user_instructions>`,
+  permissions: (body) => `<permissions instructions>\n${body}\n</permissions instructions>`,
+  'slash command': (body) => `<command-message>grill-me</command-message>\n<command-name>/grill-me</command-name>\n<command-args>${body}</command-args>`,
+  'slash command, name first': (body) => `<command-name>/grill-me</command-name>\n<command-message>grill-me</command-message>\n<command-args>${body}</command-args>`,
+  skill: (body) => `Base directory for this skill: /skills/grill-me\n\n${body}`,
+}
+const codexMeta = { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }
+// The session with one opener before a typed message, as a Codex part, a Claude string, a meta row, and a text block.
+const openerSessions = (opener) => ({
+  codex: () => writeRows('codex.jsonl', [codexMeta, codexUser([codexText(opener)]), codexUser([codexText('no, keep the old name')])]),
+  'claude string': () => claudeRows([{ message: { content: opener } }, later]),
+  'claude meta': () => claudeRows([{ isMeta: true, message: { content: opener } }, later]),
+  'claude block': () => claudeRows([{ message: { content: [{ type: 'text', text: opener }] } }, later]),
+})
+const hostOf = (form) => (form === 'codex' ? 'codex' : 'claude')
+
+test('a listed host opener before the first typed message is skipped: the typed message decides, and the opener is never a prompt', () => {
+  for (const [kind, build] of Object.entries(hostOpeners)) {
+    for (const [form, path] of Object.entries(openerSessions(build('Keep it short.')))) {
+      const value = readSession({ host: hostOf(form), path: path(), sources })
+      assert.deepEqual([value.kind, value.eligible, value.prompts.map(({ text }) => text)], ['interactive', true, ['no, keep the old name']], `${kind} as ${form}`)
+    }
+  }
+  // Codex sends AGENTS.md and the environment as two parts of one message.
+  const both = writeRows('codex.jsonl', [codexMeta, codexUser([codexText(hostOpeners['AGENTS.md for a folder']('Be brief.')), codexText(hostOpeners['environment context']('  <shell>zsh</shell>'))]), codexUser([codexText('no, keep the old name')])])
+  assert.equal(readSession({ host: 'codex', path: both, sources }).eligible, true)
+  // Tool results between the opener and the typed message are no user message.
+  const toolResult = { message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'done' }] } }
+  assert.equal(readSession({ host: 'claude', path: claudeRows([{ message: { content: hostOpeners['slash command']('') } }, { isMeta: true, message: { content: hostOpeners.skill('Steps') } }, toolResult, later]), sources }).eligible, true)
+})
+
+test('a listed host opener with any marker inside is never skipped; an agent header, hand-back, or notification inside makes the session a child', () => {
+  const childMarker = /^(?:\[T3 Code: (?:the agent|this message came)|Delegated task node:|<task-notification>)/u
+  for (const [kind, build] of Object.entries(hostOpeners)) {
+    for (const marker of markers) {
+      for (const [form, path] of Object.entries(openerSessions(build(`Keep it short.\n${marker}`)))) {
+        const value = readSession({ host: hostOf(form), path: path(), sources })
+        assert.equal(value.eligible, false, `${marker} in ${kind} as ${form}`)
+        if (childMarker.test(marker)) assert.ok(['delegate', 'agent-launched'].includes(value.kind), `${marker} in ${kind} as ${form}: ${value.kind}`)
+      }
+    }
+  }
+})
+
+test('an unlisted host-like opener, or a listed one with another part beside it, keeps the session ineligible', () => {
+  // Host text with no listed shape, and a listed tag with text after it.
+  const unlisted = ['<turn_aborted>', '<local-command-stdout>done</local-command-stdout>', 'Caveat: The messages below were generated by the user while running local commands.', 'Context handoff (full_thread_summary):\nDone', '<environment_context>\n  <cwd>/repo</cwd>\n</environment_context>\nand more']
+  for (const opener of unlisted) {
+    for (const [form, path] of Object.entries(openerSessions(opener))) assert.equal(readSession({ host: hostOf(form), path: path(), sources }).eligible, false, `${opener} as ${form}`)
+  }
+  const env = hostOpeners['environment context']('  <shell>zsh</shell>')
+  const codexExtra = writeRows('codex.jsonl', [codexMeta, codexUser([codexText(env), codexText('<turn_aborted>')]), codexUser([codexText('no, keep the old name')])])
+  const codexImage = writeRows('codex.jsonl', [codexMeta, codexUser([codexText(env), { type: 'input_image', image_url: 'x' }]), codexUser([codexText('no, keep the old name')])])
+  const claudeExtra = claudeRows([{ isMeta: true, message: { content: [{ type: 'text', text: hostOpeners.skill('Steps') }, { type: 'text', text: '<turn_aborted>' }] } }, later])
+  const claudeImage = claudeRows([{ message: { content: [{ type: 'text', text: hostOpeners.skill('Steps') }, { type: 'image', source: {} }] } }, later])
+  for (const [host, path] of [['codex', codexExtra], ['codex', codexImage], ['claude', claudeExtra], ['claude', claudeImage]]) assert.equal(readSession({ host, path, sources }).eligible, false, path)
 })
 
 test('what the user types after a hand-back opener counts as a prompt; a real brief does not', () => {

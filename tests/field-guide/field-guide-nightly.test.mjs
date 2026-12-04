@@ -334,6 +334,9 @@ test('what the user types in a child thread counts as a user prompt, but no chil
     writeCodexSession({ machine, id: 'codex-child-late-header', cwd: machine.personal, at: at(7), items: [headerSecond, codex.assistant('Built it.'), codex.user('no, PLANT_CHILD_TYPED keep the old name')] })
     // A child whose first event is a hand-back alone, which reads as host text.
     writeCodexSession({ machine, id: 'codex-handback-opener', cwd: machine.personal, at: at(8), items: [codex.user('Delegated task node:abc (Export) [completed]:\nDone'), codex.user('no, PLANT_HANDBACK_OPENER keep the old name')] })
+    // A Codex main thread that opens with its AGENTS.md and environment, as Codex does.
+    const context = { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions for /repo\n\n<INSTRUCTIONS>\nPLANT_AGENTS_MD be brief\n</INSTRUCTIONS>' }, { type: 'input_text', text: '<environment_context>\n  <cwd>/repo</cwd>\n</environment_context>' }] }
+    writeCodexSession({ machine, id: 'codex-context', cwd: machine.personal, at: at(13), items: [context, codex.user('no, explain simply CODEXOPENEROK')] })
     // Claude threads whose first message is a task notification as a meta row or as a text block.
     const notification = '<task-notification>\n<task-id>x</task-id>\nPLANT_RAW_NOTE done'
     writeClaudeSession({ machine, id: 'meta-notification', cwd: machine.personal, rows: [claude.user({ text: notification, at: at(9), isMeta: true }), claude.user({ text: 'no, PLANT_META_NOTIFICATION keep the old name', at: at(10) })] })
@@ -341,14 +344,15 @@ test('what the user types in a child thread counts as a user prompt, but no chil
     json(await dream(machine, ['run', '--night', night]))
     const bodies = classifyRequests(endpoint)
     assert.ok(bodies.some((body) => body.includes('MAINOK')), 'the main-thread prompt was sent')
+    assert.ok(bodies.some((body) => body.includes('CODEXOPENEROK')), 'the typed prompt after the Codex context was sent')
     const stored = filesUnder(join(machine.guideRoot, 'dream')).map((path) => readFileSync(path, 'utf8'))
-    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED', 'PLANT_HANDBACK_OPENER', 'PLANT_META_NOTIFICATION', 'PLANT_BLOCK_NOTIFICATION', 'PLANT_RAW_NOTE']) {
+    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED', 'PLANT_HANDBACK_OPENER', 'PLANT_META_NOTIFICATION', 'PLANT_BLOCK_NOTIFICATION', 'PLANT_RAW_NOTE', 'PLANT_AGENTS_MD']) {
       assert.ok(!bodies.some((body) => body.includes(plant)), `${plant} was sent`)
       assert.ok(!stored.some((content) => content.includes(plant)), `${plant} was stored`)
     }
     const row = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.date === date)
     // Each child's typed turn counts; only a real brief does not.
-    assert.deepEqual([row.user_prompts, row.interactive_sessions], [8, 3])
+    assert.deepEqual([row.user_prompts, row.interactive_sessions], [9, 4])
   })
 })
 
