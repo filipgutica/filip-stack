@@ -335,14 +335,14 @@ test('what the user types in a child thread counts as a user prompt, but no chil
     // A child whose first event is a hand-back alone, which reads as host text.
     writeCodexSession({ machine, id: 'codex-handback-opener', cwd: machine.personal, at: at(8), items: [codex.user('Delegated task node:abc (Export) [completed]:\nDone'), codex.user('no, PLANT_HANDBACK_OPENER keep the old name')] })
     // Claude threads whose first message is a task notification as a meta row or as a text block.
-    const notification = '<task-notification>\n<task-id>x</task-id>\nDone'
+    const notification = '<task-notification>\n<task-id>x</task-id>\nPLANT_RAW_NOTE done'
     writeClaudeSession({ machine, id: 'meta-notification', cwd: machine.personal, rows: [claude.user({ text: notification, at: at(9), isMeta: true }), claude.user({ text: 'no, PLANT_META_NOTIFICATION keep the old name', at: at(10) })] })
     writeClaudeSession({ machine, id: 'block-notification', cwd: machine.personal, rows: [claude.user({ text: [{ type: 'text', text: notification }], at: at(11) }), claude.user({ text: 'no, PLANT_BLOCK_NOTIFICATION keep the old name', at: at(12) })] })
     json(await dream(machine, ['run', '--night', night]))
     const bodies = classifyRequests(endpoint)
     assert.ok(bodies.some((body) => body.includes('MAINOK')), 'the main-thread prompt was sent')
     const stored = filesUnder(join(machine.guideRoot, 'dream')).map((path) => readFileSync(path, 'utf8'))
-    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED', 'PLANT_HANDBACK_OPENER', 'PLANT_META_NOTIFICATION', 'PLANT_BLOCK_NOTIFICATION']) {
+    for (const plant of ['PLANTCHILDTYPED', 'PLANTCHILDPARTS', 'PLANTMAINPARTS', 'PLANT_HAND_BACK_BODY', 'PLANT_CHILD_TYPED', 'PLANT_HANDBACK_OPENER', 'PLANT_META_NOTIFICATION', 'PLANT_BLOCK_NOTIFICATION', 'PLANT_RAW_NOTE']) {
       assert.ok(!bodies.some((body) => body.includes(plant)), `${plant} was sent`)
       assert.ok(!stored.some((content) => content.includes(plant)), `${plant} was stored`)
     }
