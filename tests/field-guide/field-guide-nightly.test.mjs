@@ -634,10 +634,19 @@ test('a follow-up scored on a later night refreshes its date\'s follow-up counts
   })
 })
 
-test('on a two-night run, the morning report is published after the last night scores today\'s follow-ups', async () => {
-  await withEndpoint(undefined, async (endpoint) => {
+test('on a two-night run, tonight\'s report is published once, after the last night scores its follow-ups', async () => {
+  // Whether a report was there for the prompt hook to claim while the catch-up request was in flight.
+  let reportPath = null
+  const claimable = []
+  const respond = ({ parsed }) => {
+    if (reportPath && JSON.stringify(parsed).includes('CATCHUPOK')) claimable.push(existsSync(reportPath))
+    return null
+  }
+  await withEndpoint({ respond }, async (endpoint) => {
     const { machine, night } = await catchUpMachine({ endpoint })
+    reportPath = join(machine.guideRoot, 'dream', 'report.json')
     await runTonight(machine)
+    assert.deepEqual(claimable, [false], 'no report could be claimed during the catch-up night')
     assert.equal(readLedger(machine).filter(({ kind }) => kind === 'follow-up-class').length, 1, 'the follow-up was scored on the catch-up night')
     const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
     assert.equal(report.night, night)
@@ -670,6 +679,20 @@ test('a follow-up body an earlier build queued under an older scrub version is d
     json(await dream(machine, ['run', '--night', night]))
     assert.ok(!endpoint.requests.some((request) => request.includes('PLANTOLDBODY')), 'the old body was sent')
     assert.ok(endpoint.requests.some((request) => request.includes('FOLLOWOK')), 'a body built again under the current rules was sent')
+  })
+})
+
+test('a night that adds no proposal reports nothing new, after a night that added a delegation lesson', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await followUpMachine(endpoint)
+    const { night } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    delegateSession({ machine, id: 'parent-2', task: 'task-2', followUps: [mixedFollowUp] })
+    const report = () => JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8')).text
+    json(await dream(machine, ['run', '--night', night]))
+    assert.match(report(), /^Proposed: 1 delegation lesson\b/mu)
+    json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
+    assert.match(report(), /^Proposed: nothing new\.$/mu)
   })
 })
 

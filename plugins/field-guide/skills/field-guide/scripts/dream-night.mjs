@@ -375,7 +375,7 @@ const providerNotes = ({ config, state, prompts, keyProblem }) => hosts.flatMap(
 })
 
 /** Runs one night: the activity date is the day before it. */
-const runNight = async ({ paths, config, state, night, latest, skipped, listMerged, lastNight }) => {
+const runNight = async ({ paths, config, state, night, latest, skipped, listMerged, lastNight, deferReport }) => {
   const date = dateBefore({ date: night, days: 1 })
   const floor = config.since && date < config.since
   const sessions = floor ? [] : readSessions({ date, config })
@@ -406,19 +406,19 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const metrics = readJsonl(paths.metrics)
   const review = reviewValue({ ledger, metrics, date, listMerged })
   writeJsonDurably({ path: paths.reviewValue, value: review, root: paths.guideRoot })
-  // The report reads metrics, the queue, and open batches when it is written, so a later night of
-  // the same run can publish it again once that night has dispatched and scored.
-  const report = ({ replace = false } = {}) => {
+  // The report reads metrics and open batches when it is written, so with `deferReport` it waits
+  // for a later night of the same run to dispatch and score. Its proposals are this night's.
+  const report = () => {
     const current = readJsonl(paths.metrics)
     const text = reportText({
       paths, night, row: latestRows(current.filter((entry) => entry.instrument === 'nightly' && entry.date === date))[0] ?? row, week: weekSoFar({ metrics: current, date }),
-      queue: readJsonFile({ path: paths.queue, fallback: queue }), review: review.reportLine,
+      queue, review: review.reportLine,
       problems: [...waitingNotes({ state, date }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped,
     })
-    publishReport({ paths, night, text, latest, replace })
+    publishReport({ paths, night, text, latest })
     return text
   }
-  const text = report()
+  const text = deferReport ? null : report()
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
   pruneRuns({ paths, night })
   pruneBatches({ state, night })
@@ -479,7 +479,8 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
       let tonight = null
       for (const [index, [night, latest]] of nights.entries()) {
         try {
-          const { result, report } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, lastNight: index === nights.length - 1 })
+          const lastNight = index === nights.length - 1
+          const { result, report } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, lastNight, deferReport: !lastNight })
           results.push(result)
           if (latest) tonight = { result, report }
         } catch (error) {
@@ -487,8 +488,9 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
           results.push({ night, failed: error.message })
         }
       }
-      // A catch-up night dispatches and scores after tonight's report, so tonight's is published again.
-      if (tonight && nights.length > 1) tonight.result.text = tonight.report({ replace: true })
+      // Tonight's report is published once, after a catch-up night has dispatched and scored, so the
+      // hook never claims one that says a follow-up waits.
+      if (tonight && nights.length > 1) tonight.result.text = tonight.report()
       return { status: 'ran', results }
     },
   })
