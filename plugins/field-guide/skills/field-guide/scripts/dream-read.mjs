@@ -3,7 +3,7 @@
 // transcript input. It writes nothing. Filters on what the scoring half owns, such as the ledger
 // and the measured dates, stay there, so the reading holds every candidate row of its window.
 import { originOf, resolvePaths } from './field-guide.mjs'
-import { childKinds, readSession, realSourceFor, shareOf, transcriptFiles } from './dream-reader.mjs'
+import { childKinds, readSession, realSourceFor, shareOf, transcriptFiles, transcriptSessionHashes } from './dream-reader.mjs'
 import { sha256Hex } from './dream-text.mjs'
 import { dateBefore, dateStartMs, localDate } from './dream-state.mjs'
 import { reviewRows } from './dream-reviews.mjs'
@@ -18,12 +18,23 @@ export const catchUpDays = 3
 
 const onDate = ({ at, date }) => typeof at === 'string' && localDate(at) === date
 
+// The sessions a transcript that cannot be read may be a copy of, or null when even its session
+// IDs cannot be read, so it may be a copy of any session.
+const unreadableCopyOf = (file) => {
+  try {
+    return transcriptSessionHashes(file)
+  } catch {
+    return null
+  }
+}
+
+// A transcript that cannot be read is left out of every count; the next night reads it again. It
+// still restricts the sessions it may be a copy of (see sessionShares).
 const readTranscript = (config) => (file) => {
   try {
-    return [readSession({ ...file, sources: config.sources })]
+    return { session: readSession({ ...file, sources: config.sources }) }
   } catch {
-    // A transcript that cannot be read is left out; the next night reads it again.
-    return []
+    return { copyOf: unreadableCopyOf(file) }
   }
 }
 
@@ -32,7 +43,8 @@ const readTranscript = (config) => (file) => {
 const readSessions = ({ date, config }) => {
   const oldest = dateBefore({ date, days: catchUpDays })
   const from = config.since && config.since > oldest ? config.since : oldest
-  return transcriptFiles({ minMtimeMs: dateStartMs(from) }).flatMap(readTranscript(config))
+  const read = transcriptFiles({ minMtimeMs: dateStartMs(from) }).map(readTranscript(config))
+  return { sessions: read.flatMap(({ session }) => (session ? [session] : [])), unreadableCopies: read.filter(({ session }) => !session).map(({ copyOf }) => copyOf) }
 }
 
 // State names a source by a hash of its root, so no file the job writes holds a local path.
@@ -136,29 +148,33 @@ const sessionRows = ({ sessions, config, date, observations }) => {
   })
 }
 
+const unreadable = { strict: ['unreadable-call'], relaxed: ['unreadable-call'] }
+
 // A session the share rules cannot read stays restricted, and the night still runs.
 const shareOrRestricted = ({ session, config, keyFile }) => {
   try {
     return shareOf({ session, sources: config.sources, keyFile })
   } catch {
-    return { strict: ['unreadable-call'], relaxed: ['unreadable-call'] }
+    return unreadable
   }
 }
 
 // Each session's share verdict by its hash: the reasons it may not send text under the strict and
 // the relaxed shell rule (see shareOf). Transcripts that copy one session, such as a resumed one
-// in another folder, share one verdict that holds every copy's reasons. Only the wire serializer
-// reads it.
-const sessionShares = ({ sessions, config, keyFile }) => {
+// in another folder, share one verdict that holds every copy's reasons. A copy that cannot be read
+// adds `unreadable-call` to each session it may be a copy of, and to every session when its
+// session IDs cannot be read either. Only the wire serializer reads it.
+const sessionShares = ({ sessions, unreadableCopies, config, keyFile }) => {
   const shares = {}
-  for (const session of sessions) {
-    const share = shareOrRestricted({ session, config, keyFile })
-    const seen = shares[session.hash] ?? { strict: [], relaxed: [] }
-    shares[session.hash] = {
+  const add = (hash, share) => {
+    const seen = shares[hash] ?? { strict: [], relaxed: [] }
+    shares[hash] = {
       strict: [...new Set([...seen.strict, ...share.strict])].sort(),
       relaxed: [...new Set([...seen.relaxed, ...share.relaxed])].sort(),
     }
   }
+  for (const session of sessions) add(session.hash, shareOrRestricted({ session, config, keyFile }))
+  for (const hashes of unreadableCopies) for (const hash of hashes ?? Object.keys(shares)) add(hash, unreadable)
   return shares
 }
 
@@ -170,7 +186,7 @@ const sessionShares = ({ sessions, config, keyFile }) => {
  * session that shares text may touch.
  */
 export const readNight = ({ config, date, night, observations, keyFile }) => {
-  const sessions = config.since && date < config.since ? [] : readSessions({ date, config })
+  const { sessions, unreadableCopies } = config.since && date < config.since ? { sessions: [], unreadableCopies: [] } : readSessions({ date, config })
   const parents = parentSessions({ sessions, config })
   return {
     readingVersion,
@@ -180,6 +196,6 @@ export const readNight = ({ config, date, night, observations, keyFile }) => {
     reviews: dateReviewRows({ parents, date, night }),
     delegates: windowDelegateRows({ parents, date, night, config }),
     sessions: sessionRows({ sessions, config, date, observations }),
-    shares: sessionShares({ sessions, config, keyFile }),
+    shares: sessionShares({ sessions, unreadableCopies, config, keyFile }),
   }
 }

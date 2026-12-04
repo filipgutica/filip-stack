@@ -43,9 +43,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
 - `read --print` prints the [wire rows](#wire-rows) of a night's activity date,
   as they would leave this machine, and how many of the sessions with prompt
   rows on that date each shell rule restricts. It sends nothing and writes
-  nothing except the wire key, once. `read` without `--print` is refused. A
-  failure that could quote a path or a file, such as a file it cannot open or
-  one that is not valid JSON, prints a fixed message.
+  nothing except the wire key, once. `read` without `--print` is refused. Any
+  failure prints one fixed line that names only its kind, a system error code
+  such as `EACCES` or an error class such as `SyntaxError`, and never its
+  message, which could quote a path or a file.
 - `install` copies these scripts into `<guide-root>/runner/` through a
   temporary folder and a rename, then writes a systemd user timer on Linux and
   WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd agent on macOS,
@@ -314,34 +315,45 @@ keyed IDs, and a row with any other field or string fails to serialize:
 - `prompt`: one per eligible prompt. A personal one holds a keyed event ID, its
   time, the keyed session ID, the guidance IDs the hook log shows before it
   (null for Codex or a session it cannot join), and the prompt and excerpt a
-  model request holds, scrubbed the same way and then with absolute and home
-  paths replaced by `[path]`, repository references such as `owner/repo#12`
-  and other slash-joined names by `[repo]`, and dotted host names by `[host]`,
-  before the length cut. A restricted one holds the date, the keyed session
+  model request holds, scrubbed the same way, then cut into
+  whitespace-delimited words before the length cut: a word with a slash or a
+  backslash, such as a path, `owner/repo#12`, or a URL, becomes `[path]`, and
+  any other word with a dot, colons, or `@` between two letters or digits, such
+  as a host name, `host:port`, or an email address, becomes `[host]`. Some
+  plain words, such as `e.g.`, a version, or a time, become `[host]` too. A
+  restricted one holds the date, the keyed session
   ID, the shared guidance IDs shown, and a count of the project ones. A prompt
   whose typed text or excerpt holds the wire key, in any case, leaves as
   restricted.
 
-A session is personal only when every directory it worked in and every path a
-file tool named, in every transcript row, sidechains included, is inside a
-`shareText` source. Glob and Grep read everything under the folder they search,
-their working directory when they name none: that folder must be inside a
-`shareText` source, with no other source's root and not the wire key at or
-below it. A relative path with no working directory, a file tool with no path,
-a path in no source, a Glob pattern that is absolute, starts at `~`, or climbs
-with `..`, the wire key itself, any shell call, a sidechain row or a
-tool call the reader cannot parse, and any other tool that is not local (such
-as a connector or a delegate) make it restricted. Sources whose roots resolve
-to one folder, such as a link and its target, count as one source that is work
-when any of them is and shares text only when all of them do. Transcripts that
-hold one session ID share one verdict, so a restricted copy restricts every
-copy.
+A session is personal only when every signal in it is one the reader knows to
+be safe; anything else makes it restricted. Every directory it worked in and
+every path a file tool named, in every transcript row, sidechains included,
+must be inside a `shareText` source, and no path may be the wire key. Every
+other tool call must be a local one, such as a task list or a question to the
+user. So a relative path with no working directory, a file tool with no path, a
+path in no source, any Glob or Grep call (`search`), any shell call, and any
+other tool (such as a connector or a delegate) make it restricted. So does
+anything the reader cannot read in full (`unreadable-call`): a line that is not
+a JSON object, such as one cut short; a repeated row that differs from the row
+it repeats; a user or assistant row whose content is not text or a list of
+known blocks (text, thinking, image, document, a tool result, or a tool use
+with a name); a sidechain row that is not such a row; a Codex item of an
+unknown kind; and a tool call with no name. Sources whose roots resolve to one
+folder, such as a link and its target, count as one source that is work when
+any of them is and shares text only when all of them do. Transcripts that hold
+one session ID share one verdict, so a restricted copy restricts every copy. A
+transcript that cannot be read at all stays out of every count, as before, and
+restricts each session ID its rows name, or every session of the night when
+even its rows cannot be read.
 
 `read --print` also counts the sessions a relaxed shell rule would restrict:
 one that restricts only a shell call whose input names a work root, on path
 boundaries, as configured, resolved, or written from `~`, `$HOME`, or
 `${HOME}`, quoted or not. It counts the sessions with prompt rows on the date,
-including one that started earlier. The strict rule alone decides what a row
+including one that started earlier, from the same decision that builds the
+prompt rows: a session counts as restricted when any of its prompts has a
+reason, its session's or `wire-key`. The strict rule alone decides what a row
 holds.
 
 Keyed IDs are HMAC-SHA256 under a key the machine makes once in

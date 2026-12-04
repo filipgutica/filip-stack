@@ -55,7 +55,7 @@ export const wireKey = ({ guideRoot }) => {
     return makeOrReadKey(dreamPaths(guideRoot).wireKey)
   } catch (error) {
     const code = systemCode(error)
-    throw code ? new Error(`${keyName} could not be read or made (${code}); it must be a regular file with mode 0600, not a link`) : error
+    throw code ? Object.assign(new Error(`${keyName} could not be read or made (${code}); it must be a regular file with mode 0600, not a link`), { code }) : error
   }
 }
 
@@ -137,24 +137,39 @@ const shownIds = ({ prompt, hooks }) => {
 }
 
 // What the nightly model scrub keeps but no wire row may hold, replaced after that scrub and
-// before any cut: absolute and home paths, then repository references and other slash-joined
-// names, then host names. Paths go first, so their parts are not read as a repository or a host.
-const outboundPatterns = [
-  { pattern: /(?:~|<guide-root>|\b[A-Za-z]:)[\\/][^\s"'`<>]*/gu, label: '[path]' },
-  { pattern: /(?<![\w.-])\/[^\s"'`<>/]+\/[^\s"'`<>]*/gu, label: '[path]' },
-  { pattern: /(?<![\w./-])[\w.-]+(?:\/[\w.-]+)+(?:#\d+)?/gu, label: '[repo]' },
-  { pattern: /(?<![\w.@-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*[a-z0-9](?![\w-])/giu, label: '[host]' },
-]
+// before any cut, one whitespace-delimited word at a time. A word with a slash or a backslash,
+// such as a path, a repository reference, or a URL, becomes `[path]`. Any other word with a dot
+// (or an ideographic or full-width one), colons, or an `@` between two letters, digits, marks,
+// invisible format characters, or underscores, such as a host name, a host and port, an IPv6
+// address, or an email address, becomes `[host]`; so do `e.g.`, versions, and times.
+const hostShape = /[\p{L}\p{N}\p{M}\p{Cf}_](?:[.@\u3002\uFF0E\uFF61]|:+)[\p{L}\p{N}\p{M}\p{Cf}_]/u
+const outboundWord = (word) => {
+  if (/[\\/]/u.test(word)) return '[path]'
+  return hostShape.test(word) ? '[host]' : word
+}
 
-const outboundText = ({ text, guideRoot, denyTerms }) => outboundPatterns
-  .reduce((value, { pattern, label }) => value.replace(pattern, label), scrubField({ text, guideRoot, denyTerms }))
+const outboundText = ({ text, guideRoot, denyTerms }) => scrubField({ text, guideRoot, denyTerms }).replace(/\S+/gu, outboundWord)
 
 // Whether raw prompt or excerpt text holds the wire key, in any case, before any scrub or cut.
 const holdsKey = ({ prompt, key }) => [prompt.text, prompt.before].some((text) => typeof text === 'string' && text.toLowerCase().includes(key))
 
-const promptRow = ({ prompt, personal, key, keyOf, hooks, sharedIds, guideRoot, denyTerms }) => {
+/**
+ * The reasons a prompt may not leave as text, under the strict and the relaxed shell rule: its
+ * session's share verdict, or `no-verdict` when it has none, and `wire-key` when its typed text or
+ * excerpt holds the key. The one decision both the rows (strict) and the rule counts read.
+ */
+const promptReasons = ({ reading, prompt, key }) => {
+  const share = reading.shares[prompt.session]
+  const keyReasons = holdsKey({ prompt, key }) ? ['wire-key'] : []
+  return {
+    strict: [...(share?.strict ?? ['no-verdict']), ...keyReasons],
+    relaxed: [...(share?.relaxed ?? ['no-verdict']), ...keyReasons],
+  }
+}
+
+const promptRow = ({ prompt, personal, keyOf, hooks, sharedIds, guideRoot, denyTerms }) => {
   const shown = shownIds({ prompt, hooks })
-  if (!personal || holdsKey({ prompt, key })) {
+  if (!personal) {
     return {
       kind: 'prompt', share: 'restricted', date: prompt.date, session: keyOf('session', prompt.session),
       sharedGuidance: shown && shown.filter((id) => sharedIds.has(id)), projectGuidance: shown && shown.filter((id) => !sharedIds.has(id)).length,
@@ -201,13 +216,11 @@ const dayWireRow = ({ reading, snapshot, observations }) => ({
   guidance: observations.at(-1)?.revision ?? 'unknown',
 })
 
-// Whether a session may send text: it has a strict share verdict with no reason against it.
-const sharesText = ({ reading, session }) => reading.shares[session]?.strict.length === 0
-
 /**
  * The rows of a night that may leave this machine, each serialized: the date's day row, session
  * rows, review rounds, delegate rows, and one prompt item per eligible typed prompt. A prompt is
- * personal only when its session shares text; otherwise it is counts only.
+ * personal only when the strict rule finds no reason against it (promptReasons); otherwise it is
+ * counts only.
  */
 export const wireRows = ({ reading, key, hooks, snapshot, observations, guideRoot, denyTerms }) => {
   const keyOf = (kind, value) => `k:${createHmac('sha256', key).update(`${kind}\0${value}`).digest('hex')}`
@@ -219,7 +232,7 @@ export const wireRows = ({ reading, key, hooks, snapshot, observations, guideRoo
     ...reading.reviews.map((row) => reviewWireRow({ row, keyOf })),
     ...reading.delegates.filter(onDate).map((row) => delegateWireRow({ row, keyOf })),
     ...reading.day.prompts.map((prompt) => promptRow({
-      prompt: { ...prompt, date: reading.date }, personal: sharesText({ reading, session: prompt.session }), key, keyOf, hooks, sharedIds, guideRoot, denyTerms,
+      prompt: { ...prompt, date: reading.date }, personal: promptReasons({ reading, prompt, key }).strict.length === 0, keyOf, hooks, sharedIds, guideRoot, denyTerms,
     })),
   ].map(serializeRow)
 }
@@ -232,32 +245,40 @@ const reasonCounts = (verdicts) => {
 
 /**
  * How many of the sessions with prompt rows on the date each shell rule restricts, and for which
- * reasons: counts only, to compare the strict rule with the relaxed one. A session that started
- * earlier counts when it has a prompt on the date. Only the strict rule decides what leaves.
+ * reasons: counts only, to compare the strict rule with the relaxed one. A session counts as
+ * restricted when any of its prompts has a reason (promptReasons), so under the strict rule it is
+ * a session with a counts-only prompt row. A session that started earlier counts when it has a
+ * prompt on the date. Only the strict rule decides what leaves.
  */
-const shareRuleCounts = (reading) => {
-  const sessions = [...new Set(reading.day.prompts.map(({ session }) => session))]
+const shareRuleCounts = ({ reading, key }) => {
+  const sessions = new Map()
+  for (const prompt of reading.day.prompts) {
+    const reasons = promptReasons({ reading, prompt, key })
+    const seen = sessions.get(prompt.session) ?? { strict: new Set(), relaxed: new Set() }
+    for (const name of ['strict', 'relaxed']) for (const reason of reasons[name]) seen[name].add(reason)
+    sessions.set(prompt.session, seen)
+  }
   const rule = (name) => {
-    const verdicts = sessions.map((session) => reading.shares[session]?.[name] ?? ['no-verdict'])
+    const verdicts = [...sessions.values()].map((reasons) => [...reasons[name]])
     return { restricted: verdicts.filter((reasons) => reasons.length > 0).length, reasons: reasonCounts(verdicts) }
   }
-  return { sessions: sessions.length, strict: rule('strict'), relaxed: rule('relaxed') }
+  return { sessions: sessions.size, strict: rule('strict'), relaxed: rule('relaxed') }
 }
+
+// What a failure may say about itself: a system error's code, or the name of its error class. Its
+// message may quote a path or a file, so it is never shown.
+const failureKind = (error) => systemCode(error) ?? (error instanceof Error ? error.constructor.name : typeof error)
 
 /**
  * Shows what a night would send without sending or storing anything: the wire rows of its activity
  * date and the share rule counts. It reads the transcripts, the store, and the hook log, and it
- * writes only the wire key, once. A failure that could quote a path or a file, a system or a JSON
- * error, is reported with a fixed message.
+ * writes only the wire key, once. Every failure prints one fixed message with only its kind.
  */
 export const previewNight = (options) => {
   try {
     return preview(options)
   } catch (error) {
-    const code = systemCode(error)
-    if (code) throw new Error(`read --print could not read a file it needs (${code})`)
-    if (error instanceof SyntaxError) throw new Error('read --print found a file that is not valid JSON')
-    throw error
+    throw new Error(`read --print failed (${failureKind(error)}); check the nightly config, the memory store, the hook log, and ${keyName}, which must be a regular file with mode 0600`)
   }
 }
 
@@ -268,8 +289,9 @@ const preview = ({ guideRoot, night = null, now = Date.now() }) => {
   const observations = observeGuidance({ observations: loadState(paths).guidanceObservations, commit: appliedGuidanceCommit(), now })
   const tonight = night ?? localDate(now)
   const reading = readNight({ config, date: dateBefore({ date: tonight, days: 1 }), night: tonight, observations, keyFile: paths.wireKey })
+  const key = wireKey({ guideRoot })
   const rows = wireRows({
-    reading, key: wireKey({ guideRoot }), hooks: hookSessions(readHookLog(paths.hookLog)), snapshot: storeSnapshot({ guideRoot }), observations, guideRoot, denyTerms: allDenyTerms(config),
+    reading, key, hooks: hookSessions(readHookLog(paths.hookLog)), snapshot: storeSnapshot({ guideRoot }), observations, guideRoot, denyTerms: allDenyTerms(config),
   })
-  return { night: tonight, date: reading.date, rows: rows.map((row) => JSON.parse(row)), shareRules: shareRuleCounts(reading) }
+  return { night: tonight, date: reading.date, rows: rows.map((row) => JSON.parse(row)), shareRules: shareRuleCounts({ reading, key }) }
 }

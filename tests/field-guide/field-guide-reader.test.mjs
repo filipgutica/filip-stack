@@ -3,7 +3,7 @@
 // The process takes the machine's environment, so the reader reads the fixture's transcripts.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -144,7 +144,7 @@ const verdict = ({ sources, cwds, calls = [] }) => shareOf({ session: { cwds, ca
 
 test('a session in a source that shares text, whose tools stay there, is personal under both rules', () => {
   const { shared, sources } = shareRoots()
-  assert.deepEqual(verdict({ sources, cwds: [shared], calls: [call('Read', { file_path: join(shared, 'a.md') }, shared), call('Grep', { pattern: 'x' }, shared), call('TodoWrite', {}, shared)] }), { strict: [], relaxed: [] })
+  assert.deepEqual(verdict({ sources, cwds: [shared], calls: [call('Read', { file_path: join(shared, 'a.md') }, shared), call('TodoWrite', {}, shared)] }), { strict: [], relaxed: [] })
 })
 
 test('a session with one work file path, one uncertain path, a mixed directory, or no source is restricted', () => {
@@ -273,6 +273,15 @@ const sharePersonal = (machine) => {
   writeFileSync(path, JSON.stringify(config))
 }
 
+// A machine with no night run yet whose personal source shares text, for the in-process reader.
+const sharingMachine = () => {
+  const machine = createMachine()
+  Object.assign(process.env, machine.env)
+  writeConfig({ machine })
+  sharePersonal(machine)
+  return machine
+}
+
 // The broad machine with its personal source sharing text, and two shell sessions there: one that
 // only lists files, and one that reads a work file.
 const shareMachine = async (endpoint) => {
@@ -383,7 +392,7 @@ test('a preview with no nightly config reports it and makes no key', () => {
 
 // Review fixes. Each test below failed on the first preview build.
 
-test('a session that reads the wire key, or searches a folder that holds it, is restricted, and a prompt holding the key leaves as counts only', () => {
+test('a session that reads the wire key is restricted, and a prompt holding the key leaves as counts only', () => {
   const { shared, sources } = shareRoots()
   const guideRoot = join(shared, '.field-guide')
   mkdirSync(guideRoot)
@@ -392,7 +401,6 @@ test('a session that reads the wire key, or searches a folder that holds it, is 
   writeFileSync(keyPath, `${key}\n`, { mode: 0o600 })
   const keyed = (calls) => shareOf({ session: { cwds: [shared], calls }, sources, keyFile: keyPath }).strict
   assert.deepEqual(keyed([call('Read', { file_path: keyPath }, shared)]), ['wire-key'])
-  assert.deepEqual(keyed([call('Grep', { pattern: 'e' }, shared)]), ['wire-key'])
   assert.deepEqual(keyed([call('Read', { file_path: join(shared, 'a.md') }, shared)]), [])
   // A session the classifier calls personal still never sends text that holds the key.
   const reading = promptReading({ personal: { strict: [], relaxed: [] } })
@@ -403,10 +411,7 @@ test('a session that reads the wire key, or searches a folder that holds it, is 
 })
 
 test('copies of one session share one verdict, so a restricted copy restricts it whichever copy is read first', async () => {
-  const machine = createMachine()
-  Object.assign(process.env, machine.env)
-  writeConfig({ machine })
-  sharePersonal(machine)
+  const machine = sharingMachine()
   const { night, date, at } = nightDates()
   // Two folders that each hold a work copy of one session and a personal copy of the other, so
   // whichever folder is read first, one session has its personal copy read last.
@@ -425,38 +430,6 @@ test('copies of one session share one verdict, so a restricted copy restricts it
     const hash = createHash('sha256').update(id).digest('hex')
     assert.ok(reading.shares[hash].strict.includes('unshared-dir'), `${id} reads as personal`)
   }
-})
-
-test('a search is restricted when a work or unshared source, or the key, sits below the folder it searches', () => {
-  const root = mkdtempSync(join(tmpdir(), 'fg-share-n-'))
-  const shared = join(root, 'shared')
-  const work = join(shared, 'clients', 'work')
-  const plain = join(shared, 'plain')
-  for (const dir of [work, plain]) mkdirSync(dir, { recursive: true })
-  const sources = [{ root: shared, work: false, shareText: true, denyTerms: [] }, { root: work, work: true, shareText: false, denyTerms: [] }]
-  const searched = (name, input, cwd) => verdict({ sources, cwds: [shared], calls: [call(name, input, cwd)] }).strict
-  assert.deepEqual(searched('Grep', { pattern: 'x', path: shared }, shared), ['work-path'])
-  assert.deepEqual(searched('Glob', { pattern: '**/*.ts' }, shared), ['work-path'])
-  assert.deepEqual(searched('Grep', { pattern: 'x', path: join(shared, 'clients') }, shared), ['work-path'])
-  assert.deepEqual(searched('Grep', { pattern: 'x', path: plain }, shared), [])
-  // A Glob pattern that leaves the folder it searches cannot be placed.
-  for (const pattern of [join(root, '**'), '~/**/*.ts', '../**/*.ts']) assert.deepEqual(searched('Glob', { pattern, path: plain }, shared), ['uncertain-path'], pattern)
-})
-
-test('the preview removes repository references, host names, and absolute and home paths from personal text', () => {
-  const reading = promptReading({ personal: { strict: [], relaxed: [] } })
-  reading.day.prompts = reading.day.prompts.slice(0, 1).map((prompt) => ({
-    ...prompt,
-    text: 'no, compare acme/widget#42 and acme/widget with bare.dev.internal under /opt/local/contract and ~/code/app',
-    before: 'Read C:\\work\\contract.md and /srv/acme/notes.',
-  }))
-  const [row] = wireRows({ reading, key: 'e'.repeat(64), hooks: new Map(), snapshot: { guidance: [], standing: [], suppressed: new Set() }, observations: [], guideRoot: '/nowhere', denyTerms: [] })
-    .map((text) => JSON.parse(text)).filter(({ kind }) => kind === 'prompt')
-  assert.equal(row.share, 'personal')
-  for (const leaked of ['acme', 'widget', '#42', 'bare.dev', 'internal', '/opt', 'contract', '~/code', 'srv']) {
-    assert.ok(!`${row.prompt}\n${row.before}`.includes(leaked), `${leaked} left: ${row.prompt} | ${row.before}`)
-  }
-  assert.match(row.prompt, /^no, compare \[repo\] and \[repo\] with \[host\] under \[path\] and \[path\]$/u)
 })
 
 test('when two sources resolve to one folder, the more restrictive one decides', () => {
@@ -509,7 +482,122 @@ test('the relaxed rule finds a work root written from the home folder in any for
   }
 })
 
-test('read --print fails with a fixed message that quotes no local path or file', async () => {
+// Fail-closed fixes. Each test below failed on ca567224: a signal the reader does not positively
+// recognise as safe restricts the session.
+
+const sessionHashOf = (id) => createHash('sha256').update(id).digest('hex')
+
+test('a transcript the reader cannot read, or read in full, restricts every session it may be a copy of', () => {
+  const machine = sharingMachine()
+  const { night, date, at } = nightDates()
+  const typed = (text, minutes) => claude.user({ text, at: at(minutes) })
+  writeClaudeSession({ machine, id: 'solo', cwd: machine.personal, rows: [typed('Add a button', 0)] })
+  // The twin's work copy holds a main row the reader cannot read, so reading that copy fails.
+  writeClaudeSession({ machine, id: 'twin', cwd: machine.personal, rows: [typed('Add a link', 1)] })
+  writeClaudeSession({ machine, id: 'twin', cwd: machine.work, rows: [typed('Fix the export', 2), { type: 'assistant', uuid: 'broken', timestamp: at(3), message: { role: 'assistant', content: [null] } }] })
+  // A line cut short, and a repeated row that differs from the row it repeats: both dropped unread.
+  const cut = writeClaudeSession({ machine, id: 'cut', cwd: machine.personal, rows: [typed('Add a footer', 4)] })
+  appendFileSync(cut, `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"${machine.work}`)
+  const header = typed('Add a header', 5)
+  writeClaudeSession({ machine, id: 'repeat', cwd: machine.personal, rows: [header, { ...claude.tool({ name: 'Read', input: { file_path: join(machine.work, 'a.ts') }, at: at(6) }), uuid: header.uuid }] })
+  const read = () => readNight({ config: readDreamConfig(dreamPaths(machine.guideRoot)), date, night, observations: [], keyFile: join(machine.guideRoot, 'wire.key') })
+  const strict = (reading, id) => reading.shares[sessionHashOf(id)]?.strict
+  const reading = read()
+  assert.deepEqual(strict(reading, 'solo'), [])
+  for (const id of ['twin', 'cut', 'repeat']) assert.deepEqual(strict(reading, id), ['unreadable-call'], id)
+  // The copy that cannot be read stays out of every count, as before.
+  assert.deepEqual(reading.day.prompts.map(({ text }) => text).sort(), ['Add a button', 'Add a footer', 'Add a header', 'Add a link'])
+
+  // A copy whose bytes cannot be read names no session, so it may be a copy of any of them.
+  const hidden = writeClaudeSession({ machine, id: 'hidden', cwd: machine.work, rows: [typed('Fix the build', 7)] })
+  chmodSync(hidden, 0)
+  try {
+    assert.throws(() => readFileSync(hidden), /EACCES/u, 'this test needs a user that file modes bind')
+    assert.deepEqual(strict(read(), 'solo'), ['unreadable-call'])
+  } finally {
+    chmodSync(hidden, 0o600)
+  }
+})
+
+test('every Glob and Grep call restricts its session under both rules, wherever it searches', () => {
+  const { shared, work, sources } = shareRoots()
+  symlinkSync(work, join(shared, 'peer'))
+  const searches = [
+    ['Glob', { pattern: 'peer/*.txt' }], ['Glob', { pattern: '{../work,src}/*.txt' }], ['Glob', { pattern: '*.md', path: shared }],
+    ['Grep', { pattern: 'x', path: join(shared, 'peer') }], ['Grep', { pattern: 'x', glob: '*.md' }],
+  ]
+  for (const [name, input] of searches) {
+    assert.deepEqual(verdict({ sources, cwds: [shared], calls: [call(name, input, shared)] }), { strict: ['search'], relaxed: ['search'] }, `${name} ${JSON.stringify(input)}`)
+  }
+})
+
+test('the preview replaces every word with a slash, a backslash, or a host-like separator in personal text', () => {
+  const reading = promptReading({ personal: { strict: [], relaxed: [] } })
+  reading.day.prompts = reading.day.prompts.slice(0, 1).map((prompt) => ({
+    ...prompt,
+    text: 'no, compare acme/widget#42 and acme/widget with bare.dev.internal under /opt/local/contract and ~/code/app then /etc and build01:8443',
+    before: 'Read C:\\work\\contract.md \\\\internal-build\\share\\notes /srv/acme/notes fe80::1 ops@corp 日本.jp and corp\u200B.com',
+  }))
+  const [row] = wireRows({ reading, key: 'e'.repeat(64), hooks: new Map(), snapshot: { guidance: [], standing: [], suppressed: new Set() }, observations: [], guideRoot: '/nowhere', denyTerms: [] })
+    .map((text) => JSON.parse(text)).filter(({ kind }) => kind === 'prompt')
+  assert.equal(row.share, 'personal')
+  assert.equal(row.prompt, 'no, compare [path] and [path] with [host] under [path] and [path] then [path] and [host]')
+  // The nightly scrub already replaces the IPv6 address.
+  assert.equal(row.before, 'Read [path] [path] [path] [ip] [host] [host] and [host]')
+})
+
+test('a row in a shape the reader does not recognise restricts its session, in a sidechain or not, on either host', () => {
+  const { shared, work, sources } = shareRoots()
+  const at = '2026-12-02T10:00:00.000Z'
+  const toolUse = { type: 'tool_use', id: 'toolu_x', name: 'Read', input: { file_path: join(work, 'a.ts') } }
+  const claudeShare = (row) => {
+    const path = join(mkdtempSync(join(tmpdir(), 'fg-share-u-')), 's.jsonl')
+    writeFileSync(path, [claude.user({ text: 'Add a button', at }), { uuid: 'row', timestamp: at, ...row }].map((entry) => JSON.stringify({ ...entry, sessionId: 's', cwd: shared })).join('\n'))
+    return shareOf({ session: readSession({ host: 'claude', path, sources }), sources, keyFile }).strict
+  }
+  const unrecognised = {
+    'a sidechain tool use that is not in a list': { type: 'assistant', isSidechain: true, message: { role: 'assistant', content: toolUse } },
+    'a main tool use that is not in a list': { type: 'assistant', message: { role: 'assistant', content: toolUse } },
+    'a sidechain row with no message': { type: 'system', isSidechain: true, content: 'x' },
+    'a block of an unknown type': { type: 'assistant', message: { role: 'assistant', content: [{ type: 'future_block' }] } },
+  }
+  for (const [label, row] of Object.entries(unrecognised)) assert.deepEqual(claudeShare(row), ['unreadable-call'], label)
+  // A plain string and an empty list are recognised shapes that hold no call.
+  const recognised = {
+    'a sidechain prompt as a string': { type: 'user', isSidechain: true, message: { role: 'user', content: 'Look around' } },
+    'an empty sidechain reply': { type: 'assistant', isSidechain: true, message: { role: 'assistant', content: [] } },
+    'a thinking block': { type: 'assistant', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }] } },
+  }
+  for (const [label, row] of Object.entries(recognised)) assert.deepEqual(claudeShare(row), [], label)
+
+  const codexShare = (payload) => {
+    const path = join(mkdtempSync(join(tmpdir(), 'fg-share-u-')), 'rollout.jsonl')
+    writeFileSync(path, [
+      { type: 'session_meta', timestamp: at, payload: { id: 'c', cwd: shared, source: 'cli', timestamp: at } },
+      { type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Add a button' }] } },
+      { type: 'response_item', timestamp: at, payload },
+    ].map((entry) => JSON.stringify(entry)).join('\n'))
+    return shareOf({ session: readSession({ host: 'codex', path, sources }), sources, keyFile }).strict
+  }
+  for (const payload of [{ type: 'future_item' }, null, { type: 'message', role: 'assistant', content: { type: 'output_text', text: 'x' } }]) {
+    assert.deepEqual(codexShare(payload), ['unreadable-call'], JSON.stringify(payload))
+  }
+  for (const payload of [{ type: 'reasoning', summary: [] }, { type: 'additional_tools', tools: [] }]) assert.deepEqual(codexShare(payload), [], payload.type)
+})
+
+test('the share rule counts come from the decision that builds the prompt rows, so a prompt holding the key counts', async () => {
+  const machine = sharingMachine()
+  json(await runCli({ machine, script: fieldGuideScript, args: ['init', '--repo-root', machine.personal, '--guide-root', machine.guideRoot] }))
+  const key = wireKey({ guideRoot: machine.guideRoot })
+  const { night, at } = nightDates()
+  writeClaudeSession({ machine, id: 'keyed', cwd: machine.personal, rows: [claude.user({ text: `what is ${key}?`, at: at(0) })] })
+  const preview = previewNight({ guideRoot: machine.guideRoot, night })
+  assert.deepEqual(preview.rows.filter(({ kind }) => kind === 'prompt').map(({ share }) => share), ['restricted'])
+  const counted = { restricted: 1, reasons: { 'wire-key': 1 } }
+  assert.deepEqual(preview.shareRules, { sessions: 1, strict: counted, relaxed: counted })
+})
+
+test('read --print fails with one fixed line that names only the kind of failure', async () => {
   const planted = 'PLANTED'
   const failures = {
     'a linked wire key': (machine) => {
@@ -517,8 +605,10 @@ test('read --print fails with a fixed message that quotes no local path or file'
       writeFileSync(elsewhere, `${'f'.repeat(64)}\n`, { mode: 0o600 })
       symlinkSync(elsewhere, join(machine.guideRoot, 'wire.key'))
     },
+    'a wire key anyone can read': (machine) => writeFileSync(join(machine.guideRoot, 'wire.key'), `${'f'.repeat(64)}\n`, { mode: 0o644 }),
     'a config that is not JSON': (machine) => writeFileSync(join(machine.guideRoot, 'config.json'), `{"dream": ${planted}`),
     'a hook log that is a file where a folder belongs': (machine) => writeFileSync(join(machine.guideRoot, 'hook-log'), `{${planted}\n`),
+    'a memory record that is not JSON': (machine) => writeFileSync(join(machine.guideRoot, 'memory.md'), `# Memory\n\n<!-- field-guide-memory-json:v1 -->\n\`\`\`json\n{"records": ${planted}}\n\`\`\`\n`),
   }
   for (const [label, breakIt] of Object.entries(failures)) {
     const machine = createMachine()
@@ -526,7 +616,6 @@ test('read --print fails with a fixed message that quotes no local path or file'
     breakIt(machine)
     const result = await dream(machine, ['read', '--print'])
     assert.notEqual(result.status, 0, label)
-    assert.match(result.stderr, /wire\.key|read --print/u, label)
-    for (const quoted of [machine.root, planted]) assert.ok(!result.stderr.includes(quoted), `${label}: ${result.stderr}`)
+    assert.match(result.stderr, /^field-guide-dream\.mjs: read --print failed \((?:E[A-Z0-9]+|\w+Error|Error)\); check the nightly config, the memory store, the hook log, and wire\.key, which must be a regular file with mode 0600\n$/u, `${label}: ${result.stderr}`)
   }
 })
