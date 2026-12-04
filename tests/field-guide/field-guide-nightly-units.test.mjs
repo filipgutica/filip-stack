@@ -20,7 +20,8 @@ const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
 const sources = [{ root, work: false, denyTerms: [] }, { root: work, work: true, denyTerms: ['Globex'] }]
 const at = '2026-12-02T10:00:00.000Z'
-const session = ({ cwd = join(root, 'app'), events = [], subagent = false } = {}) => ({ host: 'claude', id: 's1', cwds: [cwd], events, subagent })
+// A normalized session whose first user message was plainly typed, as the readers record it.
+const session = ({ cwd = join(root, 'app'), events = [], subagent = false } = {}) => ({ host: 'claude', id: 's1', cwds: [cwd], events, subagent, plainOpening: true })
 const typed = (text) => ({ kind: 'user', id: `u-${text.length}`, at, text })
 const tool = (name, input = {}) => ({ kind: 'tool', id: `t-${name}`, at, name, input })
 const decide = (events, cwd) => {
@@ -221,6 +222,67 @@ test('an opener with any marker in any part is no prompt; an agent header, hand-
     const path = writeRows('codex.jsonl', [{ type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }, codexUser([codexText(handback)]), codexUser([codexText('no, PLANT_CHILD_TYPED keep the old name')])])
     assert.equal(readSession({ host: 'codex', path, sources }).eligible, false, handback)
   }
+})
+
+const claudeRows = (rows) => writeRows('claude.jsonl', rows.map((row, index) => ({ type: 'user', uuid: `u${index}`, sessionId: 'c1', cwd: root, ...row })))
+const later = { message: { content: 'no, keep the old name' } }
+
+test('a session is eligible only when its first user message is plainly typed: a Claude string with no marker on any line', () => {
+  assert.equal(readSession({ host: 'claude', path: claudeRows([{ message: { content: 'use tabs\nand spaces' } }, later]), sources }).eligible, true, 'plain string')
+  for (const marker of markers) {
+    const forms = {
+      whole: [{ message: { content: marker } }, later],
+      start: [{ message: { content: `${marker}\nuse tabs` } }, later],
+      middle: [{ message: { content: `use tabs\n${marker}\nand spaces` } }, later],
+      end: [{ message: { content: `use tabs\n${marker}` } }, later],
+      meta: [{ isMeta: true, message: { content: marker } }, later],
+      'first block': [{ message: { content: [{ type: 'text', text: marker }, { type: 'text', text: 'use tabs' }] } }, later],
+      'later block': [{ message: { content: [{ type: 'text', text: 'use tabs' }, { type: 'text', text: marker }] } }, later],
+    }
+    for (const [form, rows] of Object.entries(forms)) assert.equal(readSession({ host: 'claude', path: claudeRows(rows), sources }).eligible, false, `${marker} as ${form}`)
+  }
+  // No marker, but not a plain string: a meta row, a text block, or text with an image.
+  for (const content of ['use tabs', [{ type: 'text', text: 'use tabs' }], [{ type: 'image', source: {} }, { type: 'text', text: 'use tabs' }]]) {
+    const first = typeof content === 'string' ? { isMeta: true, message: { content } } : { message: { content } }
+    assert.equal(readSession({ host: 'claude', path: claudeRows([first, later]), sources }).eligible, false, JSON.stringify(first))
+  }
+})
+
+test('a Claude agent header, hand-back, or task notification in a meta row or a text block before the first typed prompt makes the session a child', () => {
+  for (const marker of ['<task-notification>\n<task-id>x</task-id>', 'Delegated task node:abc (Export) [completed]:\nDone', '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nDo it']) {
+    for (const first of [{ isMeta: true, message: { content: marker } }, { message: { content: [{ type: 'text', text: 'Start' }, { type: 'text', text: marker }] } }]) {
+      const value = readSession({ host: 'claude', path: claudeRows([first, later]), sources })
+      assert.ok(['delegate', 'agent-launched'].includes(value.kind) && !value.eligible, `${marker}: ${value.kind}`)
+    }
+  }
+})
+
+test('a Codex session is eligible only when every part of its first user message is typed', () => {
+  const meta = { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }
+  const next = codexUser([codexText('no, keep the old name')])
+  assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, codexUser([codexText('use tabs'), codexText('and spaces')]), next]), sources }).eligible, true, 'typed parts')
+  for (const marker of markers) {
+    for (const position of [0, 1, 2]) {
+      const first = codexUser([codexText('use tabs'), codexText('and spaces')].toSpliced(position, 0, codexText(marker)))
+      assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, first, next]), sources }).eligible, false, `${marker} at ${position}`)
+    }
+    // A marker on a later line of a typed part.
+    const inline = codexUser([codexText(`use tabs\n${marker}`)])
+    assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, inline, next]), sources }).eligible, false, `${marker} inline`)
+  }
+  // Host context in its own message before the typed one, and an image part.
+  for (const first of [codexUser([codexText('<environment_context>cwd</environment_context>')]), codexUser([{ type: 'input_image', image_url: 'x' }, codexText('use tabs')])]) {
+    assert.equal(readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, first, next]), sources }).eligible, false, JSON.stringify(first))
+  }
+})
+
+test('what the user types after a hand-back opener counts as a prompt; a real brief does not', () => {
+  const meta = { type: 'session_meta', payload: { id: 'c1', cwd: root, source: 'cli' } }
+  const handback = codexUser([codexText('Delegated task node:abc (Export) [completed]:\nDone')])
+  const typedTurn = readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, handback, codexUser([codexText('no, keep the old name')])]), sources })
+  assert.deepEqual([typedTurn.kind, typedTurn.eligible, typedTurn.prompts.map(({ text }) => text)], ['agent-launched', false, ['no, keep the old name']])
+  const brief = readSession({ host: 'codex', path: writeRows('codex.jsonl', [meta, handback, codexUser([codexText('Act as the Reviewer. Review it.')]), codexUser([codexText('no, keep the old name')])]), sources })
+  assert.deepEqual([brief.kind, brief.prompts.map(({ text }) => text)], ['delegate', ['no, keep the old name']])
 })
 
 test('a Codex scheduled-task or delegate rollout keeps its kind after a typed reply, behind a leading context part too', () => {

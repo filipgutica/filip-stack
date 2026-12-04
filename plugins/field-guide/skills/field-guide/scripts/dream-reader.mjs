@@ -53,24 +53,30 @@ const claudeBlockRows = ({ row, block }) => {
   // Any tool block, including kinds this reader does not know, such as `mcp_tool_use`.
   if (/tool_use$/u.test(String(block.type))) return [{ ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id }]
   if (block.type === 'tool_result') return [{ ...base, kind: 'result', toolUseId: block.tool_use_id, text: textOf(block.content) }]
-  // Other blocks in a user row, such as text or an image, come from the host or a paste.
-  if (row.type === 'user') return [{ ...base, kind: 'injected' }]
+  // Other blocks in a user row, such as text or an image, come from the host or a paste. A text
+  // block keeps its raw text, which only the child-thread check reads.
+  if (row.type === 'user') return [{ ...base, kind: 'injected', ...(typeof block.text === 'string' ? { raw: [block.text] } : {}) }]
   return []
 }
 
 const claudeRowEvents = (row) => {
   const content = row.message?.content
-  // A meta row, such as a loaded skill, is host text in the user role.
-  if (row.type === 'user' && typeof content === 'string') return [{ id: row.uuid, at: row.timestamp, ...(row.isMeta ? { kind: 'injected' } : { kind: 'user', text: content }) }]
+  // A meta row, such as a loaded skill, is host text in the user role. It keeps its raw text, which
+  // only the child-thread check reads.
+  if (row.type === 'user' && typeof content === 'string') return [{ id: row.uuid, at: row.timestamp, ...(row.isMeta ? { kind: 'injected', raw: [content] } : { kind: 'user', text: content }) }]
   if ((row.type === 'user' || row.type === 'assistant') && Array.isArray(content)) return content.flatMap((block) => claudeBlockRows({ row, block }))
   return []
 }
 
-/** Normalizes one Claude transcript. Rows repeated by side-chat copies are read once, by uuid. */
+/**
+ * Normalizes one Claude transcript. Rows repeated by side-chat copies are read once, by uuid.
+ * `plainOpening` says whether the first user row is a plain string, not meta, that is typed on
+ * every line.
+ */
 const readClaudeSession = (path) => {
   const rows = parseJsonLines(readFileSync(path, 'utf8'))
   const seen = new Set()
-  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: false }
+  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: false, plainOpening: null }
   for (const row of rows) {
     if (typeof row.uuid === 'string') {
       if (seen.has(row.uuid)) continue
@@ -79,6 +85,7 @@ const readClaudeSession = (path) => {
     session.id ??= typeof row.sessionId === 'string' ? row.sessionId : null
     if (typeof row.cwd === 'string') session.cwds.push(row.cwd)
     if (row.isSidechain === true) continue
+    if (row.type === 'user') session.plainOpening ??= typeof row.message?.content === 'string' && row.isMeta !== true && plainTyped(row.message.content)
     session.events.push(...claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
   }
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
@@ -130,16 +137,24 @@ const codexPayloadEvents = ({ payload, id, at }) => {
   return []
 }
 
-/** Normalizes one Codex rollout. A subagent rollout carries an object source. */
+// Whether a Codex user message is plainly typed: every part is text, typed on every line.
+const plainCodexMessage = (payload) => Array.isArray(payload.content) && payload.content.length > 0
+  && payload.content.every((part) => typeof part?.text === 'string' && plainTyped(part.text))
+
+/**
+ * Normalizes one Codex rollout. A subagent rollout carries an object source. `plainOpening` says
+ * whether the first user message is plainly typed in every part.
+ */
 const readCodexSession = (path) => {
   const rows = parseJsonLines(readFileSync(path, 'utf8'))
   const meta = rows[0]?.type === 'session_meta' ? rows[0].payload ?? {} : {}
-  const session = { host: 'codex', id: typeof meta.id === 'string' ? meta.id : null, cwds: [], events: [], subagent: typeof meta.source !== 'string' }
+  const session = { host: 'codex', id: typeof meta.id === 'string' ? meta.id : null, cwds: [], events: [], subagent: typeof meta.source !== 'string', plainOpening: null }
   if (typeof meta.cwd === 'string') session.cwds.push(meta.cwd)
   rows.forEach((row, index) => {
     const payload = row.payload ?? {}
     if (row.type === 'turn_context' && typeof payload.cwd === 'string') session.cwds.push(payload.cwd)
     if (row.type !== 'response_item') return
+    if (payload.type === 'message' && payload.role === 'user') session.plainOpening ??= plainCodexMessage(payload)
     session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
   })
   session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
@@ -157,6 +172,16 @@ const inlineReminder = /<system-reminder>/u
 
 /** The text the user typed, without system reminders the host appended. */
 const typedText = (text) => text.replace(systemReminder, '').trim()
+
+/**
+ * Whether raw user text is plainly typed: it holds no system reminder, and no line, read with the
+ * line after it, starts host text, an agent's header, or a notice.
+ */
+const plainTyped = (text) => {
+  const lines = text.split('\n')
+  return !inlineReminder.test(text) && text.trim() !== ''
+    && lines.every((line, index) => line.trim() === '' || userSource(`${line}\n${lines[index + 1] ?? ''}`) === 'typed')
+}
 
 /** Classifies a user-role message as `typed`, `agent`, `notice`, or `host`. */
 export const userSource = (text) => {
@@ -177,13 +202,15 @@ const openerOf = (session) => {
   return null
 }
 
-// The opener's part with an agent's header or a hand-back, in any position, or undefined.
-const agentPartOf = (event) => (event.parts ?? [event.text]).map(typedText).find((part) => userSource(part) === 'agent' || agentHandback.test(part))
+// The event's part with an agent's header or a hand-back, in any position, or undefined. A Claude
+// meta row or text block is read from its raw text.
+const agentPartOf = (event) => (event.raw ?? event.parts ?? [event.text]).map(typedText).find((part) => userSource(part) === 'agent' || agentHandback.test(part))
 
-// The first part with an agent's header, a hand-back, or a task notification in any user event up
-// to and including the first typed prompt, host-only events included, or undefined.
+// The first part with an agent's header, a hand-back, or a task notification in any user-role
+// event up to and including the first typed prompt, host-only events, Claude meta rows, and text
+// blocks included, or undefined.
 const childMarkOf = (session) => {
-  for (const event of session.events.filter(({ kind }) => kind === 'user')) {
+  for (const event of session.events.filter(({ kind, raw }) => kind === 'user' || raw)) {
     const part = agentPartOf(event)
     if (part !== undefined) return part
     if (isTypedPrompt(event)) return undefined
@@ -332,22 +359,26 @@ export const realSourceFor = ({ path, sources }) => {
 export const childKinds = new Set(['delegate', 'agent-launched'])
 
 /**
- * Applies the session rules: an interactive main thread whose first working directory is inside a
- * source, both with symlinks resolved. Returns the configured source and either `eligible: true`
- * or the reason it fails: its kind or `outside-sources`. What the session did later is judged per
+ * Applies the session rules: an interactive main thread whose first user message is plainly typed
+ * (see plainTyped) and whose first working directory is inside a source, both with symlinks
+ * resolved. Returns the configured source and either `eligible: true` or the reason it fails: its
+ * kind, `opening`, or `outside-sources`. What the session did later is judged per
  * event by its scope (scopeFor).
  */
 export const eligibility = ({ session, kind, sources }) => {
   if (kind !== 'interactive') return { eligible: false, reason: kind, source: null }
+  if (session.plainOpening !== true) return { eligible: false, reason: 'opening', source: null }
   const source = session.cwds[0] ? realSourceFor({ path: session.cwds[0], sources }) : null
   return source ? { eligible: true, reason: null, source } : { eligible: false, reason: 'outside-sources', source: null }
 }
 
 const sessionHash = (sessionId) => sha256Hex(sessionId)
 
-// In a child thread, the opener is the brief, never a prompt, even when it reads as typed.
+// In a child thread, an opener that is a brief is never a prompt, even when it reads as typed.
 const childPrompts = ({ session, prompts }) => {
-  const brief = openerOf(session)?.event
+  const opener = openerOf(session)
+  // Only a real brief leaves the prompts; a typed turn after a hand-back stays.
+  const brief = opener && delegateBrief.test(typedText(opener.text)) ? opener.event : null
   const briefId = brief ? eventIdFor({ host: session.host, sessionId: session.id, rowId: brief.id, kind: 'prompt' }) : null
   return prompts.filter(({ eventId }) => eventId !== briefId)
 }
