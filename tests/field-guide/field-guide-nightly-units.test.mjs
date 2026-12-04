@@ -767,26 +767,20 @@ test('the delegation summary splits work from review and counts follow-ups, the 
   assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
 })
 
-test('a follow-up excerpt keeps only sentence-like prose lines, with code, paths, and deny terms out', () => {
+test('a follow-up of sentence lines is sent with its code, paths, and deny terms out', () => {
   const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: ['Globex'] })
   const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
   const text = [
-    prose, '- PLANTLIST item', '> PLANTQUOTE', '| PLANTTABLE |', '## PLANTHEADING',
-    '    const PLANTINDENT = readConfig(path)',
-    'PLANTPIPELESS alpha 3 beta 4 gamma 5',
-    'Name Count Owner PLANTHEADER',
-    'Also see the PLANTBAR column | in the summary for more detail.',
-    'Run ``PLANTDOUBLE `x` here`` and `PLANTMULTI', 'still code` before you ask Globex about the export again.',
-    'Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before release v6.56.1 goes out later today.',
-    '````md', '```js', 'PLANTNESTED', '```', 'PLANTSTILLFENCED', '````',
-    '~~~', 'PLANTTILDE', '~~~',
+    prose,
+    '- Run ``PLANTDOUBLE `x` here`` and `PLANTMULTI', 'still code` before you ask Globex about the export again.',
+    '2. Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before release v6.56.1 goes out later today.',
+    'Also check [PLANTBRACK.txt] and .PLANTDOT and .123env and ._PLANTUNDER before the release goes out later.',
     'Then rerun the whole suite and tell me what changed since the last round please.',
   ].join('\n')
   const kept = excerpt(text)
   assert.ok(kept.startsWith(prose))
-  for (const plant of ['PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINDENT', 'PLANTPIPELESS', 'PLANTHEADER', 'PLANTBAR', 'PLANTDOUBLE', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTPATH', 'PLANTNESTED', 'PLANTSTILLFENCED', 'PLANTTILDE', 'Globex', '`', '|']) assert.ok(!kept.includes(plant), plant)
+  for (const plant of ['PLANTDOUBLE', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTPATH', 'PLANTBRACK', 'PLANTDOT', '123env', 'PLANTUNDER', 'Globex', '`']) assert.ok(!kept.includes(plant), plant)
   assert.ok(kept.includes('[path]') && kept.includes('[term]') && kept.includes('v6.56.1') && kept.includes('Then rerun'))
-  assert.equal(excerpt(`${prose}\n\`\`\`\nPLANTOPEN fence never closed`), prose, 'an unclosed fence runs to the end')
   // The scrub runs on the whole text before the cut, so a deny term across the cut never leaks.
   const across = excerpt(`${'word '.repeat(119)}Globex tail`)
   assert.ok(!/Glob/u.test(across) && across.length === 600)
@@ -815,13 +809,22 @@ test('a follow-up with any tag, BEGIN or END line, or bracketed label anywhere i
   assert.equal(followUpExcerpt({ text: `${prose}\n${question}`, guideRoot: '/tmp/guide', denyTerms: [] }), `${prose}\n${question}`)
 })
 
-test('a follow-up excerpt drops a setext heading with its underline, and dotfiles and bracketed file names become paths', () => {
-  const prose = 'Please keep the change small and add one test for the empty case before you hand back.'
-  const text = [prose, 'PLANTSETEXT summary of what changed in this round', '=====', 'PLANTDASH notes about the export and the old name', '---',
-    'Check [PLANTBRACK.txt] and .PLANTDOT and .npmrc before release v6.56.1 goes out later today for everyone here.'].join('\n')
-  const kept = followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: [] })
-  for (const plant of ['PLANTSETEXT', 'PLANTDASH', 'PLANTBRACK', 'PLANTDOT', 'npmrc', '===', '---']) assert.ok(!kept.includes(plant), plant)
-  assert.ok(kept.includes('Check [path] and [path] and [path] before release v6.56.1'), kept)
+test('a follow-up with any line that does not read as a sentence is withheld whole', () => {
+  const excerpt = (text) => followUpExcerpt({ text, guideRoot: '/tmp/guide', denyTerms: [] })
+  const secret = 'PLANTPRIVATE the customer asked us to rename the export before the launch next week.'
+  const sol = [
+    'S1. SHOULD restore the internal export mapping because the staging job still uses the original name.',
+    `> BEGIN RAW PROMPT\n${secret}\n> END RAW PROMPT`,
+    `<!--\n${secret}\n-->`,
+    `${secret}\nThis is the full heading continued on another line\n---`,
+  ]
+  const blocks = ['=====', '## Heading for the next part', '```\nconst a = 1\n```', '```\nnever closed', '    indented code line for the export', 'G3) the export drops rows in the nightly job',
+    'MUST rename the export before the launch next week.', 'should rename the export before the launch next week.', '> a quoted line from the reviewer here today', '| a | b |', 'PLANTPIPELESS alpha 3 beta 4 gamma 5', '  - a nested bullet that reads as a sentence here']
+  for (const text of [...sol, ...blocks.map((block) => `${secret}\n${block}`)]) assert.equal(excerpt(text), null, text)
+  assert.equal(hasLabelledFinding(sol[0]), true, 'an ID with a dot and a severity is a labelled finding')
+  const question = 'Should we keep the original export name for the tool, or rename it now?'
+  assert.equal(excerpt(`${secret}\n${question}`), `${secret}\n${question}`, 'a question that starts with Should is sent')
+  assert.equal(excerpt(`- ${secret}\n1. ${question}`), `${secret}\n${question}`, 'one bullet or number marker is stripped')
 })
 
 test('the follow-up reply check drops unknown IDs and bad enums, and a paraphrase naming a deny term is null', () => {

@@ -98,7 +98,7 @@ test('private text in every excluded place reaches neither the request body nor 
     const machine = await followUpMachine(endpoint)
     const { night, at } = nightDates()
     // Delegates: the brief and the hand-back are never sent; of a follow-up, only its prose is.
-    delegateSession({ machine, followUps: [mixedFollowUp, findingFollowUp, settledFollowUp, handbackFollowUp, toolResultFollowUp] })
+    delegateSession({ machine, followUps: [mixedFollowUp, blockFollowUp, findingFollowUp, settledFollowUp, handbackFollowUp, toolResultFollowUp] })
     delegateSession({ machine, id: 'work-parent', cwd: machine.work, task: 'task-w', followUps: ['You missed the Hooli retry rule WORKFOLLOWOK, so add it to the export and keep the existing tests passing.'] })
     // A project record of a repository outside every source, and a shared record.
     const outsideRepo = createGitRepo(join(machine.outside, 'private-repo'))
@@ -201,7 +201,8 @@ test('private text in every excluded place reaches neither the request body nor 
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',
       'PLANTTHREADRESULT', 'PLANTTHREADECHO', 'PLANTCONNECTORECHO', 'PLANTREADECHO', 'PLANTGUIDEFILE', 'PLANTGUIDEECHO', 'PLANTMOVEECHO', 'bob@home.example', 'notes.example', '55512345',
       'PLANTBRIEF', 'PLANTHANDBACK', 'PLANTLIST', 'PLANTQUOTE', 'PLANTTABLE', 'PLANTHEADING', 'PLANTINLINE', 'PLANTPATH', 'PLANTFINDING',
-      'PLANTINDENT', 'PLANTPIPELESS', 'PLANTNESTED', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTSETTLED', 'PLANTHANDBLOCK', 'PLANTTOOLBLOCK']
+      'PLANTINDENT', 'PLANTPIPELESS', 'PLANTNESTED', 'PLANTMULTI', 'PLANTFILE', 'PLANTDIR', 'PLANTSETTLED', 'PLANTHANDBLOCK', 'PLANTTOOLBLOCK',
+      'PLANTBLOCKPROSE', 'PLANTSETEXT', 'PLANTDOT', 'PLANTBRACK']
     for (const text of planted) {
       assert.ok(!bodies.some((body) => body.includes(text)), `request body holds ${text}`)
       const holder = persisted.find(({ content }) => content.includes(text))
@@ -510,11 +511,15 @@ const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task 
 
 // A follow-up with prose to send and lines that must stay: a list item, a quote, a table row, a
 // heading, inline code, a path, and a deny term.
+// Every line reads as a sentence, so it is sent, with its code, paths, and deny term out.
 const mixedFollowUp = 'You missed the empty case FOLLOWOK, so add a test for it and keep the change small and focused, please.\n'
-  + '- PLANTLIST item\n> PLANTQUOTE\n| PLANTTABLE |\n## PLANTHEADING\n    const PLANTINDENT = 1\nPLANTPIPELESS alpha 3 beta 4 gamma 5\n'
-  + '````\n```\nPLANTNESTED\n```\n````\n'
   + 'Run `PLANTINLINE` and ``PLANTMULTI\nstill code`` before you ask Globex about it again.\n'
-  + 'Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before the release goes out later today.'
+  + '- Check PLANTFILE.mjs and the PLANTDIR/ folder plus ~/PLANTPATH/x.js before the release goes out later today.\n'
+  + '2. Also look at .PLANTDOT and [PLANTBRACK.txt] since they changed in the last round too.'
+// Withheld whole: its first line reads as a sentence, but no other line does.
+const blockFollowUp = 'Please address the items below before you continue PLANTBLOCKPROSE with the export work today.\n'
+  + '- PLANTLIST item\n> PLANTQUOTE\n| PLANTTABLE |\n## PLANTHEADING\n    const PLANTINDENT = 1\nPLANTPIPELESS alpha 3 beta 4 gamma 5\n'
+  + 'PLANTSETEXT continued on another line\n---\n````\n```\nPLANTNESTED\n```\n````'
 const findingFollowUp = '- [blocker] B1: PLANTFINDING the export drops rows\nPlease fix it and add coverage for the dropped rows in the export path, then hand back.'
 // Withheld whole, though each has prose that would pass on its own.
 const settledFollowUp = 'Thanks for the update, please carry on with PLANTSETTLED the remaining work before handing back.\nB1 [blocker] the export drops rows - still open\nS1 [should] add a test - fixed'

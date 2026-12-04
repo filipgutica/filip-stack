@@ -205,57 +205,48 @@ export const delegateRows = ({ delegates, date, night, sourceOf }) => delegates.
 ]).filter((row) => row.date === date)
 
 // Text another agent, tool, or file may have written: any tag, a BEGIN or END marker line, a
-// hand-back, an agent header, or a pull request notice. A follow-up holding one is withheld whole.
-const quotedOutput = /<\/?[A-Za-z]|^\s*-*\s*(?:BEGIN|END)\b|Delegated task node:|\[T3 Code: the agent in T3 thread|Update on pull request/mu
+// hand-back, an agent header, or a pull request notice; and any code fence. A follow-up holding
+// one is withheld whole.
+const quotedOutput = /<\/?[A-Za-z]|^\s*-*\s*(?:BEGIN|END)\b|Delegated task node:|\[T3 Code: the agent in T3 thread|Update on pull request|^\s*(?:`{3,}|~{3,})/mu
 const excerptChars = 600
 const minExcerptChars = 80
-
-// Drops fenced blocks: a fence closes only on the same character, at least as long, so a shorter
-// fence inside stays inside; a fence never closed runs to the end.
-const withoutFences = (text) => {
-  let open = null
-  return text.split('\n').filter((line) => {
-    const fence = line.match(/^\s*(`{3,}|~{3,})/u)?.[1]
-    if (open === null) {
-      if (fence) open = fence
-      return !fence
-    }
-    if (fence && fence[0] === open[0] && fence.length >= open.length && line.trim() === fence) open = null
-    return false
-  }).join('\n')
-}
 
 // Drops inline code: a run of backticks closes only on a run of the same length, across lines too.
 const withoutCodeSpans = (text) => text.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/gu, '')
 
 // A token with a slash or backslash, a dotfile, or a file name with an extension, bracketed or
 // not; a version number is none of these.
-const pathToken = /^[("'[]*(?:\S*[\\/]\S*|\.[A-Za-z]\S*|[\w.-]*[A-Za-z][\w-]*\.[A-Za-z][A-Za-z0-9]{1,7})$/u
+const pathToken = /^[("'[]*(?:\S*[\\/]\S*|\.[A-Za-z0-9_][\w.-]*|[\w.-]*[A-Za-z][\w-]*\.[A-Za-z][A-Za-z0-9]{1,7})$/u
 const plainWord = /^[A-Za-z]+(?:['’-][A-Za-z]+)*[.,;:!?)"']*$/u
-const notProseStart = /^(?:>|[-*+]\s|\d+[.)]\s|#{1,6}\s)/u
+const listMarker = /^(?:[-*+]|\d+[.)])\s+/u
+const severityStart = /^(?:\*\*)?(?:blocker|should|nit|must)\b/iu
 
-// A line of sentences: not indented, no list, quote, or heading start, no table pipe, and at least
-// five words, seven in ten of them plain words. Path-like tokens become `[path]` first.
-const proseLine = (line) => {
-  if (line.trim() === '' || /^\s/u.test(line) || notProseStart.test(line) || line.includes('|')) return null
-  const tokens = line.split(/\s+/u).filter(Boolean).map((token) => (pathToken.test(token.replace(/[.,;:!?)\]"']+$/u, '')) ? '[path]' : token))
+/**
+ * A line as a sentence, or null when it is not one. A line is one when it is not indented, has no
+ * `|`, and, after one bullet or number marker, does not open as a quote, heading, finding ID, or
+ * severity (a question may open with one), and has at least five words, seven in ten of them plain
+ * words once path-like tokens are `[path]`.
+ */
+const sentenceOf = (line) => {
+  const body = line.replace(listMarker, '')
+  if (/^\s/u.test(line) || line.includes('|') || /^(?:>|#|(?:\*\*)?[A-Z]{1,2}\d+\b)/u.test(body)) return null
+  if (severityStart.test(body) && !/\?\s*$/u.test(body)) return null
+  const tokens = body.split(/\s+/u).filter(Boolean).map((token) => (pathToken.test(token.replace(/[.,;:!?)\]"']+$/u, '')) ? '[path]' : token))
   return tokens.length >= 5 && tokens.filter((token) => plainWord.test(token)).length >= tokens.length * 0.7 ? tokens.join(' ') : null
 }
 
-// A setext heading's underline, which makes the line above it a heading.
-const setextUnderline = /^ {0,3}(?:=+|-+)\s*$/u
-const withoutSetextHeadings = (lines) => lines.filter((line, index) => !setextUnderline.test(line) && !setextUnderline.test(lines[index + 1] ?? ''))
-
 /**
  * The part of a follow-up that may leave the machine, or null when none may. A follow-up holding a
- * labelled finding, settled or not, a tag, a BEGIN or END line, or another agent's output is
- * withheld whole. Otherwise fenced and inline code and setext headings go, only sentence-like prose
- * lines stay, and those are scrubbed and cut to 600 characters; fewer than 80 are not sent.
+ * labelled finding, settled or not, a tag, a BEGIN or END line, a code fence, or another agent's
+ * output is withheld whole. So is one with any line, once inline code is gone, that is not a
+ * sentence. Otherwise its sentences are scrubbed and cut to 600 characters; fewer than 80 are not
+ * sent.
  */
 export const followUpExcerpt = ({ text, guideRoot, denyTerms }) => {
   if (hasLabelledFinding(text) || quotedOutput.test(text)) return null
-  const prose = withoutSetextHeadings(withoutCodeSpans(withoutFences(text)).split('\n')).map(proseLine).filter((line) => line !== null).join('\n')
-  const excerpt = scrubField({ text: prose, guideRoot, denyTerms }).slice(0, excerptChars)
+  const sentences = withoutCodeSpans(text).split('\n').filter((line) => line.trim() !== '').map(sentenceOf)
+  if (sentences.includes(null)) return null
+  const excerpt = scrubField({ text: sentences.join('\n'), guideRoot, denyTerms }).slice(0, excerptChars)
   return excerpt.length < minExcerptChars ? null : excerpt
 }
 
