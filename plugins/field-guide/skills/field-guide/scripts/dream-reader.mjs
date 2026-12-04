@@ -314,7 +314,7 @@ export const realSourceFor = ({ path, sources }) => {
 
 // T3 child threads: the user can type in them, and an agent's message there carries the T3
 // header, so typed text can be told apart. A native subagent cannot, so it stays out.
-const childKinds = new Set(['delegate', 'agent-launched'])
+export const childKinds = new Set(['delegate', 'agent-launched'])
 
 /**
  * Applies the session rules: an interactive main thread or a T3 child thread whose first working

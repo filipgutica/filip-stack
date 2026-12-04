@@ -327,6 +327,22 @@ test('a run held by a live process\'s lock sends nothing, and the since floor re
   })
 })
 
+test('what the user types in a child thread counts as a user prompt, and the child is no interactive session', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date, at } = nightDates()
+    writeClaudeSession({ machine, id: 'main', cwd: machine.personal, rows: [claude.user({ text: 'Build the export', at: at(0) })] })
+    writeClaudeSession({ machine, id: 'child', cwd: machine.personal, rows: [
+      claude.user({ text: '[T3 Code: the agent in T3 thread "a" sent this message, not the user.]\nAct as the implementation sub-agent. Build it.', at: at(1) }),
+      claude.assistant({ text: 'Built it.', at: at(2) }),
+      claude.user({ text: 'no, keep the old name', at: at(3) }),
+    ] })
+    json(await dream(machine, ['run', '--night', night]))
+    const row = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.date === date)
+    assert.deepEqual([row.user_prompts, row.interactive_sessions], [2, 1])
+  })
+})
+
 // A night with 220 long corrections: its first run spends the day's 4 dispatches and leaves 2
 // batches open.
 const busyNight = async ({ endpoint, word = '' }) => {

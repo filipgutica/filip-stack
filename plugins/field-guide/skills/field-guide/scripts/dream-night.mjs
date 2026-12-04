@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
-import { readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
+import { childKinds, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
   appendJsonl, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
@@ -42,7 +42,8 @@ const sourceKind = (source) => (source?.work ? 'work' : 'personal')
 
 /**
  * The counts that need no model, and the eligible prompts of the date. Session counts cover
- * interactive main threads; the prompts also take what the user typed in T3 child threads.
+ * interactive main threads; user prompts and eligible prompts also take what the user typed in
+ * T3 child threads.
  */
 const deterministicCounts = ({ sessions, date, hooks }) => {
   const withPrompts = sessions.filter((session) => session.prompts.some(({ at }) => onDate({ at, date })))
@@ -56,7 +57,8 @@ const deterministicCounts = ({ sessions, date, hooks }) => {
     sessions: daySessions,
     prompts,
     scheduledRuns: sessions.filter((session) => session.kind === 'scheduled' && session.prompts.concat(session.events.filter(({ kind }) => kind === 'user')).some(({ at }) => onDate({ at, date }))).length,
-    typedPrompts: daySessions.reduce((sum, session) => sum + session.prompts.filter(({ at }) => onDate({ at, date })).length, 0),
+    typedPrompts: withPrompts.filter(({ kind }) => kind === 'interactive' || childKinds.has(kind))
+      .reduce((sum, session) => sum + session.prompts.filter(({ at }) => onDate({ at, date })).length, 0),
     excluded,
     unjoined: daySessions.filter((session) => session.host === 'codex' || !hooks.has(session.hash)).length,
     exclusions: daySessions.filter(({ eligible }) => !eligible).map(({ hash, host, reason }) => ({ session: hash, host, reason })),
