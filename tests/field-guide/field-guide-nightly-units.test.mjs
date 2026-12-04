@@ -734,6 +734,16 @@ test('a launch, send, and cancel made through T3 Code\'s generic tool_call count
   assert.deepEqual(delegates.map(({ role, followUps, cancel }) => [role, followUps.map(({ mode }) => mode), cancel?.toolUseId]), [['implementation', ['steer'], 'x1']])
 })
 
+test('a hand-back in a later part of a Codex message, after a host part, marks later follow-ups', () => {
+  const parts = ['<environment_context>cwd</environment_context>', 'Delegated task node:node-task-1 (Export) [completed]:\nDone']
+  const session = parent({
+    calls: [delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), sendCall({ toolUseId: 's1', thread: 'thread-1', when: '2026-12-02T11:00:00.000Z' })],
+    extra: [{ kind: 'user', id: 'h1', at: '2026-12-02T10:30:00.000Z', text: parts.join('\n'), parts }],
+  })
+  const rows = delegateRows({ ...readDelegates([session]), date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
+  assert.deepEqual(rows.filter(({ kind }) => kind === 'follow-up').map(({ afterHandback }) => afterHandback), [true])
+})
+
 test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
   const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
     .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))

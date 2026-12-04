@@ -116,7 +116,8 @@ const readSessionEvents = ({ state, session, results }) => {
   state.calls.set(session, new Set(session.events.filter(({ kind }) => kind === 'tool').map(({ toolUseId }) => toolUseId)))
   for (const event of session.events) {
     if (event.kind === 'tool') readToolEvent({ state, event, results, session })
-    if (event.kind === 'user' && agentHandback.test(event.text.trim())) state.handbacks = [...(state.handbacks ?? []), { ids: handbackIds(event.text), at: event.at }]
+    // A Codex message keeps its parts, so a hand-back behind a host part is still found.
+    if (event.kind === 'user' && (event.parts ?? [event.text]).some((part) => agentHandback.test(part.trim()))) state.handbacks = [...(state.handbacks ?? []), { ids: handbackIds(event.text), at: event.at }]
   }
 }
 
