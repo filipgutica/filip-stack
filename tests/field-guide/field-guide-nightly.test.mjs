@@ -661,6 +661,18 @@ test('a batch built again after the config changes and changes back keeps its di
   })
 })
 
+test('a batch pruned for age keeps today\'s dispatches counted until the day ends', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night } = nightDates()
+    // Four dispatches sent today, for a batch of a night older than the 14 kept.
+    spendToday({ machine, night: new Date(Date.parse(`${night}T12:00:00Z`) - 20 * 86400000).toISOString().slice(0, 10) })
+    json(await dream(machine, ['run', '--night', night]))
+    json(await dream(machine, ['probe']))
+    assert.equal(endpoint.requests.length, 0, 'no fifth request today')
+  })
+})
+
 test('a failed batch is dispatched once more, then closed as skipped and reported', async () => {
   await withEndpoint({ respond: () => ({ status: 500, body: { error: 'down' } }) }, async (endpoint) => {
     const { machine, night } = await simpleNight(endpoint)

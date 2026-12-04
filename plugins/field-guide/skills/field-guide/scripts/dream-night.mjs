@@ -307,10 +307,12 @@ const pruneRuns = ({ paths, night }) => {
   }
 }
 
+// A batch with a dispatch sent today stays until the day ends, so the day's cap still counts it.
 const pruneBatches = ({ state, night }) => {
   const oldest = dateBefore({ date: night, days: runsKeptDays })
+  const today = localDate(Date.now())
   for (const [id, batch] of Object.entries(state.batches)) {
-    if (batch.night < oldest) delete state.batches[id]
+    if (batch.night < oldest && !batch.dispatches.some(({ at }) => localDate(Date.parse(at)) === today)) delete state.batches[id]
   }
 }
 
