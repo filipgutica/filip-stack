@@ -701,6 +701,17 @@ test('a send links to a delegate only from the transcript that launched it or a 
   assert.deepEqual(otherSends.map(({ event }) => event.toolUseId).sort(), ['s-codex', 's-work'])
 })
 
+test('a launch whose result only another copy holds is found whichever copy is read first', () => {
+  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
+  // A fork copied the call before its result came back.
+  const fork = parent({ id: 'fork', calls: [{ ...launch, result: undefined }] })
+  const launcher = parent({ id: 'launcher', calls: [launch, sendCall({ toolUseId: 's1', thread: 'thread-1' })] })
+  for (const sessions of [[fork, launcher], [launcher, fork]]) {
+    const { delegates } = readDelegates(sessions)
+    assert.deepEqual(delegates.map(({ followUps }) => followUps.length), [1], sessions[0].id)
+  }
+})
+
 test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
   const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
     .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))

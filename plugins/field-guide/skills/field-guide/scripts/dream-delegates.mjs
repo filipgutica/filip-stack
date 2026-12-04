@@ -94,8 +94,7 @@ const readToolEvent = ({ state, event, results, session }) => {
   if (typeof cancel === 'string') state.cancels.push({ target: cancel, event })
 }
 
-const readSessionEvents = ({ state, session }) => {
-  const results = new Map(session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event.text]))
+const readSessionEvents = ({ state, session, results }) => {
   state.calls.set(session, new Set(session.events.filter(({ kind }) => kind === 'tool').map(({ toolUseId }) => toolUseId)))
   for (const event of session.events) {
     if (event.kind === 'tool') readToolEvent({ state, event, results, session })
@@ -140,7 +139,10 @@ const markRestarts = (delegates) => {
  */
 export const readDelegates = (sessions) => {
   const state = newState()
-  for (const session of sessions) readSessionEvents({ state, session })
+  // A call's result may be only in another copy of the transcript, such as a fork made before it
+  // came back, so results are gathered from every session before any call is read.
+  const results = new Map(sessions.flatMap((session) => session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event.text])))
+  for (const session of sessions) readSessionEvents({ state, session, results })
   link(state)
   markRestarts(state.delegates)
   for (const delegate of state.delegates) delegate.followUps.sort((a, b) => Date.parse(a.event.at) - Date.parse(b.event.at))
