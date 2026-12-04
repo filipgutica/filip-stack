@@ -256,9 +256,10 @@ const management = [
         mark private, links, emails, and other identifiers are removed first.
         A small model behind your own OpenAI-compatible endpoint on this
         machine classifies them, within a fixed daily cap. If you turn on
-        follow-ups, it also sends a short prose excerpt of each message an
-        agent sent its delegate after the brief; briefs and labelled review
-        findings never leave. Add private names, such as customers, first.
+        follow-ups, it also sends the plain sentences of each message an
+        agent sent its delegate after the brief. Briefs, code, and any message
+        that quotes review findings or tool output never leave. Add private
+        names, such as customers, first.
         See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.

@@ -105,7 +105,8 @@ A session's prompts may enter a model payload only when both of these hold:
    session is work or personal.
 2. It is an interactive main thread, whose first message the user typed, or a
    T3 child thread: a delegate, or a thread an agent's message started. In a
-   child thread the first message, the brief, is never a prompt, and the
+   child thread the first message that is not host text, the brief, is never
+   a prompt, even behind a separate environment-context message, and the
    excerpt is never sent. An agent's message carries the T3 header, with or
    without the linked environment it came from, so it is never read as typed.
    Scheduled tasks are not eligible. Native subagent transcripts are not
@@ -136,9 +137,9 @@ Excluded sessions still count in the deterministic numbers, and
 `runs/<night>/excluded.json` lists each by session hash, host, and reason.
 
 A request also holds the user's stored guidance and the target themes,
-described below. Labelled review findings never leave the machine; with
-follow-ups on, prose in a follow-up that restates a finding can be in its
-excerpt.
+described below. Labelled review findings never leave the machine: with
+follow-ups on, a follow-up that holds one is withheld whole, though prose
+that restates a finding without its label can still be in an excerpt.
 
 ## Payload
 
@@ -186,40 +187,56 @@ Codex-session text only to the Codex model.
 
 The job reads delegates from the parent's transcript, so remote and
 Antigravity children count too. A parent is a main thread, interactive,
-agent-launched, or scheduled, that started in a source. It links each
-`delegate_task` call to its child by the task and thread IDs in the call's
-result, and each native `Agent` call by the `agentId` in its result. A
-follow-up is a later `t3_thread_send` to that child's thread, or a
-`SendMessage` to that agent; a send to any other thread is only counted. A
-cancel is a `task_cancel` or `TaskStop` that names the delegate. Forked copies
-of a transcript add nothing, since each call is read once by its tool-use ID.
+agent-launched, or scheduled, whose first working directory, with symlinks
+resolved, is in a source. It links each `delegate_task` call to its child by
+the task and thread IDs in the call's result, and each native `Agent` call by
+the `agentId` in its result. A follow-up is a later `t3_thread_send` to that
+child's thread, or a `SendMessage` to that agent, from the transcript that
+launched it or a fork of it; any other send, including one from another
+parent or host, is only counted as a send to another thread. A cancel is a
+`task_cancel` or `TaskStop` that names the delegate. Forked copies of a
+transcript add nothing, since each call is read once by its tool-use ID. A
+role is one of `review`, `implementation`, `design`, `research`, `test`, or
+`general`; a native reviewer or critic is `review`, and any other role is
+`general`.
 
 These counts need no model. With `followUps` on, each follow-up of the
 activity date is also classified, from an excerpt built in this order:
 
-1. A follow-up with a labelled finding is never sent; its cause is
-   `review-finding`, set locally.
-2. The whole text is scrubbed like every other field, with every source's
+1. A follow-up is withheld whole, counted but never sent, when it holds a
+   labelled finding of any severity, settled or not, under any bullet, number,
+   or quote, or another agent's or tool's output: a task notification, a
+   `Delegated task node:` hand-back, a `<tool_result>` or
+   `<subagent_notification>` block, a T3 agent header, or an `Update on pull
+   request` notice. A labelled finding also sets its cause, `review-finding`,
+   locally.
+2. Fenced code blocks, with backtick or tilde fences, are removed; a fence
+   closes only on the same character at least as long, and a fence never
+   closed runs to the end. Inline code spans are removed, across lines too.
+3. A line stays only when it is not indented, starts no list, quote, heading,
+   or table, has no `|`, and reads as sentences: at least 5 words, and at
+   least 7 in 10 of them plain words. Path-like tokens, with a slash or
+   backslash or a file name with an extension, become `[path]` before that
+   test; version numbers stay.
+4. The lines kept are scrubbed like every other field, with every source's
    deny terms.
-3. Only prose lines stay: list items, quotes, table rows, headings, and lines
-   the scrub replaced are dropped.
-4. Inline code becomes `[code]` and path-like tokens become `[path]`.
-5. The first 600 characters are kept. A follow-up with fewer is counted and
-   not sent.
+5. At most the first 600 characters are kept. An excerpt shorter than 80
+   characters is not sent; its follow-up is still counted.
 
 An item holds that excerpt, the child's role, the follow-up's number for that
 child, its mode, whether the child had handed back, and `work: true` for a
 work source. The brief, the hand-back, the title, and every ID stay on the
 machine. Follow-ups go in their own batches, with their own instructions and
-no record index or themes, to the model of the parent's host, whose model
-wrote them. The reply gives each item `correction`, `cause` (`brief-gap`,
+no record index or themes, to the model of the sending session's host, whose
+model wrote them, under that session's source. The reply gives each item `correction`, `cause` (`brief-gap`,
 `off-scope`, `review-finding`, `wrong-assumption`, `environment`, or `none`),
 `durable`, `target` (`brief`, `worker`, or null), `confidence`, a paraphrase,
 and, for a work item, `generality`.
 
 This is a weaker guarantee than for typed prompts: an excerpt is agent-written
 text, and filtered prose can still paraphrase what the agent read. Routing by
-the parent's host, the scrub, the prose filter, and the opt-in bound it.
+the sender's host, withholding, the prose filter, the scrub, and the opt-in
+bound it.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in
@@ -235,7 +252,11 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
   a catch-up night or another `--night` run that day shares the same 4. A
   batch holds at most 40 items. Prompt batches are dispatched before
-  follow-up batches, so follow-ups never take the cap from prompts.
+  follow-up batches, and only the run's last night sends follow-up batches,
+  once tonight's and the catch-up night's prompt batches are built, so
+  follow-ups never take the cap from prompts. A batch built again under the
+  same ID, after a config change dropped it, keeps its earlier dispatches, so
+  neither the day's cap nor the batch's two dispatches start over.
 - The response is read through a 64 KiB ceiling. A response over it, without
   usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
@@ -269,7 +290,8 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 3. Read transcripts changed since the activity date, apply eligibility, and
    count.
 4. Batch eligible prompts, then, with `followUps` on, the date's follow-ups;
-   dispatch within the caps, and write a ledger row per classified item.
+   dispatch within the caps, follow-ups only on the run's last night, and
+   write a ledger row per classified item.
 5. Write review and delegate rows, the daily metrics row, the queue, the review values, the
    report, and the dashboard. Mark the night finished.
 
@@ -319,7 +341,8 @@ is a restart), a `follow-up` row (its number, mode, whether the child had
 handed back, length, source kind, and a local cause), a `delegate-cancel` row,
 and, with follow-ups on, a `follow-up-class` row with the classifier's answer.
 A restart is a proxy: a work delegate whose role and title, without round
-words and digits, repeat an earlier one in its session.
+words and digits, repeat an earlier one in its session. A title with nothing
+left once those go is never a restart.
 
 ## Metrics
 
@@ -337,12 +360,14 @@ personal counts), `store`, `changes`, `model` (dispatches, the probes among
 them, body bytes, output tokens, unknown, over-cap), `yield`, and
 `delegation` (work and review delegates started, follow-ups and the
 delegates they went to, scored follow-ups, causes, cancels, restarts, and
-sends to other threads). Correction
-counts cover scored prompts only. Every run recomputes the scored fields of
-each earlier date that still has prompt rows in the ledger, and writes that
-date's row again when they no longer match, such as after late results or a
-crash between the ledger and metrics writes. A date whose ledger rows were
-pruned keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
+sends to other threads). `user_prompts` counts what the user typed in
+interactive main threads and T3 child threads; `interactive_sessions` counts
+main threads only. Correction counts cover scored prompts only. Every run
+recomputes the scored fields and the `delegation` block of each earlier date
+that still has prompt or delegate rows in the ledger, and writes that date's
+row again when they no longer match, such as after late results or a crash
+between the ledger and metrics writes. A date whose ledger rows were pruned
+keeps its row. The latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 
