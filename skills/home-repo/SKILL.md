@@ -59,7 +59,10 @@ Create a file only when it has content.
 - **clean:** delete checkouts, refusing any with uncommitted, unpushed, or stashed work.
 - **link:** when the design links member skills, link them, as below.
 
-Add a start-work skill that reads the task and runs **add**, and a wrap-up skill that checks PRs, updates the thread's tracking item when it has one, and runs **clean**. The wrap-up skill reads the item and its state and checks every PR it links. If every linked PR is merged and the goal is met, draft the follow-ups and say whether the item will close or is already closed. Otherwise, explain what remains and ask about reopening if the item is already closed. Wait for the user's request or approval of the draft before writing to a tracker. Then file the follow-ups in the tracker for the repos they concern and post the outcome with links to any follow-ups. Mark completed work as done if the item is still open. Reopen an incomplete item only if the user says so.
+Add a start-work skill that reads the task and runs **add**, and a wrap-up skill that checks PRs, updates the thread's tracking item when it has one, and runs **clean**. The wrap-up skill reads the item and its state and checks every PR it links. Wait for the user's request or approval of the draft before writing to a tracker.
+
+- When every linked PR is merged and the goal is met, draft the follow-ups and say whether the item will close or is already closed. Once authorized, file the follow-ups in the tracker for the repos they concern and post the outcome with their links. Mark the item done if it is still open.
+- Otherwise, explain what remains and ask about reopening if the item is already closed. Once authorized, post the outcome. Reopen the item only if the user says so.
 
 Skills load because sessions start in this repo, so the repo needs no install script. When the design links member skills, the **link** command puts each one in front of every host: link each one into both `.agents/skills` and `.claude/skills`. Make it fail, naming the link, when any host path does not resolve to that skill, and treat the setup as incomplete until it succeeds. Add a folder for plans or artifacts only when a tracking item shows it needs one.
 
@@ -96,8 +99,8 @@ Done when the search finds nothing and every link resolves (`test -e`).
 
 - Creating the remote repo is outward-facing: confirm the name, owner, and visibility with the user first.
 - For a new repo, seed the default branch with a README commit, so the first PR has a base.
-- Commit the layout on a branch and open a PR.
-- Create the first tracking item for an in-flight body of work, as a pilot.
+- Pick an in-flight body of work as a pilot. Use its item in the tracker from step 4, or create one there if it has none.
+- Commit the layout on a branch and open a PR with the tracking item reference.
 
 Done when the user has the PR link and the tracking item reference.
 

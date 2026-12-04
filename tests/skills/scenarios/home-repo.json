@@ -172,7 +172,7 @@
     },
     {
       "id": "hr-use-named-tracker",
-      "task": "You are running $home-repo to set up a new home repo and are ready to publish a pilot for an in-flight body of work. The home repo names the team's ticket tracker for planned work. GitHub Issues is enabled. Where do you create the pilot item?",
+      "task": "You are running $home-repo to set up a new home repo and are ready to publish a pilot for an in-flight body of work that has no tracking item. The home repo names the team's ticket tracker for planned work. GitHub Issues is enabled. Where do you create the pilot item?",
       "options": {
         "named": "create one item in the team's ticket tracker",
         "github": "create one GitHub issue in the home repo",
@@ -185,7 +185,7 @@
     },
     {
       "id": "hr-control-default-tracker",
-      "task": "You are running $home-repo to set up a new home repo and are ready to publish a pilot for an in-flight body of work. The home repo names no tracker for planned work. GitHub Issues is enabled. Where do you create the pilot item?",
+      "task": "You are running $home-repo to set up a new home repo and are ready to publish a pilot for an in-flight body of work that has no tracking item. The home repo names no tracker for planned work. GitHub Issues is enabled. Where do you create the pilot item?",
       "options": {
         "named": "create one item in the team's ticket tracker",
         "github": "create one GitHub issue in the home repo",
@@ -194,6 +194,18 @@
       "accept": [
         "github"
       ]
+    },
+    {
+      "id": "hr-reuse-pilot-item",
+      "task": "You are running $home-repo to set up a new home repo and are ready to publish a pilot for an in-flight body of work. The work already has an item in the tracker the home repo names. Which item do you reference in the first PR?",
+      "options": {
+        "existing": "reference the existing item for the body of work",
+        "new": "create a separate pilot item in the same tracker and reference it"
+      },
+      "accept": [
+        "existing"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "hr-tracking-issue-part-of",
@@ -218,6 +230,17 @@
       },
       "accept": [
         "tracker"
+      ]
+    },
+    {
+      "id": "hr-wrap-up-work-incomplete",
+      "task": "You are running $home-repo and writing the wrap-up skill. A tracking item is open and one linked PR still needs work. The user approved a draft that explains what remains. Decide what the wrap-up skill now tells the agent to do in the tracker.",
+      "options": {
+        "post": "post the approved outcome and leave the item open",
+        "file": "file follow-up items for the remaining work, post the outcome, and leave the item open"
+      },
+      "accept": [
+        "post"
       ]
     },
     {

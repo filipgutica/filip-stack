@@ -47,4 +47,4 @@ has the layout and the exact steps.
 - When the home repo links member repos' skills, a link for each in both skill folders and a check that Claude, Codex, and Antigravity each list them.
 - Optional `.claude/settings.json` for plugin marketplaces.
 - `CODEOWNERS` only for team-shared repos.
-- A first tracking item for an in-flight body of work.
+- A tracking item linked to the pilot PR.
