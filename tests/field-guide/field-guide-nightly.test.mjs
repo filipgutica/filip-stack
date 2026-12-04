@@ -619,6 +619,26 @@ test('a follow-up scored on a later night refreshes its date\'s follow-up counts
   })
 })
 
+test('on a two-night run, the morning report is published after the last night scores today\'s follow-ups', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await followUpMachine(endpoint)
+    const { night, date, at } = nightDates()
+    delegateSession({ machine, followUps: [mixedFollowUp] })
+    const earlier = new Date(Date.parse(at(0)) - 86400000).toISOString()
+    writeClaudeSession({ machine, id: 'earlier', cwd: machine.personal, rows: [claude.user({ text: 'no, keep the old name CATCHUPOK', at: earlier })] })
+    const state = readState(machine)
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify({ ...state, firstNight: date }))
+    json(await dream(machine, ['run'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }))
+    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'follow-up-class').length, 1, 'the follow-up was scored on the catch-up night')
+    const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
+    assert.equal(report.night, night)
+    assert.doesNotMatch(report.text, /wait/u)
+    const history = readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8')
+    assert.equal(history.split(`## ${night}\n`).length - 1, 1, 'tonight has one history entry')
+    assert.doesNotMatch(history.split(`## ${night}\n`)[1].split('## ')[0], /wait/u)
+  })
+})
+
 test('turning follow-ups off drops an open follow-up body unsent', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await followUpMachine(endpoint)

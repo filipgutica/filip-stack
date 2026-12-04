@@ -406,14 +406,25 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   const metrics = readJsonl(paths.metrics)
   const review = reviewValue({ ledger, metrics, date, listMerged })
   writeJsonDurably({ path: paths.reviewValue, value: review, root: paths.guideRoot })
-  const text = reportText({ paths, night, row, week: weekSoFar({ metrics, date }), queue, review: review.reportLine, problems: [...waitingNotes({ state, date }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped })
-  publishReport({ paths, night, text, latest })
+  // The report reads metrics, the queue, and open batches when it is written, so a later night of
+  // the same run can publish it again once that night has dispatched and scored.
+  const report = ({ replace = false } = {}) => {
+    const current = readJsonl(paths.metrics)
+    const text = reportText({
+      paths, night, row: latestRows(current.filter((entry) => entry.instrument === 'nightly' && entry.date === date))[0] ?? row, week: weekSoFar({ metrics: current, date }),
+      queue: readJsonFile({ path: paths.queue, fallback: queue }), review: review.reportLine,
+      problems: [...waitingNotes({ state, date }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped,
+    })
+    publishReport({ paths, night, text, latest, replace })
+    return text
+  }
+  const text = report()
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
   pruneRuns({ paths, night })
   pruneBatches({ state, night })
   saveState({ paths, state })
   renderDashboard({ paths, state, metrics, ledger, queue, review })
-  return { night, date, text }
+  return { result: { night, date, text }, report }
 }
 
 // Unfinished nights after the first run: those older than three days are closed as skipped and
@@ -465,14 +476,19 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
       saveState({ paths, state })
       const results = []
       const nights = [[today, true], ...(catchUp ? [[catchUp, false]] : [])]
+      let tonight = null
       for (const [index, [night, latest]] of nights.entries()) {
         try {
-          results.push(await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, lastNight: index === nights.length - 1 }))
+          const { result, report } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, lastNight: index === nights.length - 1 })
+          results.push(result)
+          if (latest) tonight = { result, report }
         } catch (error) {
           failureReport({ paths, state, night, error })
           results.push({ night, failed: error.message })
         }
       }
+      // A catch-up night dispatches and scores after tonight's report, so tonight's is published again.
+      if (tonight && nights.length > 1) tonight.result.text = tonight.report({ replace: true })
       return { status: 'ran', results }
     },
   })
