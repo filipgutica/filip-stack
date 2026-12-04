@@ -704,6 +704,20 @@ test('a send links to a delegate only from the transcript that launched it or a 
   assert.deepEqual(otherSends.map(({ event }) => event.toolUseId).sort(), ['s-codex', 's-work'])
 })
 
+test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
+  const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
+    .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))
+  const { delegates } = readDelegates([parent({ calls })])
+  assert.deepEqual(delegates.map(({ role }) => role), ['review', 'review', 'implementation', 'design', 'research', 'test', 'general', 'general', 'general'])
+})
+
+test('work delegates whose titles are empty once rounds and digits go are never restarts', () => {
+  const calls = ['', 'Round 2', 'r3', 'Export', 'Export round 2']
+    .map((title, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, title }))
+  const { delegates } = readDelegates([parent({ calls })])
+  assert.deepEqual(delegates.map(({ restart }) => restart), [false, false, false, false, true])
+})
+
 test('a send to the sender\'s child is a follow-up, a send to another thread is not, and SendMessage to an agent ID is one', () => {
   const session = parent({ calls: [
     delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),

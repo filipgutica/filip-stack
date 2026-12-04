@@ -16,10 +16,20 @@ const resultField = ({ text, field }) => text.match(new RegExp(`\\\\?"${field}\\
 const remoteThreadOf = (text) => text.match(/\\?"remoteChild\\?"\s*:\s*\{[^}]*?\\?"threadId\\?"\s*:\s*\\?"([^"\\]+)/u)?.[1] ?? null
 
 const providerOf = (value) => String(value ?? '').toLowerCase().match(/^(claude|codex|antigravity)/u)?.[1] ?? 'other'
-const roleOf = (value) => (typeof value === 'string' && /^[a-z][a-z-]{0,23}$/iu.test(value) ? value.toLowerCase() : 'general')
-const groupOf = (role) => (/^(?:review|reviewer|critic)$/u.test(role) ? 'review' : 'work')
-// The title with round words and digits removed, hashed: a repeat marks a restart.
-const titleKeyOf = (value) => sha256Hex(String(value ?? '').toLowerCase().replace(/\bround \d+\b|\br\d+\b|\d+/gu, '').trim()).slice(0, 12)
+// A role is one of these, so no free text reaches a row; a native reviewer or critic reviews.
+const roles = new Set(['review', 'implementation', 'design', 'research', 'test', 'general'])
+const roleAliases = new Map([['reviewer', 'review'], ['critic', 'review']])
+const roleOf = (value) => {
+  const role = String(value ?? '').toLowerCase()
+  return roles.has(role) ? role : roleAliases.get(role) ?? 'general'
+}
+const groupOf = (role) => (role === 'review' ? 'review' : 'work')
+// The title with round words and digits removed, hashed, or null when nothing is left: a repeat
+// marks a restart.
+const titleKeyOf = (value) => {
+  const title = String(value ?? '').toLowerCase().replace(/\bround \d+\b|\br\d+\b|\d+/gu, '').trim()
+  return title === '' ? null : sha256Hex(title).slice(0, 12)
+}
 
 const t3Delegate = ({ event, result }) => {
   const taskId = resultField({ text: result, field: 'taskId' })
@@ -119,8 +129,8 @@ const markRestarts = (delegates) => {
   const seen = new Set()
   for (const delegate of [...delegates].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
     const key = `${delegate.session.id}\0${delegate.role}\0${delegate.title}`
-    delegate.restart = groupOf(delegate.role) === 'work' && seen.has(key)
-    seen.add(key)
+    delegate.restart = groupOf(delegate.role) === 'work' && delegate.title !== null && seen.has(key)
+    if (delegate.title !== null) seen.add(key)
   }
 }
 
