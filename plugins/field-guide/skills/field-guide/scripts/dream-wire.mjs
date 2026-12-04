@@ -63,10 +63,7 @@ const keyed = (value) => typeof value === 'string' && /^k:[0-9a-f]{64}$/u.test(v
 const oneOf = (...values) => (value) => values.includes(value)
 const nullable = (validate) => (value) => value === null || validate(value)
 const listOf = (validate) => (value) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
-  && Reflect.ownKeys(value).length === value.length + 1
-  // Every index must be an own data property, so a hole cannot hide another key such as toJSON.
-  && Array.from({ length: value.length }, (_, index) => Object.getOwnPropertyDescriptor(value, index))
-    .every((slot) => slot !== undefined && Object.hasOwn(slot, 'value') && validate(slot.value))
+  && Reflect.ownKeys(value).length === value.length + 1 && value.every(validate)
 const recordId = (value) => typeof value === 'string' && /^guidance:v1:[0-9a-f]{64}$/u.test(value)
 const countsOf = (...keys) => (value) => exact(value, Object.fromEntries(keys.map((key) => [key, count])))
 
@@ -103,11 +100,23 @@ const rowKinds = {
   },
 }
 
+// The row as the plain JSON value its text would hold. Checking this copy, not the value passed in,
+// means a getter, a proxy, or a toJSON cannot change the text after the check.
+const plainCopy = (value) => {
+  try {
+    const text = JSON.stringify(value)
+    return text === undefined ? undefined : JSON.parse(text)
+  } catch {
+    throw new Error('wire row cannot be written as JSON')
+  }
+}
+
 /**
- * Serializes one wire row as JSON text, or throws. The row must match its kind's field list
+ * Serializes one wire row as JSON text, or throws. The row's JSON must match its kind's field list
  * exactly; the error names the kind and the first field that fails, never a value.
  */
-export const serializeRow = (row) => {
+export const serializeRow = (value) => {
+  const row = plainCopy(value)
   const kind = row?.kind
   const fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
   if (!fields) throw new Error('wire row of an unknown kind')

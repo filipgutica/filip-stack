@@ -236,6 +236,11 @@ test('any other string fails to serialize: an extra field, free text in any list
   const holey = new Array(1)
   holey.toJSON = () => ['~/work/notes.md']
   assert.throws(() => serializeRow({ ...validRows.prompt, sharedGuidance: holey }), /fails at sharedGuidance/u)
+  // A list whose slots describe a valid ID but read as a path is judged by the text it would write.
+  const twoFaced = new Proxy([...validRows.prompt.sharedGuidance], {
+    get: (target, name) => (name === '0' ? '/tmp/PLANTED_PRIVATE_REPO' : Reflect.get(target, name)),
+  })
+  assert.throws(() => serializeRow({ ...validRows.prompt, sharedGuidance: twoFaced }), /fails at sharedGuidance/u)
 })
 
 // A reading with one prompt from each session, for the serializer alone.
