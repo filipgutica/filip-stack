@@ -47,6 +47,8 @@ const requestBody = ({ model, maxTokens, content, system = instructions }) => JS
   model,
   max_tokens: maxTokens,
   temperature: 0,
+  // A model that reasons by default can spend all of max_tokens thinking and return no content.
+  reasoning_effort: 'none',
   messages: [
     { role: 'system', content: system },
     { role: 'user', content },

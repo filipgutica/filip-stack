@@ -177,8 +177,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 
 ## Model path and spend
 
-- One request path: an HTTP POST with no `tools` field, `temperature` 0, and
-  `max_tokens` 4,000.
+- One request path: an HTTP POST with no `tools` field, `temperature` 0,
+  `max_tokens` 4,000, and `reasoning_effort` `none`, for classify and probe
+  bodies alike. A model that reasons by default can otherwise spend the whole
+  output budget thinking and return no content.
 - Per local day: at most 4 dispatches, probes included, each with a complete
   body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
   a catch-up night or another `--night` run that day shares the same 4. A
