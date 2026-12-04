@@ -63,7 +63,10 @@ const keyed = (value) => typeof value === 'string' && /^k:[0-9a-f]{64}$/u.test(v
 const oneOf = (...values) => (value) => values.includes(value)
 const nullable = (validate) => (value) => value === null || validate(value)
 const listOf = (validate) => (value) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
-  && Reflect.ownKeys(value).length === value.length + 1 && value.every(validate)
+  && Reflect.ownKeys(value).length === value.length + 1
+  // Every index must be an own data property, so a hole cannot hide another key such as toJSON.
+  && Array.from({ length: value.length }, (_, index) => Object.getOwnPropertyDescriptor(value, index))
+    .every((slot) => slot !== undefined && Object.hasOwn(slot, 'value') && validate(slot.value))
 const recordId = (value) => typeof value === 'string' && /^guidance:v1:[0-9a-f]{64}$/u.test(value)
 const countsOf = (...keys) => (value) => exact(value, Object.fromEntries(keys.map((key) => [key, count])))
 

@@ -90,8 +90,8 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   organization, products, repositories, and teams. Matching ignores case.
   `shareText: true` marks a personal source whose sessions the
   [share rule counts](#share-rule-counts) may count as able to share typed
-  text; no text leaves the machine, whatever it says. A work source cannot set
-  it.
+  text; no text leaves the machine, whatever it says. On a work source, or
+  with any value other than `true`, it counts as not set.
 - `endpoint` is an OpenAI-compatible chat completions URL on a loopback host
   (`localhost`, `127.0.0.1`, or `[::1]`), such as a local proxy; any other
   host is a config error, and a redirect from it is never followed. `keyFile`

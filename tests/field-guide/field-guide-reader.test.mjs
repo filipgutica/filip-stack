@@ -183,14 +183,14 @@ test('a file a sidechain row read restricts its session, though the sidechain is
   assert.deepEqual(shareOf({ session, sources, keyFile }).strict, ['work-path'])
 })
 
-test('a work source cannot set shareText, and shareText is a boolean', () => {
+test('shareText counts only as true on a personal source, and never refuses a config the nightly run accepts', () => {
   const root = mkdtempSync(join(tmpdir(), 'fg-share-c-'))
   const configWith = (source) => {
     writeFileSync(join(root, 'config.json'), JSON.stringify({ dream: { sources: [{ root, ...source }] } }))
     return () => readDreamConfig(dreamPaths(root))
   }
-  assert.throws(configWith({ work: true, shareText: true }), /a work source cannot set shareText/u)
-  assert.throws(configWith({ shareText: 'yes' }), /shareText must be true or false/u)
+  assert.equal(configWith({ work: true, shareText: true })().sources[0].shareText, false)
+  assert.equal(configWith({ shareText: 'yes' })().sources[0].shareText, false)
   assert.equal(configWith({ shareText: true })().sources[0].shareText, true)
 })
 
@@ -232,6 +232,10 @@ test('any other string fails to serialize: an extra field, free text in any list
   assert.throws(() => serializeRow({ ...validRows.session, models: [{ ...validRows.session.models[0], model: 'internal-model' }] }), /fails at models/u)
   assert.throws(() => serializeRow({ ...validRows.day, kind: 'transcript' }), /unknown kind/u)
   assert.throws(() => serializeRow({ ...validRows.prompt, sharedGuidance: ['~/work/notes.md'] }), /fails at sharedGuidance/u)
+  // A hole leaves room for another own key, such as a toJSON that would replace the list.
+  const holey = new Array(1)
+  holey.toJSON = () => ['~/work/notes.md']
+  assert.throws(() => serializeRow({ ...validRows.prompt, sharedGuidance: holey }), /fails at sharedGuidance/u)
 })
 
 // A reading with one prompt from each session, for the serializer alone.
@@ -399,12 +403,15 @@ test('the wire key is made once with mode 0600, and a key file anyone else can r
   assert.throws(() => wireKey({ guideRoot }), /not a wire key/u)
 })
 
-test('read takes --print, and only read does', async () => {
+test('read takes --print, and only read does; a read usage error echoes nothing it was given', async () => {
   const machine = createMachine()
-  for (const args of [['read'], ['run', '--print']]) {
+  const run = await dream(machine, ['run', '--print'])
+  assert.notEqual(run.status, 0)
+  assert.match(run.stderr, /read needs --print, and only read takes it/u)
+  for (const args of [['read'], ['read', '--print', '/tmp/PLANTED_PRIVATE_REPO'], ['read', '--print', '--night', 'PLANTED_NIGHT']]) {
     const result = await dream(machine, args)
     assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /read needs --print, and only read takes it/u)
+    assert.equal(result.stderr, 'field-guide-dream.mjs: read takes --print, and optionally --night YYYY-MM-DD and --guide-root <path>\n', args.join(' '))
   }
 })
 

@@ -338,8 +338,22 @@ const keepError = ({ guideRoot, error }) => {
   }
 }
 
+// read --print shows what would leave, so even its usage error echoes nothing the caller passed.
+const parseOrRefuse = (argv) => {
+  if (argv[0] !== 'read') return parseJobArgs(argv)
+  try {
+    return parseJobArgs(argv)
+  } catch {
+    process.stderr.write('field-guide-dream.mjs: read takes --print, and optionally --night YYYY-MM-DD and --guide-root <path>\n')
+    process.exitCode = 1
+    return null
+  }
+}
+
 const jobMain = async (argv) => {
-  const { command, options } = parseJobArgs(argv)
+  const parsed = parseOrRefuse(argv)
+  if (!parsed) return
+  const { command, options } = parsed
   const scheduled = command === 'run' && options.ifDue === true
   try {
     const result = await jobHandlers[command](options)
