@@ -397,14 +397,19 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
     saveState({ paths, state })
     return text
   }
-  if (deferReport) state.pendingReport = { night, id, text: reportNow() }
+  // A catch-up night's failure goes into the saved copy too, so a killed run's recovery publishes
+  // the same text.
+  const keepPending = (failure = null) => {
+    state.pendingReport = { night, id, text: reportNow(failure) }
+  }
+  if (deferReport) keepPending()
   const text = deferReport ? null : report()
   state.days[night] = { status: 'finished', date, at: new Date().toISOString() }
   pruneRuns({ paths, night })
   pruneBatches({ state, night })
   saveState({ paths, state })
   renderDashboard({ paths, state, metrics, ledger, queue, review })
-  return { result: { night, date, text }, report }
+  return { result: { night, date, text }, report, keepPending }
 }
 
 // Unfinished nights after the first run: those older than three days are closed as skipped and
@@ -426,14 +431,14 @@ const settleOlderNights = ({ state, today }) => {
   return { skipped, catchUp: pending[0] ?? null }
 }
 
-// A failed night's report, for the history and, when `latest`, for the hook. Returns the scrubbed
-// first line of the error.
-const failureReport = ({ paths, state, night, error, latest }) => {
-  const failure = scrubPaths({ text: error.message.split('\n')[0], guideRoot: paths.guideRoot }).slice(0, 200)
+// The first line of a night's error, with home paths shortened.
+const failureOf = ({ paths, error }) => scrubPaths({ text: error.message.split('\n')[0], guideRoot: paths.guideRoot }).slice(0, 200)
+
+// A failed night's report, for the history and, when `latest`, for the hook.
+const failureReport = ({ paths, state, night, failure, latest }) => {
   publishReport({ paths, night, latest, text: reportText({ paths, night, failure }) })
   state.days[night] = { status: 'failed', at: new Date().toISOString() }
   saveState({ paths, state })
-  return failure
 }
 
 const isDue = ({ state, today, now, config }) => new Date(now).getHours() >= config.reportHour && !state.days[today]
@@ -453,6 +458,16 @@ const publishPendingReport = ({ paths, state }) => {
  * the catch-up night has run, so its week counts take that night in. A catch-up night's failure
  * goes to the history only, and tonight's report carries it.
  */
+// Reports a night that failed. A catch-up night's failure goes into tonight's saved report before
+// the night is marked failed, and is returned for tonight's one report.
+const failNight = ({ paths, state, night, error, latest, tonight }) => {
+  const failure = failureOf({ paths, error })
+  const note = latest ? null : `the catch-up night of ${night}: ${failure}`
+  if (note && tonight) tonight.keepPending(note)
+  failureReport({ paths, state, night, failure, latest })
+  return note
+}
+
 const runNights = async ({ paths, config, state, today, catchUp, skipped, listMerged }) => {
   const nights = [[today, true], ...(catchUp ? [[catchUp, false]] : [])]
   const results = []
@@ -460,12 +475,11 @@ const runNights = async ({ paths, config, state, today, catchUp, skipped, listMe
   let catchUpFailure = null
   for (const [index, [night, latest]] of nights.entries()) {
     try {
-      const { result, report } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, deferReport: index < nights.length - 1 })
+      const { result, report, keepPending } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, deferReport: index < nights.length - 1 })
       results.push(result)
-      if (latest) tonight = { result, report }
+      if (latest) tonight = { result, report, keepPending }
     } catch (error) {
-      const failure = failureReport({ paths, state, night, error, latest })
-      if (!latest) catchUpFailure = `the catch-up night of ${night}: ${failure}`
+      catchUpFailure = failNight({ paths, state, night, error, latest, tonight }) ?? catchUpFailure
       results.push({ night, failed: error.message })
     }
   }

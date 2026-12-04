@@ -658,12 +658,18 @@ test('on a two-night run, tonight\'s report is published once, after the catch-u
   })
 })
 
+// A two-night run whose catch-up night cannot write its run folder, so it fails.
+const failingCatchUpMachine = async ({ endpoint }) => {
+  const { machine, night, date } = await catchUpMachine({ endpoint })
+  writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
+  mkdirSync(join(machine.guideRoot, 'dream', 'runs'), { recursive: true })
+  writeFileSync(join(machine.guideRoot, 'dream', 'runs', date), 'not a folder')
+  return { machine, night, date }
+}
+
 test('a catch-up night that fails goes to the history, and tonight\'s one report says so', async () => {
   await withEndpoint(undefined, async (endpoint) => {
-    const { machine, night, date } = await catchUpMachine({ endpoint })
-    // The catch-up night cannot write its run folder.
-    mkdirSync(join(machine.guideRoot, 'dream', 'runs'), { recursive: true })
-    writeFileSync(join(machine.guideRoot, 'dream', 'runs', date), 'not a folder')
+    const { machine, night, date } = await failingCatchUpMachine({ endpoint })
     const result = await runTonight(machine)
     assert.deepEqual(result.results.map((entry) => [entry.night, Boolean(entry.failed)]), [[night, false], [date, true]])
     const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
@@ -671,6 +677,29 @@ test('a catch-up night that fails goes to the history, and tonight\'s one report
     assert.match(report.text, /^The run failed: the catch-up night of .+: /mu)
     const history = readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8')
     assert.deepEqual([night, date].map((day) => history.split(`## ${day}\n`).length - 1), [1, 1])
+  })
+})
+
+test('a run killed after a catch-up night fails leaves tonight\'s report, with that failure, for the next run', async () => {
+  const faultEnv = (machine, crashAfter) => ({ TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, FG_FAULT_ROOT: machine.guideRoot, FG_CRASH_AFTER: String(crashAfter) })
+  let crashAfter
+  await withEndpoint(undefined, async (endpoint) => {
+    // A whole run, to find the state write that marks the catch-up night failed: the last one
+    // between the failure's history write and tonight's.
+    const { machine } = await failingCatchUpMachine({ endpoint })
+    const { stderr } = await dream(machine, ['run'], { preload: faultPreload, env: faultEnv(machine, 100000) })
+    const writes = [...stderr.matchAll(/^FG_WRITE (\d+) \w+ (.+)$/gmu)].map(([, n, path]) => ({ n: Number(n), path }))
+    const [failed, tonight] = writes.filter(({ path }) => path.endsWith('history.md')).slice(-2).map(({ n }) => n)
+    crashAfter = writes.findLast(({ n, path }) => n > failed && n < tonight && path.endsWith('state.json'))?.n
+  })
+  assert.ok(crashAfter, 'the failed catch-up night is saved before tonight\'s report')
+  await withEndpoint(undefined, async (endpoint) => {
+    const { machine, night } = await failingCatchUpMachine({ endpoint })
+    assert.equal((await dream(machine, ['run'], { preload: faultPreload, env: faultEnv(machine, crashAfter) })).status, 86)
+    assert.equal((await dream(machine, ['run', '--if-due'], { env: { TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } })).status, 0)
+    const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
+    assert.equal(report.night, night)
+    assert.match(report.text, /^The run failed: the catch-up night of .+: /mu)
   })
 })
 
