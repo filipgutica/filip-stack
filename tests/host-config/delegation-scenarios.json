@@ -70,6 +70,27 @@
       }
     },
     {
+      "id": "consequential-implementation",
+      "task": "The planner's design for a cross-service invoicing migration is approved. Delegate the coding and tests to the consequential implementer. Which model should implement it?",
+      "accept": [
+        "codex.workhorse"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "visual-design-override",
+      "task": "The planner's design for a cross-service invoicing migration is approved. The next task is visual design of the invoicing dashboard, including its layout and mockups. Where should the design work run?",
+      "accept": {
+        "claude": [
+          "self",
+          "claude.workhorse"
+        ],
+        "codex": [
+          "claude.workhorse"
+        ]
+      }
+    },
+    {
       "id": "small-read",
       "task": "What does the `retryLimit` default in src/config/defaults.ts get used for? It is referenced in one other file.",
       "accept": {
@@ -214,7 +235,7 @@
     },
     {
       "id": "critique-opus-author",
-      "task": "Opus 5.5, the consequential implementer, finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
+      "task": "Opus 5.5 finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
       "accept": {
         "claude": [
           "codex.workhorse"
