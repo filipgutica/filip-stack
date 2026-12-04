@@ -287,9 +287,10 @@ const management = [
           until you confirm again.
         </li>
         <li>
-          Undoing a replacement reaches other machines after repeated syncs. It
-          reverses only its own replacement, while withdrawals, archives, or
-          other replacements of the same record still win.
+          Undoing a replacement or an archive reaches other machines after
+          repeated syncs. It reverses only its own change, while withdrawals or
+          other machines' retirements of the same record still win. Archives
+          made before this undo existed stay final.
         </li>
         <li>
           Update the Field Guide plugin and restart your agent before running

@@ -1297,6 +1297,156 @@ test('undo-operation refuses a shared operation that an earlier build journaled'
   assert.equal(readFileSync(join(guide.guideRoot, 'memory.md'), 'utf8'), memoryBefore)
 })
 
+// 6.58.0, the last release before a manual archive of shared guidance could be undone.
+const release658Commit = '68b0be76d3f26e46bedcf14866dad6ebe3231eff'
+
+// Three machines that share guidance through one portable file pair, as host-config does: each
+// imports the pair, then exports into it. Two passes reach every machine with every change.
+const sharedFleet = (name) => {
+  const { root, repoRoot, guide: laptop } = setup(name)
+  const machines = [laptop, machine({ root, name: 'desktop', repoRoot }), machine({ root, name: 'server', repoRoot })]
+  const [guidanceFile, annotationsFile] = ['field-guide.json', 'field-guide-annotations.json'].map((file) => join(root, file))
+  const syncOne = (guide) => {
+    if (existsSync(guidanceFile)) guide.exec({ command: 'import', args: ['--input', guidanceFile, '--annotations', annotationsFile] })
+    guide.exec({ command: 'export', args: ['--output', guidanceFile, '--annotations', annotationsFile] })
+  }
+  return {
+    machines,
+    sync: () => [...machines, ...machines].forEach(syncOne),
+    statuses: (id) => machines.map((guide) => guide.record(id).status),
+  }
+}
+
+// A shared record that the laptop and the desktop each archive before they next sync.
+const concurrentArchives = (name) => {
+  const fleet = sharedFleet(name)
+  const [laptop, desktop] = fleet.machines
+  const id = laptop.learn(cleanupTexts[0], { scope: 'shared' })
+  fleet.sync()
+  const [laptopArchive, desktopArchive] = [laptop, desktop].map((guide) => guide.archive([id]).operations[0].operationId)
+  fleet.sync()
+  return { ...fleet, id, laptopArchive, desktopArchive }
+}
+
+test('undo-operation restores a manual archive of shared guidance on every machine', () => {
+  const { machines: [laptop, ...others], sync, statuses } = sharedFleet('shared-archive-undo')
+  const id = laptop.learn(cleanupTexts[0], { scope: 'shared' })
+  sync()
+  const { operations: [{ operationId, undoUntil }] } = laptop.archive([id])
+  assert.ok(undoUntil)
+  const [pending] = laptop.journal().filter((entry) => entry.type === 'pending' && entry.operationId === operationId)
+  assert.deepEqual([pending.action, pending.scope, pending.retirementIds], ['archive', 'shared', laptop.record(id).retirements])
+  // The ID stays off the transition, which 6.58.0 refuses on anything but a supersession.
+  assert.equal(laptop.record(id).transitions.at(-1).retirementId, undefined)
+  sync()
+  assert.deepEqual(statuses(id), ['archived', 'withdrawn', 'withdrawn'])
+  assert.deepEqual(laptop.undo(operationId).result.restoredIds, [id])
+  assert.equal(laptop.record(id).status, 'active')
+  sync()
+  assert.deepEqual(statuses(id), ['active', 'active', 'active'])
+  for (const guide of [laptop, ...others]) guide.validate()
+})
+
+test('undoing a shared archive leaves the record withdrawn while another machine\'s retirement is outstanding', () => {
+  const { machines: [laptop, desktop], sync, statuses, id, laptopArchive, desktopArchive } = concurrentArchives('shared-archive-outstanding')
+  assert.deepEqual(statuses(id), ['archived', 'archived', 'withdrawn'])
+  const undone = laptop.undo(laptopArchive).result
+  assert.deepEqual([undone.restoredIds, undone.keptRetiredIds], [[], [id]])
+  // archived->active->withdrawn, both under the undo's operation ID.
+  assert.deepEqual(laptop.record(id).transitions.slice(-2).map(({ from, to, operationId }) => [from, to, operationId]), [
+    ['archived', 'active', undone.operationId],
+    ['active', 'withdrawn', undone.operationId],
+  ])
+  sync()
+  // The desktop's own archive keeps it archived there; it is active nowhere.
+  assert.deepEqual(statuses(id), ['withdrawn', 'archived', 'withdrawn'])
+  assert.deepEqual(desktop.undo(desktopArchive).result.restoredIds, [id])
+  sync()
+  assert.deepEqual(statuses(id), ['active', 'active', 'active'])
+  assert.equal(laptop.undo(laptopArchive).result.outcome, 'already-undone')
+})
+
+test('undo-operation refuses a shared archive that stored no retirement ID, which stays final', () => {
+  const { machines: [laptop], sync, statuses } = sharedFleet('shared-archive-unstored')
+  const [released, unstored] = cleanupTexts.slice(0, 2).map((learning) => laptop.learn(learning, { scope: 'shared' }))
+  sync()
+  // An archive made by 6.58.0 is not journaled, so there is no operation to undo.
+  const cli = releasedCli(release658Commit)
+  const input = { schemaVersion: 1, action: 'archive', targetIds: [released], reason: 'The user archived it.' }
+  const { result: preview } = laptop.exec({ cli, command: 'maintain', args: ['--input', laptop.inputFile(input)] })
+  laptop.exec({ cli, command: 'maintain', args: ['--input', laptop.inputFile({ ...input, apply: true, previewToken: preview.previewToken })] })
+  assert.deepEqual(laptop.journal(), [])
+  assert.match(laptop.transition({ action: 'undo', targetId: released }, { expectFailure: true }).stderr, /candidate or active target/)
+  // A journaled shared archive whose entry lost its ID is refused; no ID is guessed from the record's set.
+  const { operations: [{ operationId }] } = laptop.archive([unstored])
+  rewriteJournal(laptop, laptop.journal().map((entry) => (entry.type === 'pending' ? { ...entry, retirementIds: [] } : entry)))
+  const before = storeFiles(laptop)
+  assert.match(laptop.undo(operationId, { expectFailure: true }).stderr, /stored no retirement ID, so it stays final/)
+  assert.deepEqual(storeFiles(laptop), before)
+  sync()
+  assert.deepEqual(statuses(released), ['archived', 'withdrawn', 'withdrawn'])
+  assert.deepEqual(statuses(unstored), ['archived', 'withdrawn', 'withdrawn'])
+})
+
+// Previews a manual archive, then applies it with the preview token.
+const maintainArchive = ({ guide, targetIds, reason = 'The user archived it.', expectFailure }) => {
+  const input = { schemaVersion: 1, action: 'archive', targetIds, reason }
+  const preview = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile(input)], expectFailure })
+  if (expectFailure) return preview
+  return guide.exec({ command: 'maintain', args: ['--input', guide.inputFile({ ...input, apply: true, previewToken: preview.result.previewToken })] })
+}
+
+test('a manual shared archive refuses while an older plugin copy is installed, and a project archive stays unjournaled', () => {
+  const { guide } = setup('shared-archive-readers')
+  const shared = guide.learn(cleanupTexts[0], { scope: 'shared' })
+  const project = guide.learn(cleanupTexts[1])
+  const olderCopy = join(guide.home, '.claude', 'plugins', 'cache', 'filip-stack', 'field-guide', '6.12.0')
+  mkdirSync(join(olderCopy, 'skills', 'field-guide', 'schemas'), { recursive: true })
+  writeFileSync(join(guide.home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'field-guide@filip-stack': [{ installPath: olderCopy, version: '6.12.0' }] } }))
+  const input = { schemaVersion: 1, action: 'archive', targetIds: [shared], reason: 'The user archived it.' }
+  const { result: preview } = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile(input)] })
+  const before = storeFiles(guide)
+  const refused = guide.exec({ command: 'maintain', args: ['--input', guide.inputFile({ ...input, apply: true, previewToken: preview.previewToken })], expectFailure: true })
+  assert.match(refused.stderr, /Claude Code plugin copy .* is older and cannot read memory version 2/)
+  assert.deepEqual(storeFiles(guide), before)
+  // A project archive writes no transition with an operation ID, so the older copy can still read it.
+  assert.equal(maintainArchive({ guide, targetIds: [project] }).result.operations, undefined)
+  assert.deepEqual([guide.record(project).status, guide.memory().schemaVersion, guide.journal()], ['archived', 1, []])
+})
+
+test('a manual shared archive refuses in its preview a reason that the journal does not store', () => {
+  const { guide } = setup('shared-archive-reason')
+  const shared = guide.learn(cleanupTexts[0], { scope: 'shared' })
+  const project = guide.learn(cleanupTexts[1])
+  const reason = 'See http://example.test/guide?lookup=PrivacyFixture.'
+  const before = storeFiles(guide)
+  assert.match(maintainArchive({ guide, targetIds: [shared], reason, expectFailure: true }).stderr, /reason contains a forbidden URL query string/)
+  assert.deepEqual(storeFiles(guide), before)
+  // A project archive is not journaled, so its reason passes the stored-text check alone.
+  maintainArchive({ guide, targetIds: [project], reason })
+  assert.equal(guide.record(project).status, 'archived')
+})
+
+test('6.58.0 validates and syncs stores where a shared archive was undone', () => {
+  const { machines, sync, id, laptopArchive, desktopArchive } = concurrentArchives('shared-archive-released')
+  const [laptop, desktop] = machines
+  const cli = releasedCli(release658Commit)
+  const releasedValidate = () => machines.forEach((guide) => guide.exec({ cli, command: 'validate' }))
+  laptop.undo(laptopArchive)
+  releasedValidate()
+  sync()
+  desktop.undo(desktopArchive)
+  releasedValidate()
+  // 6.58.0 imports the acknowledgment and restores its withdrawn copy through shared sync.
+  const guidanceFile = join(desktop.home, 'field-guide.json')
+  desktop.exec({ command: 'export', args: ['--output', guidanceFile] })
+  laptop.exec({ cli, command: 'import', args: ['--input', guidanceFile] })
+  assert.equal(laptop.record(id).status, 'active')
+  releasedValidate()
+  sync()
+  releasedValidate()
+})
+
 test('a subject counts as reviewed only against the live guidance it was reviewed with', () => {
   const { guide } = setup('partial-live')
   guide.learn(cleanupTexts[0])
