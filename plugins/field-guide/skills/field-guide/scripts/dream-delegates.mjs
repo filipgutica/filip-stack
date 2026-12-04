@@ -200,9 +200,10 @@ export const readDelegates = (sessions) => {
 }
 
 const taskHash = (delegate) => sha256Hex(`${delegate.host}\0${delegate.taskId}`).slice(0, 16)
-// A send's own key, the same in a follow-up row and in an other-thread row.
+// A send's own key, the same in a follow-up row and in an other-thread row, so a send has one row
+// whichever delegate a night links it to.
 const sendHash = (send) => sha256Hex(`${send.session.host}\0${send.event.toolUseId}`).slice(0, 16)
-const followUpId = ({ delegate, send }) => `follow-up:${sha256Hex(`${taskHash(delegate)}\0${send.event.toolUseId}`).slice(0, 24)}`
+const sendId = (send) => `send:${sendHash(send)}`
 const afterHandback = ({ delegate, send }) => delegate.handbacks.some((at) => Date.parse(at) < Date.parse(send.event.at))
 
 const delegateRow = ({ delegate, night }) => ({
@@ -224,7 +225,7 @@ const delegateRow = ({ delegate, night }) => ({
 
 /** One follow-up's facts, without its text. `source` is the sender's source kind. */
 const followUpRow = ({ delegate, send, n, night, source }) => ({
-  id: followUpId({ delegate, send }),
+  id: sendId(send),
   kind: 'follow-up',
   night,
   date: localDate(send.event.at),
@@ -241,7 +242,7 @@ const followUpRow = ({ delegate, send, n, night, source }) => ({
 })
 
 // A send to a thread that is no delegate of its sender's, as far as this night can tell.
-const otherSendRow = ({ send, night }) => ({ id: `other-send:${sendHash(send)}`, kind: 'other-send', night, date: localDate(send.event.at), send: sendHash(send) })
+const otherSendRow = ({ send, night }) => ({ id: sendId(send), kind: 'other-send', night, date: localDate(send.event.at), send: sendHash(send) })
 
 const cancelRow = ({ delegate, night }) => ({
   id: `delegate-cancel:${taskHash(delegate)}`, kind: 'delegate-cancel', night, date: localDate(delegate.cancel.at), task: taskHash(delegate),
@@ -262,20 +263,16 @@ export const delegateRows = ({ delegates, otherSends = [], date, night, sourceOf
 
 const count = (rows, test) => rows.filter(test).length
 
-/**
- * The daily row's delegation block, from the date's ledger rows. A send a later night found to be
- * a follow-up, once its launch result came, no longer counts as a send to another thread.
- */
+/** The daily row's delegation block, from the date's ledger rows. Each send has one row. */
 export const delegationBlock = ({ rows }) => {
   const delegates = rows.filter(({ kind }) => kind === 'delegate')
-  const followed = new Set(rows.filter(({ kind }) => kind === 'follow-up').map(({ send }) => send))
   return {
     delegates: { work: count(delegates, ({ group }) => group === 'work'), review: count(delegates, ({ group }) => group === 'review') },
     follow_ups: count(rows, ({ kind }) => kind === 'follow-up'),
     with_follow_ups: new Set(rows.filter(({ kind }) => kind === 'follow-up').map(({ task }) => task)).size,
     cancelled: count(rows, ({ kind }) => kind === 'delegate-cancel'),
     restarts: count(delegates, ({ restart }) => restart),
-    sends_to_other_threads: count(rows, ({ kind, send }) => kind === 'other-send' && !followed.has(send)),
+    sends_to_other_threads: count(rows, ({ kind }) => kind === 'other-send'),
   }
 }
 

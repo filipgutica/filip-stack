@@ -587,6 +587,29 @@ test('a later night finds a late launch result in a transcript last changed befo
   })
 })
 
+test('a send whose delegate changes between nights keeps one row, attributed to the latest delegate', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { night, date, at } = nightDates()
+    const next = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    const spawn = (id) => ({ type: 'function_call', namespace: 'collaboration', name: 'spawn_agent', arguments: JSON.stringify({ task_name: 'review', agent_type: 'reviewer', message: 'Review it.' }), call_id: id })
+    const output = (id, path) => ({ type: 'function_call_output', call_id: id, output: JSON.stringify({ task_name: path }) })
+    const send = { type: 'function_call', namespace: 'collaboration', name: 'send_message', arguments: JSON.stringify({ target: 'review', message: 'Check the tests too.' }), call_id: 'call_send' }
+    // The second spawn's path comes back only after the first night.
+    const items = [codex.user('Review the export'), spawn('call_first'), output('call_first', '/root/review'), spawn('call_second'), send]
+    writeCodexSession({ machine, id: 'moved', cwd: machine.personal, at: at(0), items })
+    json(await dream(machine, ['run', '--night', night]))
+    writeCodexSession({ machine, id: 'moved', cwd: machine.personal, at: at(0), items: [...items, output('call_second', '/root/fork/review')] })
+    json(await dream(machine, ['run', '--night', next]))
+    const sends = readLedger(machine).filter(({ kind }) => kind === 'follow-up' || kind === 'other-send')
+    const second = readLedger(machine).filter(({ kind }) => kind === 'delegate').at(-1)
+    assert.deepEqual(sends.map(({ kind, task }) => [kind, task]), [['follow-up', second.task]])
+    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    const { delegates, follow_ups: followUps, with_follow_ups: withFollowUps } = metrics.filter((row) => row.date === date).at(-1).delegation
+    assert.deepEqual([delegates.review, followUps, withFollowUps], [2, 1, 1])
+  })
+})
+
 test('a night adds no late delegate rows for a date before since', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })

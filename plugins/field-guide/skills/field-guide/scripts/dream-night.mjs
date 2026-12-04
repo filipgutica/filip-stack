@@ -253,13 +253,21 @@ const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
 
 const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel', 'other-send'])
 
-// The date's delegate rows, and rows a night already measured but did not write for an earlier
-// date in the catch-up window, such as a delegate whose launch result came after midnight. No date
-// before `since` gets rows.
-const dayDelegateRows = ({ delegation, date, night, config, ledgerIds, measured }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
+// The delegate rows of the date and of each date a night already measured in the catch-up window,
+// such as a delegate whose launch result came after midnight. No date before `since` gets rows.
+const dayDelegateRows = ({ delegation, date, night, config, measured }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
   .filter((day) => (day === date || measured.has(day)) && !(config.since && day < config.since))
   .flatMap((day) => delegateRows({ ...delegation, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
-  .filter((row) => !ledgerIds.has(row.id))
+
+// The delegate rows the ledger lacks, and the ones whose send now reads differently: a send to
+// another thread whose launch result came, or a bare name a newer delegate now matches. A send has
+// one row, by its send key, so the new row replaces the old one.
+const delegateUpdates = ({ rows, ledger }) => {
+  const byId = new Map(ledger.map((row) => [row.id, row]))
+  const moved = (row) => ['kind', 'task', 'n'].some((field) => byId.get(row.id)[field] !== row[field])
+  return { added: rows.filter((row) => !byId.has(row.id)), replaced: new Map(rows.filter((row) => byId.has(row.id) && moved(row)).map((row) => [row.id, row])) }
+}
+const withReplaced = ({ rows, replaced }) => rows.map((row) => replaced.get(row.id) ?? row)
 
 const latestRows = (rows) => [...new Map(rows.map((row) => [row.date ?? `${row.machine}:${row.week}`, row])).values()]
 
@@ -363,8 +371,9 @@ const runNight = async ({ paths, config, state, night, latest, skipped, listMerg
   await dispatchOpen({ paths, config, state, night, key, keyProblem })
   scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
   const measured = new Set(readJsonl(paths.metrics).filter((entry) => entry.instrument === 'nightly').map((entry) => entry.date))
-  appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...dayDelegateRows({ delegation, date, night, config, ledgerIds, measured })], root: paths.guideRoot })
-  const ledger = retainedLedger({ rows: readJsonl(paths.ledger), today: night })
+  const { added, replaced } = delegateUpdates({ rows: dayDelegateRows({ delegation, date, night, config, measured }), ledger: readJsonl(paths.ledger) })
+  appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...added], root: paths.guideRoot })
+  const ledger = retainedLedger({ rows: withReplaced({ rows: readJsonl(paths.ledger), replaced }), today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
