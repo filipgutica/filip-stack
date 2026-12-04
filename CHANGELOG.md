@@ -1,3 +1,10 @@
+# [6.59.0](https://github.com/filipgutica/filip-stack/compare/v6.58.0...v6.59.0) (2026-12-04)
+
+
+### Features
+
+* **field-guide:** undo a manual archive of active shared guidance ([#352](https://github.com/filipgutica/filip-stack/issues/352)) ([05a8edf](https://github.com/filipgutica/filip-stack/commit/05a8edf0174f5fd6a2bf4e5c3c033b2088f9ff5c))
+
 # [6.58.0](https://github.com/filipgutica/filip-stack/compare/v6.57.1...v6.58.0) (2026-12-04)
 
 
