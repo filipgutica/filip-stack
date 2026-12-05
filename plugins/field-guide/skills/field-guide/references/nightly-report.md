@@ -49,13 +49,18 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   failure prints one fixed line that names only its kind, a system error code
   such as `EACCES` or an error class such as `SyntaxError`, and never its
   message, which could quote a path or a file.
-- `install` copies these scripts into `<guide-root>/runner/` through a
-  temporary folder and a rename, then writes a systemd user timer on Linux and
-  WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd agent on macOS,
-  with absolute paths to Node and the copy. A unit never points at a checkout
-  or a plugin cache. `--no-enable` writes files only. `--if-installed` does
-  nothing unless a unit exists, and then keeps the guide root that unit names;
-  `host-config update` uses it to refresh the copy. `uninstall` disables the timer and removes the unit and the copy.
+- `install` stages the scripts in `<guide-root>/runner/scripts/` and the
+  plugin's hub UI bundle, when present, in `<guide-root>/runner/hub-ui/`.
+  It switches the runner to the staged copy and writes a systemd user timer
+  on Linux and WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd
+  agent on macOS. The unit uses absolute paths to Node and the runner.
+  Each activation runs `field-guide.mjs sync --guide-root <root>` in its own
+  process, then runs the nightly report check. The report check runs even if
+  sync fails. Sync does nothing when the guide has no `hub.json`.
+  `--no-enable` writes files only. `--if-installed` refreshes an existing
+  unit and runner using the guide root the unit names. `host-config update`
+  uses it to refresh the installation. `uninstall` disables the timer and
+  removes the unit and runner.
 - `metrics import` loads audit metrics files in the weekly shape below as rows
   marked `instrument: audit`. A week given as a Monday date becomes its ISO
   week. Importing a machine's file again replaces its rows. Audit rows are
@@ -596,5 +601,5 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | `dream/report.json`, `dream/history.md` | The latest report and every report | Current, kept |
 | `dream/claims/` | One empty file per claimed report | 30 days |
 | `dream/dashboard.html` | The dashboard | Current |
-| `runner/` | The copy of the scripts the timer runs | Replaced on install |
+| `runner/` | Installed timer scripts and hub UI bundle | Replaced on install |
 | `wire.key` | The key for IDs in wire rows, mode 0600 | Kept |

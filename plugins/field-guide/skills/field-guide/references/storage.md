@@ -26,7 +26,7 @@ Use these terms:
 ├── operations.jsonl    # Local write-ahead journal of reversible operations
 ├── proposals.json      # Local proposals that wait for the user's approval
 ├── retrieval.json      # Standing guidance: the current list and the one it replaced
-├── runner/             # The copy of the scripts the nightly timer runs, written by install
+├── runner/             # Installed scripts and the hub UI bundle
 ├── sessions/           # Hook session state; pruned after seven days
 ├── shared/
 ├── suppressed.json     # Records under review because they conflict with live guidance
@@ -658,9 +658,12 @@ Known limits:
 
 `sync [--guide-root <path>]` exchanges shared guidance with a hub instead of a
 dotfile. It needs no repository and does nothing until `hub.json` in the guide
-root names the hub: `{ "url": "https://<hub host>" }`. Plain HTTP is accepted
-only for a hub on the same machine. `sync.lock` keeps two runs apart; the memory
-lock is held only while the store is read or written, never across a request.
+root names the hub: `{ "url": "https://<hub host>" }`. Include the port when
+the hub uses a non-default HTTPS port. Plain HTTP is accepted only for a hub
+on the same machine. The [nightly timer](nightly-report.md) runs sync hourly
+before checking whether the report is due. The report check still runs if
+sync fails. `sync.lock` keeps two runs apart. The memory lock is held only
+while the store is read or written, never across a request.
 
 Sync state version 3 is the version 2 export with the annotations file inside:
 `{ schemaVersion: 3, active, retired, annotations }`. An active record may also
@@ -749,13 +752,13 @@ ID is skipped, so no other text from the file or the hub reaches the message.
 
 ### Hub service
 
-`scripts/field-guide-hub.mjs serve --config <file>` runs the hub on an
+`scripts/field-guide-hub.mjs serve --config <file> [--ui-dir <dir>]` runs the hub on an
 always-on machine. The config is JSON with these fields; it holds the only
 personal values, so it lives outside this repository:
 
 | Field | Meaning |
 | --- | --- |
-| `host` | The hub's tailnet host name, as `X-Forwarded-Host` carries it |
+| `host` | The hub's tailnet host name as `X-Forwarded-Host` carries it, including a non-default port such as `hub.example.ts.net:10443` |
 | `logins` | The Tailscale logins that may call the hub |
 | `machines` | Tailscale stable node ID to machine label (`[a-z0-9-]{1,32}`) |
 | `socket` | Absolute path of the unix socket `tailscale serve` forwards to |
@@ -764,10 +767,10 @@ personal values, so it lives outside this repository:
 
 The hub listens only on the socket, mode 0600, and binds no TCP port. It
 refuses to start unless the directories of the socket and of `hub.db` are not
-links, belong to its user, and no one else can enter them. `hub.db` is a `node:sqlite` file that only
-the hub opens. It holds the merged state, the digest of each revision, the
-machine that first delivered each annotation entry, and each machine's latest
-exchange and receipt.
+links, belong to its user, and no one else can enter them. The hub stores
+`hub.db` in SQLite's write-ahead log (WAL) mode. The database holds the merged
+state, the digest of each revision, the machine that first delivered each
+annotation entry, and each machine's latest exchange and receipt.
 
 Every request passes the gate before the hub reads its body:
 
@@ -810,8 +813,8 @@ entries. Reload the page to refresh it.
 The Serve login gate also protects the page and its assets. They require no
 machine enrollment. The hub accepts an absent `Sec-Fetch-Site` or one value of
 `none` or `same-origin`. The hub returns 403 for `same-site` or `cross-site`
-requests. When present, `Origin` must match the hub origin. The hub provides
-no CORS access or preflight.
+requests. When present, `Origin` must match `https://<host>`, including any
+configured port. The hub provides no CORS access or preflight.
 
 The document embeds a versioned snapshot from a read-only SQLite connection.
 It escapes HTML-sensitive characters inside its JSON data. Its Content
@@ -820,8 +823,16 @@ blocks network requests from the page. Documents use `Cache-Control: no-store`.
 Assets use `private, no-cache` and require the gate even on a cache hit.
 
 The release replaces `hub/ui/` with the tested UI bundle. An identical bundle
-from a deterministic build stages no UI changes. The service checks every
-listed file's SHA-256 before listening and serves only listed assets.
+from a deterministic build stages no UI changes. The nightly installer copies
+the bundle into `<guide-root>/runner/hub-ui/` when the plugin has it.
+To run the service from the installed runner, pass the UI directory explicitly.
+
+```text
+node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <file> --ui-dir <guide-root>/runner/hub-ui
+```
+
+The service checks every listed file's SHA-256 before listening and serves
+only listed assets.
 `/memory` returns 503 when the bundle is missing or its data version differs.
 Machine routes still work in either case.
 
@@ -831,6 +842,25 @@ directory, prints `{ url, stateDir }`, and names every machine caller `dev`.
 It requires its own loopback address in `Host` and applies the same route
 rules. To use a local UI build, pass `--ui-dir <directory>` with the generated
 `manifest.json` and assets.
+
+**Back up and restore the hub.** Run `field-guide-hub.mjs backup --config <file>
+--to <dir> --keep <n>` while the service is running. The command uses SQLite's
+online backup API to include commits still in the WAL. It requires Node.js
+22.16 or later on the 22.x line, or Node.js 23.8 or later.
+
+The command creates the destination if needed. The directory must belong to
+the user running the command, have mode 0700, and be a real directory.
+Snapshots have mode 0600 and names of the form `hub-YYYY-MM-DDTHH-MM-SS.mmmZ.db`
+in UTC. After saving a snapshot, the command keeps the newest `<n>` snapshot
+files, where `<n>` is a positive integer. It prints one JSON line with the
+`snapshot` path and the `kept` and `removed` counts.
+
+To restore a snapshot, follow these steps.
+
+1. Stop the hub service.
+2. Copy the snapshot over the `hub.db` file named by the config.
+3. Remove `hub.db-wal` and `hub.db-shm` next to that file if they exist.
+4. Start the service. Open `/memory` to check the restored revision.
 
 The optional `.obsidian/` directory is not part of the index contract. Field-guide
 commands ignore all files below it.
