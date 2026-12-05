@@ -2,16 +2,26 @@
 // of each revision, the machine that first delivered each annotation entry, and each machine's
 // latest exchange and receipt. Only the hub opens it.
 import { DatabaseSync } from 'node:sqlite'
-import { emptyAnnotations, validateSyncState } from './portable-schema.mjs'
+import { emptyAnnotations, fingerprintFor, retirementRevocationId, validateSyncState } from './portable-schema.mjs'
 import { mergeStates, projectState, stateDigest } from './sync-merge.mjs'
 
 export const maxExchangeBytes = 4 * 1024 * 1024
+export const memoryDataVersion = 1
+const recentLimit = 12
 
 const schema = `
 CREATE TABLE IF NOT EXISTS memory (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   revision INTEGER NOT NULL,
   state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memory_changes (
+  id INTEGER PRIMARY KEY,
+  fingerprint TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  machine TEXT NOT NULL,
+  at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS revisions (
   revision INTEGER PRIMARY KEY,
@@ -42,6 +52,91 @@ const emptyState = () => ({ active: [], retired: [], annotations: emptyAnnotatio
 const entryIds = (state) => Object.values(state.annotations.records)
   .flatMap(({ confirmations, triggers }) => [...confirmations, ...triggers].map(({ id }) => id))
 
+const activeByFingerprint = (state) => new Map(state.active.map((record) => [
+  fingerprintFor({ scope: { kind: 'shared' }, ...record }), record,
+]))
+
+const outstandingRetirements = (state) => new Set(state.retired
+  .filter(({ retirements, acknowledged }) => retirements.some((id) => !acknowledged.includes(id)))
+  .map(({ fingerprint }) => fingerprint))
+
+// Rows keep event metadata. The view can read current guidance text only for active records.
+const memoryChanges = ({ before, after }) => {
+  const active = activeByFingerprint(after)
+  const prior = activeByFingerprint(before)
+  const retired = outstandingRetirements(before)
+  const added = [...active].filter(([id]) => !prior.has(id))
+    .map(([id, record]) => [id, record.subjectKey, retired.has(id) ? 'Restored' : 'Added'])
+  const withdrawn = [...outstandingRetirements(after)].filter((id) => !retired.has(id))
+    .map((id) => [id, prior.get(id)?.subjectKey ?? id.slice('fingerprint:v1:'.length, 'fingerprint:v1:'.length + 8), 'Retired'])
+  const triggers = [...active].filter(([id]) => {
+    const previous = new Set(before.annotations.records[id]?.triggers.map((entry) => entry.id))
+    return after.annotations.records[id]?.triggers.some((entry) => !previous.has(entry.id))
+  }).map(([id, record]) => [id, record.subjectKey, 'Trigger added'])
+  return [...added, ...withdrawn, ...triggers]
+}
+
+const pageGuidance = (db) => {
+  const retired = db.prepare(`
+    SELECT json_extract(value, '$.fingerprint') AS fingerprint,
+      json_extract(value, '$.retirements') AS retirements, json_extract(value, '$.acknowledged') AS acknowledged
+    FROM memory, json_each(memory.state, '$.retired')
+  `).all().map(({ fingerprint, retirements, acknowledged }) => ({
+    fingerprint, retirements: JSON.parse(retirements), acknowledged: JSON.parse(acknowledged),
+  }))
+  const records = db.prepare(`
+    SELECT json_extract(value, '$.subjectKey') AS subjectKey, json_extract(value, '$.learning') AS learning
+    FROM memory, json_each(memory.state, '$.active')
+  `).all()
+  const withdrawn = outstandingRetirements({ retired })
+  const active = activeByFingerprint({ active: records })
+  for (const id of withdrawn) active.delete(id)
+  const retirements = new Map(retired.map(({ fingerprint, retirements: ids }) => [fingerprint, ids.map(retirementRevocationId)]))
+  return { active, retirements }
+}
+
+const confirmationsFor = ({ db, active, retirements }) => {
+  const rows = db.prepare(`
+    SELECT records.key AS fingerprint, json_extract(entries.value, '$.id') AS id,
+      json_extract(entries.value, '$.at') AS at, json_extract(entries.value, '$.seen') AS seen,
+      json_extract(records.value, '$.acknowledged') AS acknowledged, json_extract(records.value, '$.revocations') AS revocations,
+      origins.machine
+    FROM memory, json_each(memory.state, '$.annotations.records') AS records
+    JOIN json_each(records.value, '$.confirmations') AS entries
+    LEFT JOIN origins ON origins.entry_id = json_extract(entries.value, '$.id')
+    ORDER BY at DESC, id
+  `).all()
+  return rows.filter(({ fingerprint }) => active.has(fingerprint)).slice(0, recentLimit)
+    .map(({ fingerprint, id, at, seen, acknowledged, revocations, machine }) => {
+      const { subjectKey: subject, learning: guidance } = active.get(fingerprint)
+      const known = JSON.parse(seen)
+      const revoked = JSON.parse(acknowledged).includes(id)
+        || [...JSON.parse(revocations), ...(retirements.get(fingerprint) ?? [])].some((entry) => !known.includes(entry))
+      return { id, at, subject, guidance, machine, revoked }
+    })
+}
+
+/** Reads the fields for Memory from one read-only SQLite snapshot. */
+export const readMemoryPage = (path) => {
+  const db = new DatabaseSync(path, { readOnly: true })
+  try {
+    db.exec('BEGIN')
+    const revision = db.prepare('SELECT revision FROM memory WHERE id = 1').get()?.revision ?? 0
+    const { active, retirements } = pageGuidance(db)
+    const machines = db.prepare(`
+      SELECT exchanges.machine AS label, exchanges.at AS syncedAt, receipts.revision,
+        receipts.revision = ? AND receipts.matched = 1 AS matched
+      FROM exchanges LEFT JOIN receipts USING (machine) ORDER BY label
+    `).all(revision).map((machine) => ({ ...machine, matched: Boolean(machine.matched) }))
+    const changes = db.prepare('SELECT id, fingerprint, subject, kind, machine, at FROM memory_changes ORDER BY id DESC LIMIT ?')
+      .all(recentLimit).map(({ fingerprint, ...change }) => ({ ...change, guidance: change.kind === 'Retired' ? null : active.get(fingerprint)?.learning ?? null }))
+    const confirmations = confirmationsFor({ db, active, retirements })
+    return { dataVersion: memoryDataVersion, revision, machines, changes, confirmations }
+  } finally {
+    db.close()
+  }
+}
+
 /** Opens hub.db, creating its tables, and returns the hub's sync operations. */
 export const openHubDb = (path) => {
   const db = new DatabaseSync(path)
@@ -50,6 +145,8 @@ export const openHubDb = (path) => {
   const readMemory = db.prepare('SELECT revision, state FROM memory WHERE id = 1')
   const writeMemory = db.prepare('INSERT INTO memory (id, revision, state) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, state = excluded.state')
   const addRevision = db.prepare('INSERT INTO revisions (revision, digest, at) VALUES (?, ?, ?)')
+  const addChange = db.prepare('INSERT INTO memory_changes (fingerprint, subject, kind, machine, at) VALUES (?, ?, ?, ?, ?)')
+  const pruneChanges = db.prepare('DELETE FROM memory_changes WHERE id <= (SELECT id FROM memory_changes ORDER BY id DESC LIMIT 1 OFFSET ?)')
   const revisionDigest = db.prepare('SELECT digest FROM revisions WHERE revision = ?')
   const addOrigin = db.prepare('INSERT OR IGNORE INTO origins (entry_id, machine, at) VALUES (?, ?, ?)')
   const originOf = db.prepare('SELECT machine FROM origins WHERE entry_id = ?')
@@ -94,6 +191,8 @@ export const openHubDb = (path) => {
       if (!row || digest !== stateDigest(stored)) {
         revision += 1
         addRevision.run(revision, digest, at)
+        for (const change of memoryChanges({ before: projectState(stored), after: answer })) addChange.run(...change, machine, at)
+        pruneChanges.run(recentLimit)
       }
       writeMemory.run(revision, JSON.stringify({ schemaVersion: 3, ...merged }))
       for (const id of entryIds(state)) addOrigin.run(id, machine, at)
