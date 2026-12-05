@@ -134,6 +134,12 @@ triggers in `field-guide-annotations.json` beside it:
 imports and exports both files, creates their directory if needed, and leaves
 this repository unchanged. Both imports validate before writing.
 
+When `~/.field-guide/hub.json` names a Field Guide hub, `apply`, `update`, and
+`field-guide-sync` skip this route and leave both files on disk; the guide syncs
+with the hub instead. The first hub sync sends both files with the store. To
+roll back, remove `hub.json` and run `field-guide-sync`: the export keeps the
+retirements that only the guide's `sync-state.json` holds.
+
 Migrate existing preferences from `~/.field-guide`:
 
 ```sh

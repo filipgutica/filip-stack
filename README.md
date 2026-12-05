@@ -301,6 +301,11 @@ Sync `~/.config/filip-stack/field-guide.json` and
 `field-guide-annotations.json` beside it (confirmations and event triggers) with
 a dotfile manager. `apply` imports them, `field-guide-sync` imports and exports
 them, and `update` runs `field-guide-sync` after `apply` when the file exists.
+A machine whose `~/.field-guide/hub.json` names a Field Guide hub syncs through
+the hub, and these commands leave both files untouched.
+Open `/memory` on the hub to see machine receipts, recent shared guidance
+changes, and confirmations. See the [hub service reference](plugins/field-guide/skills/field-guide/references/storage.md#hub-service).
+
 See the [CLI page](https://filipgutica.github.io/filip-stack/cli/#sync) and
 [CONTRIBUTING.md](CONTRIBUTING.md#share-field-guide-preferences).
 

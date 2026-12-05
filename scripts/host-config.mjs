@@ -14,6 +14,10 @@ const sourceRoot = join(repoRoot, 'host-config')
 const sharedGuidancePath = (home) => join(process.env.XDG_CONFIG_HOME || join(home, '.config'), 'filip-stack', 'field-guide.json')
 // Confirmations and event triggers travel in a second file beside the shared guidance.
 const sharedAnnotationsPath = (home) => join(dirname(sharedGuidancePath(home)), 'field-guide-annotations.json')
+// A guide with hub.json syncs with the Field Guide hub instead, so host config leaves the dotfile
+// route off and both files on disk. Removing hub.json turns the route back on.
+const hubConfigPath = (home) => join(home, '.field-guide', 'hub.json')
+const hubNotice = (home) => `Field Guide syncs with the hub that ${hubConfigPath(home)} names, so the shared preference files are left as they are\n`
 // Folders where host config once installed the design system, which now ships as the design-system plugin.
 // Kept only to retire old installs.
 const retiredDesignFolders = ['design-system', 'design-language']
@@ -328,7 +332,9 @@ const apply = ({ home, force }) => {
   removeEmptyDesignFolders({ home, folders: retiredFolders })
   if (retiredFolders.size > 0) process.stdout.write(`${designPluginNotice}\n`)
   const path = sharedGuidancePath(home)
-  if (existsSync(path)) {
+  if (existsSync(hubConfigPath(home))) {
+    process.stdout.write(hubNotice(home))
+  } else if (existsSync(path)) {
     runFieldGuide({ home, args: ['init'] })
     importSharedGuidance({ home })
   } else {
@@ -363,6 +369,10 @@ const update = ({ home, force }) => {
 
 // Imports the synced dotfile first so the export keeps records from other machines.
 const fieldGuideSync = ({ home }) => {
+  if (existsSync(hubConfigPath(home))) {
+    process.stdout.write(hubNotice(home))
+    return
+  }
   const path = sharedGuidancePath(home)
   runFieldGuide({ home, args: ['init'] })
   if (existsSync(path)) importSharedGuidance({ home })

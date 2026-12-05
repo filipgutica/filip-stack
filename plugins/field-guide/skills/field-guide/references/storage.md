@@ -542,7 +542,10 @@ relationships, and candidates. Retired shared records appear only as a
 fingerprint with two sets of retirement IDs: `retirements` and `acknowledged`.
 The IDs are random and carry no machine identity or time. When the output file
 already exists, export keeps the union of its sets and the local sets for each
-fingerprint.
+fingerprint. When the guide has a `sync-state.json` from hub sync, export also
+keeps the retirement sets it holds, so removing `hub.json` and exporting again
+carries every tombstone back to the dotfile, even one for a fingerprint this
+machine never held.
 
 A fingerprint is retired while any of its retirement IDs is not acknowledged.
 These rules order retirements and restores across machines:
@@ -650,6 +653,184 @@ Known limits:
   apply only to local records.
 - Update each machine in this order: refresh the Field Guide plugin, restart
   the host, then run `filip-stack update` (`host-config update`).
+
+### Hub sync
+
+`sync [--guide-root <path>]` exchanges shared guidance with a hub instead of a
+dotfile. It needs no repository and does nothing until `hub.json` in the guide
+root names the hub: `{ "url": "https://<hub host>" }`. Plain HTTP is accepted
+only for a hub on the same machine. `sync.lock` keeps two runs apart; the memory
+lock is held only while the store is read or written, never across a request.
+
+Sync state version 3 is the version 2 export with the annotations file inside:
+`{ schemaVersion: 3, active, retired, annotations }`. An active record may also
+carry its `createdAt`, which a record created by import keeps. Every field is
+checked as a store record checks it. `export` still writes version 2, so older
+machines and the dotfile route are unchanged.
+
+The merge rules in `scripts/sync-merge.mjs` are the dotfile route's merge, used
+by the hub and every machine. Active records and retirement sets unite by
+fingerprint; when two machines hold one fingerprint with different details,
+the record whose serialization sorts first wins. Annotation entries unite by ID,
+and one ID with different data is refused. Before a state is sent or digested,
+it is projected as import would leave it: an active record that its sets retire
+keeps only its fingerprint, and each retirement ID adds its derived revocation.
+The digest covers the projected active fingerprints, the retirement sets, and
+the annotation entry, acknowledgment, and revocation IDs, but no record
+details, so two machines that agree have equal digests.
+
+`sync-state.json` (mode 0600) holds the hub's last answer: its revision,
+digest, state, and the machine label of each confirmation's first delivery. It
+keeps what the store cannot, such as the retirement sets of a fingerprint this
+machine never held, so such a tombstone survives an emptied hub. One run does
+these steps in order:
+
+1. If `sync-state.json` is marked pending, import its state first. This replays
+   a run that stopped after step 4, even when the hub is down.
+2. Send the store's shared state, united with `sync-state.json`, to
+   `/sync/v1/exchange`.
+3. Check that the answer's digest matches its state and that it keeps
+   everything sent.
+4. Under the memory lock, write the answer to `sync-state.json`, marked
+   pending, with the list of confirmations that count before import.
+5. Import it, then check that the store, with the tombstones the file keeps,
+   holds everything the answer held and has its digest. A store that another
+   writer changed in the meantime fails this check; the next run repairs it.
+6. Clear the mark and send `{ revision, digest }` to `/sync/v1/receipt`. Only
+   then does the run report success.
+
+When an import changes memory, it saves a hash of the new `memory.md` before
+writing it. The next writer can finish the cache and watermark after an
+interruption if the document matches that hash. If it differs, normal
+watermark reconciliation applies. Sync rejects HTTP redirects.
+
+To return to dotfiles, remove `hub.json` and run
+`filip-stack field-guide-sync`. Export replays a pending answer locally before
+writing either portable file, so it also works while the hub is offline.
+
+Confirmations, triggers, acknowledgments, and revocations of shared records
+travel with the state and merge as the annotations section above describes, so
+a confirmation made on one machine carries `[confirmed]` on every machine, and
+`unconfirm --id <id>` on any machine removes it everywhere after both sync.
+
+**Seed manifest.** Before a machine's first exchange, while it has no
+`sync-state.json` and no verified manifest, the client writes `sync-seed.json`
+(mode 0600): the detail hash of every shared record (confidence, linked
+subjects, `generic`, and examples), the confirmation, trigger, acknowledgment,
+and revocation IDs of every annotation record, and the SHA-256 of
+`retrieval.json` and `proposals.json`. Until the manifest is verified, each
+exchange also sends the dotfile route's `field-guide.json` and
+`field-guide-annotations.json` from `${XDG_CONFIG_HOME:-~/.config}/filip-stack/`.
+After the import of step 5, every recorded detail hash and both file hashes
+must be unchanged and every recorded ID set kept whole; a sync may only add.
+Otherwise the run fails before step 6 and sends no receipt. A passing run marks
+the manifest verified and keeps it. To accept a change the manifest refuses,
+remove `sync-seed.json` after checking the store; the next sync then runs
+without one.
+
+**Arrivals.** Each import, the replay of step 1 included, compares the
+confirmations that count for active shared records before and after it. A
+confirmation that counts only afterwards arrived from another machine, even one
+that waited in `annotations.json` until its record arrived. The import writes
+those to a file in `sync-arrivals/` with the guidance ID, the entry ID,
+and the entry's first-delivery machine label from `sync-state.json`.
+A replay uses the same file and the saved list from before import. The
+lifecycle hook can claim it once the import clears the pending mark. The list
+is computed from the store, so a hub can falsify a label but cannot hide an
+arrival. The client refuses an answer whose `origins` holds a value that is not
+a machine label (`[a-z0-9-]{1,32}`).
+
+At session start in a main thread, never in a subagent or delegate, the
+lifecycle hook claims every arrivals file by deleting it and shows the user one
+message from a fixed template: per record, the first eight hex characters of
+its guidance ID, the machine label, and `unconfirm --id <id>`. A label of any
+other shape shows as "another machine", and an entry without a valid guidance
+ID is skipped, so no other text from the file or the hub reaches the message.
+
+### Hub service
+
+`scripts/field-guide-hub.mjs serve --config <file>` runs the hub on an
+always-on machine. The config is JSON with these fields; it holds the only
+personal values, so it lives outside this repository:
+
+| Field | Meaning |
+| --- | --- |
+| `host` | The hub's tailnet host name, as `X-Forwarded-Host` carries it |
+| `logins` | The Tailscale logins that may call the hub |
+| `machines` | Tailscale stable node ID to machine label (`[a-z0-9-]{1,32}`) |
+| `socket` | Absolute path of the unix socket `tailscale serve` forwards to |
+| `database` | Absolute path of `hub.db` |
+| `tailscaleSocket` | Optional; tailscaled's LocalAPI socket |
+
+The hub listens only on the socket, mode 0600, and binds no TCP port. It
+refuses to start unless the directories of the socket and of `hub.db` are not
+links, belong to its user, and no one else can enter them. `hub.db` is a `node:sqlite` file that only
+the hub opens. It holds the merged state, the digest of each revision, the
+machine that first delivered each annotation entry, and each machine's latest
+exchange and receipt.
+
+Every request passes the gate before the hub reads its body:
+
+1. Exactly one `Host: localhost`, one `X-Forwarded-Host` equal to `host`, and
+   one `Tailscale-User-Login` on `logins`. Headers are counted as received, so
+   a repeated or comma-joined gate header is refused.
+2. An exact method and path. Machine routes are `POST /sync/v1/exchange` and
+   `POST /sync/v1/receipt`. Page routes are bodyless `GET /memory` and
+   `GET` for each listed asset. Other paths return 404. Other methods return 405.
+3. A machine route refuses any `Origin` or `Sec-Fetch-Site` header.
+4. One `X-Forwarded-For` address, which tailscaled's `whois` must resolve to a
+   `Node.StableID` in `machines`. The label comes from that map, never from the
+   body or the node's name.
+5. One `Content-Type: application/json`, optionally with `charset=utf-8`, and
+   at most 4 MiB of body.
+
+The exchange body is `{ subscriptions, state, digest }`. `subscriptions` must
+be empty until project sync ships, `state` is sync state version 3, and
+`digest` must match it. Every object in it is closed, so a body that names a
+standing, approval, proposal, or origin field is refused. The hub merges the
+state in one transaction and records the gate's label as the first delivery
+of each new entry. Each entry ID belongs to one fingerprint and kind.
+A conflicting state returns 409. A union that could not fit in the next
+4 MiB exchange returns 413. Both leave the hub unchanged.
+It answers `{ revision, state, digest, origins }`. The
+revision grows only when the digest changes. A receipt
+`{ revision, digest }` is recorded with whether it matches the digest the hub
+answered at that revision.
+
+No hub module loads the CLI, the lifecycle hook, or the code that creates a
+confirmation. The hub stores what machines send and never creates authority.
+
+**Memory page.** Enter the configured HTTPS hub URL with `/memory` in the
+browser's address bar or open it from a bookmark. The page shows each machine
+that has exchanged guidance, its last exchange and receipt status, recent
+shared guidance changes, and confirmations of active guidance.
+It shows the label that first delivered each confirmation and marks revoked
+entries. Reload the page to refresh it.
+
+The Serve login gate also protects the page and its assets. They require no
+machine enrollment. The hub accepts an absent `Sec-Fetch-Site` or one value of
+`none` or `same-origin`. The hub returns 403 for `same-site` or `cross-site`
+requests. When present, `Origin` must match the hub origin. The hub provides
+no CORS access or preflight.
+
+The document embeds a versioned snapshot from a read-only SQLite connection.
+It escapes HTML-sensitive characters inside its JSON data. Its Content
+Security Policy allows scripts, styles, images, and fonts from the hub and
+blocks network requests from the page. Documents use `Cache-Control: no-store`.
+Assets use `private, no-cache` and require the gate even on a cache hit.
+
+The release replaces `hub/ui/` with the tested UI bundle. An identical bundle
+from a deterministic build stages no UI changes. The service checks every
+listed file's SHA-256 before listening and serves only listed assets.
+`/memory` returns 503 when the bundle is missing or its data version differs.
+Machine routes still work in either case.
+
+`serve --dev [--port <n>]` is the only TCP mode, for trying sync on one
+machine. It binds 127.0.0.1, opens a scratch `hub.db` in a new temporary
+directory, prints `{ url, stateDir }`, and names every machine caller `dev`.
+It requires its own loopback address in `Host` and applies the same route
+rules. To use a local UI build, pass `--ui-dir <directory>` with the generated
+`manifest.json` and assets.
 
 The optional `.obsidian/` directory is not part of the index contract. Field-guide
 commands ignore all files below it.

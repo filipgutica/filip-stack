@@ -5,6 +5,7 @@
     "plugins/field-guide/hooks/field-guide-lifecycle.mjs",
     "plugins/field-guide/skills/field-guide/scripts/field-guide.mjs",
     "plugins/field-guide/skills/field-guide/scripts/field-guide-dream.mjs",
+    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs",
     "plugins/guardrails/hooks/guardrails.mjs",
     "docs/site/src/pages/**/*.astro",
   ],
@@ -32,6 +33,7 @@
     "docs/evidence/**",
     "**/{fixtures,__fixtures__,generated}/**",
     "**/*.generated.*",
+    "plugins/field-guide/hub/ui/**",
     "**/.astro/**",
     // This gate owns JavaScript/TypeScript; the site build resolves CSS and Vite queries.
     "**/*.css",

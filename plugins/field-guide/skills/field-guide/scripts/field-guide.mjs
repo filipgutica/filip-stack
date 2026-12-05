@@ -33,12 +33,38 @@ import {
   recordReview,
   reportAnalytics,
 } from './field-guide-analytics.mjs'
+import {
+  annotationTriggers,
+  assertClosedFields,
+  assertObject,
+  assertSafePersistedText,
+  baselineRetirementId,
+  byteLength,
+  detailHash,
+  emptyAnnotationRecord,
+  emptyAnnotations,
+  fail,
+  fingerprintFor,
+  fingerprintPattern,
+  hashIdentity,
+  normalizeLearning,
+  portableKey,
+  requireString,
+  requireTimestamp,
+  retirementIdPattern,
+  retirementRevocationId,
+  scopeIdentity,
+  sortedUnion,
+  supportedSchemaVersion,
+  unsafePersistedTextPatterns,
+  validateAnnotations,
+  validateExamples,
+  validatePortableFields,
+  validatePortableSharedGuidance,
+  validateRetirementSets,
+} from './portable-schema.mjs'
 
 const scriptPath = fileURLToPath(import.meta.url)
-
-const fail = (message) => {
-  throw new Error(message)
-}
 
 const git = ({ repoRoot, args, optional = false }) => {
   const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8' })
@@ -127,7 +153,7 @@ const parseArgs = (argv) => {
   const [command, ...rest] = argv
   if (Object.hasOwn(guideCommands, command ?? '')) return parseGuideCommand({ command, rest })
   if (!Object.hasOwn(commandHandlers, command ?? '')) {
-    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]; or field-guide.mjs standing <list|set|clear> [<guidance-id>...] [--guide-root <path>]; or field-guide.mjs suppress <add|list|remove> [<guidance-id>] [--source <file> --reason <text>] [--guide-root <path>]; or field-guide.mjs <report|history> [--guide-root <path>]')
+    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]; or field-guide.mjs standing <list|set|clear> [<guidance-id>...] [--guide-root <path>]; or field-guide.mjs suppress <add|list|remove> [<guidance-id>] [--source <file> --reason <text>] [--guide-root <path>]; or field-guide.mjs <report|history|sync> [--guide-root <path>]')
   }
   const options = parseOptions(rest)
   if (!options['repo-root']) fail('--repo-root is required')
@@ -265,54 +291,10 @@ const emptyMemory = () => ({
   evidence: [],
 })
 
-const assertObject = ({ value, label }) => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    fail(`${label} must be an object`)
-  }
-}
-
-const assertClosedFields = ({ value, fields, label }) => {
-  for (const key of Object.keys(value)) {
-    if (!fields.includes(key)) fail(`${label} has unsupported field: ${key}`)
-  }
-}
-
-const byteLength = (value) => Buffer.byteLength(value, 'utf8')
-const hasControlCharacters = ({ value, allowNewlines }) => (
-  allowNewlines
-    ? /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)
-    : /[\u0000-\u001f\u007f]/u.test(value)
-)
-const portableKey = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const sourceKeyPattern = /^source:v1:[0-9a-f]{64}$/
-const fingerprintPattern = /^fingerprint:v1:[0-9a-f]{64}$/
 const evidenceIdPattern = /^evidence:v1:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const guidanceIdPattern = /^guidance:v1:[0-9a-f]{64}$/
-const retirementIdPattern = /^retirement:v1:[0-9a-f]{64}$/
 const operationIdPattern = /^operation:v1:[0-9a-f]{64}$/
-
-const requireString = ({ value, label, maxBytes, nonEmpty = true, noWhitespace = false, allowNewlines = false }) => {
-  if (typeof value !== 'string' || (nonEmpty && value.trim().length === 0)) {
-    fail(`${label} must be a non-empty string`)
-  }
-  if (hasControlCharacters({ value, allowNewlines })) fail(`${label} must not contain control characters`)
-  if (noWhitespace && /\s/u.test(value)) fail(`${label} must not contain whitespace`)
-  if (maxBytes && byteLength(value) > maxBytes) fail(`${label} exceeds ${maxBytes} UTF-8 bytes`)
-  return value
-}
-
-const unsafePersistedTextPatterns = [
-  { pattern: /\/(?:Users|home)\/[^/\s]+\//u, reason: 'absolute home-directory path' },
-  { pattern: /[A-Za-z]:\\Users\\[^\\\s]+\\/u, reason: 'absolute home-directory path' },
-  { pattern: /https:\/\/[^\s?]+\?[^\s]*/iu, reason: 'URL query string' },
-  { pattern: /%[0-9a-f]{2}/iu, reason: 'percent-encoded source text' },
-  { pattern: /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/u, reason: 'private key' },
-  { pattern: /\b(?:github_pat_|gh[pousr]_|AKIA)[A-Za-z0-9_]{12,}\b/u, reason: 'credential token' },
-  { pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/u, reason: 'credential token' },
-  { pattern: /\b(?:password|passwd|access[_-]?token|api[_-]?key|client[_-]?secret)\s*[:=]\s*[^\s,;]+/iu, reason: 'credential assignment' },
-  { pattern: /^(?:user|assistant|system):\s+/imu, reason: 'raw transcript marker' },
-  { pattern: /<(?:user|assistant|system)>|BEGIN (?:RAW )?PROMPT/iu, reason: 'raw prompt marker' },
-]
 
 // Text that this version writes for the first time, such as a consolidation's replacement, an
 // operation's reason, or a proposal, also refuses a query string or user information in a URL of
@@ -375,12 +357,6 @@ export const redactUnsafeText = (text) => withoutRawBlockBodies(text
   })
   .join('\n')
 
-const assertSafePersistedText = ({ value, label, patterns = unsafePersistedTextPatterns }) => {
-  for (const { pattern, reason } of patterns) {
-    if (pattern.test(value)) fail(`${label} contains a forbidden ${reason}`)
-  }
-}
-
 const requireSafePersistedString = (options) => {
   const value = requireString(options)
   assertSafePersistedText({ value, label: options.label })
@@ -394,13 +370,6 @@ const assertSafeNewValue = ({ value, label }) => {
   else if (Array.isArray(value)) value.forEach((item, index) => assertSafeNewValue({ value: item, label: `${label}[${index}]` }))
   else if (value !== null && typeof value === 'object') {
     for (const [key, child] of Object.entries(value)) assertSafeNewValue({ value: child, label: `${label}.${key}` })
-  }
-}
-
-const requireTimestamp = ({ value, label }) => {
-  requireString({ value, label, maxBytes: 64 })
-  if (Number.isNaN(Date.parse(value)) || new Date(value).toISOString() !== value) {
-    fail(`${label} must be an ISO timestamp`)
   }
 }
 
@@ -510,26 +479,6 @@ const validateScope = (scope) => {
   }
 }
 
-const validateExamples = (examples = []) => {
-  if (!Array.isArray(examples) || examples.length > 2) fail('guidance examples must contain at most two entries')
-  let totalBytes = 0
-  const kinds = new Set()
-  for (const example of examples) {
-    assertObject({ value: example, label: 'guidance example' })
-    assertClosedFields({ value: example, fields: ['kind', 'language', 'code'], label: 'guidance example' })
-    if (!['pattern', 'antipattern'].includes(example.kind) || kinds.has(example.kind)) {
-      fail('guidance examples must use unique pattern or antipattern kinds')
-    }
-    kinds.add(example.kind)
-    requireString({ value: example.language, label: 'example language', maxBytes: 64, noWhitespace: true })
-    requireString({ value: example.code, label: 'example code', maxBytes: 6144, allowNewlines: true })
-    assertSafePersistedText({ value: example.code, label: 'example code' })
-    if (example.code.split('\n').length > 40) fail('guidance example exceeds 40 lines')
-    totalBytes += byteLength(example.code)
-  }
-  if (totalBytes > 6144) fail('guidance examples exceed 6144 UTF-8 bytes combined')
-}
-
 const validateEvidenceRecord = (evidence) => {
   assertObject({ value: evidence, label: 'evidence record' })
   assertClosedFields({
@@ -583,22 +532,10 @@ const validateGuidanceRecord = (guidance) => {
   if (!guidanceIdPattern.test(guidance.id)) fail('guidance record has invalid id')
   if (!fingerprintPattern.test(guidance.fingerprint)) fail('guidance record has invalid fingerprint')
   validateScope(guidance.scope)
-  if (!portableKey.test(guidance.subjectKey)) fail('guidance subjectKey must be a portable slug')
-  if (byteLength(guidance.subjectKey) > 128) fail('guidance subjectKey exceeds 128 UTF-8 bytes')
-  const linkedSubjects = guidance.linkedSubjects ?? []
-  if (!Array.isArray(linkedSubjects)
-    || linkedSubjects.length > 16
-    || new Set(linkedSubjects).size !== linkedSubjects.length
-    || linkedSubjects.some((subject) => !portableKey.test(subject) || byteLength(subject) > 128)) {
-    fail('guidance linkedSubjects must be unique portable slugs')
-  }
-  requireString({ value: guidance.learning, label: 'guidance learning', maxBytes: 4096 })
-  assertSafePersistedText({ value: guidance.learning, label: 'guidance learning' })
   if (!['candidate', 'active', 'superseded', 'withdrawn', 'archived'].includes(guidance.status)) {
     fail(`guidance record has invalid status: ${guidance.status}`)
   }
-  if (!['low', 'medium', 'high'].includes(guidance.confidence)) fail('guidance record has invalid confidence')
-  if (guidance.generic !== undefined && typeof guidance.generic !== 'boolean') fail('guidance generic must be boolean')
+  validatePortableFields(guidance)
   if (guidance.relationship !== undefined) {
     assertObject({ value: guidance.relationship, label: 'guidance relationship' })
     assertClosedFields({ value: guidance.relationship, fields: ['kind', 'targetId'], label: 'guidance relationship' })
@@ -606,7 +543,6 @@ const validateGuidanceRecord = (guidance) => {
     if (!guidanceIdPattern.test(guidance.relationship.targetId)) fail('invalid relationship targetId')
   }
   if (guidance.consolidates !== undefined) requireTargetIds({ value: guidance.consolidates, label: 'guidance consolidates' })
-  validateExamples(guidance.examples)
   if (!Array.isArray(guidance.evidenceIds) || new Set(guidance.evidenceIds).size !== guidance.evidenceIds.length) {
     fail('guidance evidenceIds must be a unique array')
   }
@@ -872,34 +808,10 @@ const readSubmissionInput = ({ inputPath, inputJson }) => {
   }
 }
 
-const normalizeLearning = (learning) => (
-  learning
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/\s+/gu, ' ')
-    .trim()
-    .replace(/[.!?]+$/u, '')
-)
-
-const hashIdentity = ({ prefix, values }) => (
-  `${prefix}:v1:${createHash('sha256').update(JSON.stringify(values)).digest('hex')}`
-)
-
 const scopeFromSubmission = ({ scope, paths }) => (
   scope === 'project'
     ? { kind: 'project', repositoryIdentity: paths.identity }
     : { kind: 'shared' }
-)
-
-const scopeIdentity = (scope) => (
-  scope.kind === 'project' ? `project:${scope.repositoryIdentity}` : 'shared'
-)
-
-const fingerprintFor = ({ scope, subjectKey, learning }) => (
-  hashIdentity({
-    prefix: 'fingerprint',
-    values: [1, scopeIdentity(scope), subjectKey, normalizeLearning(learning)],
-  })
 )
 
 const sourceIdentityFor = (pointer) => {
@@ -1090,7 +1002,9 @@ const writeTextAtomically = ({ path, content, mode }) => {
   renameSync(temporaryPath, path)
 }
 
-const writeMemoryViews = ({ paths, memory: content }) => {
+const syncMemoryWritePath = (paths) => join(dirname(paths.memoryFile), 'sync-memory-write.json')
+
+const writeMemoryViews = ({ paths, memory: content, syncing = false }) => {
   const memory = { ...content, schemaVersion: schemaVersionFor(content) }
   validateMemory(memory)
   const current = readMemory(paths) ?? emptyMemory()
@@ -1104,10 +1018,13 @@ const writeMemoryViews = ({ paths, memory: content }) => {
     label: 'Structured memory',
     description: 'Candidate and active guidance with bounded evidence pointers.',
   })
-  writeTextAtomically({ path: paths.memoryIndexFile, content: renderMemoryIndex(memory) })
+  const rendered = renderMemoryIndex(memory)
+  if (syncing) writeTextAtomically({ path: syncMemoryWritePath(paths), content: contentDigest(rendered), mode: 0o600 })
+  writeTextAtomically({ path: paths.memoryIndexFile, content: rendered })
   writeMemoryAtomically({ paths, memory })
-  // Last, so a crash between the writes leaves a mismatch, which voids confirmations.
+  // Last, so a write that did not update the watermark is detectable.
   writeWatermark({ paths, memory })
+  if (syncing) unlinkSync(syncMemoryWritePath(paths))
 }
 
 // The memory revision and fingerprints of the last annotation-aware write. It stays local and
@@ -1129,6 +1046,22 @@ const writeWatermark = ({ paths, memory }) => {
 }
 
 const watermarkCurrent = ({ paths, memory }) => readWatermark(paths).memoryRevision === memory.revision
+
+// The import wrote annotations before committing canonical memory. Finish the cache and watermark
+// only when memory.md is exactly the version that import intended to write.
+const finishSyncMemoryWrite = (paths) => {
+  const path = syncMemoryWritePath(paths)
+  if (!existsSync(path)) return
+  const expected = readFileSync(path, 'utf8')
+  if (existsSync(paths.memoryIndexFile) && contentDigest(readFileSync(paths.memoryIndexFile, 'utf8')) === expected) {
+    const memory = readMarkdownMemory(paths)
+    if (!watermarkCurrent({ paths, memory })) {
+      writeMemoryAtomically({ paths, memory })
+      writeWatermark({ paths, memory })
+    }
+  }
+  unlinkSync(path)
+}
 
 // Whether annotations.json must hold an entry for a record: each annotation-aware write that
 // creates a record writes one, but a shared import carries only the entries another machine exported.
@@ -1242,15 +1175,20 @@ const withMemoryLock = ({ paths, action, reconcile = true }) => {
   const lockFile = paths.memoryLockFile
   const owner = acquireLock(lockFile)
   try {
+    finishSyncMemoryWrite(paths)
     if (reconcile) reconcileAnnotations(paths)
     return action()
   } finally {
-    // A lock that stale recovery handed to another writer is no longer this writer's to remove.
-    try {
-      if (readFileSync(lockFile, 'utf8') === owner) unlinkSync(lockFile)
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
+    releaseLock({ lockFile, owner })
+  }
+}
+
+// A lock that stale recovery handed to another writer is no longer this writer's to remove.
+const releaseLock = ({ lockFile, owner }) => {
+  try {
+    if (readFileSync(lockFile, 'utf8') === owner) unlinkSync(lockFile)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
   }
 }
 
@@ -1357,7 +1295,6 @@ const submitObservation = ({ paths, inputPath, inputJson }) => (
 // fingerprint. A user retirement adds a random ID. Withdrawing a replacement acknowledges only
 // the ID of the supersession it created. Import only copies IDs. A record is retired while any
 // ID is unacknowledged. A shared record retired before the sets existed counts as one baseline ID.
-const baselineRetirementId = (fingerprint) => hashIdentity({ prefix: 'retirement', values: ['baseline', fingerprint] })
 
 const retirementSetsOf = (guidance) => ({
   retirements: guidance.retirements
@@ -1366,17 +1303,6 @@ const retirementSetsOf = (guidance) => ({
 })
 
 const hasUnacknowledgedRetirement = ({ retirements, acknowledged }) => retirements.some((id) => !acknowledged.includes(id))
-
-const sortedUnion = (...lists) => [...new Set(lists.flat())].sort()
-
-const validateRetirementSets = ({ retirements, acknowledged, label }) => {
-  for (const [name, ids] of [['retirements', retirements], ['acknowledged', acknowledged]]) {
-    if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some((id) => !retirementIdPattern.test(id))) {
-      fail(`${label} ${name} must be a unique array of retirement IDs`)
-    }
-  }
-  if (acknowledged.some((id) => !retirements.includes(id))) fail(`${label} acknowledges an unknown retirement`)
-}
 
 const setRetirementSets = ({ guidance, retirements, acknowledged }) => {
   guidance.retirements = sortedUnion(retirements)
@@ -1423,22 +1349,7 @@ const appendTransition = ({ guidance, to, reason, source, now, replacementId, re
 // lists in seen the revocations its machine knew; it counts only while it has seen them all, so a
 // revocation also covers confirmations it has not seen, and a concurrent revocation wins.
 // Only the UserPromptSubmit hook adds a confirmation; agent commands can only remove one.
-const annotationTriggers = ['handoff', 'pr-created', 'pr-merged', 'secret-read']
-const annotationIdPattern = /^annotation:v1:[0-9a-f]{64}$/
-const supportedSchemaVersion = 1
 
-const emptyAnnotations = () => ({ schemaVersion: supportedSchemaVersion, records: {} })
-const emptyAnnotationRecord = () => ({ confirmations: [], triggers: [], acknowledged: [], revocations: [] })
-const requireAnnotationIds = ({ ids, label, allowRetirements = false }) => {
-  const valid = (id) => annotationIdPattern.test(id) || (allowRetirements && retirementIdPattern.test(id))
-  if (!Array.isArray(ids) || !ids.every(valid) || new Set(ids).size !== ids.length) {
-    fail(`${label} must list unique annotation IDs`)
-  }
-}
-
-// A newer version may add triggers. Its entries are read and kept on every rewrite, so this
-// version can still save records, but only known triggers are shown or retrieved.
-const triggerShapePattern = /^[a-z][a-z0-9-]{0,63}$/u
 const knownTrigger = (trigger) => annotationTriggers.includes(trigger)
 const unknownTriggers = (annotations) => sortedUnion(...Object.values(annotations.records)
   .map(({ triggers }) => triggers.map(({ trigger }) => trigger).filter((trigger) => !knownTrigger(trigger))))
@@ -1446,45 +1357,6 @@ const unknownTriggers = (annotations) => sortedUnion(...Object.values(annotation
 const requireTrigger = (trigger) => {
   if (!annotationTriggers.includes(trigger)) fail(`trigger must be one of: ${annotationTriggers.join(', ')}`)
   return trigger
-}
-
-const validateAnnotationEntry = ({ entry, kind }) => {
-  const label = `annotation ${kind}`
-  assertObject({ value: entry, label })
-  assertClosedFields({ value: entry, fields: kind === 'trigger' ? ['id', 'trigger', 'at'] : ['id', 'at', 'host', 'seen'], label })
-  if (kind === 'confirmation') requireAnnotationIds({ ids: entry.seen, label: `${label} seen`, allowRetirements: true })
-  if (!annotationIdPattern.test(entry.id)) fail(`${label} has an invalid id`)
-  requireTimestamp({ value: entry.at, label: `${label} at` })
-  if (kind === 'trigger' && !(typeof entry.trigger === 'string' && triggerShapePattern.test(entry.trigger))) fail(`${label} has an invalid trigger`)
-  if (entry.host !== undefined && !['claude', 'codex'].includes(entry.host)) fail(`${label} host must be claude or codex`)
-}
-
-const validateAnnotationRecord = (record) => {
-  assertObject({ value: record, label: 'annotations record' })
-  assertClosedFields({ value: record, fields: ['confirmations', 'triggers', 'acknowledged', 'revocations'], label: 'annotations record' })
-  if (![record.confirmations, record.triggers, record.acknowledged].every(Array.isArray)) {
-    fail('annotations record needs confirmations, triggers, and acknowledged arrays')
-  }
-  requireAnnotationIds({ ids: record.revocations, label: 'annotations record revocations' })
-  record.confirmations.forEach((entry) => validateAnnotationEntry({ entry, kind: 'confirmation' }))
-  record.triggers.forEach((entry) => validateAnnotationEntry({ entry, kind: 'trigger' }))
-  const ids = [...record.confirmations, ...record.triggers].map(({ id }) => id)
-  if (new Set(ids).size !== ids.length) fail('annotations record repeats an entry ID')
-  if (new Set(record.acknowledged).size !== record.acknowledged.length || record.acknowledged.some((id) => !ids.includes(id))) {
-    fail('annotations record acknowledges an unknown or repeated entry')
-  }
-}
-
-const validateAnnotations = (annotations) => {
-  assertObject({ value: annotations, label: 'annotations' })
-  assertClosedFields({ value: annotations, fields: ['schemaVersion', 'records'], label: 'annotations' })
-  if (annotations.schemaVersion !== supportedSchemaVersion) fail(`annotations have unsupported schema version: ${annotations.schemaVersion}`)
-  assertObject({ value: annotations.records, label: 'annotations records' })
-  for (const [fingerprint, record] of Object.entries(annotations.records)) {
-    if (!fingerprintPattern.test(fingerprint)) fail('annotations record key must be a guidance fingerprint')
-    validateAnnotationRecord(record)
-  }
-  return annotations
 }
 
 // A missing file holds no annotations.
@@ -1548,8 +1420,6 @@ const acknowledgeEntries = ({ record, entries }) => {
 const newAnnotationId = () => `annotation:v1:${randomBytes(32).toString('hex')}`
 const newAnnotationEntry = (fields) => ({ id: newAnnotationId(), at: new Date().toISOString(), ...fields })
 
-// A retirement ID enters annotations in annotation format, which the first annotation release accepts.
-const retirementRevocationId = (id) => hashIdentity({ prefix: 'annotation', values: ['retirement', id] })
 
 // A record's revocations, plus one for each retirement ID that memory keeps and sync carries for
 // shared records, so a retirement or undo by a plugin without annotations also revokes.
@@ -1970,12 +1840,20 @@ const deleteGuidance = ({ paths, inputPath }) => (
 )
 
 const retiredStatuses = new Set(['superseded', 'withdrawn', 'archived'])
-const portableGuidanceFields = ['subjectKey', 'linkedSubjects', 'learning', 'confidence', 'generic', 'examples']
+
+const portableRecord = ({ subjectKey, linkedSubjects, learning, confidence, generic, examples }) => ({
+  subjectKey,
+  linkedSubjects: linkedSubjects ?? [],
+  learning,
+  confidence,
+  ...(generic === undefined ? {} : { generic }),
+  examples: examples ?? [],
+})
 
 // Shared guidance travels between machines without evidence, repository identities, or
 // relationships. Retired records travel as fingerprints with their retirement sets only, so
 // their text stays local.
-const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) => {
+const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath, synced }) => {
   requireInitialized(paths)
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
@@ -1995,18 +1873,12 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) =>
     })
   }
   if (existsSync(resolve(outputPath))) validatePortableSharedGuidance(readJsonInput(outputPath)).retired.forEach(addEntry)
+  synced?.retired.forEach(addEntry)
   for (const guidance of shared) addEntry({ fingerprint: guidance.fingerprint, ...retirementSetsOf(guidance) })
   // A record that the merged sets retire is exported as its fingerprint only, so its text stays local.
   const active = shared
     .filter(({ status, fingerprint }) => status === 'active' && !hasUnacknowledgedRetirement(entries.get(fingerprint) ?? { retirements: [], acknowledged: [] }))
-    .map(({ subjectKey, linkedSubjects, learning, confidence, generic, examples }) => ({
-      subjectKey,
-      linkedSubjects: linkedSubjects ?? [],
-      learning,
-      confidence,
-      ...(generic === undefined ? {} : { generic }),
-      examples: examples ?? [],
-    }))
+    .map(portableRecord)
     .sort((left, right) => left.subjectKey.localeCompare(right.subjectKey) || left.learning.localeCompare(right.learning))
   const retired = [...entries.values()].sort((left, right) => left.fingerprint.localeCompare(right.fingerprint))
   writeTextAtomically({
@@ -2024,6 +1896,10 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) =>
 // crash kept out of memory. A fingerprint hashes its scope, so none of them is shared.
 const portableAnnotations = ({ paths, memory, annotationsPath }) => {
   const existing = existsSync(resolve(annotationsPath)) ? validateAnnotations(readJsonInput(annotationsPath)) : emptyAnnotations()
+  return mergeAnnotations(existing, localPortableAnnotations({ paths, memory }))
+}
+
+const localPortableAnnotations = ({ paths, memory }) => {
   const fingerprintsOf = (kind) => memory.guidance.filter(({ scope }) => scope.kind === kind).map(({ fingerprint }) => fingerprint)
   const { operations } = journalForDisplay(paths)
   const projectFingerprints = new Set([
@@ -2039,32 +1915,39 @@ const portableAnnotations = ({ paths, memory, annotationsPath }) => {
   const exported = operations ? (fingerprint) => !projectFingerprints.has(fingerprint) : (fingerprint) => sharedFingerprints.has(fingerprint)
   const local = readAnnotations(paths.annotationsFile)
   const records = Object.entries(local.records).filter(([fingerprint]) => exported(fingerprint))
-  return mergeAnnotations(existing, { records: Object.fromEntries(records) })
+  return mergeAnnotations({ records: Object.fromEntries(records) })
 }
 
-// Returns the export in version 2 form. Version 1 listed retired fingerprints only, so each
-// becomes its fingerprint's baseline retirement.
-const validatePortableSharedGuidance = (input) => {
-  assertObject({ value: input, label: 'shared guidance export' })
-  assertClosedFields({ value: input, fields: ['schemaVersion', 'active', 'retired'], label: 'shared guidance export' })
-  if (![1, 2].includes(input.schemaVersion)) fail(`unsupported shared guidance export version: ${input.schemaVersion}`)
-  if (!Array.isArray(input.active) || !Array.isArray(input.retired)) fail('shared guidance export needs active and retired arrays')
-  input.active.forEach((record) => {
-    assertObject({ value: record, label: 'shared guidance' })
-    assertClosedFields({ value: record, fields: portableGuidanceFields, label: 'shared guidance' })
-  })
-  const retired = input.schemaVersion === 1
-    ? input.retired.map((fingerprint) => ({ fingerprint, retirements: [baselineRetirementId(fingerprint)], acknowledged: [] }))
-    : input.retired
-  for (const entry of retired) {
-    assertObject({ value: entry, label: 'shared guidance retirement' })
-    assertClosedFields({ value: entry, fields: ['fingerprint', 'retirements', 'acknowledged'], label: 'shared guidance retirement' })
-    if (!fingerprintPattern.test(entry.fingerprint)) fail('shared guidance export has an invalid retired fingerprint')
-    validateRetirementSets({ ...entry, label: 'shared guidance retirement' })
-    if (entry.retirements.length === 0) fail('shared guidance retirement needs at least one retirement ID')
+/**
+ * Returns this store's shared state for sync: each active shared record with its createdAt, the
+ * retirement sets of every shared record, the annotations export would write, and the detail hash
+ * of every shared record by fingerprint. The caller holds the memory lock.
+ */
+const localSharedState = (paths) => {
+  const memory = readMemory(paths)
+  if (!memory) fail('Field-guide memory is not initialized; run init first')
+  const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
+  return {
+    active: shared.filter(({ status }) => status === 'active').map((guidance) => ({ ...portableRecord(guidance), createdAt: guidance.createdAt })),
+    retired: shared.map((guidance) => ({ fingerprint: guidance.fingerprint, ...retirementSetsOf(guidance) }))
+      .filter(({ retirements }) => retirements.length > 0),
+    annotations: localPortableAnnotations({ paths, memory }),
+    fingerprints: shared.map(({ fingerprint }) => fingerprint),
+    details: Object.fromEntries(shared.map((guidance) => [guidance.fingerprint, detailHash(guidance)])),
   }
-  if (new Set(retired.map(({ fingerprint }) => fingerprint)).size !== retired.length) fail('shared guidance export repeats a retired fingerprint')
-  return { ...input, retired }
+}
+
+/**
+ * Returns each confirmation that counts for an active shared record, as { guidanceId, entryId }.
+ * Sync compares the list before and after an import to find confirmations that arrived. The caller
+ * holds the memory lock.
+ */
+const countedSharedConfirmations = (paths) => {
+  const annotations = readAnnotations(paths.annotationsFile)
+  return readInitializedMemory(paths).guidance
+    .filter(({ scope, status }) => scope.kind === 'shared' && status === 'active')
+    .flatMap((guidance) => countingConfirmations({ record: annotations.records[guidance.fingerprint] ?? emptyAnnotationRecord(), guidance })
+      .map(({ id }) => ({ guidanceId: guidance.id, entryId: id })))
 }
 
 // Copies each export retirement set onto the matching shared record. Returns whether any set grew.
@@ -2107,7 +1990,7 @@ const addActiveRecords = ({ memory, input, local, now, result }) => {
       independentEvidenceCount: 0,
       transitions: [{ from: null, to: 'active', reason: 'imported-shared-guidance', source: 'shared-sync', at: now }],
       ...(entry ? { retirements: entry.retirements, acknowledged: entry.acknowledged } : {}),
-      createdAt: now,
+      createdAt: record.createdAt ?? now,
       updatedAt: now,
     }
     validateGuidanceRecord(guidance)
@@ -2140,10 +2023,18 @@ const reconcileSharedStatus = ({ memory, now, result }) => {
 // guards against agent error, not against someone who can write the file.
 const importSharedGuidanceUnlocked = ({ paths, inputPath, annotationsPath }) => {
   requireInitialized(paths)
-  const memory = readMemory(paths)
-  if (!memory) fail('Field-guide memory is not initialized; run init first')
   const input = validatePortableSharedGuidance(readJsonInput(inputPath))
   const incoming = annotationsPath ? validateAnnotations(readJsonInput(annotationsPath)) : null
+  return importSharedState({ paths, input, incoming })
+}
+
+/**
+ * Imports validated shared state: { active, retired } and, when given, annotations. An active
+ * record may carry its createdAt, which a new local record keeps. The caller holds the memory lock.
+ */
+const importSharedState = ({ paths, input, incoming, syncing = false }) => {
+  const memory = readMemory(paths)
+  if (!memory) fail('Field-guide memory is not initialized; run init first')
   const now = new Date().toISOString()
   const result = { created: [], promoted: [], retired: [], restored: [] }
   const local = new Map(memory.guidance.filter(({ scope }) => scope.kind === 'shared').map((guidance) => [guidance.fingerprint, guidance]))
@@ -2159,7 +2050,7 @@ const importSharedGuidanceUnlocked = ({ paths, inputPath, annotationsPath }) => 
   }
   if (Object.keys(annotations.records).length > 0) writeAnnotations({ path: paths.annotationsFile, annotations })
   if (setsChanged || Object.values(result).some((ids) => ids.length > 0)) {
-    writeMemoryViews({ paths, memory: { ...memory, revision: memory.revision + 1 } })
+    writeMemoryViews({ paths, memory: { ...memory, revision: memory.revision + 1 }, syncing })
   }
   return result
 }
@@ -2167,7 +2058,13 @@ const importSharedGuidanceUnlocked = ({ paths, inputPath, annotationsPath }) => 
 // Export reconciles under the lock first, so revocations it mints reach other machines.
 const exportSharedGuidance = ({ paths, outputPath, annotationsPath }) => {
   requireInitialized(paths)
-  return withMemoryLock({ paths, action: () => exportSharedGuidanceUnlocked({ paths, outputPath, annotationsPath }) })
+  const action = (synced) => withMemoryLock({
+    paths, action: () => exportSharedGuidanceUnlocked({ paths, outputPath, annotationsPath, synced }),
+  })
+  if (!existsSync(join(paths.guideRoot, 'sync-state.json')) && !existsSync(join(paths.guideRoot, 'hub.json'))) return action()
+  return import('./sync-client.mjs').then(({ exportWithSyncState }) => (
+    exportWithSyncState({ guideRoot: paths.guideRoot, store: syncStore, action })
+  ))
 }
 
 const importSharedGuidance = ({ paths, inputPath, annotationsPath }) => (
@@ -5345,21 +5242,32 @@ const runNightlyReader = (argv) => {
   process.stdout.write(`${nightlyReaders[command](guideRootFor(options['guide-root'])).trimEnd()}\n`)
 }
 
-const main = () => {
+/** The store functions the sync client uses; it takes them as an argument instead of importing this CLI. */
+export const syncStore = {
+  acquireLock, releaseLock, guideFilesFor, guideRootFor, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations,
+}
+
+const main = async () => {
   if (Object.hasOwn(nightlyReaders, process.argv[2] ?? '')) {
     runNightlyReader(process.argv.slice(2))
-    return
+    return undefined
+  }
+  // `sync [--guide-root <path>]` exchanges shared guidance with the configured hub.
+  if (process.argv[2] === 'sync') {
+    const { syncCommand } = await import('./sync-client.mjs')
+    return syncCommand({ args: process.argv.slice(3), store: syncStore })
   }
   const { command, action, ids, options } = parseArgs(process.argv.slice(2))
   if (action !== undefined) {
     const guideRoot = guideRootFor(options['guide-root'])
     const result = guideCommands[command].run({ files: guideFilesFor(guideRoot), action, ids, options })
     process.stdout.write(`${JSON.stringify({ guideRoot, result }, null, 2)}\n`)
-    return
+    return undefined
   }
   const paths = resolvePaths({ repoRoot: options['repo-root'], guideRoot: options['guide-root'] })
-  const result = commandHandlers[command]({ paths, options })
+  const result = await commandHandlers[command]({ paths, options })
   process.stdout.write(`${JSON.stringify({ ...paths, ...(result ? { result } : {}) }, null, 2)}\n`)
+  return undefined
 }
 
 /** Runs a CLI's main when its file is the process entry point, and reports an error on stderr. */
@@ -5370,11 +5278,15 @@ export const runIfEntryPoint = ({ path, main: run }) => {
     // The lifecycle hook imports this module; it has no command to run.
     return
   }
-  try {
-    run()
-  } catch (error) {
+  const report = (error) => {
     process.stderr.write(`${basename(path)}: ${error.message}\n`)
     process.exitCode = 1
+  }
+  try {
+    // A command that waits on the network returns a promise.
+    run()?.catch?.(report)
+  } catch (error) {
+    report(error)
   }
 }
 
