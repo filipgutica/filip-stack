@@ -1,86 +1,29 @@
-// One nightly run: read the day's transcripts, count, classify eligible prompts within the spend
-// caps, and publish the ledger, metrics, queue, report, and dashboard. It never writes the store.
+// One nightly run: the reader half (dream-read.mjs) reads the day's transcripts into a reading;
+// this scoring half counts, classifies eligible prompts within the spend caps, and publishes the
+// ledger, metrics, queue, report, and dashboard. It never writes the store.
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { originOf, resolvePaths, storeSnapshot } from './field-guide.mjs'
-import { childKinds, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
+import { storeSnapshot } from './field-guide.mjs'
+import { allDenyTerms, catchUpDays, readNight, readingVersion, sourceKey } from './dream-read.mjs'
 import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
-  appendJsonl, appliedGuidanceCommit, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
+  appendJsonl, appliedGuidanceCommit, dateBefore, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
   checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
   batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
   recoverDispatches, storedResponse,
 } from './dream-model.mjs'
-import { reviewRows, escapedBugs, reviewSummary } from './dream-reviews.mjs'
+import { escapedBugs, reviewSummary } from './dream-reviews.mjs'
 import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
-import { delegateRows, delegationBlock, readDelegates } from './dream-delegates.mjs'
+import { delegationBlock } from './dream-delegates.mjs'
 import { dreamPaths } from './dream-state.mjs'
-import { observeGuidance, sessionBlock, sessionRow } from './dream-sessions.mjs'
+import { observeGuidance, sessionBlock } from './dream-sessions.mjs'
 
 const hosts = ['claude', 'codex']
-const catchUpDays = 3
 const runsKeptDays = 14
-
-const onDate = ({ at, date }) => typeof at === 'string' && localDate(at) === date
-
-const readTranscript = (config) => (file) => {
-  try {
-    return [readSession({ ...file, sources: config.sources })]
-  } catch {
-    // A transcript that cannot be read is left out; the next night reads it again.
-    return []
-  }
-}
-
-// Transcripts changed since the oldest date whose delegate rows a night may still add (see
-// dayDelegateRows), and never before `since`. Every count filters its events by date.
-const readSessions = ({ date, config }) => {
-  const oldest = dateBefore({ date, days: catchUpDays })
-  const from = config.since && config.since > oldest ? config.since : oldest
-  return transcriptFiles({ minMtimeMs: dateStartMs(from) }).flatMap(readTranscript(config))
-}
-
-// State names a source by a hash of its root, so no file the job writes holds a local path.
-const sourceKey = (source) => sha256Hex(source.root).slice(0, 16)
-
-const sourceKind = (source) => (source?.work ? 'work' : 'personal')
-
-/**
- * The counts that need no model, and the eligible prompts of the date. Session counts and eligible
- * prompts cover interactive main threads; user prompts also count what the user typed in T3 child
- * threads.
- */
-const deterministicCounts = ({ sessions, date, hooks }) => {
-  const withPrompts = sessions.filter((session) => session.prompts.some(({ at }) => onDate({ at, date })))
-  const daySessions = withPrompts.filter((session) => session.kind === 'interactive')
-  const excluded = {}
-  for (const session of daySessions.filter(({ eligible }) => !eligible)) excluded[session.reason] = (excluded[session.reason] ?? 0) + 1
-  const prompts = daySessions.filter(({ eligible }) => eligible).flatMap((session) => session.prompts
-    .filter(({ at, dropped }) => onDate({ at, date }) && !dropped)
-    .map((prompt) => ({ ...prompt, session, source: sourceKind(session.source) })))
-  return {
-    sessions: daySessions,
-    prompts,
-    scheduledRuns: sessions.filter((session) => session.kind === 'scheduled' && session.prompts.concat(session.events.filter(({ kind }) => kind === 'user')).some(({ at }) => onDate({ at, date }))).length,
-    typedPrompts: withPrompts.filter(({ kind }) => kind === 'interactive' || childKinds.has(kind))
-      .reduce((sum, session) => sum + session.prompts.filter(({ at }) => onDate({ at, date })).length, 0),
-    excluded,
-    unjoined: daySessions.filter((session) => session.host === 'codex' || !hooks.has(session.hash)).length,
-    exclusions: daySessions.filter(({ eligible }) => !eligible).map(({ hash, host, reason }) => ({ session: hash, host, reason })),
-  }
-}
-
-const identityOf = (cwd) => {
-  try {
-    return resolvePaths({ repoRoot: cwd }).identity
-  } catch {
-    return null
-  }
-}
 
 // The target themes, each scrubbed like every other field that leaves the machine. The key comes
 // from the scrubbed text, so it holds nothing the scrub removed.
@@ -104,9 +47,6 @@ const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
   return { records, byRef: new Map(entries.slice(0, records.length).map(({ ref, record }) => [ref, record.id])) }
 }
 
-// Every field from every source loses every source's deny terms, since a personal session or a
-// record may name what a work session taught.
-const allDenyTerms = (config) => [...new Set(config.sources.flatMap(({ denyTerms }) => denyTerms))]
 
 // A prompt in any batch, open, scored, or skipped, is never batched again; one in a dropped batch
 // may be.
@@ -140,13 +80,13 @@ const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, sn
   dropStaleBatches({ paths, state, fingerprint })
   const held = queuedIds(state)
   for (const host of hosts) {
-    const pending = prompts.filter((prompt) => prompt.session.host === host && !ledgerIds.has(prompt.eventId) && !held.has(prompt.eventId))
+    const pending = prompts.filter((prompt) => prompt.host === host && !ledgerIds.has(prompt.eventId) && !held.has(prompt.eventId))
     if (pending.length === 0) continue
-    const identities = new Set(pending.map(({ session }) => identityOf(session.cwds[0])).filter(Boolean))
+    const identities = new Set(pending.map(({ identity }) => identity).filter(Boolean))
     const denyTerms = allDenyTerms(config)
     const { records, byRef } = recordIndex({ snapshot, identities, guideRoot: paths.guideRoot, denyTerms })
-    const items = pending.map((prompt) => payloadItem({ prompt, guideRoot: paths.guideRoot, denyTerms, work: prompt.session.source.work }))
-    const meta = new Map(pending.map((prompt) => [prompt.eventId, { id: prompt.eventId, at: prompt.at, session: prompt.session.hash, source: sourceKey(prompt.session.source), date }]))
+    const items = pending.map((prompt) => payloadItem({ prompt, guideRoot: paths.guideRoot, denyTerms, work: prompt.source === 'work' }))
+    const meta = new Map(pending.map((prompt) => [prompt.eventId, { id: prompt.eventId, at: prompt.at, session: prompt.session, source: prompt.sourceKey, date }]))
     const { batches } = packBatches({ model: config.models[host], records, themes, items })
     for (const list of batches) {
       const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: batchBody({ model: config.models[host], records, themes, items: list }), maxTokens: caps.maxTokens, fingerprint })
@@ -156,8 +96,6 @@ const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, sn
   }
   saveState({ paths, state })
 }
-
-const sourceOfSession = ({ session, config }) => realSourceFor({ path: session.cwds[0], sources: config.sources })
 
 const readKey = (config) => {
   if (!config.keyFile) return { key: null }
@@ -231,34 +169,11 @@ const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes
   }
 }
 
-const qualifiedPr = ({ pr, session }) => {
-  if (!pr || pr.includes('/')) return pr
-  try {
-    const origin = originOf({ repoRoot: session.cwds[0] })
-    const repo = origin?.replace(/^github\.com\//u, '')
-    return repo && repo !== origin ? `${repo}${pr}` : pr
-  } catch {
-    return pr
-  }
-}
-
-const mainThreadKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
-
-// Main threads that started in a source: their review rounds and delegates are read.
-const parentSessions = ({ sessions, config }) => sessions
-  .filter((session) => mainThreadKinds.has(session.kind) && session.cwds[0] && sourceOfSession({ session, config }))
-
-const dayReviewRows = ({ parents, date, night, ledgerIds }) => parents
-  .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))
-  .filter((row) => row.date === date && !ledgerIds.has(row.id))
-
 const delegateKinds = new Set(['delegate', 'follow-up', 'delegate-cancel', 'other-send'])
 
-// The delegate rows of the date and of each date a night already measured in the catch-up window,
-// such as a delegate whose launch result came after midnight. No date before `since` gets rows.
-const dayDelegateRows = ({ delegation, date, night, config, measured }) => Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
-  .filter((day) => (day === date || measured.has(day)) && !(config.since && day < config.since))
-  .flatMap((day) => delegateRows({ ...delegation, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
+// A reading's delegate or session rows of the date and of each earlier date a night already
+// measured.
+const measuredRows = ({ rows, date, measured }) => rows.filter((row) => row.date === date || measured.has(row.date))
 
 // The delegate rows the ledger lacks, and the ones whose send now reads differently: a send to
 // another thread whose launch result came, or a bare name a newer delegate now matches. A send has
@@ -269,26 +184,6 @@ const delegateUpdates = ({ rows, ledger }) => {
   return { added: rows.filter((row) => !byId.has(row.id)), replaced: new Map(rows.filter((row) => byId.has(row.id) && moved(row)).map((row) => [row.id, row])) }
 }
 const withReplaced = ({ rows, replaced }) => rows.map((row) => replaced.get(row.id) ?? row)
-
-// Whole sessions belong to the date they started. Rereading a live transcript can update a
-// previously measured date, even when the session has been open past the catch-up window.
-const sessionUpdates = ({ sessions, config, date, measured, observations }) => {
-  const repos = new Map()
-  return sessions.flatMap((session) => {
-    if (!Number.isFinite(session.facts.started) || !session.cwds[0]) return []
-    const day = localDate(session.facts.started)
-    if (day > date || (day !== date && !measured.has(day)) || (config.since && day < config.since)) return []
-    const source = sourceOfSession({ session, config })
-    if (!source) return []
-    const [cwd] = session.cwds
-    if (!repos.has(cwd)) {
-      const identity = identityOf(cwd)
-      repos.set(cwd, identity === null ? null : sha256Hex(identity))
-    }
-    const id = `session:${sha256Hex(`${session.host}\0${session.id}`)}`
-    return [sessionRow({ session, date: day, id, source: sourceKind(source), repo: repos.get(cwd), observations })]
-  })
-}
 
 const replaceSessions = ({ ledger, updates }) => {
   const byId = new Map(ledger.map((row) => [row.id, row]))
@@ -386,31 +281,38 @@ const waitingNotes = ({ state, date }) => {
 
 const providerNotes = ({ config, state, prompts, keyProblem }) => hosts.flatMap((host) => {
   const problem = providerProblem({ config, state, host, keyProblem })
-  return problem && prompts.some(({ session }) => session.host === host) ? [`${host} text is report-only because ${problem}`] : []
+  return problem && prompts.some((prompt) => prompt.host === host) ? [`${host} text is report-only because ${problem}`] : []
 })
 
-/** Runs one night: the activity date is the day before it. */
-const runNight = async ({ paths, config, state, night, latest, skipped, listMerged, deferReport }) => {
-  const date = dateBefore({ date: night, days: 1 })
-  const floor = config.since && date < config.since
-  const sessions = floor ? [] : readSessions({ date, config })
+// The reading's day counts, with the sessions the hook log cannot join: every Codex session, and
+// each Claude session whose hash it lacks.
+const dayCounts = ({ day, hooks }) => ({
+  ...day,
+  unjoined: day.sessions.filter((session) => session.host === 'codex' || !hooks.has(session.hash)).length,
+})
+
+/**
+ * Scores one night from its reading: batches, dispatches, and scores the eligible prompts, then
+ * writes the ledger, metrics, queue, review value, report, and dashboard.
+ */
+export const scoreNight = async ({ paths, config, state, reading, latest, skipped, listMerged, deferReport }) => {
+  if (reading?.readingVersion !== readingVersion) throw new Error(`unsupported reading version: ${reading?.readingVersion}`)
+  const { night, date } = reading
   const hooks = hookSessions(readHookLog(paths.hookLog))
-  const counts = deterministicCounts({ sessions, date, hooks })
+  const counts = dayCounts({ day: reading.day, hooks })
   const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })
   const themes = readThemes({ config, guideRoot: paths.guideRoot })
   const ledgerIds = new Set(readJsonl(paths.ledger).filter(({ kind }) => kind !== 'session').map(({ id }) => id))
   writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions, root: paths.guideRoot })
   const { key, problem: keyProblem } = readKey(config)
-  planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ session }) => !providerProblem({ config, state, host: session.host, keyProblem })), ledgerIds, snapshot, themes })
-  const parents = parentSessions({ sessions, config })
-  const delegation = readDelegates(parents)
+  planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ host }) => !providerProblem({ config, state, host, keyProblem })), ledgerIds, snapshot, themes })
   await dispatchOpen({ paths, config, state, night, key, keyProblem })
   scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
   const measured = new Set(readJsonl(paths.metrics).filter((entry) => entry.instrument === 'nightly').map((entry) => entry.date))
-  const { added, replaced } = delegateUpdates({ rows: dayDelegateRows({ delegation, date, night, config, measured }), ledger: readJsonl(paths.ledger) })
-  appendJsonl({ path: paths.ledger, rows: [...dayReviewRows({ parents, date, night, ledgerIds }), ...added], root: paths.guideRoot })
+  const { added, replaced } = delegateUpdates({ rows: measuredRows({ rows: reading.delegates, date, measured }), ledger: readJsonl(paths.ledger) })
+  appendJsonl({ path: paths.ledger, rows: [...reading.reviews.filter(({ id }) => !ledgerIds.has(id)), ...added], root: paths.guideRoot })
   const updated = withReplaced({ rows: readJsonl(paths.ledger), replaced })
-  const facts = sessionUpdates({ sessions, config, date, measured, observations: state.guidanceObservations })
+  const facts = measuredRows({ rows: reading.sessions, date, measured })
   const ledger = retainedLedger({ rows: replaceSessions({ ledger: updated, updates: facts }), today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
@@ -524,7 +426,8 @@ const runNights = async ({ paths, config, state, today, catchUp, skipped, listMe
   let catchUpFailure = null
   for (const [index, [night, latest]] of nights.entries()) {
     try {
-      const { result, report, keepPending } = await runNight({ paths, config, state, night, latest, skipped: latest ? skipped : [], listMerged, deferReport: index < nights.length - 1 })
+      const reading = readNight({ config, date: dateBefore({ date: night, days: 1 }), night, observations: state.guidanceObservations, keyFile: paths.wireKey })
+      const { result, report, keepPending } = await scoreNight({ paths, config, state, reading, latest, skipped: latest ? skipped : [], listMerged, deferReport: index < nights.length - 1 })
       results.push(result)
       if (latest) tonight = { result, report, keepPending }
     } catch (error) {

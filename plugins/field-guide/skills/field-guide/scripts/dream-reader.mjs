@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promptSource } from './field-guide.mjs'
 import { claudeUsage, codexUsage } from './dream-sessions.mjs'
-import { sha256Hex } from './dream-text.mjs'
+import { escapeRegExp, sha256Hex } from './dream-text.mjs'
 import { unwrapToolCall } from './dream-tool-calls.mjs'
 
 export const claudeRoot = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
@@ -109,32 +109,90 @@ const claudeFacts = ({ rows, session }) => {
   }
 }
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// A transcript's rows, and how many of its non-blank lines are not a JSON object: a line cut
+// short, or one this reader cannot read. Only the share rules count them.
+const transcriptRows = (path) => {
+  const text = readFileSync(path, 'utf8')
+  const rows = parseJsonLines(text)
+  return { rows, unread: text.split('\n').filter((line) => line.trim()).length - rows.filter(isRecord).length }
+}
+
+// Claude rows after deduplicating repeated row UUIDs. A repeat that differs from the row it
+// repeats is dropped unread, so it counts as unread too.
 const uniqueClaudeRows = (path) => {
-  const seen = new Set()
-  return parseJsonLines(readFileSync(path, 'utf8')).filter(({ uuid }) => {
+  const { rows, unread } = transcriptRows(path)
+  const seen = new Map()
+  let changed = 0
+  const unique = rows.filter((row) => {
+    const { uuid } = row
     if (typeof uuid !== 'string') return true
-    if (seen.has(uuid)) return false
-    seen.add(uuid)
+    if (seen.has(uuid)) {
+      if (JSON.stringify(seen.get(uuid)) !== JSON.stringify(row)) changed += 1
+      return false
+    }
+    seen.set(uuid, row)
     return true
   })
+  return { rows: unique, unread: unread + changed }
 }
+
+/**
+ * A tool call no share rule can place, so it restricts its session (`unreadable-call`): the
+ * stand-in for a row or line the reader does not recognise, which may hold a call it cannot see.
+ * Only the share rules read it; events and counts never do.
+ */
+const unreadableCall = (cwd) => ({ kind: 'tool', name: null, input: {}, cwd })
+
+// The content blocks whose shape this reader knows: text-only blocks, any tool result, and any
+// tool use with a string name. A plain string is text only.
+const textBlocks = new Set(['text', 'thinking', 'redacted_thinking', 'image', 'document'])
+const knownBlock = (block) => typeof block?.type === 'string'
+  && (textBlocks.has(block.type) || /tool_result$/u.test(block.type) || (/tool_use$/u.test(block.type) && typeof block.name === 'string'))
+const knownContent = (content) => typeof content === 'string' || (Array.isArray(content) && content.every(knownBlock))
+
+// Whether the reader can see every tool call a row may hold. A user or assistant row must hold
+// known content. A sidechain row is read only for its calls, so it must be such a row; other main
+// rows hold host records, which carry no calls the session made.
+const knownClaudeRow = ({ row, sidechain }) => {
+  if (row.type === 'user' || row.type === 'assistant') return knownContent(row.message?.content)
+  return !sidechain
+}
+
+// The calls of a row that only the share rules read: a stand-in for a row whose shape the reader
+// does not know, and the tool calls of a known sidechain row, which is not one of the session's
+// events.
+const shareOnlyCalls = ({ row, sidechain, cwd }) => {
+  if (!knownClaudeRow({ row, sidechain })) return [unreadableCall(cwd)]
+  return sidechain ? claudeRowEvents(row).filter(({ kind }) => kind === 'tool').map((event) => ({ ...event, cwd })) : []
+}
+
+const fileStem = (path) => path.split(sep).at(-1).replace(/\.jsonl$/u, '')
+const claudeSessionId = ({ sessionId, path, native }) => (native ? `${sessionId ?? ''}:${fileStem(path)}` : sessionId ?? fileStem(path))
 
 /**
  * Normalizes one Claude transcript after deduplicating repeated row UUIDs.
  * plainOpening describes the first user message after any listed host openers.
  */
 const readClaudeSession = ({ path, native }) => {
-  const rows = uniqueClaudeRows(path)
-  const session = { host: 'claude', id: null, cwds: [], events: [], subagent: native, plainOpening: null }
+  const { rows, unread } = uniqueClaudeRows(path)
+  const session = { host: 'claude', id: null, cwds: [], events: [], calls: [], subagent: native, plainOpening: null }
+  if (unread > 0) session.calls.push(unreadableCall(null))
   for (const row of rows) {
     session.id ??= typeof row.sessionId === 'string' ? row.sessionId : null
     if (typeof row.cwd === 'string') session.cwds.push(row.cwd)
-    if (row.isSidechain === true && !native) continue
+    const cwd = session.cwds.at(-1) ?? null
+    const sidechain = row.isSidechain === true && !native
+    session.calls.push(...shareOnlyCalls({ row, sidechain, cwd }))
+    if (sidechain) continue
     if (row.type === 'user') session.plainOpening ??= claudeOpening(row)
-    session.events.push(...claudeRowEvents(row).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
+    const events = claudeRowEvents(row).map((event) => ({ ...event, cwd }))
+    // Every tool call, sidechains included, for the share rules (shareOf).
+    session.calls.push(...events.filter(({ kind }) => kind === 'tool'))
+    session.events.push(...events)
   }
-  const filename = path.split(sep).at(-1).replace(/\.jsonl$/u, '')
-  session.id = native ? `${session.id ?? ''}:${filename}` : session.id ?? filename
+  session.id = claudeSessionId({ sessionId: session.id, path, native })
   session.cwds = [...new Set(session.cwds)]
   session.facts = claudeFacts({ rows, session })
   return session
@@ -195,24 +253,37 @@ const codexOpening = (payload) => {
   return parts.every((part) => typeof part?.text === 'string') && hostOpening(parts.map(({ text }) => text)) ? null : plainCodexMessage(payload)
 }
 
+// The Codex item kinds whose shape this reader knows: a message with a list of parts, its
+// reasoning, the tool list and configuration Codex records, and any call or call output.
+const codexItemKinds = new Set(['reasoning', 'additional_tools', 'configuration_update'])
+const knownCodexItem = (payload) => typeof payload?.type === 'string'
+  && (payload.type === 'message' ? Array.isArray(payload.content) : codexItemKinds.has(payload.type) || /(?:_call|_tool_use|_output)$/u.test(payload.type))
+
+const codexMeta = (rows) => (rows[0]?.type === 'session_meta' ? rows[0].payload ?? {} : {})
+const codexSessionId = ({ meta, path }) => (typeof meta.id === 'string' ? meta.id : fileStem(path))
+
 /**
  * Normalizes one Codex rollout. A subagent rollout carries an object source. `plainOpening` says
  * whether the first user message after any listed host openers is plainly typed in every part.
  */
 const readCodexSession = (path) => {
-  const rows = parseJsonLines(readFileSync(path, 'utf8'))
-  const meta = rows[0]?.type === 'session_meta' ? rows[0].payload ?? {} : {}
-  const session = { host: 'codex', id: typeof meta.id === 'string' ? meta.id : null, cwds: [], events: [], subagent: typeof meta.source !== 'string', plainOpening: null }
+  const { rows, unread } = transcriptRows(path)
+  const meta = codexMeta(rows)
+  const session = { host: 'codex', id: null, cwds: [], events: [], subagent: typeof meta.source !== 'string', plainOpening: null }
   if (typeof meta.cwd === 'string') session.cwds.push(meta.cwd)
+  const unknown = []
   rows.forEach((row, index) => {
     const payload = row.payload ?? {}
     if (row.type === 'turn_context' && typeof payload.cwd === 'string') session.cwds.push(payload.cwd)
     if (row.type !== 'response_item') return
+    const cwd = session.cwds.at(-1) ?? null
+    if (!knownCodexItem(row.payload)) unknown.push(unreadableCall(cwd))
     if (payload.type === 'message' && payload.role === 'user') session.plainOpening ??= codexOpening(payload)
-    session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd: session.cwds.at(-1) ?? null })))
+    session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd })))
   })
-  session.id ??= path.split(sep).at(-1).replace(/\.jsonl$/u, '')
+  session.id = codexSessionId({ meta, path })
   session.cwds = [...new Set(session.cwds)]
+  session.calls = [...session.events.filter(({ kind }) => kind === 'tool'), ...unknown, ...(unread > 0 ? [unreadableCall(null)] : [])]
   session.facts = {
     ...spanOf(rows),
     transcriptRows: rows.length,
@@ -452,6 +523,100 @@ export const realSourceFor = ({ path, sources }) => {
   return real === null ? null : sourceFor({ path: real, sources: realSources })?.source ?? null
 }
 
+// Tools that read only the session's own task list, plan, or questions to the user: they bring no
+// file or outside text into a session.
+const localTools = new Set(['TodoWrite', 'ToolSearch', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'update_plan'])
+const pathSearchTools = new Set(['Glob', 'Grep'])
+
+// Where a path is, for the share rules: null inside a source that shares text, `work-path` or
+// `unshared-path` inside another source, `uncertain-path` when it cannot be placed, and `wire-key`
+// for the wire key, which no session the share rules count as personal may touch.
+const pathReason = ({ path, cwd, sources, keyFile }) => {
+  const real = realPath({ path, cwd })
+  if (real !== null && real === keyFile) return 'wire-key'
+  const source = real === null ? null : sourceFor({ path: real, sources })
+  if (!source) return 'uncertain-path'
+  if (source.shareText) return null
+  return source.work ? 'work-path' : 'unshared-path'
+}
+
+const dirReason = ({ dir, sources }) => {
+  const real = realPath({ path: dir, cwd: null })
+  const source = real === null ? null : sourceFor({ path: real, sources })
+  if (!source) return 'no-source'
+  return source.shareText ? null : 'unshared-dir'
+}
+
+// The string values of a tool input, nested ones included.
+const inputStrings = (value) => {
+  if (typeof value === 'string') return [value]
+  return value !== null && typeof value === 'object' ? Object.values(value).flatMap(inputStrings) : []
+}
+
+// Shell text without quotes and with the home folder, written as ~, $HOME, or ${HOME}, expanded.
+const expandShellHome = (text) => text.replace(/["']/gu, '').replace(/(?<![\w$])(?:\$\{HOME\}|\$HOME(?!\w)|~(?=\/|\s|$))/gu, () => homedir())
+
+// A shell call names a work root when a string in its input, read as shell text, holds the root as
+// configured or as resolved, on path boundaries: `~/work/x` names `~/work`, `~/workshop` does not.
+const namesWorkRoot = ({ input, workRoots }) => {
+  const texts = inputStrings(input).map(expandShellHome)
+  return workRoots.some((root) => {
+    const pattern = new RegExp(`(?<![\\w.-])${escapeRegExp(root)}(?![\\w.-])`, 'u')
+    return texts.some((text) => pattern.test(text))
+  })
+}
+
+// The reasons one tool call keeps a session from sharing text, under the strict and the relaxed
+// shell rule. Only two kinds of call can leave a session personal: a file tool whose every path
+// is inside a source that shares text, and a local tool. Everything else restricts it: a call this
+// reader cannot name, Glob or Grep (`search`), whose patterns and links can reach any folder, a
+// shell call (strict rule), and any other tool, which may bring outside text.
+const callReasons = ({ call, sources, workRoots, keyFile }) => {
+  if (typeof call.name !== 'string') return { strict: ['unreadable-call'], relaxed: ['unreadable-call'] }
+  const event = unwrapToolCall(call)
+  if (fileTools.has(event.name)) {
+    const paths = fileToolPaths(event)
+    const reasons = paths.length === 0 ? ['uncertain-path'] : paths.map((path) => pathReason({ path, cwd: event.cwd, sources, keyFile }))
+    return { strict: reasons, relaxed: reasons }
+  }
+  if (pathSearchTools.has(event.name)) return { strict: ['search'], relaxed: ['search'] }
+  if (toolClass(event.name) === 'shell') return { strict: ['shell'], relaxed: namesWorkRoot({ input: event.input, workRoots }) ? ['shell'] : [] }
+  const reasons = localTools.has(event.name) ? [] : ['tool']
+  return { strict: reasons, relaxed: reasons }
+}
+
+// The sources with their roots resolved. Sources that resolve to one folder, such as a link and
+// its target, become one source that shares text only when each does and is work when any is.
+const shareSources = (sources) => {
+  const byRoot = new Map()
+  for (const source of sources) {
+    const root = realPath({ path: source.root, cwd: null })
+    if (root === null) continue
+    const seen = byRoot.get(root)
+    byRoot.set(root, seen ? { ...seen, work: Boolean(seen.work || source.work), shareText: Boolean(seen.shareText && source.shareText) } : { ...source, root })
+  }
+  return [...byRoot.values()]
+}
+
+/**
+ * Whether the share rules would let a session share its typed text, under the strict shell rule
+ * and the relaxed one, as the reasons they would not: an empty list means personal. This is a
+ * measurement for `read --print`; no text leaves the machine. A session is personal only when
+ * every directory it worked in and every path a file tool named, in every transcript row,
+ * sidechains included, is inside a source that sets `shareText`, no tool touched the wire key at
+ * `keyFile`, and every other call is a local tool (see callReasons). Under the strict rule any
+ * shell call restricts it; under the relaxed rule only one that names a work root does.
+ */
+export const shareOf = ({ session, sources, keyFile }) => {
+  const realSources = shareSources(sources)
+  const realKey = realPath({ path: keyFile, cwd: null })
+  const workRoots = [...new Set(sources.filter(({ work }) => work).flatMap(({ root }) => [expandHome(root).replace(/(?<=.)\/+$/u, ''), realPath({ path: root, cwd: null })]).filter(Boolean))]
+  const dirs = session.cwds.length === 0 ? ['no-source'] : session.cwds.map((dir) => dirReason({ dir, sources: realSources }))
+  const calls = session.calls.map((call) => callReasons({ call, sources: realSources, workRoots, keyFile: realKey }))
+  const reasons = (rule) => [...new Set([...dirs, ...calls.flatMap((call) => call[rule])].filter(Boolean))].sort()
+  return { strict: reasons('strict'), relaxed: reasons('relaxed') }
+}
+
 // T3 child threads: what the user types there is counted, never sent. An agent's message there
 // carries the T3 header, so typed text can be told apart; a native subagent cannot.
 export const childKinds = new Set(['delegate', 'agent-launched'])
@@ -521,6 +686,21 @@ const factsOf = ({ session, kind, prompts }) => {
 const sessionPrompts = ({ session, scope, kind }) => {
   const prompts = typedPrompts(session, scope)
   return childKinds.has(kind) ? childPrompts({ session, prompts }) : prompts
+}
+
+/**
+ * The hashes of the sessions a transcript that readSession could not read may be a copy of: each
+ * session ID its rows name, or the one the reader falls back to when they name none. Throws when
+ * the file cannot be read.
+ */
+export const transcriptSessionHashes = ({ host, path, native = false }) => {
+  const { rows } = transcriptRows(path)
+  if (host === 'codex') {
+    const named = rows.filter((row) => row?.type === 'session_meta' && typeof row.payload?.id === 'string').map((row) => row.payload.id)
+    return [...new Set([codexSessionId({ meta: codexMeta(rows), path }), ...named])].map(sessionHash)
+  }
+  const named = [...new Set(rows.map((row) => row?.sessionId).filter((id) => typeof id === 'string'))]
+  return (named.length > 0 ? named : [null]).map((sessionId) => sessionHash(claudeSessionId({ sessionId, path, native })))
 }
 
 /** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */

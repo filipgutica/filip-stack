@@ -30,6 +30,7 @@ Use these terms:
 ├── sessions/           # Hook session state; pruned after seven days
 ├── shared/
 ├── suppressed.json     # Records under review because they conflict with live guidance
+├── wire.key            # Key for the IDs in nightly wire rows, mode 0600; never printed or sent
 └── projects/
     └── <repo-key>/
         ├── init.md

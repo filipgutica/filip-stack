@@ -259,7 +259,12 @@ const management = [
         mark private, links, emails, and other identifiers are removed first.
         A small model behind your own OpenAI-compatible endpoint on this
         machine classifies them, within a fixed daily cap. Follow-ups to
-        delegates and session facts stay on this machine. See the
+        delegates and session facts stay on this machine.
+        <code>read --print</code> shows what a later shared hub would receive:
+        counts and keyed IDs only, never typed text. It also estimates how
+        many sessions could share text if that is built later. Nothing is
+        sent yet.
+        See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer.
       </p>

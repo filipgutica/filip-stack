@@ -17,6 +17,7 @@ Run them with the same Node that runs the utility. Each accepts
 ```text
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs probe
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs run [--if-due] [--night YYYY-MM-DD]
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs read --print [--night YYYY-MM-DD]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs status
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs install [--no-enable] [--if-installed]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs uninstall
@@ -39,6 +40,15 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   delete, the job checks that the real folder of the file, such as
   `runs/<night>` or `claims`, is inside the guide root; a run whose folder
   resolves elsewhere fails.
+- `read --print` prints the [wire rows](#wire-rows) of a night's activity date,
+  as they would leave this machine, and the [share rule counts](#share-rule-counts):
+  how many of the sessions with prompt rows on that date each shell rule would
+  restrict. It prints counts and keyed IDs only, never prompt or excerpt
+  text. It sends nothing and writes
+  nothing except the wire key, once. `read` without `--print` is refused. Any
+  failure prints one fixed line that names only its kind, a system error code
+  such as `EACCES` or an error class such as `SyntaxError`, and never its
+  message, which could quote a path or a file.
 - `install` copies these scripts into `<guide-root>/runner/` through a
   temporary folder and a rename, then writes a systemd user timer on Linux and
   WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd agent on macOS,
@@ -78,6 +88,10 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   source with `work: true` is a work
   source; `denyTerms` lists names that must not leave it, such as the
   organization, products, repositories, and teams. Matching ignores case.
+  `shareText: true` marks a personal source whose sessions the
+  [share rule counts](#share-rule-counts) may count as able to share typed
+  text; no text leaves the machine, whatever it says. On a work source, or
+  with any value other than `true`, it counts as not set.
 - `endpoint` is an OpenAI-compatible chat completions URL on a loopback host
   (`localhost`, `127.0.0.1`, or `[::1]`), such as a local proxy; any other
   host is a config error, and a redirect from it is never followed. `keyFile`
@@ -277,12 +291,89 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 3. Read transcripts changed since the oldest date the night may still add
    delegate rows for, three days before the activity date and never before
    `since`. Apply eligibility, count the activity date, and update session facts.
+   This reader half (`dream-read.mjs`) writes nothing and returns one reading,
+   a plain JSON value: the date's counts and eligible prompts, review rows,
+   delegate and session rows of the window, and each session's share verdict.
+   Steps 4 and 5, the scoring half, take only that reading, with the ledger,
+   metrics, state, store, and hook log.
 4. Batch eligible prompts, dispatch within the caps, and write a ledger row per
    classified prompt.
 5. Write review, delegate, and session rows, the daily metrics row, the queue,
    the review values, the report, and the dashboard. Mark the night finished.
 
 A run that fails publishes a report that says so and marks the night `failed`.
+
+## Wire rows
+
+The wire serializer (`dream-wire.mjs`) makes every row that may leave this
+machine. Nothing sends them yet; `read --print` shows them. Each row kind has a
+closed field list of numbers, booleans, listed enums, dates, record IDs, and
+keyed IDs, and a row with any other field or string fails to serialize:
+
+- `day`: the date's session, prompt, and exclusion counts, store counts, and
+  the applied guidance revision.
+- `session`, `review-round`, `delegate`, `follow-up`, `delegate-cancel`, and
+  `other-send`: the ledger rows of the date without repository IDs, pull
+  request names, or times, with every session, run, pull request, task, send,
+  and row ID keyed.
+- `prompt`: one per eligible prompt: the date, the keyed session ID, the shared
+  guidance IDs the hook log shows before it, and a count of the project ones
+  (both null for Codex or a session it cannot join).
+
+No row holds prompt or excerpt text, or any other free text. Sending typed
+text is not built.
+
+Keyed IDs are HMAC-SHA256 under a key the machine makes once in
+`<guide-root>/wire.key`, mode 0600, and never prints or sends. A key file that
+is a link, or that another user can read, is refused. If the key is lost, old
+rows stop joining new ones; counts stay right.
+
+### Share rule counts
+
+`read --print` also prints `shareRules`: how many of the sessions with prompt
+rows on the date, including one that started earlier, the share rules would
+restrict from sharing typed text, and for which reasons, under a strict and a
+relaxed shell rule. They measure how much text a later hub could receive; they
+decide nothing, and no rule sends text.
+
+A session is personal only when every signal in it is one the reader knows to
+be safe; anything else makes it restricted. Every directory it worked in and
+every path a file tool named, in every transcript row, sidechains included,
+must be inside a `shareText` source, and no path may be the wire key. Every
+other tool call must be a local one, such as a task list or a question to the
+user. So a relative path with no working directory, a file tool with no path, a
+path in no source, any Glob or Grep call (`search`), any shell call, and any
+other tool (such as a connector or a delegate) make it restricted. So does
+anything the reader cannot read in full (`unreadable-call`): a line that is not
+a JSON object, such as one cut short; a repeated row that differs from the row
+it repeats; a user or assistant row whose content is not text or a list of
+known blocks (text, thinking, image, document, a tool result, or a tool use
+with a name); a sidechain row that is not such a row; a Codex item of an
+unknown kind; and a tool call with no name. Sources whose roots resolve to one
+folder, such as a link and its target, count as one source that is work when
+any of them is and shares text only when all of them do. Transcripts that hold
+one session ID share one verdict, so a restricted copy restricts every copy. A
+transcript that cannot be read at all stays out of every count, as before, and
+restricts each session ID its rows name, or every session of the night when
+even its rows cannot be read. The relaxed rule restricts only a shell call
+whose input names a work root, on path boundaries, as configured, resolved, or
+written from `~`, `$HOME`, or `${HOME}`, quoted or not.
+
+The counts are an optimistic estimate: they can call a session personal when
+outside or work text reached it. Known limits:
+
+- A transcript that cannot be read, or is read only in part, can hold sessions
+  other than the ones its readable rows name.
+- A content block in a shape the reader does not expect is caught only where
+  the reader checks shapes; a block of a known type can still carry a call or
+  outside text in a field the reader does not read.
+- A host can add text without a tool call, such as a hook's added context in a
+  Claude session or a compacted history that replaces earlier Codex turns.
+- A copy of a session older than the night's read window is not read, so it
+  restricts nothing.
+- A file read through a link that has since been deleted is placed by the path
+  as written, so a link that pointed into a work folder counts as inside the
+  shared source.
 
 ## Ledger and proposals
 
@@ -506,3 +597,4 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | `dream/claims/` | One empty file per claimed report | 30 days |
 | `dream/dashboard.html` | The dashboard | Current |
 | `runner/` | The copy of the scripts the timer runs | Replaced on install |
+| `wire.key` | The key for IDs in wire rows, mode 0600 | Kept |

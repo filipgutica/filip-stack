@@ -30,6 +30,7 @@ export const dreamPaths = (guideRoot) => {
     config: join(guideRoot, 'config.json'),
     hookLog: join(guideRoot, 'hook-log'),
     runner: join(guideRoot, 'runner'),
+    wireKey: join(guideRoot, 'wire.key'),
   }
 }
 
@@ -197,7 +198,9 @@ const sourceOf = (entry) => {
   if (!isAbsolute(written)) throw configError('a source root must be absolute or start at ~')
   const root = resolve(written)
   if (entry.work !== undefined && typeof entry.work !== 'boolean') throw configError('work must be true or false')
-  return { root, work: entry.work === true, denyTerms: stringList({ value: entry.denyTerms, label: 'denyTerms' }) }
+  // shareText only feeds the read --print estimate, so it never refuses a config the nightly run
+  // accepts: anything but true, and any work source, counts as not sharing text.
+  return { root, work: entry.work === true, shareText: entry.shareText === true && entry.work !== true, denyTerms: stringList({ value: entry.denyTerms, label: 'denyTerms' }) }
 }
 
 const optionalString = ({ value, label }) => {
