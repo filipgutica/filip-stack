@@ -152,6 +152,30 @@ test('sync announces a confirmation once after a crash at the annotations rename
   assert.equal(claimArrivals({ guideRoot: store.guideRoot }), null)
 })
 
+test('sync refuses a malformed pending arrival baseline before replaying it', async (t) => {
+  const hub = await fakeHub(t)
+  const store = machine(t, hub)
+  hub.state = { ...emptyState(), active: [record('tools')], annotations: withConfirmation('tools') }
+  assert.equal((await crashAfter(store, 'sync-state.json')).status, 86)
+  const pending = store.syncState()
+  const file = join(store.guideRoot, 'sync-state.json')
+  for (const [arrival, pattern] of [
+    [{ ...pending.arrival, id: '../other' }, /invalid arrival baseline/u],
+    [{ ...pending.arrival, before: ['unknown entry'] }, /invalid arrival baseline entry/u],
+  ]) {
+    writeFileSync(file, JSON.stringify({ ...pending, arrival }))
+    const result = await store.sync()
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, pattern)
+    assert.equal(store.record('tools'), undefined)
+  }
+  // A pre-existing pending answer without a checkpoint can still start an import.
+  delete pending.arrival
+  writeFileSync(file, JSON.stringify(pending))
+  await store.synced()
+  assert.match(claimArrivals({ guideRoot: store.guideRoot }) ?? '', /confirmed on another machine/u)
+})
+
 test('rollback exports pending active records, annotations and tombstones while offline', async (t) => {
   const hub = await fakeHub(t)
   const store = machine(t, hub)
