@@ -1,3 +1,10 @@
+# [6.60.0](https://github.com/filipgutica/filip-stack/compare/v6.59.0...v6.60.0) (2026-12-05)
+
+
+### Features
+
+* **field-guide:** split the nightly job and preview counts-only wire rows ([#354](https://github.com/filipgutica/filip-stack/issues/354)) ([64f2ae1](https://github.com/filipgutica/filip-stack/commit/64f2ae1b7bbb61cec05b221dd4699f2bccef1e00))
+
 # [6.59.0](https://github.com/filipgutica/filip-stack/compare/v6.58.0...v6.59.0) (2026-12-04)
 
 
