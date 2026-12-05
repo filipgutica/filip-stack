@@ -13,7 +13,7 @@ and advances the baseline after review.
 
 Source: https://github.com/mattpocock/skills
 Tracked path: `skills/productivity/grilling`
-Baseline: `5863806dd4e1` (default branch, reviewed 2026-11-16)
+Baseline: `4536c4324301` (default branch, reviewed 2026-12-05)
 
 MIT License
 
