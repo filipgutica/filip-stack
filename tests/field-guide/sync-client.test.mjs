@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
+import { confirmFromPrompt, syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 import { fingerprintFor } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { claimArrivals, runSync } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
 import { mergeStates, projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
@@ -14,6 +14,12 @@ import { scratchGuide } from './sync-fixture.mjs'
 const emptyState = () => ({ active: [], retired: [], annotations: { schemaVersion: 1, records: {} } })
 const retirement = (digit) => `retirement:v1:${digit.repeat(64)}`
 const record = (subjectKey) => ({ subjectKey, linkedSubjects: [], learning: `Keep ${subjectKey} guidance current.`, confidence: 'high', examples: [] })
+const recordFingerprint = (subjectKey) => fingerprintFor({ scope: { kind: 'shared' }, ...record(subjectKey) })
+const confirmation = { id: `annotation:v1:${'f'.repeat(64)}`, at: '2026-01-01T00:00:00.000Z', seen: [] }
+const withConfirmation = (subjectKey) => ({
+  schemaVersion: 1,
+  records: { [recordFingerprint(subjectKey)]: { confirmations: [confirmation], triggers: [], acknowledged: [], revocations: [] } },
+})
 
 // A hub that applies the merge rules and records each request. `answer` can rewrite an answer, and
 // `refuse` makes it answer 503.
@@ -28,6 +34,10 @@ const fakeHub = async (t) => {
         response.end(JSON.stringify(value))
       }
       if (hub.refuse) return send(503, { error: 'unavailable' })
+      if (hub.redirect?.path === request.url) {
+        response.writeHead(hub.redirect.status, { location: hub.redirect.location })
+        return response.end()
+      }
       const input = JSON.parse(body)
       if (request.url === '/sync/v1/receipt') {
         hub.receipts.push(input)
@@ -63,6 +73,7 @@ const machine = (t, hub) => {
   const memory = () => JSON.parse(readFileSync(join(guideRoot, 'memory.json'), 'utf8'))
   return {
     guideRoot,
+    root,
     cli,
     // Writes shared guidance as if another machine's export had arrived.
     give: ({ active = [], retired = [] }) => {
@@ -84,6 +95,98 @@ const machine = (t, hub) => {
 }
 
 const fingerprintOf = (store, subjectKey) => store.record(subjectKey).fingerprint
+const crashAfter = (store, file) => store.sync({
+  preload: faultPreload,
+  env: { FG_FAULT_ROOT: store.guideRoot, FG_CRASH_AFTER_RENAME: file },
+})
+
+const interruptedMemoryImport = async (t) => {
+  const hub = await fakeHub(t)
+  const store = machine(t, hub)
+  store.give({ active: [record('tools')] })
+  const id = store.record('tools').id.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+  const confirmed = confirmFromPrompt({ guideRoot: store.guideRoot, prompt: `confirm fg:${id}`, mainThread: true, host: 'claude' })
+  assert.match(confirmed.systemMessage, /^Field Guide confirmed/u)
+  await store.synced()
+  hub.state = mergeStates([hub.state, { ...emptyState(), active: [record('editor')] }])
+  assert.equal((await crashAfter(store, 'memory.json')).status, 86)
+  assert.equal(store.status('editor'), 'active')
+  return { hub, store }
+}
+
+test('replaying an interrupted import does not revoke unrelated confirmations', async (t) => {
+  const { hub, store } = await interruptedMemoryImport(t)
+  const prior = hub.state.annotations.records[recordFingerprint('tools')]
+  await store.synced()
+  assert.deepEqual(hub.exchanges.at(-1).state.annotations.records[recordFingerprint('tools')], prior)
+})
+
+test('a sync write marker cannot clear a watermark for different canonical memory', async (t) => {
+  const { hub, store } = await interruptedMemoryImport(t)
+  // Another writer replaced the document without the watermark, at the same revision.
+  const canonical = join(store.guideRoot, 'memory.md')
+  const before = readFileSync(canonical, 'utf8')
+  const changed = before.replace('This index contains concise guidance.', 'This index contains reviewed guidance.')
+  assert.notEqual(changed, before)
+  writeFileSync(canonical, changed)
+  await store.synced()
+  assert.equal(hub.exchanges.at(-1).state.annotations.records[recordFingerprint('tools')].revocations.length, 1)
+})
+
+test('sync announces a confirmation once after a crash at the annotations rename', async (t) => {
+  const hub = await fakeHub(t)
+  const store = machine(t, hub)
+  store.give({ active: [record('tools')] })
+  await store.synced()
+  hub.state = { ...hub.state, annotations: withConfirmation('tools') }
+  hub.answer = (answer) => ({ ...answer, origins: { [confirmation.id]: 'machine-a' } })
+  assert.equal((await crashAfter(store, 'annotations.json')).status, 86)
+  const interruptedReplay = await store.sync({
+    preload: faultPreload,
+    env: { FG_FAULT_ROOT: store.guideRoot, FG_CRASH_AFTER_RENAME_IN: 'sync-arrivals' },
+  })
+  assert.equal(interruptedReplay.status, 86)
+  assert.equal(claimArrivals({ guideRoot: store.guideRoot }), null)
+  await store.synced()
+  assert.match(claimArrivals({ guideRoot: store.guideRoot }) ?? '', /confirmed on machine-a/u)
+  assert.equal(claimArrivals({ guideRoot: store.guideRoot }), null)
+})
+
+test('rollback exports pending active records, annotations and tombstones while offline', async (t) => {
+  const hub = await fakeHub(t)
+  const store = machine(t, hub)
+  const tombstone = { fingerprint: recordFingerprint('old-tools'), retirements: [retirement('e')], acknowledged: [] }
+  hub.state = { active: [record('tools')], retired: [tombstone], annotations: withConfirmation('tools') }
+  assert.equal((await crashAfter(store, 'sync-state.json')).status, 86)
+  rmSync(join(store.guideRoot, 'hub.json'))
+  const guidance = join(store.root, 'export.json')
+  const annotations = join(store.root, 'annotations.json')
+  store.cli('export', '--output', guidance, '--annotations', annotations)
+  assert.deepEqual(JSON.parse(readFileSync(guidance, 'utf8')), { schemaVersion: 2, active: [record('tools')], retired: [tombstone] })
+  assert.deepEqual(JSON.parse(readFileSync(annotations, 'utf8')).records[recordFingerprint('tools')].confirmations, [confirmation])
+  assert.equal(store.syncState().pending, false)
+  assert.equal(hub.receipts.length, 0)
+})
+
+test('sync refuses redirects without forwarding the exchange or receipt body', async (t) => {
+  const hub = await fakeHub(t)
+  const store = machine(t, hub)
+  store.give({ active: [record('tools')] })
+  const forwarded = []
+  const sink = createServer((request, response) => {
+    forwarded.push(request.method)
+    request.resume()
+    response.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+  })
+  await new Promise((resolveListen) => sink.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => sink.close())
+  const location = `http://127.0.0.1:${sink.address().port}/unexpected`
+  for (const [path, status] of [['/sync/v1/exchange', 307], ['/sync/v1/receipt', 308]]) {
+    hub.redirect = { path, status, location }
+    assert.equal((await store.sync()).status, 1, path)
+    assert.deepEqual(forwarded, [], path)
+  }
+})
 
 // The laptop shares a record, both machines sync, and the desktop retires it and syncs.
 const retiredOnDesktop = async (t) => {

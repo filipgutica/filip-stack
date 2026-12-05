@@ -11,6 +11,8 @@ import { mergeStates, projectState, stateDigest, stateOf, verifyNothingLost } fr
 const syncStateVersion = 1
 const digestPattern = /^[0-9a-f]{64}$/u
 const annotationIdPattern = /^annotation:v1:[0-9a-f]{64}$/u
+const guidanceIdPattern = /^guidance:v1:[0-9a-f]{64}$/u
+const arrivalIdPattern = /^[0-9a-f-]{36}$/u
 // A machine label from the hub's machine map. Only this shape is ever shown to the user.
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
 // Two requests and two imports must finish well inside the 60-second age at which a lock is stale.
@@ -133,46 +135,62 @@ const validateRevision = (revision) => {
   return revision
 }
 
+const confirmationKey = ({ guidanceId, entryId }) => `${guidanceId} ${entryId}`
+
+const validateArrivalBaseline = (arrival) => {
+  assertObject({ value: arrival, label: 'arrival baseline' })
+  assertClosedFields({ value: arrival, fields: ['id', 'before'], label: 'arrival baseline' })
+  if (typeof arrival.id !== 'string' || !arrivalIdPattern.test(arrival.id) || !Array.isArray(arrival.before)) fail('invalid arrival baseline')
+  for (const key of arrival.before) {
+    const [guidanceId, entryId, extra] = typeof key === 'string' ? key.split(' ') : []
+    if (!guidanceIdPattern.test(guidanceId) || !annotationIdPattern.test(entryId) || extra !== undefined) fail('invalid arrival baseline entry')
+  }
+}
+
 // sync-state.json holds the hub's last answer. It keeps what the store cannot: retirement sets of
 // fingerprints this machine never held, and each confirmation's first-delivery machine. While
 // pending, its import has not finished, so the next run imports it first.
-export const readSyncState = (syncStateFile) => {
+const readSyncState = (syncStateFile) => {
   if (!existsSync(syncStateFile)) return null
   const file = readJson(syncStateFile)
   assertObject({ value: file, label: 'sync-state.json' })
-  assertClosedFields({ value: file, fields: ['schemaVersion', 'pending', 'revision', 'digest', 'state', 'origins'], label: 'sync-state.json' })
+  assertClosedFields({ value: file, fields: ['schemaVersion', 'pending', 'revision', 'digest', 'state', 'origins', 'arrival'], label: 'sync-state.json' })
   if (file.schemaVersion !== syncStateVersion) fail(`sync-state.json has unsupported schema version: ${file.schemaVersion}`)
   if (typeof file.pending !== 'boolean') fail('sync-state.json pending must be boolean')
   if (!digestPattern.test(file.digest)) fail('sync-state.json digest must be a SHA-256 digest')
+  if (file.arrival !== undefined) validateArrivalBaseline(file.arrival)
   return { ...file, revision: validateRevision(file.revision), state: validateSyncState(file.state), origins: validateOrigins(file.origins) }
 }
 
-const writeSyncState = ({ store, syncStateFile, pending, revision, digest, state, origins }) => {
-  const content = { schemaVersion: syncStateVersion, pending, revision, digest, state: { schemaVersion: 3, ...state }, origins }
+const writeSyncState = ({ store, syncStateFile, pending, revision, digest, state, origins, arrival }) => {
+  const content = { schemaVersion: syncStateVersion, pending, revision, digest, state: { schemaVersion: 3, ...state }, origins, ...(pending && arrival ? { arrival } : {}) }
   store.writeTextAtomically({ path: syncStateFile, content: `${JSON.stringify(content, null, 2)}\n`, mode: 0o600 })
 }
 
-// Each import that adds confirmations writes its own arrivals file, so the session-start hook can
-// claim one file while a later sync writes another, and no arrival is shown twice or lost.
-const writeArrivals = ({ store, arrivalsDir, arrivals }) => {
+// Replays use the same file. The hook can claim it after the pending mark has been cleared.
+const writeArrivals = ({ store, arrivalsDir, arrivals, id }) => {
   if (arrivals.length === 0) return
+  const path = join(arrivalsDir, `${id}.json`)
+  if (existsSync(path)) return
   mkdirSync(arrivalsDir, { recursive: true, mode: 0o700 })
   const content = `${JSON.stringify({ schemaVersion: 1, arrivals }, null, 2)}\n`
-  store.writeTextAtomically({ path: join(arrivalsDir, `${randomUUID()}.json`), content, mode: 0o600 })
+  store.writeTextAtomically({ path, content, mode: 0o600 })
 }
 
 // Imports a state and lists the confirmations that count after the import but did not before:
 // those that arrived, including one that waited in annotations.json until its record arrived.
 // The list is computed from the store, so a hub can change a label but cannot hide an arrival.
-const importState = ({ store, files, state, origins }) => store.withMemoryLock({
+const importState = ({ store, files, answer }) => store.withMemoryLock({
   paths: files,
   action: () => {
-    const key = ({ guidanceId, entryId }) => `${guidanceId} ${entryId}`
-    const before = new Set(store.countedSharedConfirmations(files).map(key))
-    const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations })
-    const arrivals = store.countedSharedConfirmations(files).filter((each) => !before.has(key(each)))
+    const { state, origins } = answer
+    const arrival = answer.arrival ?? { id: randomUUID(), before: store.countedSharedConfirmations(files).map(confirmationKey) }
+    if (!answer.arrival) writeSyncState({ store, ...files, ...answer, pending: true, arrival })
+    const before = new Set(arrival.before)
+    const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations, syncing: true })
+    const arrivals = store.countedSharedConfirmations(files).filter((each) => !before.has(confirmationKey(each)))
       .map(({ guidanceId, entryId }) => ({ guidanceId, entryId, ...(Object.hasOwn(origins, entryId) ? { origin: origins[entryId] } : {}) }))
-    writeArrivals({ store, arrivalsDir: files.arrivalsDir, arrivals })
+    writeArrivals({ store, arrivalsDir: files.arrivalsDir, arrivals, id: arrival.id })
     return imported
   },
 })
@@ -181,6 +199,7 @@ const importState = ({ store, files, state, origins }) => store.withMemoryLock({
 const hubTransport = (origin) => async (path, body) => {
   const response = await fetch(new URL(path, origin), {
     method: 'POST',
+    redirect: 'error',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(requestTimeoutMs),
@@ -210,17 +229,41 @@ const heldState = ({ local, received }) => {
   ]))
 }
 
+const withSyncLock = async ({ files, store, action }) => {
+  const owner = store.acquireLock(files.syncLockFile)
+  try {
+    return await action()
+  } finally {
+    store.releaseLock({ lockFile: files.syncLockFile, owner })
+  }
+}
+
+const replayPending = ({ previous, store, files }) => {
+  if (!previous?.pending) return
+  importState({ store, files, answer: previous })
+  writeSyncState({ store, ...files, ...previous, pending: false })
+}
+
+/** Finishes the last import offline before the dotfile export reads the store and its tombstones. */
+export const exportWithSyncState = ({ guideRoot, store, action }) => {
+  const files = syncFilesFor({ guideRoot, store })
+  return withSyncLock({ files, store, action: () => {
+    const previous = readSyncState(files.syncStateFile)
+    replayPending({ previous, store, files })
+    return action(previous?.state)
+  } })
+}
+
 /**
  * Runs one exchange with the hub, in order: replay a pending answer, send this store's state, keep
  * the answer as pending, import it and check that nothing was lost, then clear the mark and send
  * the receipt. A run that stops before the receipt reports failure, and the next run replays.
  */
-export const runSync = async ({ guideRoot, post, store }) => {
+export const runSync = ({ guideRoot, post, store }) => {
   const files = syncFilesFor({ guideRoot, store })
   const saveSyncState = (fields) => writeSyncState({ store, ...files, ...fields })
   const localState = () => store.withMemoryLock({ paths: files, action: () => store.localSharedState(files) })
-  const owner = store.acquireLock(files.syncLockFile)
-  try {
+  return withSyncLock({ files, store, action: async () => {
     const previous = readSyncState(files.syncStateFile)
     // Before a machine's first exchange, record what the sync must not change. Until
     // sync-state.json exists no hub state has reached the store, so a run that failed before then
@@ -231,10 +274,7 @@ export const runSync = async ({ guideRoot, post, store }) => {
     }
     const seed = readSeed(files.seedFile)
     const seeding = seed !== null && !seed.verified
-    if (previous?.pending) {
-      importState({ store, files, state: previous.state, origins: previous.origins })
-      saveSyncState({ ...previous, pending: false })
-    }
+    replayPending({ previous, store, files })
     const local = localState()
     // Until the seed is verified, each exchange also sends the dotfile route's two files.
     const dotfiles = dotfilePaths()
@@ -255,8 +295,7 @@ export const runSync = async ({ guideRoot, post, store }) => {
     if (stateDigest(answer.state) !== answer.digest) fail('hub answer digest does not match its state')
     verifyNothingLost({ sent, received: answer.state })
     const kept = { revision: answer.revision, digest: answer.digest, state: answer.state, origins: { ...answer.origins, ...previous?.origins } }
-    saveSyncState({ ...kept, pending: true })
-    const imported = importState({ store, files, state: answer.state, origins: kept.origins })
+    const imported = importState({ store, files, answer: kept })
     const held = heldState({ local: localState(), received: answer.state })
     verifyNothingLost({ sent: answer.state, received: held })
     if (stateDigest(held) !== answer.digest) fail('the store changed during sync; run sync again')
@@ -269,12 +308,8 @@ export const runSync = async ({ guideRoot, post, store }) => {
     saveSyncState({ ...kept, pending: false })
     await post('/sync/v1/receipt', { revision: answer.revision, digest: answer.digest })
     return { revision: answer.revision, digest: answer.digest, replayed: Boolean(previous?.pending), ...imported }
-  } finally {
-    store.releaseLock({ lockFile: files.syncLockFile, owner })
-  }
+  } })
 }
-
-const guidanceIdPattern = /^guidance:v1:[0-9a-f]{64}$/u
 
 // Reads one arrivals file and returns its lines. Only a guidance ID's hex prefix and a label of
 // the machine-label shape reach the text; a label of any other shape is dropped, and an entry
@@ -298,7 +333,10 @@ export const claimArrivals = ({ guideRoot }) => {
   const arrivalsDir = join(guideRoot, 'sync-arrivals')
   if (!existsSync(arrivalsDir)) return null
   const lines = []
-  for (const name of readdirSync(arrivalsDir).filter((each) => /^[0-9a-f-]{36}\.json$/u.test(each)).sort()) {
+  const files = readdirSync(arrivalsDir).filter((each) => each.endsWith('.json') && arrivalIdPattern.test(each.slice(0, -5))).sort()
+  const pending = files.length > 0 ? readSyncState(join(guideRoot, 'sync-state.json')) : null
+  for (const name of files) {
+    if (pending?.pending && name === `${pending.arrival?.id}.json`) continue
     const path = join(arrivalsDir, name)
     let claimed = []
     try {

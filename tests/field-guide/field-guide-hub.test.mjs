@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -355,10 +355,10 @@ test('the hub stores the gate’s label as each entry’s first delivery, never 
 const hookScript = fileURLToPath(new URL('hooks/field-guide-lifecycle.mjs', fieldGuidePluginRoot))
 let hookSession = 0
 // Runs the lifecycle hook's session start for a home, as Claude does, and returns its output.
-const sessionStart = ({ home, extra = {} }) => {
+const sessionStart = ({ home, extra = {}, script = hookScript }) => {
   hookSession += 1
   const input = { hook_event_name: 'SessionStart', session_id: `session-${hookSession}`, cwd: home, source: 'startup', ...extra }
-  const result = spawnSync(process.execPath, [hookScript], {
+  const result = spawnSync(process.execPath, [script], {
     input: `${JSON.stringify(input)}\n`,
     encoding: 'utf8',
     env: { ...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: '/plugins/field-guide', PLUGIN_ROOT: undefined, T3CODE_THREAD_ID: undefined },
@@ -366,6 +366,19 @@ const sessionStart = ({ home, extra = {} }) => {
   assert.equal(result.status, 0, result.stderr)
   return JSON.parse(result.stdout)
 }
+
+test('session start still injects standing guidance when the sync client cannot load', async (t) => {
+  const guide = scratchGuide(t, { guideDir: '.field-guide' })
+  give(guide, { active: [record] })
+  const { id } = JSON.parse(readFileSync(join(guide.guideRoot, 'memory.json'), 'utf8')).guidance[0]
+  const standing = await runCli({ machine: { env: process.env }, script: fieldGuideScript, args: ['standing', 'set', id, '--guide-root', guide.guideRoot] })
+  assert.equal(standing.status, 0, standing.stderr)
+  const plugin = join(guide.root, 'plugin')
+  cpSync(fieldGuidePluginRoot, plugin, { recursive: true })
+  writeFileSync(join(plugin, 'skills/field-guide/scripts/sync-client.mjs'), 'throw new Error("test: cannot load sync client")\n')
+  const output = sessionStart({ home: guide.root, script: join(plugin, 'hooks/field-guide-lifecycle.mjs') })
+  assert.match(output.hookSpecificOutput.additionalContext, /Keep tools current/u)
+})
 const arrivalHeader = 'Field Guide: sync brought confirmations made on other machines, so this guidance now carries [confirmed] here. To remove one you did not make, run its command:'
 const shortIdOf = (guidanceId) => guidanceId.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
 // Reads confirmation the way a main-thread hook renders it.

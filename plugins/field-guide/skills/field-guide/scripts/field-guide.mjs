@@ -63,7 +63,6 @@ import {
   validatePortableSharedGuidance,
   validateRetirementSets,
 } from './portable-schema.mjs'
-import { readSyncState, syncCommand } from './sync-client.mjs'
 
 const scriptPath = fileURLToPath(import.meta.url)
 
@@ -1003,7 +1002,9 @@ const writeTextAtomically = ({ path, content, mode }) => {
   renameSync(temporaryPath, path)
 }
 
-const writeMemoryViews = ({ paths, memory: content }) => {
+const syncMemoryWritePath = (paths) => join(dirname(paths.memoryFile), 'sync-memory-write.json')
+
+const writeMemoryViews = ({ paths, memory: content, syncing = false }) => {
   const memory = { ...content, schemaVersion: schemaVersionFor(content) }
   validateMemory(memory)
   const current = readMemory(paths) ?? emptyMemory()
@@ -1017,10 +1018,13 @@ const writeMemoryViews = ({ paths, memory: content }) => {
     label: 'Structured memory',
     description: 'Candidate and active guidance with bounded evidence pointers.',
   })
-  writeTextAtomically({ path: paths.memoryIndexFile, content: renderMemoryIndex(memory) })
+  const rendered = renderMemoryIndex(memory)
+  if (syncing) writeTextAtomically({ path: syncMemoryWritePath(paths), content: contentDigest(rendered), mode: 0o600 })
+  writeTextAtomically({ path: paths.memoryIndexFile, content: rendered })
   writeMemoryAtomically({ paths, memory })
-  // Last, so a crash between the writes leaves a mismatch, which voids confirmations.
+  // Last, so a write that did not update the watermark is detectable.
   writeWatermark({ paths, memory })
+  if (syncing) unlinkSync(syncMemoryWritePath(paths))
 }
 
 // The memory revision and fingerprints of the last annotation-aware write. It stays local and
@@ -1042,6 +1046,22 @@ const writeWatermark = ({ paths, memory }) => {
 }
 
 const watermarkCurrent = ({ paths, memory }) => readWatermark(paths).memoryRevision === memory.revision
+
+// The import wrote annotations before committing canonical memory. Finish the cache and watermark
+// only when memory.md is exactly the version that import intended to write.
+const finishSyncMemoryWrite = (paths) => {
+  const path = syncMemoryWritePath(paths)
+  if (!existsSync(path)) return
+  const expected = readFileSync(path, 'utf8')
+  if (existsSync(paths.memoryIndexFile) && contentDigest(readFileSync(paths.memoryIndexFile, 'utf8')) === expected) {
+    const memory = readMarkdownMemory(paths)
+    if (!watermarkCurrent({ paths, memory })) {
+      writeMemoryAtomically({ paths, memory })
+      writeWatermark({ paths, memory })
+    }
+  }
+  unlinkSync(path)
+}
 
 // Whether annotations.json must hold an entry for a record: each annotation-aware write that
 // creates a record writes one, but a shared import carries only the entries another machine exported.
@@ -1155,6 +1175,7 @@ const withMemoryLock = ({ paths, action, reconcile = true }) => {
   const lockFile = paths.memoryLockFile
   const owner = acquireLock(lockFile)
   try {
+    finishSyncMemoryWrite(paths)
     if (reconcile) reconcileAnnotations(paths)
     return action()
   } finally {
@@ -1832,14 +1853,10 @@ const portableRecord = ({ subjectKey, linkedSubjects, learning, confidence, gene
 // Shared guidance travels between machines without evidence, repository identities, or
 // relationships. Retired records travel as fingerprints with their retirement sets only, so
 // their text stays local.
-const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) => {
+const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath, synced }) => {
   requireInitialized(paths)
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
-  // After hub sync, sync-state.json keeps the retirement sets of fingerprints memory never held,
-  // so this export, the rollback from the hub to the dotfile, carries them too. Import already
-  // wrote the hub's annotations to annotations.json.
-  const synced = readSyncState(join(paths.guideRoot, 'sync-state.json'))?.state
   // Read and validate both outputs before either is written.
   const annotations = annotationsPath ? portableAnnotations({ paths, memory, annotationsPath }) : null
   const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
@@ -2015,7 +2032,7 @@ const importSharedGuidanceUnlocked = ({ paths, inputPath, annotationsPath }) => 
  * Imports validated shared state: { active, retired } and, when given, annotations. An active
  * record may carry its createdAt, which a new local record keeps. The caller holds the memory lock.
  */
-const importSharedState = ({ paths, input, incoming }) => {
+const importSharedState = ({ paths, input, incoming, syncing = false }) => {
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
   const now = new Date().toISOString()
@@ -2033,7 +2050,7 @@ const importSharedState = ({ paths, input, incoming }) => {
   }
   if (Object.keys(annotations.records).length > 0) writeAnnotations({ path: paths.annotationsFile, annotations })
   if (setsChanged || Object.values(result).some((ids) => ids.length > 0)) {
-    writeMemoryViews({ paths, memory: { ...memory, revision: memory.revision + 1 } })
+    writeMemoryViews({ paths, memory: { ...memory, revision: memory.revision + 1 }, syncing })
   }
   return result
 }
@@ -2041,7 +2058,13 @@ const importSharedState = ({ paths, input, incoming }) => {
 // Export reconciles under the lock first, so revocations it mints reach other machines.
 const exportSharedGuidance = ({ paths, outputPath, annotationsPath }) => {
   requireInitialized(paths)
-  return withMemoryLock({ paths, action: () => exportSharedGuidanceUnlocked({ paths, outputPath, annotationsPath }) })
+  const action = (synced) => withMemoryLock({
+    paths, action: () => exportSharedGuidanceUnlocked({ paths, outputPath, annotationsPath, synced }),
+  })
+  if (!existsSync(join(paths.guideRoot, 'sync-state.json')) && !existsSync(join(paths.guideRoot, 'hub.json'))) return action()
+  return import('./sync-client.mjs').then(({ exportWithSyncState }) => (
+    exportWithSyncState({ guideRoot: paths.guideRoot, store: syncStore, action })
+  ))
 }
 
 const importSharedGuidance = ({ paths, inputPath, annotationsPath }) => (
@@ -5224,13 +5247,16 @@ export const syncStore = {
   acquireLock, releaseLock, guideFilesFor, guideRootFor, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations,
 }
 
-const main = () => {
+const main = async () => {
   if (Object.hasOwn(nightlyReaders, process.argv[2] ?? '')) {
     runNightlyReader(process.argv.slice(2))
     return undefined
   }
   // `sync [--guide-root <path>]` exchanges shared guidance with the configured hub.
-  if (process.argv[2] === 'sync') return syncCommand({ args: process.argv.slice(3), store: syncStore })
+  if (process.argv[2] === 'sync') {
+    const { syncCommand } = await import('./sync-client.mjs')
+    return syncCommand({ args: process.argv.slice(3), store: syncStore })
+  }
   const { command, action, ids, options } = parseArgs(process.argv.slice(2))
   if (action !== undefined) {
     const guideRoot = guideRootFor(options['guide-root'])
@@ -5239,7 +5265,7 @@ const main = () => {
     return undefined
   }
   const paths = resolvePaths({ repoRoot: options['repo-root'], guideRoot: options['guide-root'] })
-  const result = commandHandlers[command]({ paths, options })
+  const result = await commandHandlers[command]({ paths, options })
   process.stdout.write(`${JSON.stringify({ ...paths, ...(result ? { result } : {}) }, null, 2)}\n`)
   return undefined
 }
