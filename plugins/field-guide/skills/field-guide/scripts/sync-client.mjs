@@ -177,9 +177,8 @@ const writeArrivals = ({ store, arrivalsDir, arrivals, id }) => {
   store.writeTextAtomically({ path, content, mode: 0o600 })
 }
 
-// Imports a state and lists the confirmations that count after the import but did not before:
-// those that arrived, including one that waited in annotations.json until its record arrived.
-// The list is computed from the store, so a hub can change a label but cannot hide an arrival.
+// Lists confirmations from the answer that start counting after import, including one that
+// waited in annotations.json for its record. A replay can also see newer local confirmations.
 const importState = ({ store, files, answer }) => store.withMemoryLock({
   paths: files,
   action: () => {
@@ -187,8 +186,9 @@ const importState = ({ store, files, answer }) => store.withMemoryLock({
     const arrival = answer.arrival ?? { id: randomUUID(), before: store.countedSharedConfirmations(files).map(confirmationKey) }
     if (!answer.arrival) writeSyncState({ store, ...files, ...answer, pending: true, arrival })
     const before = new Set(arrival.before)
+    const received = new Set(Object.values(state.annotations.records).flatMap(({ confirmations }) => confirmations.map(({ id }) => id)))
     const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations, syncing: true })
-    const arrivals = store.countedSharedConfirmations(files).filter((each) => !before.has(confirmationKey(each)))
+    const arrivals = store.countedSharedConfirmations(files).filter((each) => received.has(each.entryId) && !before.has(confirmationKey(each)))
       .map(({ guidanceId, entryId }) => ({ guidanceId, entryId, ...(Object.hasOwn(origins, entryId) ? { origin: origins[entryId] } : {}) }))
     writeArrivals({ store, arrivalsDir: files.arrivalsDir, arrivals, id: arrival.id })
     return imported

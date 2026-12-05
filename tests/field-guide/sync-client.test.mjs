@@ -152,6 +152,26 @@ test('sync announces a confirmation once after a crash at the annotations rename
   assert.equal(claimArrivals({ guideRoot: store.guideRoot }), null)
 })
 
+test('sync replay announces the pending remote confirmation and leaves a later local confirmation out', async (t) => {
+  const hub = await fakeHub(t)
+  const store = machine(t, hub)
+  store.give({ active: [record('tools'), record('editor')] })
+  await store.synced()
+  hub.state = { ...hub.state, annotations: withConfirmation('editor') }
+  hub.answer = (answer) => ({ ...answer, origins: { [confirmation.id]: 'machine-a' } })
+  assert.equal((await crashAfter(store, 'sync-state.json')).status, 86)
+
+  const localId = store.record('tools').id.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+  const confirmed = confirmFromPrompt({ guideRoot: store.guideRoot, prompt: `confirm fg:${localId}`, mainThread: true, host: 'claude' })
+  assert.match(confirmed.systemMessage, /^Field Guide confirmed/u)
+  assert.equal((await store.synced()).replayed, true)
+
+  const remoteId = store.record('editor').id.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+  assert.deepEqual(claimArrivals({ guideRoot: store.guideRoot })?.split('\n').slice(1), [
+    `- ${remoteId}, confirmed on machine-a: unconfirm --id ${remoteId}`,
+  ])
+})
+
 test('sync refuses a malformed pending arrival baseline before replaying it', async (t) => {
   const hub = await fakeHub(t)
   const store = machine(t, hub)
