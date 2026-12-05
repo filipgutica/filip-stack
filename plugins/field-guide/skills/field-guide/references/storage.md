@@ -817,8 +817,9 @@ Security Policy allows scripts, styles, images, and fonts from the hub and
 blocks network requests from the page. Documents use `Cache-Control: no-store`.
 Assets use `private, no-cache` and require the gate even on a cache hit.
 
-The release copies the tested UI bundle into `hub/ui/`. The service checks
-every listed file's SHA-256 before listening and serves only listed assets.
+The release replaces `hub/ui/` with the tested UI bundle. An identical bundle
+from a deterministic build stages no UI changes. The service checks every
+listed file's SHA-256 before listening and serves only listed assets.
 `/memory` returns 503 when the bundle is missing or its data version differs.
 Machine routes still work in either case.
 

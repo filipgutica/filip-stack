@@ -39,10 +39,6 @@ const prepare = () => {
   const ui = verifyArtifact(artifact)
   if (ui.manifest.sourceTree !== sourceTree()) throw new Error('Hub UI artifact sourceTree does not match this checkout')
   const destination = join(root, shipped)
-  if (loadHubUi(destination)?.manifest.sourceTree === ui.manifest.sourceTree) {
-    console.log('Hub UI sourceTree unchanged. Kept the released bytes.')
-    return
-  }
   rmSync(destination, { recursive: true, force: true })
   const files = new Map([['index.html', ui.shell], ['manifest.json', ui.manifestText]])
   for (const [name, asset] of ui.assets) files.set(name, asset.bytes)

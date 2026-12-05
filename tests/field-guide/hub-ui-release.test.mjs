@@ -71,7 +71,7 @@ const assertBytes = ({ consumer, directory, committed = false }) => {
   }
 }
 
-test('release prepare preserves validated bytes, skips unchanged source and replaces obsolete assets', (t) => {
+test('release prepare restores tested bytes for the same source and replaces obsolete assets', (t) => {
   const producer = sourceRepository(t)
   const publish = (artifact) => {
     assert.equal(artifact.result.status, 0, artifact.result.stderr)
@@ -89,8 +89,11 @@ test('release prepare preserves validated bytes, skips unchanged source and repl
   assertBytes({ consumer, directory: first.directory })
   git(consumer, 'add', '-A', shipped)
   git(consumer, 'commit', '-qm', 'release')
-  const rebuilt = makeArtifact({ producer, file: 'rebuilt.js', bytes: 'export const rebuilt = true;\n' })
-  publish(rebuilt)
+  const edited = makeArtifact({ producer: consumer, file: 'first.js', bytes: 'export const first = false;\n' })
+  assert.equal(edited.result.status, 0, edited.result.stderr)
+  cpSync(edited.directory, join(consumer, shipped), { recursive: true })
+  publish(first)
+  assertBytes({ consumer, directory: first.directory })
   assert.equal(git(consumer, 'status', '--porcelain', '--', shipped), '')
   assert.ok(existsSync(join(consumer, shipped, 'assets/first.js')))
 
