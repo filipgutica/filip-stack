@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { emptyAnnotations, validateSyncState } from './portable-schema.mjs'
 import { mergeStates, projectState, stateDigest } from './sync-merge.mjs'
 
+export const maxExchangeBytes = 4 * 1024 * 1024
+
 const schema = `
 CREATE TABLE IF NOT EXISTS memory (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -82,8 +84,12 @@ export const openHubDb = (path) => {
       } catch (error) {
         throw Object.assign(error, { code: 'MERGE_REFUSED' })
       }
-      const answer = projectState(merged)
+      const answer = { schemaVersion: 3, ...projectState(merged) }
       const digest = stateDigest(answer)
+      const exchangeBytes = Buffer.byteLength(JSON.stringify({ subscriptions: [], state: answer, digest }))
+      if (exchangeBytes > maxExchangeBytes) {
+        throw Object.assign(new Error('merged state exceeds the exchange limit'), { code: 'EXCHANGE_TOO_LARGE' })
+      }
       let revision = row?.revision ?? 0
       if (!row || digest !== stateDigest(stored)) {
         revision += 1
@@ -93,7 +99,7 @@ export const openHubDb = (path) => {
       for (const id of entryIds(state)) addOrigin.run(id, machine, at)
       recordExchange.run(machine, revision, digest, at)
       const origins = Object.fromEntries(entryIds(answer).map((id) => [id, originOf.get(id)?.machine]).filter(([, label]) => label))
-      return { revision, state: { schemaVersion: 3, ...answer }, digest, origins }
+      return { revision, state: answer, digest, origins }
     }),
     /** Records a machine's receipt, and whether it names a digest the hub answered at that revision. */
     receipt: ({ machine, revision, digest }) => {

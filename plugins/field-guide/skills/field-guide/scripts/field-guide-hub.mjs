@@ -13,11 +13,10 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { openHubDb } from './hub-db.mjs'
+import { maxExchangeBytes, openHubDb } from './hub-db.mjs'
 import { assertClosedFields, assertObject, fail, validateSyncState } from './portable-schema.mjs'
 import { stateDigest } from './sync-merge.mjs'
 
-const maxBodyBytes = 4 * 1024 * 1024
 const maxSocketPathBytes = 107
 const devLabel = 'dev'
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
@@ -98,12 +97,12 @@ const readJsonBody = async ({ request, headers }) => {
   const types = headers.get('content-type') ?? []
   if (types.length !== 1 || !jsonMediaTypes.has(types[0].toLowerCase().replace(/\s+/gu, ''))) refuse(415, 'the body must be application/json')
   const declared = Number(headers.get('content-length')?.[0] ?? 0)
-  if (declared > maxBodyBytes) refuse(413, 'the body is too large')
+  if (declared > maxExchangeBytes) refuse(413, 'the body is too large')
   const chunks = []
   let size = 0
   for await (const chunk of request) {
     size += chunk.length
-    if (size > maxBodyBytes) refuse(413, 'the body is too large')
+    if (size > maxExchangeBytes) refuse(413, 'the body is too large')
     chunks.push(chunk)
   }
   return checkBody(() => JSON.parse(Buffer.concat(chunks).toString('utf8')))
@@ -136,6 +135,7 @@ const routes = {
       } catch (error) {
         // A state that is valid alone but conflicts with the hub's, such as one entry ID with other data.
         if (error.code === 'MERGE_REFUSED') refuse(409, error.message)
+        if (error.code === 'EXCHANGE_TOO_LARGE') refuse(413, error.message)
         throw error
       }
     },

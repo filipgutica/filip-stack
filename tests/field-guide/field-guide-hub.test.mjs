@@ -89,6 +89,38 @@ const without = (name) => gateHeaders.filter(([each]) => each !== name)
 const replacing = (name, value) => gateHeaders.map(([each, current]) => [each, each === name ? value : current])
 const repeating = (name) => [...gateHeaders, gateHeaders.find(([each]) => each === name)]
 
+test('the hub refuses a union too large to post back and keeps the previous revision', async (t) => {
+  const { config } = await startTestHub(t)
+  const batch = (prefix) => Array.from({ length: 240 }, (_, index) => ({
+    ...record,
+    subjectKey: `${prefix}-${index}`,
+    learning: 'a'.repeat(4000),
+    examples: [{ kind: 'pattern', language: 'text', code: 'b'.repeat(6000) }],
+  }))
+  const first = await send({ socket: config.socket, body: exchange({ active: batch('first') }) })
+  assert.equal(first.status, 200)
+  const refused = await send({ socket: config.socket, body: exchange({ active: batch('second') }) })
+  assert.equal(refused.status, 413)
+  const after = await send({ socket: config.socket, body: exchange({ active: [] }) })
+  assert.deepEqual(after.body, first.body)
+})
+
+test('an annotation ID cannot keep the origin of an entry under a different fingerprint', async (t) => {
+  const { config, db } = await startTestHub(t)
+  const original = await send({ socket: config.socket })
+  assert.equal(original.status, 200)
+  const secondFingerprint = `fingerprint:v1:${'e'.repeat(64)}`
+  const each = { confirmations: [{ id: confirmationId, at, seen: [] }], triggers: [], revocations: [], acknowledged: [] }
+  const request = { socket: config.socket, headers: replacing('X-Forwarded-For', '100.64.0.3') }
+  const refused = await send({ ...request, body: exchange({ annotations: annotations({ [secondFingerprint]: each }) }) })
+  assert.equal(refused.status, 409)
+  const trigger = { ...each, confirmations: [], triggers: [{ id: confirmationId, at, trigger: 'tools' }] }
+  const otherKind = await send({ ...request, body: exchange({ annotations: annotations({ [secondFingerprint]: trigger }) }) })
+  assert.equal(otherKind.status, 409)
+  assert.equal(db.originOf(confirmationId), 'machine-a')
+  assert.deepEqual((await send({ socket: config.socket })).body, original.body)
+})
+
 test('the hub answers an enrolled machine and stores the gate’s label as the first delivery', async (t) => {
   const { server, db, config } = await startTestHub(t)
   const answered = await send({ socket: config.socket })

@@ -266,5 +266,13 @@ export const validateSyncState = (input) => {
     validatePortableFields(record)
     if (record.createdAt !== undefined) requireTimestamp({ value: record.createdAt, label: 'shared guidance createdAt' })
   }
-  return { active: input.active, retired: validatePortableRetired(input.retired), annotations: validateAnnotations(input.annotations) }
+  const annotations = validateAnnotations(input.annotations)
+  const ids = new Set()
+  for (const { confirmations, triggers } of Object.values(annotations.records)) {
+    for (const { id } of [...confirmations, ...triggers]) {
+      if (ids.has(id)) fail(`sync state repeats annotation entry ${id} across fingerprints`)
+      ids.add(id)
+    }
+  }
+  return { active: input.active, retired: validatePortableRetired(input.retired), annotations }
 }
