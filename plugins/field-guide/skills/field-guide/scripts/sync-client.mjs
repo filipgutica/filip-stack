@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { assertClosedFields, assertObject, emptyAnnotations, fail, validateAnnotations, validateSyncState } from './portable-schema.mjs'
+import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, validateAnnotations, validateSyncState } from './portable-schema.mjs'
 import { mergeStates, projectState, stateDigest, stateOf, verifyNothingLost } from './sync-merge.mjs'
 
 const syncStateVersion = 1
@@ -139,12 +139,14 @@ const confirmationKey = ({ guidanceId, entryId }) => `${guidanceId} ${entryId}`
 
 const validateArrivalBaseline = (arrival) => {
   assertObject({ value: arrival, label: 'arrival baseline' })
-  assertClosedFields({ value: arrival, fields: ['id', 'before'], label: 'arrival baseline' })
+  assertClosedFields({ value: arrival, fields: ['id', 'before', 'parked'], label: 'arrival baseline' })
   if (typeof arrival.id !== 'string' || !arrivalIdPattern.test(arrival.id) || !Array.isArray(arrival.before)) fail('invalid arrival baseline')
   for (const key of arrival.before) {
     const [guidanceId, entryId, extra] = typeof key === 'string' ? key.split(' ') : []
     if (!guidanceIdPattern.test(guidanceId) || !annotationIdPattern.test(entryId) || extra !== undefined) fail('invalid arrival baseline entry')
   }
+  if (arrival.parked !== undefined && (!Array.isArray(arrival.parked) ||
+    arrival.parked.some((id) => typeof id !== 'string' || !annotationIdPattern.test(id)))) fail('invalid parked confirmation IDs')
 }
 
 // sync-state.json holds the hub's last answer. It keeps what the store cannot: retirement sets of
@@ -177,18 +179,30 @@ const writeArrivals = ({ store, arrivalsDir, arrivals, id }) => {
   store.writeTextAtomically({ path, content, mode: 0o600 })
 }
 
-// Lists confirmations from the answer that start counting after import, including one that
-// waited in annotations.json for its record. A replay can also see newer local confirmations.
+// Snapshot confirmations already counting and those waiting for a record supplied by the answer.
+const arrivalBaseline = ({ store, files, state }) => {
+  const local = store.localSharedState(files)
+  const known = new Set(local.fingerprints)
+  const parked = state.active
+    .map(({ subjectKey, learning }) => fingerprintFor({ scope: { kind: 'shared' }, subjectKey, learning }))
+    .filter((fingerprint) => !known.has(fingerprint))
+    .flatMap((fingerprint) => local.annotations.records[fingerprint]?.confirmations.map(({ id }) => id) ?? [])
+  return { id: randomUUID(), before: store.countedSharedConfirmations(files).map(confirmationKey), parked }
+}
+
+// Only announce confirmations supplied by the answer or unparked by its import. The saved
+// baseline keeps newer local confirmations out of a replay.
 const importState = ({ store, files, answer }) => store.withMemoryLock({
   paths: files,
   action: () => {
     const { state, origins } = answer
-    const arrival = answer.arrival ?? { id: randomUUID(), before: store.countedSharedConfirmations(files).map(confirmationKey) }
+    const arrival = answer.arrival ?? arrivalBaseline({ store, files, state })
     if (!answer.arrival) writeSyncState({ store, ...files, ...answer, pending: true, arrival })
     const before = new Set(arrival.before)
-    const received = new Set(Object.values(state.annotations.records).flatMap(({ confirmations }) => confirmations.map(({ id }) => id)))
+    const received = Object.values(state.annotations.records).flatMap(({ confirmations }) => confirmations.map(({ id }) => id))
+    const eligible = new Set([...received, ...(arrival.parked ?? [])])
     const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations, syncing: true })
-    const arrivals = store.countedSharedConfirmations(files).filter((each) => received.has(each.entryId) && !before.has(confirmationKey(each)))
+    const arrivals = store.countedSharedConfirmations(files).filter((each) => eligible.has(each.entryId) && !before.has(confirmationKey(each)))
       .map(({ guidanceId, entryId }) => ({ guidanceId, entryId, ...(Object.hasOwn(origins, entryId) ? { origin: origins[entryId] } : {}) }))
     writeArrivals({ store, arrivalsDir: files.arrivalsDir, arrivals, id: arrival.id })
     return imported

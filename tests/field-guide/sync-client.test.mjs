@@ -172,6 +172,32 @@ test('sync replay announces the pending remote confirmation and leaves a later l
   ])
 })
 
+test('sync replay announces a parked confirmation imported during the exchange', async (t) => {
+  const hub = await fakeHub(t)
+  const store = machine(t, hub)
+  hub.state = { ...emptyState(), active: [record('tools')] }
+  const input = join(store.root, 'input.json')
+  const annotations = join(store.root, 'annotations.json')
+  writeFileSync(input, JSON.stringify({ schemaVersion: 2, active: [], retired: [] }))
+  writeFileSync(annotations, JSON.stringify(withConfirmation('tools')))
+  hub.answer = (answer) => {
+    store.cli('import', '--input', input, '--annotations', annotations)
+    assert.equal(store.record('tools'), undefined)
+    return answer
+  }
+
+  assert.equal((await crashAfter(store, 'memory.json')).status, 86)
+  assert.equal(store.status('tools'), 'active')
+  hub.answer = (answer) => answer
+  assert.equal((await store.synced()).replayed, true)
+
+  const id = store.record('tools').id.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+  assert.deepEqual(claimArrivals({ guideRoot: store.guideRoot })?.split('\n').slice(1), [
+    `- ${id}, confirmed on another machine: unconfirm --id ${id}`,
+  ])
+  assert.equal(claimArrivals({ guideRoot: store.guideRoot }), null)
+})
+
 test('sync refuses a malformed pending arrival baseline before replaying it', async (t) => {
   const hub = await fakeHub(t)
   const store = machine(t, hub)
@@ -182,6 +208,7 @@ test('sync refuses a malformed pending arrival baseline before replaying it', as
   for (const [arrival, pattern] of [
     [{ ...pending.arrival, id: '../other' }, /invalid arrival baseline/u],
     [{ ...pending.arrival, before: ['unknown entry'] }, /invalid arrival baseline entry/u],
+    [{ ...pending.arrival, parked: ['unknown entry'] }, /invalid parked confirmation IDs/u],
   ]) {
     writeFileSync(file, JSON.stringify({ ...pending, arrival }))
     const result = await store.sync()
