@@ -58,6 +58,7 @@ import {
   unsafePersistedTextPatterns,
   validateAnnotations,
   validateExamples,
+  validatePortableFields,
   validatePortableSharedGuidance,
   validateRetirementSets,
 } from './portable-schema.mjs'
@@ -151,7 +152,7 @@ const parseArgs = (argv) => {
   const [command, ...rest] = argv
   if (Object.hasOwn(guideCommands, command ?? '')) return parseGuideCommand({ command, rest })
   if (!Object.hasOwn(commandHandlers, command ?? '')) {
-    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]; or field-guide.mjs standing <list|set|clear> [<guidance-id>...] [--guide-root <path>]; or field-guide.mjs suppress <add|list|remove> [<guidance-id>] [--source <file> --reason <text>] [--guide-root <path>]; or field-guide.mjs <report|history> [--guide-root <path>]')
+    fail('Usage: field-guide.mjs <analytics-disable|analytics-enable|analytics-impact|analytics-report|analytics-review|annotate|audit|candidates|consolidate|delete|export|import|init|maintain|paths|retrieve|submit|transition|unconfirm|undo-operation|validate> --repo-root <path> [--guide-root <path>] [--input <json-file> | --input-json <json>] [--subject <key>] [--scope <project|shared>] [--query <text>] [--evidence-for <guidance-id>] [--event <trigger>] [--since <YYYY-MM-DD>] [--output <json-file>] [--annotations <json-file>] [--id <guidance-id|operation-id>] [--triggers <list> | --remove-trigger <trigger>] [--approval <proposal-id>]; or field-guide.mjs standing <list|set|clear> [<guidance-id>...] [--guide-root <path>]; or field-guide.mjs suppress <add|list|remove> [<guidance-id>] [--source <file> --reason <text>] [--guide-root <path>]; or field-guide.mjs <report|history|sync> [--guide-root <path>]')
   }
   const options = parseOptions(rest)
   if (!options['repo-root']) fail('--repo-root is required')
@@ -530,22 +531,10 @@ const validateGuidanceRecord = (guidance) => {
   if (!guidanceIdPattern.test(guidance.id)) fail('guidance record has invalid id')
   if (!fingerprintPattern.test(guidance.fingerprint)) fail('guidance record has invalid fingerprint')
   validateScope(guidance.scope)
-  if (!portableKey.test(guidance.subjectKey)) fail('guidance subjectKey must be a portable slug')
-  if (byteLength(guidance.subjectKey) > 128) fail('guidance subjectKey exceeds 128 UTF-8 bytes')
-  const linkedSubjects = guidance.linkedSubjects ?? []
-  if (!Array.isArray(linkedSubjects)
-    || linkedSubjects.length > 16
-    || new Set(linkedSubjects).size !== linkedSubjects.length
-    || linkedSubjects.some((subject) => !portableKey.test(subject) || byteLength(subject) > 128)) {
-    fail('guidance linkedSubjects must be unique portable slugs')
-  }
-  requireString({ value: guidance.learning, label: 'guidance learning', maxBytes: 4096 })
-  assertSafePersistedText({ value: guidance.learning, label: 'guidance learning' })
   if (!['candidate', 'active', 'superseded', 'withdrawn', 'archived'].includes(guidance.status)) {
     fail(`guidance record has invalid status: ${guidance.status}`)
   }
-  if (!['low', 'medium', 'high'].includes(guidance.confidence)) fail('guidance record has invalid confidence')
-  if (guidance.generic !== undefined && typeof guidance.generic !== 'boolean') fail('guidance generic must be boolean')
+  validatePortableFields(guidance)
   if (guidance.relationship !== undefined) {
     assertObject({ value: guidance.relationship, label: 'guidance relationship' })
     assertClosedFields({ value: guidance.relationship, fields: ['kind', 'targetId'], label: 'guidance relationship' })
@@ -553,7 +542,6 @@ const validateGuidanceRecord = (guidance) => {
     if (!guidanceIdPattern.test(guidance.relationship.targetId)) fail('invalid relationship targetId')
   }
   if (guidance.consolidates !== undefined) requireTargetIds({ value: guidance.consolidates, label: 'guidance consolidates' })
-  validateExamples(guidance.examples)
   if (!Array.isArray(guidance.evidenceIds) || new Set(guidance.evidenceIds).size !== guidance.evidenceIds.length) {
     fail('guidance evidenceIds must be a unique array')
   }
@@ -1168,12 +1156,16 @@ const withMemoryLock = ({ paths, action, reconcile = true }) => {
     if (reconcile) reconcileAnnotations(paths)
     return action()
   } finally {
-    // A lock that stale recovery handed to another writer is no longer this writer's to remove.
-    try {
-      if (readFileSync(lockFile, 'utf8') === owner) unlinkSync(lockFile)
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
+    releaseLock({ lockFile, owner })
+  }
+}
+
+// A lock that stale recovery handed to another writer is no longer this writer's to remove.
+const releaseLock = ({ lockFile, owner }) => {
+  try {
+    if (readFileSync(lockFile, 'utf8') === owner) unlinkSync(lockFile)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
   }
 }
 
@@ -1826,6 +1818,15 @@ const deleteGuidance = ({ paths, inputPath }) => (
 
 const retiredStatuses = new Set(['superseded', 'withdrawn', 'archived'])
 
+const portableRecord = ({ subjectKey, linkedSubjects, learning, confidence, generic, examples }) => ({
+  subjectKey,
+  linkedSubjects: linkedSubjects ?? [],
+  learning,
+  confidence,
+  ...(generic === undefined ? {} : { generic }),
+  examples: examples ?? [],
+})
+
 // Shared guidance travels between machines without evidence, repository identities, or
 // relationships. Retired records travel as fingerprints with their retirement sets only, so
 // their text stays local.
@@ -1853,14 +1854,7 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) =>
   // A record that the merged sets retire is exported as its fingerprint only, so its text stays local.
   const active = shared
     .filter(({ status, fingerprint }) => status === 'active' && !hasUnacknowledgedRetirement(entries.get(fingerprint) ?? { retirements: [], acknowledged: [] }))
-    .map(({ subjectKey, linkedSubjects, learning, confidence, generic, examples }) => ({
-      subjectKey,
-      linkedSubjects: linkedSubjects ?? [],
-      learning,
-      confidence,
-      ...(generic === undefined ? {} : { generic }),
-      examples: examples ?? [],
-    }))
+    .map(portableRecord)
     .sort((left, right) => left.subjectKey.localeCompare(right.subjectKey) || left.learning.localeCompare(right.learning))
   const retired = [...entries.values()].sort((left, right) => left.fingerprint.localeCompare(right.fingerprint))
   writeTextAtomically({
@@ -1878,6 +1872,10 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) =>
 // crash kept out of memory. A fingerprint hashes its scope, so none of them is shared.
 const portableAnnotations = ({ paths, memory, annotationsPath }) => {
   const existing = existsSync(resolve(annotationsPath)) ? validateAnnotations(readJsonInput(annotationsPath)) : emptyAnnotations()
+  return mergeAnnotations(existing, localPortableAnnotations({ paths, memory }))
+}
+
+const localPortableAnnotations = ({ paths, memory }) => {
   const fingerprintsOf = (kind) => memory.guidance.filter(({ scope }) => scope.kind === kind).map(({ fingerprint }) => fingerprint)
   const { operations } = journalForDisplay(paths)
   const projectFingerprints = new Set([
@@ -1893,7 +1891,25 @@ const portableAnnotations = ({ paths, memory, annotationsPath }) => {
   const exported = operations ? (fingerprint) => !projectFingerprints.has(fingerprint) : (fingerprint) => sharedFingerprints.has(fingerprint)
   const local = readAnnotations(paths.annotationsFile)
   const records = Object.entries(local.records).filter(([fingerprint]) => exported(fingerprint))
-  return mergeAnnotations(existing, { records: Object.fromEntries(records) })
+  return mergeAnnotations({ records: Object.fromEntries(records) })
+}
+
+/**
+ * Returns this store's shared state for sync: each active shared record with its createdAt, the
+ * retirement sets of every shared record, and the annotations export would write. The caller
+ * holds the memory lock.
+ */
+const localSharedState = (paths) => {
+  const memory = readMemory(paths)
+  if (!memory) fail('Field-guide memory is not initialized; run init first')
+  const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
+  return {
+    active: shared.filter(({ status }) => status === 'active').map((guidance) => ({ ...portableRecord(guidance), createdAt: guidance.createdAt })),
+    retired: shared.map((guidance) => ({ fingerprint: guidance.fingerprint, ...retirementSetsOf(guidance) }))
+      .filter(({ retirements }) => retirements.length > 0),
+    annotations: localPortableAnnotations({ paths, memory }),
+    fingerprints: shared.map(({ fingerprint }) => fingerprint),
+  }
 }
 
 // Copies each export retirement set onto the matching shared record. Returns whether any set grew.
@@ -1936,7 +1952,7 @@ const addActiveRecords = ({ memory, input, local, now, result }) => {
       independentEvidenceCount: 0,
       transitions: [{ from: null, to: 'active', reason: 'imported-shared-guidance', source: 'shared-sync', at: now }],
       ...(entry ? { retirements: entry.retirements, acknowledged: entry.acknowledged } : {}),
-      createdAt: now,
+      createdAt: record.createdAt ?? now,
       updatedAt: now,
     }
     validateGuidanceRecord(guidance)
@@ -1969,10 +1985,18 @@ const reconcileSharedStatus = ({ memory, now, result }) => {
 // guards against agent error, not against someone who can write the file.
 const importSharedGuidanceUnlocked = ({ paths, inputPath, annotationsPath }) => {
   requireInitialized(paths)
-  const memory = readMemory(paths)
-  if (!memory) fail('Field-guide memory is not initialized; run init first')
   const input = validatePortableSharedGuidance(readJsonInput(inputPath))
   const incoming = annotationsPath ? validateAnnotations(readJsonInput(annotationsPath)) : null
+  return importSharedState({ paths, input, incoming })
+}
+
+/**
+ * Imports validated shared state: { active, retired } and, when given, annotations. An active
+ * record may carry its createdAt, which a new local record keeps. The caller holds the memory lock.
+ */
+const importSharedState = ({ paths, input, incoming }) => {
+  const memory = readMemory(paths)
+  if (!memory) fail('Field-guide memory is not initialized; run init first')
   const now = new Date().toISOString()
   const result = { created: [], promoted: [], retired: [], restored: [] }
   const local = new Map(memory.guidance.filter(({ scope }) => scope.kind === 'shared').map((guidance) => [guidance.fingerprint, guidance]))
@@ -5174,21 +5198,31 @@ const runNightlyReader = (argv) => {
   process.stdout.write(`${nightlyReaders[command](guideRootFor(options['guide-root'])).trimEnd()}\n`)
 }
 
+/** The store functions the sync client uses; it takes them as an argument instead of importing this CLI. */
+export const syncStore = {
+  acquireLock, releaseLock, guideFilesFor, guideRootFor, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState,
+}
+
 const main = () => {
   if (Object.hasOwn(nightlyReaders, process.argv[2] ?? '')) {
     runNightlyReader(process.argv.slice(2))
-    return
+    return undefined
+  }
+  // `sync [--guide-root <path>]` exchanges shared guidance with the configured hub.
+  if (process.argv[2] === 'sync') {
+    return import('./sync-client.mjs').then(({ syncCommand }) => syncCommand({ args: process.argv.slice(3), store: syncStore }))
   }
   const { command, action, ids, options } = parseArgs(process.argv.slice(2))
   if (action !== undefined) {
     const guideRoot = guideRootFor(options['guide-root'])
     const result = guideCommands[command].run({ files: guideFilesFor(guideRoot), action, ids, options })
     process.stdout.write(`${JSON.stringify({ guideRoot, result }, null, 2)}\n`)
-    return
+    return undefined
   }
   const paths = resolvePaths({ repoRoot: options['repo-root'], guideRoot: options['guide-root'] })
   const result = commandHandlers[command]({ paths, options })
   process.stdout.write(`${JSON.stringify({ ...paths, ...(result ? { result } : {}) }, null, 2)}\n`)
+  return undefined
 }
 
 /** Runs a CLI's main when its file is the process entry point, and reports an error on stderr. */
@@ -5199,11 +5233,15 @@ export const runIfEntryPoint = ({ path, main: run }) => {
     // The lifecycle hook imports this module; it has no command to run.
     return
   }
-  try {
-    run()
-  } catch (error) {
+  const report = (error) => {
     process.stderr.write(`${basename(path)}: ${error.message}\n`)
     process.exitCode = 1
+  }
+  try {
+    // A command that waits on the network returns a promise.
+    run()?.catch?.(report)
+  } catch (error) {
+    report(error)
   }
 }
 

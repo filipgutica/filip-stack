@@ -191,6 +191,18 @@ export const validateAnnotations = (annotations) => {
 
 const portableGuidanceFields = ['subjectKey', 'linkedSubjects', 'learning', 'confidence', 'generic', 'examples']
 
+const validatePortableRetired = (retired) => {
+  for (const entry of retired) {
+    assertObject({ value: entry, label: 'shared guidance retirement' })
+    assertClosedFields({ value: entry, fields: ['fingerprint', 'retirements', 'acknowledged'], label: 'shared guidance retirement' })
+    if (!fingerprintPattern.test(entry.fingerprint)) fail('shared guidance export has an invalid retired fingerprint')
+    validateRetirementSets({ ...entry, label: 'shared guidance retirement' })
+    if (entry.retirements.length === 0) fail('shared guidance retirement needs at least one retirement ID')
+  }
+  if (new Set(retired.map(({ fingerprint }) => fingerprint)).size !== retired.length) fail('shared guidance export repeats a retired fingerprint')
+  return retired
+}
+
 // Returns the export in version 2 form. Version 1 listed retired fingerprints only, so each
 // becomes its fingerprint's baseline retirement.
 export const validatePortableSharedGuidance = (input) => {
@@ -205,13 +217,42 @@ export const validatePortableSharedGuidance = (input) => {
   const retired = input.schemaVersion === 1
     ? input.retired.map((fingerprint) => ({ fingerprint, retirements: [baselineRetirementId(fingerprint)], acknowledged: [] }))
     : input.retired
-  for (const entry of retired) {
-    assertObject({ value: entry, label: 'shared guidance retirement' })
-    assertClosedFields({ value: entry, fields: ['fingerprint', 'retirements', 'acknowledged'], label: 'shared guidance retirement' })
-    if (!fingerprintPattern.test(entry.fingerprint)) fail('shared guidance export has an invalid retired fingerprint')
-    validateRetirementSets({ ...entry, label: 'shared guidance retirement' })
-    if (entry.retirements.length === 0) fail('shared guidance retirement needs at least one retirement ID')
+  return { ...input, retired: validatePortableRetired(retired) }
+}
+
+// The fields a guidance record shares with every machine. A store record checks them the same way.
+export const validatePortableFields = (guidance) => {
+  if (!portableKey.test(guidance.subjectKey)) fail('guidance subjectKey must be a portable slug')
+  if (byteLength(guidance.subjectKey) > 128) fail('guidance subjectKey exceeds 128 UTF-8 bytes')
+  const linkedSubjects = guidance.linkedSubjects ?? []
+  if (!Array.isArray(linkedSubjects)
+    || linkedSubjects.length > 16
+    || new Set(linkedSubjects).size !== linkedSubjects.length
+    || linkedSubjects.some((subject) => !portableKey.test(subject) || byteLength(subject) > 128)) {
+    fail('guidance linkedSubjects must be unique portable slugs')
   }
-  if (new Set(retired.map(({ fingerprint }) => fingerprint)).size !== retired.length) fail('shared guidance export repeats a retired fingerprint')
-  return { ...input, retired }
+  requireString({ value: guidance.learning, label: 'guidance learning', maxBytes: 4096 })
+  assertSafePersistedText({ value: guidance.learning, label: 'guidance learning' })
+  if (!['low', 'medium', 'high'].includes(guidance.confidence)) fail('guidance record has invalid confidence')
+  if (guidance.generic !== undefined && typeof guidance.generic !== 'boolean') fail('guidance generic must be boolean')
+  validateExamples(guidance.examples)
+}
+
+/**
+ * Validates sync state version 3 and returns { active, retired, annotations }. It is the version 2
+ * export with its annotations file inside, and each active record may carry its createdAt. Every
+ * field is checked as a store record checks it, so state the hub accepts imports on every machine.
+ */
+export const validateSyncState = (input) => {
+  assertObject({ value: input, label: 'sync state' })
+  assertClosedFields({ value: input, fields: ['schemaVersion', 'active', 'retired', 'annotations'], label: 'sync state' })
+  if (input.schemaVersion !== 3) fail(`unsupported sync state version: ${input.schemaVersion}`)
+  if (!Array.isArray(input.active) || !Array.isArray(input.retired)) fail('sync state needs active and retired arrays')
+  for (const record of input.active) {
+    assertObject({ value: record, label: 'shared guidance' })
+    assertClosedFields({ value: record, fields: [...portableGuidanceFields, 'createdAt'], label: 'shared guidance' })
+    validatePortableFields(record)
+    if (record.createdAt !== undefined) requireTimestamp({ value: record.createdAt, label: 'shared guidance createdAt' })
+  }
+  return { active: input.active, retired: validatePortableRetired(input.retired), annotations: validateAnnotations(input.annotations) }
 }

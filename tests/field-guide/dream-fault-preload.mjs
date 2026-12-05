@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { relative, resolve, sep } from 'node:path'
+import { basename, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const { FG_FAULT_ROOT: root, FG_CRASH_AFTER, FG_DENY_JOURNAL, FG_CLOCK } = process.env
+const { FG_FAULT_ROOT: root, FG_CRASH_AFTER, FG_CRASH_AFTER_RENAME, FG_DENY_JOURNAL, FG_CLOCK } = process.env
 const crashAfter = Number(FG_CRASH_AFTER)
 const storePath = (input) => {
   const path = input instanceof URL ? fileURLToPath(input) : input
@@ -37,6 +37,8 @@ for (const [method, pathCount] of [
     deny(paths)
     const result = original(...args)
     counted(method, paths)
+    // Stop right after a file reaches its final name, wherever it is in the run.
+    if (method === 'renameSync' && FG_CRASH_AFTER_RENAME && basename(String(paths[1])) === FG_CRASH_AFTER_RENAME) process.exit(86)
     return result
   }
 }

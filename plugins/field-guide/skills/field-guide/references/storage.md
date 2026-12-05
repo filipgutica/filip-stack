@@ -651,6 +651,50 @@ Known limits:
 - Update each machine in this order: refresh the Field Guide plugin, restart
   the host, then run `filip-stack update` (`host-config update`).
 
+### Hub sync
+
+`sync [--guide-root <path>]` exchanges shared guidance with a hub instead of a
+dotfile. It needs no repository and does nothing until `hub.json` in the guide
+root names the hub: `{ "url": "https://<hub host>" }`. Plain HTTP is accepted
+only for a hub on the same machine. `sync.lock` keeps two runs apart; the memory
+lock is held only while the store is read or written, never across a request.
+
+Sync state version 3 is the version 2 export with the annotations file inside:
+`{ schemaVersion: 3, active, retired, annotations }`. An active record may also
+carry its `createdAt`, which a record created by import keeps. Every field is
+checked as a store record checks it. `export` still writes version 2, so older
+machines and the dotfile route are unchanged.
+
+The merge rules in `scripts/sync-merge.mjs` are the dotfile route's merge, used
+by the hub and every machine. Active records and retirement sets unite by
+fingerprint; when two machines hold one fingerprint with different details,
+the record whose serialization sorts first wins. Annotation entries unite by ID,
+and one ID with different data is refused. Before a state is sent or digested,
+it is projected as import would leave it: an active record that its sets retire
+keeps only its fingerprint, and each retirement ID adds its derived revocation.
+The digest covers the projected active fingerprints, the retirement sets, and
+the annotation entry, acknowledgment, and revocation IDs, but no record
+details, so two machines that agree have equal digests.
+
+`sync-state.json` (mode 0600) holds the hub's last answer: its revision,
+digest, state, and the machine label of each confirmation's first delivery. It
+keeps what the store cannot, such as the retirement sets of a fingerprint this
+machine never held, so such a tombstone survives an emptied hub. One run does
+these steps in order:
+
+1. If `sync-state.json` is marked pending, import its state first. This replays
+   a run that stopped after step 4, even when the hub is down.
+2. Send the store's shared state, united with `sync-state.json`, to
+   `/sync/v1/exchange`.
+3. Check that the answer's digest matches its state and that it keeps
+   everything sent.
+4. Write the answer to `sync-state.json`, marked pending.
+5. Import it, then check that the store, with the tombstones the file keeps,
+   holds everything the answer held and has its digest. A store that another
+   writer changed in the meantime fails this check; the next run repairs it.
+6. Clear the mark and send `{ revision, digest }` to `/sync/v1/receipt`. Only
+   then does the run report success.
+
 The optional `.obsidian/` directory is not part of the index contract. Field-guide
 commands ignore all files below it.
 

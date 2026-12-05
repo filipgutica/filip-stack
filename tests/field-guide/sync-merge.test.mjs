@@ -2,17 +2,14 @@
 // script's file handling (symlinked targets, file modes, collection digests, CLI arguments) stay
 // with the script; these cover the rules it moved here.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { validateSyncState } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { mergeStates, projectState, stateDigest, stateOf, verifyNothingLost } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
-import { fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
+import { scratchGuide } from './sync-fixture.mjs'
 
-const script = fileURLToPath(new URL('scripts/field-guide.mjs', fieldGuideSkillRoot))
 
 const portable = (active = [], retired = []) => ({ schemaVersion: 2, active, retired })
 const annotations = (records = {}) => ({ schemaVersion: 1, records })
@@ -26,14 +23,7 @@ const merged = (...states) => mergeStates(states)
 // did. Export keeps the sets already in its output, which holds retirements of records the store
 // never had.
 const store = (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'field-guide-sync-merge-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const guideRoot = join(root, 'guide')
-  const cli = (...args) => {
-    const result = spawnSync(process.execPath, [script, ...args, '--repo-root', fileURLToPath(repositoryRoot), '--guide-root', guideRoot], { encoding: 'utf8' })
-    assert.equal(result.status, 0, result.stderr)
-  }
-  cli('init')
+  const { root, cli } = scratchGuide(t)
   return {
     sync: (input) => {
       const paths = { guidance: join(root, 'guidance.json'), annotations: join(root, 'annotations.json') }
@@ -213,4 +203,15 @@ test('verification refuses a received state that publishes a record its sets ret
   const record = guidance('stale')
   const received = state(portable([record], [{ fingerprint: fingerprintFor(record), retirements: [id('retirement', 'a')], acknowledged: [] }]))
   assert.throws(() => verifyNothingLost({ sent: state(), received }), /resurrected/u)
+})
+
+test('sync state version 3 checks every record field as the store does', () => {
+  const valid = { schemaVersion: 3, active: [{ ...guidance('tools'), createdAt: '2026-01-01T00:00:00.000Z' }], retired: [], annotations: annotations() }
+  assert.deepEqual(validateSyncState(valid).active, valid.active)
+  assert.throws(() => validateSyncState({ ...valid, schemaVersion: 2 }), /unsupported sync state version/u)
+  assert.throws(() => validateSyncState({ ...valid, origin: 'machine-a' }), /unsupported field: origin/u)
+  assert.throws(() => validateSyncState({ ...valid, active: [{ ...guidance('tools'), confirmed: true }] }), /unsupported field: confirmed/u)
+  assert.throws(() => validateSyncState({ ...valid, active: [guidance('Not A Slug')] }), /portable slug/u)
+  assert.throws(() => validateSyncState({ ...valid, active: [guidance('tools', 'Read /home/someone/notes first.')] }), /forbidden absolute home-directory path/u)
+  assert.throws(() => validateSyncState({ ...valid, active: [{ ...guidance('tools'), createdAt: 'yesterday' }] }), /ISO timestamp/u)
 })

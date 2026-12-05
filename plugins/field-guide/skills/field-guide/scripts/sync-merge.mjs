@@ -1,5 +1,6 @@
 // Merge rules for memory sync. A state is shared guidance and its annotations:
-// { active, retired, annotations }, where active and retired have the portable export's shape and
+// { active, retired, annotations }, sync state version 3 without its version field: active and
+// retired have the portable export's shape, each active record may carry its createdAt, and
 // annotations has the annotations.json shape. Every rule is a union, so the order of inputs and the
 // gaps between syncs never change the result. The hub and every machine use these rules, so this
 // module imports no Field Guide script and no store.
@@ -13,6 +14,7 @@ import {
   sortedUnion,
   validateAnnotations,
   validatePortableSharedGuidance,
+  validateSyncState,
 } from './portable-schema.mjs'
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex')
@@ -104,9 +106,8 @@ const mergeAnnotations = (inputs) => {
  */
 export const mergeStates = (states) => {
   const { active, retired } = mergeGuidance(states)
-  const annotations = validateAnnotations(mergeAnnotations(states.map(({ annotations: each }) => each)))
-  validatePortableSharedGuidance({ schemaVersion: 2, active, retired })
-  return { active, retired, annotations }
+  const annotations = mergeAnnotations(states.map(({ annotations: each }) => each))
+  return validateSyncState({ schemaVersion: 3, active, retired, annotations })
 }
 
 const retiredBy = (retired) => {
