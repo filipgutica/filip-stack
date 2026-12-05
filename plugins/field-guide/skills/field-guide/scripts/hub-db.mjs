@@ -99,21 +99,32 @@ const confirmationsFor = ({ db, active, retirements }) => {
   const rows = db.prepare(`
     SELECT records.key AS fingerprint, json_extract(entries.value, '$.id') AS id,
       json_extract(entries.value, '$.at') AS at, json_extract(entries.value, '$.seen') AS seen,
-      json_extract(records.value, '$.acknowledged') AS acknowledged, json_extract(records.value, '$.revocations') AS revocations,
       origins.machine
     FROM memory, json_each(memory.state, '$.annotations.records') AS records
     JOIN json_each(records.value, '$.confirmations') AS entries
     LEFT JOIN origins ON origins.entry_id = json_extract(entries.value, '$.id')
-    ORDER BY at DESC, id
-  `).all()
-  return rows.filter(({ fingerprint }) => active.has(fingerprint)).slice(0, recentLimit)
-    .map(({ fingerprint, id, at, seen, acknowledged, revocations, machine }) => {
-      const { subjectKey: subject, learning: guidance } = active.get(fingerprint)
-      const known = JSON.parse(seen)
-      const revoked = JSON.parse(acknowledged).includes(id)
-        || [...JSON.parse(revocations), ...(retirements.get(fingerprint) ?? [])].some((entry) => !known.includes(entry))
-      return { id, at, subject, guidance, machine, revoked }
-    })
+    WHERE records.key IN (SELECT value FROM json_each(?))
+    ORDER BY at DESC, id LIMIT ?
+  `).all(JSON.stringify([...active.keys()]), recentLimit)
+  if (rows.length === 0) return []
+
+  // Read each displayed record's arrays once even when it has several recent confirmations.
+  const annotationSets = new Map(db.prepare(`
+    SELECT key AS fingerprint, json_extract(value, '$.acknowledged') AS acknowledged,
+      json_extract(value, '$.revocations') AS revocations
+    FROM memory, json_each(memory.state, '$.annotations.records')
+    WHERE key IN (SELECT value FROM json_each(?))
+  `).all(JSON.stringify(rows.map(({ fingerprint }) => fingerprint))).map(({ fingerprint, acknowledged, revocations }) => [fingerprint, {
+    acknowledged: new Set(JSON.parse(acknowledged)),
+    revocations: [...JSON.parse(revocations), ...(retirements.get(fingerprint) ?? [])],
+  }]))
+  return rows.map(({ fingerprint, id, at, seen, machine }) => {
+    const { subjectKey: subject, learning: guidance } = active.get(fingerprint)
+    const { acknowledged, revocations } = annotationSets.get(fingerprint)
+    const known = new Set(JSON.parse(seen))
+    const revoked = acknowledged.has(id) || revocations.some((entry) => !known.has(entry))
+    return { id, at, subject, guidance, machine, revoked }
+  })
 }
 
 /** Reads the fields for Memory from one read-only SQLite snapshot. */

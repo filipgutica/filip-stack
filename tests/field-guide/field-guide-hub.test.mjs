@@ -6,10 +6,12 @@ import { METHODS, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { StatementSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { confirmFromPrompt, promptInjection } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 import { startHub } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs'
+import { readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
 import { fingerprintFor } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
 import { fieldGuideScript, runCli } from './nightly-fixture.mjs'
@@ -721,4 +723,31 @@ test('Memory escapes hostile guidance and exposes only the fields used in the vi
   const restoredView = await readView()
   assert.equal(restoredView.changes[0].kind, 'Restored')
   assert.equal(restoredView.confirmations[0].revoked, true)
+})
+
+test('Memory reads each displayed record’s acknowledgment and revocation arrays once', async (t) => {
+  const { db, config } = await startTestHub(t)
+  const fp = fingerprintFor({ scope: { kind: 'shared' }, ...record })
+  const ids = Array.from({ length: 24 }, (_, index) => `annotation:v1:${index.toString(16).padStart(64, '0')}`)
+  const acknowledged = ids.filter((_, index) => index % 2 === 0)
+  const revocations = [`annotation:v1:${'e'.repeat(64)}`]
+  const confirmations = ids.map((id, index) => ({ id, at, seen: index === 1 ? [] : revocations }))
+  db.exchange({ machine: 'machine-a', state: state({ annotations: annotations({
+    [fp]: { confirmations, triggers: [], acknowledged, revocations },
+  }) }) })
+
+  let arrayReads = 0
+  const all = StatementSync.prototype.all
+  t.mock.method(StatementSync.prototype, 'all', function (...args) {
+    const rows = all.apply(this, args)
+    for (const row of rows) {
+      arrayReads += Number(Object.hasOwn(row, 'acknowledged')) + Number(Object.hasOwn(row, 'revocations'))
+    }
+    return rows
+  })
+
+  const page = readMemoryPage(config.database)
+  assert.deepEqual(page.confirmations.map(({ id, revoked }) => [id, revoked]),
+    ids.slice(0, 12).map((id, index) => [id, index === 1 || index % 2 === 0]))
+  assert.ok(arrayReads <= 2, `SQLite returned ${arrayReads} annotation arrays for one displayed record`)
 })
