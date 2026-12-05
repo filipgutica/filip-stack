@@ -800,16 +800,18 @@ answered at that revision.
 No hub module loads the CLI, the lifecycle hook, or the code that creates a
 confirmation. The hub stores what machines send and never creates authority.
 
-**Memory page.** Open `/memory` on the configured HTTPS hub host. The page shows
-each machine that has exchanged guidance, its last exchange and receipt
-status, recent shared guidance changes, and confirmations of active guidance.
+**Memory page.** Enter the configured HTTPS hub URL with `/memory` in the
+browser's address bar or open it from a bookmark. The page shows each machine
+that has exchanged guidance, its last exchange and receipt status, recent
+shared guidance changes, and confirmations of active guidance.
 It shows the label that first delivered each confirmation and marks revoked
 entries. Reload the page to refresh it.
 
 The Serve login gate also protects the page and its assets. They require no
 machine enrollment. The hub accepts an absent `Sec-Fetch-Site` or one value of
-`none` or `same-origin`. When present, `Origin` must match the hub origin.
-The hub provides no CORS access or preflight.
+`none` or `same-origin`. The hub returns 403 for `same-site` or `cross-site`
+requests. When present, `Origin` must match the hub origin. The hub provides
+no CORS access or preflight.
 
 The document embeds a versioned snapshot from a read-only SQLite connection.
 It escapes HTML-sensitive characters inside its JSON data. Its Content
