@@ -7,6 +7,12 @@ import { fileURLToPath } from 'node:url'
 import { fieldGuideScript } from './nightly-fixture.mjs'
 import { repositoryRoot } from './plugin-paths.mjs'
 
+// A first sync also sends the dotfile route's files from XDG_CONFIG_HOME. Every sync test and the
+// CLIs it starts use an empty folder instead, so the user's own files never enter a test.
+const emptyConfigHome = mkdtempSync(join(tmpdir(), 'field-guide-sync-config-'))
+process.env.XDG_CONFIG_HOME = emptyConfigHome
+process.on('exit', () => rmSync(emptyConfigHome, { recursive: true, force: true }))
+
 /**
  * Creates an initialized guide in a scratch folder, removed after the test, and a CLI that runs in
  * it. With `guideDir: '.field-guide'` the folder is a home whose guide the lifecycle hook reads.

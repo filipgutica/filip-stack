@@ -40,6 +40,7 @@ import {
   assertSafePersistedText,
   baselineRetirementId,
   byteLength,
+  detailHash,
   emptyAnnotationRecord,
   emptyAnnotations,
   fail,
@@ -62,6 +63,7 @@ import {
   validatePortableSharedGuidance,
   validateRetirementSets,
 } from './portable-schema.mjs'
+import { readSyncState, syncCommand } from './sync-client.mjs'
 
 const scriptPath = fileURLToPath(import.meta.url)
 
@@ -1834,6 +1836,10 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) =>
   requireInitialized(paths)
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
+  // After hub sync, sync-state.json keeps the retirement sets of fingerprints memory never held,
+  // so this export, the rollback from the hub to the dotfile, carries them too. Import already
+  // wrote the hub's annotations to annotations.json.
+  const synced = readSyncState(join(paths.guideRoot, 'sync-state.json'))?.state
   // Read and validate both outputs before either is written.
   const annotations = annotationsPath ? portableAnnotations({ paths, memory, annotationsPath }) : null
   const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
@@ -1850,6 +1856,7 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath }) =>
     })
   }
   if (existsSync(resolve(outputPath))) validatePortableSharedGuidance(readJsonInput(outputPath)).retired.forEach(addEntry)
+  synced?.retired.forEach(addEntry)
   for (const guidance of shared) addEntry({ fingerprint: guidance.fingerprint, ...retirementSetsOf(guidance) })
   // A record that the merged sets retire is exported as its fingerprint only, so its text stays local.
   const active = shared
@@ -1896,8 +1903,8 @@ const localPortableAnnotations = ({ paths, memory }) => {
 
 /**
  * Returns this store's shared state for sync: each active shared record with its createdAt, the
- * retirement sets of every shared record, and the annotations export would write. The caller
- * holds the memory lock.
+ * retirement sets of every shared record, the annotations export would write, and the detail hash
+ * of every shared record by fingerprint. The caller holds the memory lock.
  */
 const localSharedState = (paths) => {
   const memory = readMemory(paths)
@@ -1909,6 +1916,7 @@ const localSharedState = (paths) => {
       .filter(({ retirements }) => retirements.length > 0),
     annotations: localPortableAnnotations({ paths, memory }),
     fingerprints: shared.map(({ fingerprint }) => fingerprint),
+    details: Object.fromEntries(shared.map((guidance) => [guidance.fingerprint, detailHash(guidance)])),
   }
 }
 
@@ -5222,9 +5230,7 @@ const main = () => {
     return undefined
   }
   // `sync [--guide-root <path>]` exchanges shared guidance with the configured hub.
-  if (process.argv[2] === 'sync') {
-    return import('./sync-client.mjs').then(({ syncCommand }) => syncCommand({ args: process.argv.slice(3), store: syncStore }))
-  }
+  if (process.argv[2] === 'sync') return syncCommand({ args: process.argv.slice(3), store: syncStore })
   const { command, action, ids, options } = parseArgs(process.argv.slice(2))
   if (action !== undefined) {
     const guideRoot = guideRootFor(options['guide-root'])

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
@@ -48,6 +49,12 @@ const fakeHub = async (t) => {
   return hub
 }
 
+// Posts to a fake hub from this process, for runs that pass their own store to runSync.
+const hubPost = (hub) => async (path, body) => {
+  const response = await fetch(new URL(path, hub.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  return response.json()
+}
+
 const run = (args, { env = {}, preload = null } = {}) => runCli({ machine: { env: process.env }, script: fieldGuideScript, args, env, preload })
 
 const machine = (t, hub) => {
@@ -56,6 +63,7 @@ const machine = (t, hub) => {
   const memory = () => JSON.parse(readFileSync(join(guideRoot, 'memory.json'), 'utf8'))
   return {
     guideRoot,
+    cli,
     // Writes shared guidance as if another machine's export had arrived.
     give: ({ active = [], retired = [] }) => {
       const input = join(root, 'input.json')
@@ -214,6 +222,116 @@ test('sync lists a confirmation that arrived before its record once the record a
   assert.equal(claimArrivals({ guideRoot: laptop.guideRoot }), null)
   await laptop.synced()
   assert.equal(claimArrivals({ guideRoot: laptop.guideRoot }), null)
+})
+
+const seedOf = ({ guideRoot }) => JSON.parse(readFileSync(join(guideRoot, 'sync-seed.json'), 'utf8'))
+
+test('a first sync sends the dotfile route’s files with the store, keeps this machine’s details, and verifies its seed', async (t) => {
+  const hub = await fakeHub(t)
+  const laptop = machine(t, hub)
+  laptop.give({ active: [{ ...record('tools'), confidence: 'medium' }] })
+  const configHome = mkdtempSync(join(tmpdir(), 'field-guide-sync-dotfiles-'))
+  t.after(() => rmSync(configHome, { recursive: true, force: true }))
+  mkdirSync(join(configHome, 'filip-stack'))
+  const guidancePath = join(configHome, 'filip-stack/field-guide.json')
+  const annotationsPath = join(configHome, 'filip-stack/field-guide-annotations.json')
+  const fingerprint = fingerprintFor({ scope: { kind: 'shared' }, subjectKey: 'tools', learning: record('tools').learning })
+  const confirmation = { id: `annotation:v1:${'d'.repeat(64)}`, at: '2026-01-01T00:00:00.000Z', seen: [] }
+  // The dotfile holds this machine's record with other details, which the hub keeps, and one more record.
+  writeFileSync(guidancePath, JSON.stringify({ schemaVersion: 2, active: [{ ...record('tools'), confidence: 'high' }, record('editor')], retired: [] }))
+  writeFileSync(annotationsPath, JSON.stringify({ schemaVersion: 1, records: { [fingerprint]: { confirmations: [confirmation], triggers: [], acknowledged: [], revocations: [] } } }))
+  const dotfiles = () => [readFileSync(guidancePath, 'utf8'), readFileSync(annotationsPath, 'utf8')]
+  const before = dotfiles()
+  const env = { XDG_CONFIG_HOME: configHome }
+
+  const first = await laptop.sync({ env })
+  assert.equal(first.status, 0, first.stderr)
+  assert.deepEqual(hub.exchanges[0].state.active.map(({ subjectKey, confidence }) => [subjectKey, confidence]), [['editor', 'high'], ['tools', 'high']])
+  assert.deepEqual(hub.exchanges[0].state.annotations.records[fingerprint].confirmations, [confirmation])
+  assert.equal(laptop.record('tools').confidence, 'medium')
+  assert.equal(laptop.status('editor'), 'active')
+  assert.equal(hub.receipts.length, 1)
+  const seed = seedOf(laptop)
+  assert.equal(seed.verified, true)
+  assert.deepEqual(Object.keys(seed.manifest.details), [fingerprint])
+  assert.deepEqual(seed.manifest.files, { retrieval: 'missing', proposals: 'missing' })
+  assert.equal(statSync(join(laptop.guideRoot, 'sync-seed.json')).mode & 0o777, 0o600)
+  assert.deepEqual(dotfiles(), before)
+
+  // Once the seed is verified, a sync sends the store and its sync state only.
+  writeFileSync(guidancePath, JSON.stringify({ schemaVersion: 2, active: [record('docs')], retired: [] }))
+  const second = await laptop.sync({ env })
+  assert.equal(second.status, 0, second.stderr)
+  assert.equal(hub.state.active.some(({ subjectKey }) => subjectKey === 'docs'), false)
+  assert.deepEqual(seedOf(laptop).manifest, seed.manifest)
+})
+
+test('a first sync that failed before the hub answered records its seed again on the next run', async (t) => {
+  const hub = await fakeHub(t)
+  const laptop = machine(t, hub)
+  laptop.give({ active: [record('tools')] })
+  hub.refuse = true
+  assert.equal((await laptop.sync()).status, 1)
+  assert.deepEqual(seedOf(laptop).manifest.files, { retrieval: 'missing', proposals: 'missing' })
+  // The user changes standing guidance while the hub is down.
+  const standing = await run(['standing', 'set', laptop.record('tools').id, '--guide-root', laptop.guideRoot])
+  assert.equal(standing.status, 0, standing.stderr)
+  hub.refuse = false
+  await laptop.synced()
+  assert.equal(seedOf(laptop).verified, true)
+  assert.notEqual(seedOf(laptop).manifest.files.retrieval, 'missing')
+})
+
+test('a first sync that changes what the seed manifest records fails without a receipt', async (t) => {
+  let projectFingerprint
+  // Each fault runs inside the import, under the memory lock, as another writer's change would.
+  const faults = {
+    'a detail of a record': ({ files, state }) => { state.details[fingerprintFor({ scope: { kind: 'shared' }, subjectKey: 'tools', learning: record('tools').learning })] = '0'.repeat(64) },
+    'retrieval.json': ({ files }) => writeFileSync(files.retrievalFile, '{}\n'),
+    'proposals.json': ({ files }) => writeFileSync(files.proposalsFile, '{}\n'),
+    'an annotation revocation': ({ files }) => {
+      const annotations = JSON.parse(readFileSync(files.annotationsFile, 'utf8'))
+      annotations.records[projectFingerprint].revocations = []
+      writeFileSync(files.annotationsFile, JSON.stringify(annotations))
+    },
+  }
+  for (const [name, fault] of Object.entries(faults)) {
+    const hub = await fakeHub(t)
+    const laptop = machine(t, hub)
+    laptop.give({ active: [record('tools')] })
+    // A project record's annotations are never sent, so only the manifest guards them.
+    const { targetId } = laptop.cli('submit', '--input-json', JSON.stringify({
+      schemaVersion: 1,
+      decision: 'capture',
+      confidence: 'high',
+      scope: 'project',
+      subjectKey: 'testing',
+      learning: 'Run the focused test first.',
+      explicitPreference: true,
+      evidence: { summary: 'The user asked for focused tests.', pointers: [{ kind: 'conversation', client: 'codex', threadId: 'thread-1', turnId: 'turn-1' }] },
+    })).result
+    laptop.cli('unconfirm', '--id', targetId)
+    projectFingerprint = targetId.replace('guidance', 'fingerprint')
+    let imported = false
+    const store = {
+      ...syncStore,
+      importSharedState: (options) => {
+        const result = syncStore.importSharedState(options)
+        imported = true
+        if (name !== 'a detail of a record') fault({ files: options.paths })
+        return result
+      },
+      localSharedState: (files) => {
+        const state = syncStore.localSharedState(files)
+        if (imported && name === 'a detail of a record') fault({ files, state })
+        return state
+      },
+    }
+    await assert.rejects(runSync({ guideRoot: laptop.guideRoot, post: hubPost(hub), store }), /seed manifest no longer matches/u, name)
+    assert.equal(hub.receipts.length, 0, name)
+    assert.equal(seedOf(laptop).verified, false, name)
+    assert.equal(laptop.syncState().pending, true, name)
+  }
 })
 
 test('sync refuses a hub URL that is not HTTPS, except on this machine', async (t) => {

@@ -1,11 +1,12 @@
 // The memory sync client: `field-guide.mjs sync` sends this store's shared guidance to the hub and
 // imports the merged state it answers. It runs only when <guide-root>/hub.json names a hub. The
 // CLI passes its store functions in as `store`, so this module does not import the CLI back.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { assertClosedFields, assertObject, emptyAnnotations, fail, validateSyncState } from './portable-schema.mjs'
-import { mergeStates, projectState, stateDigest, verifyNothingLost } from './sync-merge.mjs'
+import { assertClosedFields, assertObject, emptyAnnotations, fail, validateAnnotations, validateSyncState } from './portable-schema.mjs'
+import { mergeStates, projectState, stateDigest, stateOf, verifyNothingLost } from './sync-merge.mjs'
 
 const syncStateVersion = 1
 const digestPattern = /^[0-9a-f]{64}$/u
@@ -24,7 +25,15 @@ const syncFilesFor = ({ guideRoot, store }) => ({
   syncStateFile: join(guideRoot, 'sync-state.json'),
   syncLockFile: join(guideRoot, 'sync.lock'),
   arrivalsDir: join(guideRoot, 'sync-arrivals'),
+  seedFile: join(guideRoot, 'sync-seed.json'),
 })
+
+// The dotfile route's two portable files, where `host-config.mjs` keeps them. This module cannot
+// import host-config, so the path is computed here the same way.
+const dotfilePaths = () => {
+  const directory = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'filip-stack')
+  return { guidance: join(directory, 'field-guide.json'), annotations: join(directory, 'field-guide-annotations.json') }
+}
 
 const readJson = (path) => {
   try {
@@ -55,6 +64,62 @@ const readHubUrl = (hubFile) => {
   return url.origin
 }
 
+// The seed manifest records what a machine's first sync must not change: the details of every
+// shared record, the annotation sets, and the bytes of retrieval.json and proposals.json. A sync
+// may add to the annotation sets but may change nothing else in it.
+const seedVersion = 1
+const fileHash = (path) => (existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'missing')
+const annotationSets = (annotationsFile) => {
+  const { records } = existsSync(annotationsFile) ? validateAnnotations(readJson(annotationsFile)) : emptyAnnotations()
+  return Object.fromEntries(Object.entries(records).map(([fingerprint, record]) => [fingerprint, {
+    confirmations: record.confirmations.map(({ id }) => id).sort(),
+    triggers: record.triggers.map(({ id }) => id).sort(),
+    acknowledged: [...record.acknowledged].sort(),
+    revocations: [...record.revocations].sort(),
+  }]))
+}
+
+// The caller holds the memory lock, so the store and its files are read as one.
+const seedManifestOf = ({ local, files }) => ({
+  details: local.details,
+  annotations: annotationSets(files.annotationsFile),
+  files: { retrieval: fileHash(files.retrievalFile), proposals: fileHash(files.proposalsFile) },
+})
+
+const readSeed = (seedFile) => {
+  if (!existsSync(seedFile)) return null
+  const seed = readJson(seedFile)
+  assertObject({ value: seed, label: 'sync-seed.json' })
+  assertClosedFields({ value: seed, fields: ['schemaVersion', 'verified', 'manifest'], label: 'sync-seed.json' })
+  if (seed.schemaVersion !== seedVersion) fail(`sync-seed.json has unsupported schema version: ${seed.schemaVersion}`)
+  if (typeof seed.verified !== 'boolean') fail('sync-seed.json verified must be boolean')
+  assertObject({ value: seed.manifest, label: 'sync-seed.json manifest' })
+  return seed
+}
+
+const writeSeed = ({ store, seedFile, verified, manifest }) => store.writeTextAtomically({
+  path: seedFile, content: `${JSON.stringify({ schemaVersion: seedVersion, verified, manifest }, null, 2)}\n`, mode: 0o600,
+})
+
+/**
+ * Fails unless the store still matches the seed manifest: every recorded detail hash and both file
+ * hashes unchanged, and every recorded annotation set kept whole.
+ */
+const verifySeed = ({ manifest, current }) => {
+  for (const [fingerprint, hash] of Object.entries(manifest.details)) {
+    if (current.details[fingerprint] !== hash) fail(`sync changed this machine's details of ${fingerprint}; the seed manifest no longer matches`)
+  }
+  for (const [name, hash] of Object.entries(manifest.files)) {
+    if (current.files[name] !== hash) fail(`sync changed ${name}.json; the seed manifest no longer matches`)
+  }
+  for (const [fingerprint, sets] of Object.entries(manifest.annotations)) {
+    const now = current.annotations[fingerprint]
+    for (const [name, ids] of Object.entries(sets)) {
+      if (ids.some((id) => !now?.[name].includes(id))) fail(`sync lost ${name} of ${fingerprint}; the seed manifest no longer matches`)
+    }
+  }
+}
+
 const validateOrigins = (origins) => {
   assertObject({ value: origins, label: 'sync origins' })
   for (const [id, label] of Object.entries(origins)) {
@@ -71,7 +136,7 @@ const validateRevision = (revision) => {
 // sync-state.json holds the hub's last answer. It keeps what the store cannot: retirement sets of
 // fingerprints this machine never held, and each confirmation's first-delivery machine. While
 // pending, its import has not finished, so the next run imports it first.
-const readSyncState = (syncStateFile) => {
+export const readSyncState = (syncStateFile) => {
   if (!existsSync(syncStateFile)) return null
   const file = readJson(syncStateFile)
   assertObject({ value: file, label: 'sync-state.json' })
@@ -157,14 +222,30 @@ export const runSync = async ({ guideRoot, post, store }) => {
   const owner = store.acquireLock(files.syncLockFile)
   try {
     const previous = readSyncState(files.syncStateFile)
+    // Before a machine's first exchange, record what the sync must not change. Until
+    // sync-state.json exists no hub state has reached the store, so a run that failed before then
+    // records the manifest again, and a change the user made in between is not refused.
+    if (!previous && !readSeed(files.seedFile)?.verified) {
+      const manifest = store.withMemoryLock({ paths: files, action: () => seedManifestOf({ local: store.localSharedState(files), files }) })
+      writeSeed({ store, seedFile: files.seedFile, verified: false, manifest })
+    }
+    const seed = readSeed(files.seedFile)
+    const seeding = seed !== null && !seed.verified
     if (previous?.pending) {
       importState({ store, files, state: previous.state, origins: previous.origins })
       saveSyncState({ ...previous, pending: false })
     }
     const local = localState()
+    // Until the seed is verified, each exchange also sends the dotfile route's two files.
+    const dotfiles = dotfilePaths()
+    const seedState = seeding ? stateOf({
+      guidance: existsSync(dotfiles.guidance) ? readJson(dotfiles.guidance) : undefined,
+      annotations: existsSync(dotfiles.annotations) ? readJson(dotfiles.annotations) : undefined,
+    }) : null
     const sent = projectState(mergeStates([
       { active: local.active, retired: local.retired, annotations: local.annotations },
       ...(previous ? [previous.state] : []),
+      ...(seedState ? [seedState] : []),
     ]))
     const answer = validateAnswer(await post('/sync/v1/exchange', {
       subscriptions: [],
@@ -179,6 +260,12 @@ export const runSync = async ({ guideRoot, post, store }) => {
     const held = heldState({ local: localState(), received: answer.state })
     verifyNothingLost({ sent: answer.state, received: held })
     if (stateDigest(held) !== answer.digest) fail('the store changed during sync; run sync again')
+    // The manifest compares the whole store, so it also catches a change made by a replayed import.
+    if (seeding) {
+      const current = store.withMemoryLock({ paths: files, action: () => seedManifestOf({ local: store.localSharedState(files), files }) })
+      verifySeed({ manifest: seed.manifest, current })
+      writeSeed({ store, seedFile: files.seedFile, verified: true, manifest: seed.manifest })
+    }
     saveSyncState({ ...kept, pending: false })
     await post('/sync/v1/receipt', { revision: answer.revision, digest: answer.digest })
     return { revision: answer.revision, digest: answer.digest, replayed: Boolean(previous?.pending), ...imported }

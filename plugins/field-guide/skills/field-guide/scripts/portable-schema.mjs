@@ -239,6 +239,18 @@ export const validatePortableFields = (guidance) => {
 }
 
 /**
+ * Returns a SHA-256 hash of the details a machine keeps for a fingerprint: confidence, linked
+ * subjects, generic, and examples, in the form an export writes them. The seed manifest compares
+ * it before and after a machine's first sync, so the CLI and the sync client must hash alike.
+ */
+export const detailHash = ({ confidence, linkedSubjects, generic, examples }) => createHash('sha256').update(JSON.stringify({
+  confidence,
+  linkedSubjects: linkedSubjects ?? [],
+  generic: generic ?? null,
+  examples: (examples ?? []).map(({ kind, language, code }) => ({ kind, language, code })),
+})).digest('hex')
+
+/**
  * Validates sync state version 3 and returns { active, retired, annotations }. It is the version 2
  * export with its annotations file inside, and each active record may carry its createdAt. Every
  * field is checked as a store record checks it, so state the hub accepts imports on every machine.

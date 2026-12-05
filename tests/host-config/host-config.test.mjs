@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { cliAt } from '../field-guide/older-cli.mjs'
 import { copyHostConfig, snapshot } from './host-config-fixture.mjs'
 
 const sourceRoot = fileURLToPath(new URL('../../host-config/', import.meta.url))
@@ -299,6 +300,140 @@ test('apply removes files it applied earlier once the repository drops them', ()
   assert.equal(JSON.parse(read(manifestPath)).files[retired], undefined)
 })
 
+const hubJson = (home) => join(home, '.field-guide/hub.json')
+const pointAtHub = (home) => {
+  mkdirSync(dirname(hubJson(home)), { recursive: true })
+  writeFileSync(hubJson(home), JSON.stringify({ url: 'https://hub.example.com' }))
+}
+
+test('with a hub configured, apply and field-guide-sync leave the dotfile route off and both files as they are', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-hub-'))
+  const path = join(home, '.config/filip-stack/field-guide.json')
+  const annotationsPath = join(dirname(path), 'field-guide-annotations.json')
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, JSON.stringify(portableGuidance('Name tests after behavior.')))
+  writeFileSync(annotationsPath, JSON.stringify({ schemaVersion: 1, records: {} }))
+  const files = () => [read(path), read(annotationsPath)]
+  const before = files()
+  pointAtHub(home)
+
+  for (const command of ['apply', 'field-guide-sync']) {
+    const result = run({ home, command })
+    assert.match(result.stdout, /Field Guide syncs with the hub that .*hub\.json names/u, command)
+    assert.doesNotMatch(result.stdout, /field-guide: created|exported shared guidance/u, command)
+    assert.deepEqual(files(), before, command)
+    assert.equal(existsSync(join(home, '.field-guide/memory.json')), false, command)
+  }
+
+  // Without hub.json the route works as before.
+  rmSync(hubJson(home))
+  assert.match(run({ home, command: 'field-guide-sync' }).stdout, /exported shared guidance/u)
+  assert.deepEqual(JSON.parse(read(join(home, '.field-guide/memory.json'))).guidance.map(({ learning }) => learning), ['Name tests after behavior.'])
+})
+
+// The dotfile route as the last release before the hub shipped it.
+const preHubCommit = '7623ba13337d0e1b68e593bbc1785c54377e1097'
+
+test('rollback from the hub: without hub.json, field-guide-sync writes legacy files with the seed, every confirmation and trigger, and a hub-era tombstone', async () => {
+  const scripts = '../../plugins/field-guide/skills/field-guide/scripts'
+  const { confirmFromPrompt, syncStore } = await import(`${scripts}/field-guide.mjs`)
+  const { runSync } = await import(`${scripts}/sync-client.mjs`)
+  const { mergeStates, projectState, stateDigest, stateOf, verifyNothingLost } = await import(`${scripts}/sync-merge.mjs`)
+  const { detailHash, fingerprintFor } = await import(`${scripts}/portable-schema.mjs`)
+  const sharedFingerprint = (record) => fingerprintFor({ scope: { kind: 'shared' }, ...record })
+  const xdgConfigHome = mkdtempSync(join(tmpdir(), 'host-config-rollback-xdg-'))
+  const home = mkdtempSync(join(tmpdir(), 'host-config-rollback-'))
+  const guideRoot = join(home, '.field-guide')
+  const path = join(xdgConfigHome, 'filip-stack/field-guide.json')
+  const annotationsPath = join(dirname(path), 'field-guide-annotations.json')
+  const legacy = () => stateOf({ guidance: JSON.parse(read(path)), annotations: JSON.parse(read(annotationsPath)) })
+  const fieldGuide = (...args) => {
+    const result = spawnSync(process.execPath, [join(fixtureRoot, 'repo', scripts.slice(6), 'field-guide.mjs'), ...args, '--repo-root', join(fixtureRoot, 'repo'), '--guide-root', guideRoot], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout).result
+  }
+
+  // The dotfile route seeds the store with two records, one with every detail field.
+  const tools = { subjectKey: 'tools', linkedSubjects: ['editor'], learning: 'Keep tools current.', confidence: 'medium', generic: true, examples: [{ kind: 'pattern', language: 'sh', code: 'pnpm up' }] }
+  const editor = { subjectKey: 'editor', linkedSubjects: [], learning: 'Format on save.', confidence: 'high', examples: [] }
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, JSON.stringify({ schemaVersion: 2, active: [tools, editor], retired: [] }))
+  run({ home, command: 'apply', xdgConfigHome })
+  const idOf = (record) => sharedFingerprint(record).replace('fingerprint', 'guidance')
+  confirmFromPrompt({ guideRoot, prompt: `confirm fg:${idOf(tools).slice(12, 20)}`, mainThread: true, host: 'claude' })
+  fieldGuide('annotate', '--id', idOf(editor), '--triggers', 'handoff')
+  run({ home, command: 'field-guide-sync', xdgConfigHome })
+
+  // Hub era. The hub holds another machine's confirmed record and a tombstone for a fingerprint
+  // this machine never held, which only sync-state.json can keep.
+  pointAtHub(home)
+  const docs = { subjectKey: 'docs', linkedSubjects: [], learning: 'Link the spec.', confidence: 'high', examples: [] }
+  const docsConfirmation = { id: `annotation:v1:${'d'.repeat(64)}`, at: '2026-01-01T00:00:00.000Z', seen: [] }
+  const tombstone = { fingerprint: `fingerprint:v1:${'9'.repeat(64)}`, retirements: [`retirement:v1:${'8'.repeat(64)}`], acknowledged: [] }
+  let hubState = {
+    active: [docs],
+    retired: [tombstone],
+    annotations: { schemaVersion: 1, records: { [sharedFingerprint(docs)]: { confirmations: [docsConfirmation], triggers: [], acknowledged: [], revocations: [] } } },
+  }
+  const post = async (route, body) => {
+    if (route === '/sync/v1/receipt') return { recorded: true }
+    const { schemaVersion, ...incoming } = body.state
+    hubState = mergeStates([hubState, incoming])
+    const answer = projectState(hubState)
+    return { revision: 1, state: { schemaVersion: 3, ...answer }, digest: stateDigest(answer), origins: {} }
+  }
+  const savedXdg = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = xdgConfigHome
+  try {
+    await runSync({ guideRoot, post, store: syncStore })
+  } finally {
+    if (savedXdg === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = savedXdg
+  }
+  const seed = JSON.parse(read(join(guideRoot, 'sync-seed.json')))
+  assert.equal(seed.verified, true)
+  assert.equal(JSON.parse(read(join(guideRoot, 'sync-state.json'))).state.schemaVersion, 3)
+  assert.equal(JSON.parse(read(join(guideRoot, 'memory.json'))).guidance.some(({ fingerprint }) => fingerprint === tombstone.fingerprint), false)
+  assert.equal(legacy().retired.length, 0, 'the old dotfile must not hold the tombstone')
+
+  // Rollback: remove hub.json and run field-guide-sync.
+  rmSync(hubJson(home))
+  run({ home, command: 'field-guide-sync', xdgConfigHome })
+  const rolledBack = legacy()
+  // Every seeded record is still active, so each manifest detail hash is in the legacy file.
+  const hashes = Object.fromEntries(rolledBack.active.map((record) => [sharedFingerprint(record), detailHash(record)]))
+  assert.deepEqual(Object.keys(seed.manifest.details).sort(), [tools, editor].map(sharedFingerprint).sort())
+  for (const [fingerprint, hash] of Object.entries(seed.manifest.details)) assert.equal(hashes[fingerprint], hash, fingerprint)
+  const legacyIds = (fingerprint, kind) => (rolledBack.annotations.records[fingerprint]?.[kind] ?? []).map(({ id }) => id)
+  for (const [fingerprint, sets] of Object.entries(seed.manifest.annotations)) {
+    for (const kind of ['confirmations', 'triggers']) {
+      assert.deepEqual(sets[kind].filter((id) => !legacyIds(fingerprint, kind).includes(id)), [], `${kind} of ${fingerprint}`)
+    }
+  }
+  assert.equal(legacyIds(sharedFingerprint(tools), 'confirmations').length, 1)
+  assert.equal(legacyIds(sharedFingerprint(editor), 'triggers').length, 1)
+  assert.deepEqual(legacyIds(sharedFingerprint(docs), 'confirmations'), [docsConfirmation.id])
+  assert.deepEqual(rolledBack.retired.find(({ fingerprint }) => fingerprint === tombstone.fingerprint), tombstone)
+
+  // The legacy verify: a pre-hub CLI imports both files into a new guide and exports over them,
+  // as a machine on the dotfile route does, and loses nothing.
+  const staged = mkdtempSync(join(tmpdir(), 'host-config-rollback-verify-'))
+  const stagedPaths = { guidance: join(staged, 'field-guide.json'), annotations: join(staged, 'field-guide-annotations.json') }
+  copyFileSync(path, stagedPaths.guidance)
+  copyFileSync(annotationsPath, stagedPaths.annotations)
+  const older = (...args) => {
+    const result = spawnSync(process.execPath, [cliAt(preHubCommit), ...args, '--repo-root', join(fixtureRoot, 'repo'), '--guide-root', join(staged, 'guide')], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  older('init')
+  older('import', '--input', stagedPaths.guidance, '--annotations', stagedPaths.annotations)
+  older('export', '--output', stagedPaths.guidance, '--annotations', stagedPaths.annotations)
+  verifyNothingLost({
+    sent: rolledBack,
+    received: stateOf({ guidance: JSON.parse(read(stagedPaths.guidance)), annotations: JSON.parse(read(stagedPaths.annotations)) }),
+  })
+})
+
 test('update refuses to pull a checkout that is not on main', () => {
   const repo = mkdtempSync(join(tmpdir(), 'host-config-branch-'))
   spawnSync('git', ['init', '-q', '-b', 'feature', repo])
@@ -352,6 +487,13 @@ test('update syncs the Field Guide dotfile only when it already exists', () => {
   assert.deepEqual(JSON.parse(read(path)).active.map(({ learning }) => learning), [
     'Keep tests focused.', 'Name tests after behavior.',
   ])
+
+  // With a hub configured, update leaves the dotfile route off and the file as it is.
+  pointAtHub(home)
+  writeFileSync(path, JSON.stringify(portableGuidance('Write the test first.')))
+  const before = read(path)
+  assert.match(run({ ...options, home, command: 'update' }).stdout, /Field Guide syncs with the hub/u)
+  assert.equal(read(path), before)
 })
 
 // A fixture repository whose models.json the test edits.

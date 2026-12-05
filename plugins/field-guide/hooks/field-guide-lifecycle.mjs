@@ -321,7 +321,7 @@ const promptOutput = async (input) => {
 // Confirmations that sync brought from other machines, shown once to the user of a main thread.
 // A subagent or delegate does not claim them, so its start never uses up the one showing. A
 // startup with existing session state is a Codex subagent that reuses its parent's session ID.
-// The sync module loads only here, so a failure in it never touches other guidance.
+// A failure in claiming never touches other guidance.
 const syncArrivals = async ({ input, reusedSession }) => {
   if (reusedSession || isSubagent(input) || !mainThreadFor(input)) return null
   try {

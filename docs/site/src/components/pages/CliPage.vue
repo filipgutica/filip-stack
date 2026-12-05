@@ -277,6 +277,12 @@ const tables = {
       into chezmoi. Pass both Field Guide file paths to re-add only those two
       files.
     </p>
+    <p class="hint">
+      A machine whose <code>~/.field-guide/hub.json</code> names a Field Guide
+      hub syncs through the hub instead: apply, update, and
+      <code>field-guide-sync</code> leave both files untouched. Remove
+      <code>hub.json</code> to return to the dotfiles.
+    </p>
   </section>
 
   <section aria-labelledby="edits">

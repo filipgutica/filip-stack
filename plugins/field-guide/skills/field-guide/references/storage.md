@@ -542,7 +542,10 @@ relationships, and candidates. Retired shared records appear only as a
 fingerprint with two sets of retirement IDs: `retirements` and `acknowledged`.
 The IDs are random and carry no machine identity or time. When the output file
 already exists, export keeps the union of its sets and the local sets for each
-fingerprint.
+fingerprint. When the guide has a `sync-state.json` from hub sync, export also
+keeps the retirement sets it holds, so removing `hub.json` and exporting again
+carries every tombstone back to the dotfile, even one for a fingerprint this
+machine never held.
 
 A fingerprint is retired while any of its retirement IDs is not acknowledged.
 These rules order retirements and restores across machines:
@@ -699,6 +702,21 @@ Confirmations, triggers, acknowledgments, and revocations of shared records
 travel with the state and merge as the annotations section above describes, so
 a confirmation made on one machine carries `[confirmed]` on every machine, and
 `unconfirm --id <id>` on any machine removes it everywhere after both sync.
+
+**Seed manifest.** Before a machine's first exchange, while it has no
+`sync-state.json` and no verified manifest, the client writes `sync-seed.json`
+(mode 0600): the detail hash of every shared record (confidence, linked
+subjects, `generic`, and examples), the confirmation, trigger, acknowledgment,
+and revocation IDs of every annotation record, and the SHA-256 of
+`retrieval.json` and `proposals.json`. Until the manifest is verified, each
+exchange also sends the dotfile route's `field-guide.json` and
+`field-guide-annotations.json` from `${XDG_CONFIG_HOME:-~/.config}/filip-stack/`.
+After the import of step 5, every recorded detail hash and both file hashes
+must be unchanged and every recorded ID set kept whole; a sync may only add.
+Otherwise the run fails before step 6 and sends no receipt. A passing run marks
+the manifest verified and keeps it. To accept a change the manifest refuses,
+remove `sync-seed.json` after checking the store; the next sync then runs
+without one.
 
 **Arrivals.** Each import, the replay of step 1 included, compares the
 confirmations that count for active shared records before and after it. A
