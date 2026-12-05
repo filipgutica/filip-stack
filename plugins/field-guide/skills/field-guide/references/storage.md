@@ -691,12 +691,22 @@ these steps in order:
    `/sync/v1/exchange`.
 3. Check that the answer's digest matches its state and that it keeps
    everything sent.
-4. Write the answer to `sync-state.json`, marked pending.
+4. Under the memory lock, write the answer to `sync-state.json`, marked
+   pending, with the list of confirmations that count before import.
 5. Import it, then check that the store, with the tombstones the file keeps,
    holds everything the answer held and has its digest. A store that another
    writer changed in the meantime fails this check; the next run repairs it.
 6. Clear the mark and send `{ revision, digest }` to `/sync/v1/receipt`. Only
    then does the run report success.
+
+When an import changes memory, it saves a hash of the new `memory.md` before
+writing it. The next writer can finish the cache and watermark after an
+interruption if the document matches that hash. If it differs, normal
+watermark reconciliation applies. Sync rejects HTTP redirects.
+
+To return to dotfiles, remove `hub.json` and run
+`filip-stack field-guide-sync`. Export replays a pending answer locally before
+writing either portable file, so it also works while the hub is offline.
 
 Confirmations, triggers, acknowledgments, and revocations of shared records
 travel with the state and merge as the annotations section above describes, so
@@ -722,8 +732,10 @@ without one.
 confirmations that count for active shared records before and after it. A
 confirmation that counts only afterwards arrived from another machine, even one
 that waited in `annotations.json` until its record arrived. The import writes
-those to a new file in `sync-arrivals/` with the guidance ID, the entry ID,
-and the entry's first-delivery machine label from `sync-state.json`. The list
+those to a file in `sync-arrivals/` with the guidance ID, the entry ID,
+and the entry's first-delivery machine label from `sync-state.json`.
+A replay uses the same file and the saved list from before import. The
+lifecycle hook can claim it once the import clears the pending mark. The list
 is computed from the store, so a hub can falsify a label but cannot hide an
 arrival. The client refuses an answer whose `origins` holds a value that is not
 a machine label (`[a-z0-9-]{1,32}`).
@@ -762,8 +774,9 @@ Every request passes the gate before the hub reads its body:
 1. Exactly one `Host: localhost`, one `X-Forwarded-Host` equal to `host`, and
    one `Tailscale-User-Login` on `logins`. Headers are counted as received, so
    a repeated or comma-joined gate header is refused.
-2. An exact method and path: `POST /sync/v1/exchange` and
-   `POST /sync/v1/receipt`. Any other path is 404 and any other method 405.
+2. An exact method and path. Machine routes are `POST /sync/v1/exchange` and
+   `POST /sync/v1/receipt`. Page routes are bodyless `GET /memory` and
+   `GET` for each listed asset. Other paths return 404. Other methods return 405.
 3. A machine route refuses any `Origin` or `Sec-Fetch-Site` header.
 4. One `X-Forwarded-For` address, which tailscaled's `whois` must resolve to a
    `Node.StableID` in `machines`. The label comes from that map, never from the
@@ -776,8 +789,10 @@ be empty until project sync ships, `state` is sync state version 3, and
 `digest` must match it. Every object in it is closed, so a body that names a
 standing, approval, proposal, or origin field is refused. The hub merges the
 state in one transaction and records the gate's label as the first delivery
-of each new entry. A state that conflicts with the hub's, such as one entry ID
-with other data, is answered 409 and changes nothing. It answers `{ revision, state, digest, origins }`; the
+of each new entry. Each entry ID belongs to one fingerprint and kind.
+A conflicting state returns 409. A union that could not fit in the next
+4 MiB exchange returns 413. Both leave the hub unchanged.
+It answers `{ revision, state, digest, origins }`. The
 revision grows only when the digest changes. A receipt
 `{ revision, digest }` is recorded with whether it matches the digest the hub
 answered at that revision.
@@ -785,10 +800,34 @@ answered at that revision.
 No hub module loads the CLI, the lifecycle hook, or the code that creates a
 confirmation. The hub stores what machines send and never creates authority.
 
+**Memory page.** Open `/memory` on the configured HTTPS hub host. The page shows
+each machine that has exchanged guidance, its last exchange and receipt
+status, recent shared guidance changes, and confirmations of active guidance.
+It shows the label that first delivered each confirmation and marks revoked
+entries. Reload the page to refresh it.
+
+The Serve login gate also protects the page and its assets. They require no
+machine enrollment. The hub accepts an absent `Sec-Fetch-Site` or one value of
+`none` or `same-origin`. When present, `Origin` must match the hub origin.
+The hub provides no CORS access or preflight.
+
+The document embeds a versioned snapshot from a read-only SQLite connection.
+It escapes HTML-sensitive characters inside its JSON data. Its Content
+Security Policy allows scripts, styles, images, and fonts from the hub and
+blocks network requests from the page. Documents use `Cache-Control: no-store`.
+Assets use `private, no-cache` and require the gate even on a cache hit.
+
+The release copies the tested UI bundle into `hub/ui/`. The service checks
+every listed file's SHA-256 before listening and serves only listed assets.
+`/memory` returns 503 when the bundle is missing or its data version differs.
+Machine routes still work in either case.
+
 `serve --dev [--port <n>]` is the only TCP mode, for trying sync on one
 machine. It binds 127.0.0.1, opens a scratch `hub.db` in a new temporary
-directory, prints `{ url, stateDir }`, and names every caller `dev`. It still
-refuses browser headers and any `Host` other than its own address.
+directory, prints `{ url, stateDir }`, and names every machine caller `dev`.
+It requires its own loopback address in `Host` and applies the same route
+rules. To use a local UI build, pass `--ui-dir <directory>` with the generated
+`manifest.json` and assets.
 
 The optional `.obsidian/` directory is not part of the index contract. Field-guide
 commands ignore all files below it.

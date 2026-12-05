@@ -33,6 +33,7 @@
     "docs/evidence/**",
     "**/{fixtures,__fixtures__,generated}/**",
     "**/*.generated.*",
+    "plugins/field-guide/hub/ui/**",
     "**/.astro/**",
     // This gate owns JavaScript/TypeScript; the site build resolves CSS and Vite queries.
     "**/*.css",

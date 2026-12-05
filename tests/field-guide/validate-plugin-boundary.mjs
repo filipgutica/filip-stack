@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { loadHubUi } from '../../plugins/field-guide/skills/field-guide/scripts/hub-ui.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
 
 const exists = async (url) => stat(url).then(() => true, () => false)
@@ -56,13 +57,20 @@ assert.ok(!await exists(new URL('hooks/', new URL('../workflow/', fieldGuidePlug
 const pluginFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'plugins'], {
   cwd: fileURLToPath(repositoryRoot), encoding: 'utf8',
 }).split('\n').filter(Boolean)
+const hubUiPrefix = 'plugins/field-guide/hub/ui/'
+const uiFiles = pluginFiles.filter((path) => path.startsWith(hubUiPrefix))
+if (uiFiles.length > 0) {
+  const ui = loadHubUi()
+  assert.ok(ui, 'shipped Hub UI must have a manifest')
+  assert.deepEqual(uiFiles.map((name) => name.slice(hubUiPrefix.length)).sort(), ['manifest.json', ...Object.keys(ui.manifest.files)].sort())
+}
 for (const path of pluginFiles) {
   assert.ok(!path.split('/').includes('node_modules'), `${path}: plugins ship no node_modules`)
   assert.ok(!path.endsWith('/package.json'), `${path}: plugins ship no package.json`)
 }
 // Static imports and re-exports, side-effect imports, and dynamic imports with a literal specifier.
 const specifier = /(?:^(?:import|export|\})[^'"\n]*\bfrom\s*|^import\s*|\bimport\(\s*)['"]([^'"]+)['"]/gmu
-for (const path of pluginFiles.filter((each) => /\.(?:mjs|cjs|js)$/u.test(each))) {
+for (const path of pluginFiles.filter((each) => !each.startsWith(hubUiPrefix) && /\.(?:mjs|cjs|js)$/u.test(each))) {
   const source = await readFile(new URL(path, repositoryRoot), 'utf8')
   for (const [, name] of source.matchAll(specifier)) {
     assert.match(name, /^(?:node:|\.\.?\/)/u, `${path} imports ${name}; plugins may import only node: built-ins and relative files`)

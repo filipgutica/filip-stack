@@ -95,6 +95,21 @@ const management = [
     </p>
   </section>
 
+  <section aria-labelledby="hub">
+    <h2 id="hub">Check shared memory</h2>
+    <p>
+      If your machines sync through a Field Guide hub, open <code>/memory</code>
+      on the hub. Check which machines have acknowledged the current revision,
+      see recent shared guidance changes, and review where confirmations came
+      from. Reload the page to refresh it.
+    </p>
+    <p>
+      The hub uses your Tailscale login for page access. See the
+      <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/storage.md#hub-service">hub service reference</a>
+      for setup.
+    </p>
+  </section>
+
   <section aria-labelledby="manage">
     <h2 id="manage">See or undo what it saved</h2>
     <UiCommandList

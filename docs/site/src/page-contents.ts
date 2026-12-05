@@ -43,6 +43,7 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
       items: [
         { href: "#install", label: "Install" },
         { href: "#first-use", label: "Save your first preference" },
+        { href: "#hub", label: "Check shared memory" },
         { href: "#manage", label: "See or undo what it saved" },
         { href: "#confirm", label: "Confirm guidance for a gated action" },
         { href: "#maintain", label: "Keep the guide small" },

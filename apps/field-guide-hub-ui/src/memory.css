@@ -1,0 +1,21 @@
+.memory-section {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.memory-section p {
+  margin: 0;
+}
+
+.memory-section td {
+  overflow-wrap: anywhere;
+}
+
+.memory-section td[data-wrap] {
+  white-space: normal;
+}
+
+.memory-section td .ui-badge {
+  margin-inline-start: var(--space-2);
+}
