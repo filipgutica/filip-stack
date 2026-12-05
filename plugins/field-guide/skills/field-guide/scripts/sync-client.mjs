@@ -179,13 +179,11 @@ const writeArrivals = ({ store, arrivalsDir, arrivals, id }) => {
   store.writeTextAtomically({ path, content, mode: 0o600 })
 }
 
-// Snapshot confirmations already counting and those waiting for a record supplied by the answer.
+// Snapshot confirmations already counting and local confirmations for the answer's active records.
 const arrivalBaseline = ({ store, files, state }) => {
   const local = store.localSharedState(files)
-  const known = new Set(local.fingerprints)
   const parked = state.active
     .map(({ subjectKey, learning }) => fingerprintFor({ scope: { kind: 'shared' }, subjectKey, learning }))
-    .filter((fingerprint) => !known.has(fingerprint))
     .flatMap((fingerprint) => local.annotations.records[fingerprint]?.confirmations.map(({ id }) => id) ?? [])
   return { id: randomUUID(), before: store.countedSharedConfirmations(files).map(confirmationKey), parked }
 }

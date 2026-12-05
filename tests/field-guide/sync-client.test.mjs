@@ -16,9 +16,9 @@ const retirement = (digit) => `retirement:v1:${digit.repeat(64)}`
 const record = (subjectKey) => ({ subjectKey, linkedSubjects: [], learning: `Keep ${subjectKey} guidance current.`, confidence: 'high', examples: [] })
 const recordFingerprint = (subjectKey) => fingerprintFor({ scope: { kind: 'shared' }, ...record(subjectKey) })
 const confirmation = { id: `annotation:v1:${'f'.repeat(64)}`, at: '2026-01-01T00:00:00.000Z', seen: [] }
-const withConfirmation = (subjectKey) => ({
+const withConfirmation = (subjectKey, seen = confirmation.seen) => ({
   schemaVersion: 1,
-  records: { [recordFingerprint(subjectKey)]: { confirmations: [confirmation], triggers: [], acknowledged: [], revocations: [] } },
+  records: { [recordFingerprint(subjectKey)]: { confirmations: [{ ...confirmation, seen }], triggers: [], acknowledged: [], revocations: [] } },
 })
 
 // A hub that applies the merge rules and records each request. `answer` can rewrite an answer, and
@@ -172,31 +172,52 @@ test('sync replay announces the pending remote confirmation and leaves a later l
   ])
 })
 
-test('sync replay announces a parked confirmation imported during the exchange', async (t) => {
-  const hub = await fakeHub(t)
-  const store = machine(t, hub)
-  hub.state = { ...emptyState(), active: [record('tools')] }
-  const input = join(store.root, 'input.json')
-  const annotations = join(store.root, 'annotations.json')
-  writeFileSync(input, JSON.stringify({ schemaVersion: 2, active: [], retired: [] }))
-  writeFileSync(annotations, JSON.stringify(withConfirmation('tools')))
-  hub.answer = (answer) => {
-    store.cli('import', '--input', input, '--annotations', annotations)
-    assert.equal(store.record('tools'), undefined)
-    return answer
-  }
+for (const localStatus of [undefined, 'candidate']) {
+  test(`sync replay announces a parked confirmation imported during the exchange (${localStatus ?? 'no local record'})`, async (t) => {
+    const hub = await fakeHub(t)
+    const store = machine(t, hub)
+    const tools = record('tools')
+    let seen = []
+    if (localStatus === 'candidate') {
+      store.cli('submit', '--input-json', JSON.stringify({
+        schemaVersion: 1,
+        decision: 'capture',
+        scope: 'shared',
+        subjectKey: tools.subjectKey,
+        learning: tools.learning,
+        confidence: tools.confidence,
+        evidence: { summary: tools.learning, pointers: [{ kind: 'conversation', client: 'codex', threadId: 'thread-1', turnId: 'turn-1' }] },
+      }))
+      // The remote confirmation must have seen the revocation created when the candidate was captured.
+      const localAnnotations = JSON.parse(readFileSync(join(store.guideRoot, 'annotations.json'), 'utf8'))
+      seen = localAnnotations.records[recordFingerprint('tools')].revocations
+    }
+    hub.state = { ...emptyState(), active: [tools] }
+    const input = join(store.root, 'input.json')
+    const annotations = join(store.root, 'annotations.json')
+    writeFileSync(input, JSON.stringify({ schemaVersion: 2, active: [], retired: [] }))
+    writeFileSync(annotations, JSON.stringify(withConfirmation('tools', seen)))
+    hub.answer = (answer) => {
+      store.cli('import', '--input', input, '--annotations', annotations)
+      assert.equal(store.status('tools'), localStatus)
+      return answer
+    }
 
-  assert.equal((await crashAfter(store, 'memory.json')).status, 86)
-  assert.equal(store.status('tools'), 'active')
-  hub.answer = (answer) => answer
-  assert.equal((await store.synced()).replayed, true)
+    assert.equal((await crashAfter(store, 'memory.json')).status, 86)
+    assert.equal(store.status('tools'), 'active')
+    hub.answer = (answer) => answer
+    assert.equal((await store.synced()).replayed, true)
 
-  const id = store.record('tools').id.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
-  assert.deepEqual(claimArrivals({ guideRoot: store.guideRoot })?.split('\n').slice(1), [
-    `- ${id}, confirmed on another machine: unconfirm --id ${id}`,
-  ])
-  assert.equal(claimArrivals({ guideRoot: store.guideRoot }), null)
-})
+    const guidanceId = store.record('tools').id
+    const paths = syncStore.guideFilesFor(store.guideRoot)
+    assert.deepEqual(syncStore.countedSharedConfirmations(paths), [{ guidanceId, entryId: confirmation.id }])
+    const id = guidanceId.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+    assert.deepEqual(claimArrivals({ guideRoot: store.guideRoot })?.split('\n').slice(1), [
+      `- ${id}, confirmed on another machine: unconfirm --id ${id}`,
+    ])
+    assert.equal(claimArrivals({ guideRoot: store.guideRoot }), null)
+  })
+}
 
 test('sync refuses a malformed pending arrival baseline before replaying it', async (t) => {
   const hub = await fakeHub(t)
