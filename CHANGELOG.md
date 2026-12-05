@@ -1,3 +1,10 @@
+# [6.61.0](https://github.com/filipgutica/filip-stack/compare/v6.60.0...v6.61.0) (2026-12-05)
+
+
+### Features
+
+* **field-guide:** sync shared guidance through a memory hub ([#356](https://github.com/filipgutica/filip-stack/issues/356)) ([e0c5242](https://github.com/filipgutica/filip-stack/commit/e0c52421f535e3a7a06a14d05e575838a5c3a688))
+
 # [6.60.0](https://github.com/filipgutica/filip-stack/compare/v6.59.0...v6.60.0) (2026-12-05)
 
 
