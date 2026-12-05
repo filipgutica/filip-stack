@@ -4,7 +4,8 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import test from 'node:test'
 import { syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
-import { runSync } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
+import { fingerprintFor } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
+import { claimArrivals, runSync } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
 import { mergeStates, projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
 import { faultPreload, fieldGuideScript, runCli } from './nightly-fixture.mjs'
 import { scratchGuide } from './sync-fixture.mjs'
@@ -194,6 +195,25 @@ test('sync refuses an answer that loses what it sent or whose digest does not ma
 
   assert.equal(hub.receipts.length, 0)
   assert.equal(laptop.hasSyncState(), false)
+})
+
+test('sync lists a confirmation that arrived before its record once the record arrives, and only then', async (t) => {
+  const hub = await fakeHub(t)
+  const laptop = machine(t, hub)
+  const fingerprint = fingerprintFor({ scope: { kind: 'shared' }, subjectKey: 'tools', learning: record('tools').learning })
+  const entry = { id: `annotation:v1:${'c'.repeat(64)}`, at: '2026-01-01T00:00:00.000Z', seen: [] }
+  hub.state = { ...emptyState(), annotations: { schemaVersion: 1, records: { [fingerprint]: { confirmations: [entry], triggers: [], acknowledged: [], revocations: [] } } } }
+  hub.answer = (answer) => ({ ...answer, origins: { [entry.id]: 'machine-a' } })
+  await laptop.synced()
+  assert.equal(claimArrivals({ guideRoot: laptop.guideRoot }), null)
+
+  hub.state = mergeStates([hub.state, { ...emptyState(), active: [record('tools')] }])
+  await laptop.synced()
+  const id = laptop.record('tools').id.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+  assert.equal(claimArrivals({ guideRoot: laptop.guideRoot }).split('\n').slice(1).join('\n'), `- ${id}, confirmed on machine-a: unconfirm --id ${id}`)
+  assert.equal(claimArrivals({ guideRoot: laptop.guideRoot }), null)
+  await laptop.synced()
+  assert.equal(claimArrivals({ guideRoot: laptop.guideRoot }), null)
 })
 
 test('sync refuses a hub URL that is not HTTPS, except on this machine', async (t) => {

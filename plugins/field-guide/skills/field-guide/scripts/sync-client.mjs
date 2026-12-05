@@ -1,7 +1,8 @@
 // The memory sync client: `field-guide.mjs sync` sends this store's shared guidance to the hub and
 // imports the merged state it answers. It runs only when <guide-root>/hub.json names a hub. The
 // CLI passes its store functions in as `store`, so this module does not import the CLI back.
-import { existsSync, readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertClosedFields, assertObject, emptyAnnotations, fail, validateSyncState } from './portable-schema.mjs'
 import { mergeStates, projectState, stateDigest, verifyNothingLost } from './sync-merge.mjs'
@@ -22,6 +23,7 @@ const syncFilesFor = ({ guideRoot, store }) => ({
   hubFile: join(guideRoot, 'hub.json'),
   syncStateFile: join(guideRoot, 'sync-state.json'),
   syncLockFile: join(guideRoot, 'sync.lock'),
+  arrivalsDir: join(guideRoot, 'sync-arrivals'),
 })
 
 const readJson = (path) => {
@@ -85,9 +87,29 @@ const writeSyncState = ({ store, syncStateFile, pending, revision, digest, state
   store.writeTextAtomically({ path: syncStateFile, content: `${JSON.stringify(content, null, 2)}\n`, mode: 0o600 })
 }
 
-const importState = ({ store, files, state }) => store.withMemoryLock({
+// Each import that adds confirmations writes its own arrivals file, so the session-start hook can
+// claim one file while a later sync writes another, and no arrival is shown twice or lost.
+const writeArrivals = ({ store, arrivalsDir, arrivals }) => {
+  if (arrivals.length === 0) return
+  mkdirSync(arrivalsDir, { recursive: true, mode: 0o700 })
+  const content = `${JSON.stringify({ schemaVersion: 1, arrivals }, null, 2)}\n`
+  store.writeTextAtomically({ path: join(arrivalsDir, `${randomUUID()}.json`), content, mode: 0o600 })
+}
+
+// Imports a state and lists the confirmations that count after the import but did not before:
+// those that arrived, including one that waited in annotations.json until its record arrived.
+// The list is computed from the store, so a hub can change a label but cannot hide an arrival.
+const importState = ({ store, files, state, origins }) => store.withMemoryLock({
   paths: files,
-  action: () => store.importSharedState({ paths: files, input: state, incoming: state.annotations }),
+  action: () => {
+    const key = ({ guidanceId, entryId }) => `${guidanceId} ${entryId}`
+    const before = new Set(store.countedSharedConfirmations(files).map(key))
+    const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations })
+    const arrivals = store.countedSharedConfirmations(files).filter((each) => !before.has(key(each)))
+      .map(({ guidanceId, entryId }) => ({ guidanceId, entryId, ...(Object.hasOwn(origins, entryId) ? { origin: origins[entryId] } : {}) }))
+    writeArrivals({ store, arrivalsDir: files.arrivalsDir, arrivals })
+    return imported
+  },
 })
 
 // Returns a transport that posts JSON to the hub over HTTPS and returns the parsed answer.
@@ -136,7 +158,7 @@ export const runSync = async ({ guideRoot, post, store }) => {
   try {
     const previous = readSyncState(files.syncStateFile)
     if (previous?.pending) {
-      importState({ store, files, state: previous.state })
+      importState({ store, files, state: previous.state, origins: previous.origins })
       saveSyncState({ ...previous, pending: false })
     }
     const local = localState()
@@ -153,7 +175,7 @@ export const runSync = async ({ guideRoot, post, store }) => {
     verifyNothingLost({ sent, received: answer.state })
     const kept = { revision: answer.revision, digest: answer.digest, state: answer.state, origins: { ...answer.origins, ...previous?.origins } }
     saveSyncState({ ...kept, pending: true })
-    const imported = importState({ store, files, state: answer.state })
+    const imported = importState({ store, files, state: answer.state, origins: kept.origins })
     const held = heldState({ local: localState(), received: answer.state })
     verifyNothingLost({ sent: answer.state, received: held })
     if (stateDigest(held) !== answer.digest) fail('the store changed during sync; run sync again')
@@ -163,6 +185,52 @@ export const runSync = async ({ guideRoot, post, store }) => {
   } finally {
     store.releaseLock({ lockFile: files.syncLockFile, owner })
   }
+}
+
+const guidanceIdPattern = /^guidance:v1:[0-9a-f]{64}$/u
+
+// Reads one arrivals file and returns its lines. Only a guidance ID's hex prefix and a label of
+// the machine-label shape reach the text; a label of any other shape is dropped, and an entry
+// without a valid guidance ID is skipped.
+const arrivalLines = (path) => {
+  const { arrivals } = JSON.parse(readFileSync(path, 'utf8'))
+  if (!Array.isArray(arrivals)) return []
+  return arrivals.filter((arrival) => typeof arrival?.guidanceId === 'string' && guidanceIdPattern.test(arrival.guidanceId)).map(({ guidanceId, origin }) => {
+    const id = guidanceId.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+    const machine = typeof origin === 'string' && machineLabelPattern.test(origin) ? origin : 'another machine'
+    return `- ${id}, confirmed on ${machine}: unconfirm --id ${id}`
+  })
+}
+
+/**
+ * Claims every arrivals file in a guide and returns the one message that lists them, or null. A
+ * file is claimed by deleting it, so each arrival is shown once even when two sessions start
+ * together. The text comes from a fixed template, so no other hub text reaches it.
+ */
+export const claimArrivals = ({ guideRoot }) => {
+  const arrivalsDir = join(guideRoot, 'sync-arrivals')
+  if (!existsSync(arrivalsDir)) return null
+  const lines = []
+  for (const name of readdirSync(arrivalsDir).filter((each) => /^[0-9a-f-]{36}\.json$/u.test(each)).sort()) {
+    const path = join(arrivalsDir, name)
+    let claimed = []
+    try {
+      claimed = arrivalLines(path)
+    } catch {
+      // A file that is not valid JSON was not written by sync; it is removed below and not shown.
+    }
+    try {
+      unlinkSync(path)
+    } catch (error) {
+      // Another session claimed it first and shows it.
+      if (error.code === 'ENOENT') continue
+      throw error
+    }
+    lines.push(...claimed)
+  }
+  const unique = [...new Set(lines)]
+  if (unique.length === 0) return null
+  return ['Field Guide: sync brought confirmations made on other machines, so this guidance now carries [confirmed] here. To remove one you did not make, run its command:', ...unique].join('\n')
 }
 
 /** `field-guide.mjs sync [--guide-root <path>]`. Without hub.json it does nothing. */

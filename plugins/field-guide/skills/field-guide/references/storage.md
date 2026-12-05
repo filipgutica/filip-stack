@@ -695,6 +695,28 @@ these steps in order:
 6. Clear the mark and send `{ revision, digest }` to `/sync/v1/receipt`. Only
    then does the run report success.
 
+Confirmations, triggers, acknowledgments, and revocations of shared records
+travel with the state and merge as the annotations section above describes, so
+a confirmation made on one machine carries `[confirmed]` on every machine, and
+`unconfirm --id <id>` on any machine removes it everywhere after both sync.
+
+**Arrivals.** Each import, the replay of step 1 included, compares the
+confirmations that count for active shared records before and after it. A
+confirmation that counts only afterwards arrived from another machine, even one
+that waited in `annotations.json` until its record arrived. The import writes
+those to a new file in `sync-arrivals/` with the guidance ID, the entry ID,
+and the entry's first-delivery machine label from `sync-state.json`. The list
+is computed from the store, so a hub can falsify a label but cannot hide an
+arrival. The client refuses an answer whose `origins` holds a value that is not
+a machine label (`[a-z0-9-]{1,32}`).
+
+At session start in a main thread, never in a subagent or delegate, the
+lifecycle hook claims every arrivals file by deleting it and shows the user one
+message from a fixed template: per record, the first eight hex characters of
+its guidance ID, the machine label, and `unconfirm --id <id>`. A label of any
+other shape shows as "another machine", and an entry without a valid guidance
+ID is skipped, so no other text from the file or the hub reaches the message.
+
 ### Hub service
 
 `scripts/field-guide-hub.mjs serve --config <file>` runs the hub on an

@@ -1912,6 +1912,19 @@ const localSharedState = (paths) => {
   }
 }
 
+/**
+ * Returns each confirmation that counts for an active shared record, as { guidanceId, entryId }.
+ * Sync compares the list before and after an import to find confirmations that arrived. The caller
+ * holds the memory lock.
+ */
+const countedSharedConfirmations = (paths) => {
+  const annotations = readAnnotations(paths.annotationsFile)
+  return readInitializedMemory(paths).guidance
+    .filter(({ scope, status }) => scope.kind === 'shared' && status === 'active')
+    .flatMap((guidance) => countingConfirmations({ record: annotations.records[guidance.fingerprint] ?? emptyAnnotationRecord(), guidance })
+      .map(({ id }) => ({ guidanceId: guidance.id, entryId: id })))
+}
+
 // Copies each export retirement set onto the matching shared record. Returns whether any set grew.
 const mergeRetirementSets = ({ entries, local }) => {
   let changed = false
@@ -5200,7 +5213,7 @@ const runNightlyReader = (argv) => {
 
 /** The store functions the sync client uses; it takes them as an argument instead of importing this CLI. */
 export const syncStore = {
-  acquireLock, releaseLock, guideFilesFor, guideRootFor, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState,
+  acquireLock, releaseLock, guideFilesFor, guideRootFor, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations,
 }
 
 const main = () => {

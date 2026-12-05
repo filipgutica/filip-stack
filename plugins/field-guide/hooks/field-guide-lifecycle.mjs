@@ -318,9 +318,25 @@ const promptOutput = async (input) => {
   }
 }
 
-const sessionStartOutput = (input) => {
+// Confirmations that sync brought from other machines, shown once to the user of a main thread.
+// A subagent or delegate does not claim them, so its start never uses up the one showing. A
+// startup with existing session state is a Codex subagent that reuses its parent's session ID.
+// The sync module loads only here, so a failure in it never touches other guidance.
+const syncArrivals = async ({ input, reusedSession }) => {
+  if (reusedSession || isSubagent(input) || !mainThreadFor(input)) return null
+  try {
+    const { claimArrivals } = await import('../skills/field-guide/scripts/sync-client.mjs')
+    return claimArrivals({ guideRoot: guideRoot() })
+  } catch {
+    return null
+  }
+}
+
+const sessionStartOutput = async (input) => {
+  // Read before sessionStartContext writes this session's state.
+  const reusedSession = input.source === 'startup' && typeof input.session_id === 'string' && existsSync(sessionStatePath(input.session_id))
   const additionalContext = sessionStartContext(input)
-  const notice = fieldGuide.storeVersionNotice({ guideRoot: guideRoot() })
+  const notice = [fieldGuide.storeVersionNotice({ guideRoot: guideRoot() }), await syncArrivals({ input, reusedSession })].filter(Boolean).join('\n\n')
   return {
     ...(notice ? { systemMessage: notice } : {}),
     ...(additionalContext ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } } : {}),
@@ -659,7 +675,7 @@ const outputFor = async (input) => {
   if (!isSupportedHost()) return {}
   if (input.hook_event_name === 'SessionStart') {
     await loadFieldGuide()
-    return logged(input, sessionStartOutput(input))
+    return logged(input, await sessionStartOutput(input))
   }
   if (input.hook_event_name === 'UserPromptSubmit') {
     await loadFieldGuide()
