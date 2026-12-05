@@ -11,7 +11,8 @@ const digestPattern = /^[0-9a-f]{64}$/u
 const annotationIdPattern = /^annotation:v1:[0-9a-f]{64}$/u
 // A machine label from the hub's machine map. Only this shape is ever shown to the user.
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
-const requestTimeoutMs = 30_000
+// Two requests and two imports must finish well inside the 60-second age at which a lock is stale.
+const requestTimeoutMs = 20_000
 
 // Sync touches the guide's shared files only, so it runs outside any repository.
 const syncFilesFor = ({ guideRoot, store }) => ({

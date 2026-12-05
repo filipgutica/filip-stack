@@ -695,6 +695,61 @@ these steps in order:
 6. Clear the mark and send `{ revision, digest }` to `/sync/v1/receipt`. Only
    then does the run report success.
 
+### Hub service
+
+`scripts/field-guide-hub.mjs serve --config <file>` runs the hub on an
+always-on machine. The config is JSON with these fields; it holds the only
+personal values, so it lives outside this repository:
+
+| Field | Meaning |
+| --- | --- |
+| `host` | The hub's tailnet host name, as `X-Forwarded-Host` carries it |
+| `logins` | The Tailscale logins that may call the hub |
+| `machines` | Tailscale stable node ID to machine label (`[a-z0-9-]{1,32}`) |
+| `socket` | Absolute path of the unix socket `tailscale serve` forwards to |
+| `database` | Absolute path of `hub.db` |
+| `tailscaleSocket` | Optional; tailscaled's LocalAPI socket |
+
+The hub listens only on the socket, mode 0600, and binds no TCP port. It
+refuses to start unless the directories of the socket and of `hub.db` are not
+links, belong to its user, and no one else can enter them. `hub.db` is a `node:sqlite` file that only
+the hub opens. It holds the merged state, the digest of each revision, the
+machine that first delivered each annotation entry, and each machine's latest
+exchange and receipt.
+
+Every request passes the gate before the hub reads its body:
+
+1. Exactly one `Host: localhost`, one `X-Forwarded-Host` equal to `host`, and
+   one `Tailscale-User-Login` on `logins`. Headers are counted as received, so
+   a repeated or comma-joined gate header is refused.
+2. An exact method and path: `POST /sync/v1/exchange` and
+   `POST /sync/v1/receipt`. Any other path is 404 and any other method 405.
+3. A machine route refuses any `Origin` or `Sec-Fetch-Site` header.
+4. One `X-Forwarded-For` address, which tailscaled's `whois` must resolve to a
+   `Node.StableID` in `machines`. The label comes from that map, never from the
+   body or the node's name.
+5. One `Content-Type: application/json`, optionally with `charset=utf-8`, and
+   at most 4 MiB of body.
+
+The exchange body is `{ subscriptions, state, digest }`. `subscriptions` must
+be empty until project sync ships, `state` is sync state version 3, and
+`digest` must match it. Every object in it is closed, so a body that names a
+standing, approval, proposal, or origin field is refused. The hub merges the
+state in one transaction and records the gate's label as the first delivery
+of each new entry. A state that conflicts with the hub's, such as one entry ID
+with other data, is answered 409 and changes nothing. It answers `{ revision, state, digest, origins }`; the
+revision grows only when the digest changes. A receipt
+`{ revision, digest }` is recorded with whether it matches the digest the hub
+answered at that revision.
+
+No hub module loads the CLI, the lifecycle hook, or the code that creates a
+confirmation. The hub stores what machines send and never creates authority.
+
+`serve --dev [--port <n>]` is the only TCP mode, for trying sync on one
+machine. It binds 127.0.0.1, opens a scratch `hub.db` in a new temporary
+directory, prints `{ url, stateDir }`, and names every caller `dev`. It still
+refuses browser headers and any `Host` other than its own address.
+
 The optional `.obsidian/` directory is not part of the index contract. Field-guide
 commands ignore all files below it.
 

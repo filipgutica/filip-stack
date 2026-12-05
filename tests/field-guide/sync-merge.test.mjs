@@ -212,6 +212,7 @@ test('sync state version 3 checks every record field as the store does', () => {
   assert.throws(() => validateSyncState({ ...valid, origin: 'machine-a' }), /unsupported field: origin/u)
   assert.throws(() => validateSyncState({ ...valid, active: [{ ...guidance('tools'), confirmed: true }] }), /unsupported field: confirmed/u)
   assert.throws(() => validateSyncState({ ...valid, active: [guidance('Not A Slug')] }), /portable slug/u)
-  assert.throws(() => validateSyncState({ ...valid, active: [guidance('tools', 'Read /home/someone/notes first.')] }), /forbidden absolute home-directory path/u)
+  const homePath = ['', 'home', 'someone', 'notes'].join('/')
+  assert.throws(() => validateSyncState({ ...valid, active: [guidance('tools', `Read ${homePath} first.`)] }), /forbidden absolute home-directory path/u)
   assert.throws(() => validateSyncState({ ...valid, active: [{ ...guidance('tools'), createdAt: 'yesterday' }] }), /ISO timestamp/u)
 })

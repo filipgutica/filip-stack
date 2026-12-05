@@ -1,0 +1,318 @@
+#!/usr/bin/env node
+// The Field Guide hub: one service on an always-on machine that merges every machine's shared
+// guidance. It listens only on a unix socket that `tailscale serve` forwards to, and trusts a
+// request only through the gate below. `serve --dev` is the one TCP mode: loopback, scratch state,
+// and a fixed machine label, for trying sync on one machine.
+//
+// The hub stores and merges what machines send. It never creates a confirmation, approval, or
+// standing entry, and this module and its imports do not reach the code that does.
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, realpathSync, unlinkSync } from 'node:fs'
+import { createServer, request as httpRequest } from 'node:http'
+import { isIP } from 'node:net'
+import { tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { openHubDb } from './hub-db.mjs'
+import { assertClosedFields, assertObject, fail, validateSyncState } from './portable-schema.mjs'
+import { stateDigest } from './sync-merge.mjs'
+
+const maxBodyBytes = 4 * 1024 * 1024
+const maxSocketPathBytes = 107
+const devLabel = 'dev'
+const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
+const digestPattern = /^[0-9a-f]{64}$/u
+const defaultTailscaleSocket = '/var/run/tailscale/tailscaled.sock'
+const whoisTimeoutMs = 5000
+const jsonMediaTypes = new Set(['application/json', 'application/json;charset=utf-8'])
+// A browser sends one of these on every request it makes, so a machine route refuses any of them.
+const browserHeaders = ['origin', 'sec-fetch-site']
+
+class Refusal extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+const refuse = (status, message) => {
+  throw new Refusal(status, message)
+}
+
+// Validation failures in a request body are the caller's fault.
+const checkBody = (validate) => {
+  try {
+    return validate()
+  } catch (error) {
+    if (error instanceof Refusal) throw error
+    return refuse(400, error.message)
+  }
+}
+
+// Header values as received, before Node folds or drops duplicates. Names are case-insensitive.
+const receivedHeaders = (rawHeaders) => {
+  const headers = new Map()
+  for (let index = 0; index < rawHeaders.length; index += 2) {
+    const name = rawHeaders[index].toLowerCase()
+    headers.set(name, [...(headers.get(name) ?? []), rawHeaders[index + 1]])
+  }
+  return headers
+}
+
+// A gate header must arrive once, with one value.
+const single = ({ headers, name }) => {
+  const values = headers.get(name) ?? []
+  if (values.length !== 1 || values[0].includes(',')) refuse(403, `${name} must appear exactly once with one value`)
+  return values[0].trim()
+}
+
+// Rule 1: only `tailscale serve` reaches the socket, and it asserts the caller's login.
+const checkServedRequest = ({ headers, config }) => {
+  if (single({ headers, name: 'host' }) !== 'localhost') refuse(403, 'host must be localhost')
+  if (single({ headers, name: 'x-forwarded-host' }) !== config.host) refuse(403, 'x-forwarded-host is not this hub')
+  if (!config.logins.includes(single({ headers, name: 'tailscale-user-login' }))) refuse(403, 'this login may not use the hub')
+}
+
+const checkDevRequest = ({ headers, port }) => {
+  if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(single({ headers, name: 'host' }))) refuse(403, 'host must be this dev hub')
+}
+
+// Rules 2 and 3: a machine route refuses browsers, then names the machine from its stable node ID.
+const machineLabel = async ({ headers, config, whois }) => {
+  if (browserHeaders.some((name) => headers.has(name))) refuse(403, 'machine routes refuse browser requests')
+  if (!config) return devLabel
+  const address = single({ headers, name: 'x-forwarded-for' })
+  if (isIP(address) === 0) refuse(403, 'x-forwarded-for must be one address')
+  let identity
+  try {
+    identity = await whois(address)
+  } catch {
+    refuse(403, 'the caller\'s node could not be identified')
+  }
+  const stableId = identity?.Node?.StableID
+  if (typeof stableId !== 'string' || !Object.hasOwn(config.machines, stableId)) refuse(403, 'this node is not enrolled')
+  return config.machines[stableId]
+}
+
+const readJsonBody = async ({ request, headers }) => {
+  const types = headers.get('content-type') ?? []
+  if (types.length !== 1 || !jsonMediaTypes.has(types[0].toLowerCase().replace(/\s+/gu, ''))) refuse(415, 'the body must be application/json')
+  const declared = Number(headers.get('content-length')?.[0] ?? 0)
+  if (declared > maxBodyBytes) refuse(413, 'the body is too large')
+  const chunks = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > maxBodyBytes) refuse(413, 'the body is too large')
+    chunks.push(chunk)
+  }
+  return checkBody(() => JSON.parse(Buffer.concat(chunks).toString('utf8')))
+}
+
+const validateExchange = (body) => {
+  assertObject({ value: body, label: 'exchange' })
+  assertClosedFields({ value: body, fields: ['subscriptions', 'state', 'digest'], label: 'exchange' })
+  if (!Array.isArray(body.subscriptions) || body.subscriptions.length > 0) fail('exchange subscriptions must be empty; project sync is not available')
+  const state = validateSyncState(body.state)
+  if (body.digest !== stateDigest(state)) fail('exchange digest does not match its state')
+  return state
+}
+
+const validateReceipt = (body) => {
+  assertObject({ value: body, label: 'receipt' })
+  assertClosedFields({ value: body, fields: ['revision', 'digest'], label: 'receipt' })
+  if (!Number.isSafeInteger(body.revision) || body.revision < 1) fail('receipt revision must be a positive integer')
+  if (!digestPattern.test(body.digest)) fail('receipt digest must be a SHA-256 digest')
+  return body
+}
+
+// Every route the hub answers, by exact path and method. Nothing else falls through to a page.
+const routes = {
+  '/sync/v1/exchange': {
+    POST: ({ body, machine, db }) => {
+      const state = checkBody(() => validateExchange(body))
+      try {
+        return db.exchange({ machine, state })
+      } catch (error) {
+        // A state that is valid alone but conflicts with the hub's, such as one entry ID with other data.
+        if (error.code === 'MERGE_REFUSED') refuse(409, error.message)
+        throw error
+      }
+    },
+  },
+  '/sync/v1/receipt': {
+    POST: ({ body, machine, db }) => db.receipt({ machine, ...checkBody(() => validateReceipt(body)) }),
+  },
+}
+
+const send = ({ response, status, body }) => {
+  const text = JSON.stringify(body)
+  response.writeHead(status, {
+    'content-type': 'application/json',
+    'content-length': Buffer.byteLength(text),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    ...(status === 413 ? { connection: 'close' } : {}),
+  })
+  response.end(text)
+}
+
+/**
+ * Returns the hub's request handler. In production `config` names the hub host, the allowed
+ * logins, and the machine map, and `whois` resolves an address to tailscaled's whois answer. With
+ * `dev`, the identity checks are replaced by a loopback Host check and the fixed label `dev`.
+ */
+const createHubHandler = ({ config = null, db, whois = null, dev = null }) => async (request, response) => {
+  try {
+    const headers = receivedHeaders(request.rawHeaders)
+    if (dev) checkDevRequest({ headers, port: dev.port })
+    else checkServedRequest({ headers, config })
+    const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
+    if (!route) refuse(404, 'not found')
+    const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
+    if (!handle) refuse(405, 'method not allowed')
+    const machine = await machineLabel({ headers, config, whois })
+    const body = await readJsonBody({ request, headers })
+    send({ response, status: 200, body: handle({ body, machine, db }) })
+  } catch (error) {
+    if (!(error instanceof Refusal)) {
+      send({ response, status: 500, body: { error: 'internal error' } })
+      process.stderr.write(`field-guide-hub: ${error.stack}\n`)
+      return
+    }
+    send({ response, status: error.status, body: { error: error.message } })
+    request.resume()
+  }
+}
+
+const listen = (server, target) => new Promise((resolveListen, rejectListen) => {
+  server.once('error', rejectListen)
+  server.listen(target, () => {
+    server.off('error', rejectListen)
+    resolveListen()
+  })
+})
+
+// A private directory is the hub's access control on its own host: only its user may enter the
+// directories that hold its socket and hub.db, whatever modes the files inside get.
+const requirePrivateDirectory = (path) => {
+  const directory = lstatSync(path, { throwIfNoEntry: false })
+  if (!directory?.isDirectory() || directory.uid !== process.getuid() || (directory.mode & 0o077) !== 0) {
+    fail(`${path} must be a directory, not a link, owned by this user, that no one else can enter (mode 0700)`)
+  }
+}
+
+const prepareSocket = (socket) => {
+  if (!isAbsolute(socket)) fail('socket must be an absolute path')
+  if (Buffer.byteLength(socket) > maxSocketPathBytes) fail(`socket path is longer than ${maxSocketPathBytes} bytes`)
+  requirePrivateDirectory(dirname(socket))
+  const existing = lstatSync(socket, { throwIfNoEntry: false })
+  if (existing && !existing.isSocket()) fail(`${socket} exists and is not a socket`)
+  if (existing) unlinkSync(socket)
+}
+
+/** Starts the production hub on its unix socket. It never binds a TCP port. */
+export const startHub = async ({ config, whois = tailscaleWhois(config.tailscaleSocket ?? defaultTailscaleSocket) }) => {
+  prepareSocket(config.socket)
+  requirePrivateDirectory(dirname(config.database))
+  const db = openHubDb(config.database)
+  const server = createServer(createHubHandler({ config, db, whois }))
+  await listen(server, config.socket)
+  chmodSync(config.socket, 0o600)
+  return { server, db }
+}
+
+/** Starts a dev hub on loopback with a scratch database. */
+const startDevHub = async ({ port = 0 } = {}) => {
+  const stateDir = mkdtempSync(join(tmpdir(), 'field-guide-hub-dev-'))
+  const db = openHubDb(join(stateDir, 'hub.db'))
+  const server = createServer()
+  await listen(server, { host: '127.0.0.1', port })
+  const bound = server.address().port
+  server.on('request', createHubHandler({ db, dev: { port: bound } }))
+  return { server, db, stateDir, url: `http://127.0.0.1:${bound}` }
+}
+
+// tailscaled's LocalAPI answers whois for an address on the tailnet with the node and its owner.
+const tailscaleWhois = (socketPath) => (address) => new Promise((resolveWhois, rejectWhois) => {
+  const request = httpRequest({
+    socketPath,
+    host: 'local-tailscaled.sock',
+    path: `/localapi/v0/whois?addr=${encodeURIComponent(address)}`,
+    timeout: whoisTimeoutMs,
+  }, (response) => {
+    const chunks = []
+    response.on('data', (chunk) => chunks.push(chunk))
+    response.on('end', () => {
+      if (response.statusCode !== 200) return rejectWhois(new Error(`whois answered ${response.statusCode}`))
+      try {
+        return resolveWhois(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch (error) {
+        return rejectWhois(error)
+      }
+    })
+  })
+  request.on('timeout', () => request.destroy(new Error('whois timed out')))
+  request.on('error', rejectWhois)
+  request.end()
+})
+
+const requireAbsolute = ({ value, label }) => {
+  if (typeof value !== 'string' || !isAbsolute(value)) fail(`hub config ${label} must be an absolute path`)
+}
+
+/** Reads the hub config: the hub host, the allowed logins, the machine map, and its two paths. */
+const readHubConfig = (path) => {
+  const config = JSON.parse(readFileSync(path, 'utf8'))
+  assertObject({ value: config, label: 'hub config' })
+  assertClosedFields({ value: config, fields: ['host', 'logins', 'machines', 'socket', 'database', 'tailscaleSocket'], label: 'hub config' })
+  if (typeof config.host !== 'string' || !/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/u.test(config.host)) fail('hub config host must be a host name')
+  if (!Array.isArray(config.logins) || config.logins.length === 0 || config.logins.some((login) => typeof login !== 'string' || !/^[^\s,]{1,256}$/u.test(login))) {
+    fail('hub config logins must list at least one login')
+  }
+  assertObject({ value: config.machines, label: 'hub config machines' })
+  const labels = Object.values(config.machines)
+  if (labels.some((label) => typeof label !== 'string' || !machineLabelPattern.test(label)) || new Set(labels).size !== labels.length) {
+    fail('hub config machines must map node IDs to unique labels of lowercase letters, digits, and hyphens')
+  }
+  requireAbsolute({ value: config.socket, label: 'socket' })
+  requireAbsolute({ value: config.database, label: 'database' })
+  if (config.tailscaleSocket !== undefined) requireAbsolute({ value: config.tailscaleSocket, label: 'tailscaleSocket' })
+  return config
+}
+
+const usage = 'Usage: field-guide-hub.mjs serve --config <file> | serve --dev [--port <n>]'
+
+const main = async () => {
+  const { positionals, values } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: true,
+    options: { config: { type: 'string' }, dev: { type: 'boolean' }, port: { type: 'string' } },
+  })
+  if (positionals.length !== 1 || positionals[0] !== 'serve') fail(usage)
+  if (values.dev ? values.config !== undefined : values.config === undefined || values.port !== undefined) fail(usage)
+  const port = values.port === undefined ? 0 : Number(values.port)
+  if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port must be a port number')
+  const hub = values.dev
+    ? await startDevHub({ port })
+    : await startHub({ config: readHubConfig(values.config) })
+  process.stdout.write(`${JSON.stringify(values.dev ? { url: hub.url, stateDir: hub.stateDir } : { socket: hub.server.address() })}\n`)
+  const stop = () => hub.server.close(() => hub.db.close())
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+}
+
+const isEntryPoint = () => {
+  try {
+    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+  } catch {
+    return false
+  }
+}
+
+if (isEntryPoint()) {
+  main().catch((error) => {
+    process.stderr.write(`${basename(process.argv[1])}: ${error.message}\n`)
+    process.exitCode = 1
+  })
+}
