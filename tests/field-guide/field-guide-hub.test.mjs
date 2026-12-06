@@ -1866,14 +1866,26 @@ const ingestFixture = async (t, reply = () => 200) => {
   return { machine, dream, requests, writeMetrics, run }
 }
 
-test('hourly push replaces changed envelopes for older catch-up dates', async (t) => {
+test('hourly push replaces a changed ten-day-old envelope', async (t) => {
   const { requests, writeMetrics, run } = await ingestFixture(t)
-  const date = dateBefore({ date: localDate(Date.now()), days: 7 })
+  const date = dateBefore({ date: localDate(Date.now()), days: 10 })
   writeMetrics([{ date }])
   assert.equal((await run('backfill')).status, 0)
   writeMetrics([{ date, typedPrompts: 3 }])
   assert.equal((await run('push')).status, 0)
   assert.deepEqual(requests.map(({ rows }) => rows[0].typedPrompts), [2, 3])
+})
+
+test('hourly push skips an unchanged date after its outbox envelope expires', async (t) => {
+  const { machine, requests, writeMetrics, run } = await ingestFixture(t)
+  const date = ingestDate()
+  writeMetrics([{ date }])
+  assert.equal((await run('push')).status, 0)
+  const clock = join(machine.root, 'clock.mjs')
+  writeFileSync(clock, `Date.now = () => ${Date.now() + 15 * 86400000}\n`)
+  const result = await runCli({ machine, args: ['push', '--guide-root', machine.guideRoot], preload: clock })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(requests.map((entry) => entry.date), [date])
 })
 
 test('one unserializable date does not stop push for the other dates', async (t) => {
@@ -1887,7 +1899,7 @@ test('one unserializable date does not stop push for the other dates', async (t)
   assert.equal(result.stderr.trim(), `Field Guide hub: skipped ingest for ${invalid}.`)
 })
 
-test('a 4xx response leaves just that date rejected and a 5xx stops delivery', async (t) => {
+test('a 400 leaves just that date rejected and a 503 stops delivery until the next push', async (t) => {
   const date = ingestDate()
   const rejected = dateBefore({ date, days: 2 })
   const unavailable = dateBefore({ date, days: 1 })
@@ -1896,12 +1908,45 @@ test('a 4xx response leaves just that date rejected and a 5xx stops delivery', a
   writeMetrics([{ date: rejected }, { date: unavailable }, { date }])
   const first = await run('push')
   assert.equal(first.status, 0, first.stderr)
+  assert.deepEqual(JSON.parse(first.stdout), { status: 'queued', sent: 0, pending: 2, rejected: 1 })
   assert.equal(first.stderr.trim(), `Field Guide hub: skipped ingest for ${rejected}.`)
   assert.deepEqual(requests.map(({ date }) => date), [rejected, unavailable])
   assert.ok(existsSync(join(dream, 'outbox', `${rejected}.json`)))
   ready = true
-  assert.equal((await run('push')).status, 0)
+  const second = await run('push')
+  assert.equal(second.status, 0, second.stderr)
+  assert.deepEqual(JSON.parse(second.stdout), { status: 'rejected', sent: 2, pending: 0, rejected: 1 })
   assert.deepEqual(requests.map(({ date }) => date), [rejected, unavailable, unavailable, date])
+})
+
+for (const status of [403, 429]) {
+  test(`a ${status} leaves dates queued until the next push`, async (t) => {
+    let ready = false
+    const { requests, writeMetrics, run } = await ingestFixture(t, () => ready ? 200 : status)
+    const date = ingestDate()
+    const earlier = dateBefore({ date, days: 1 })
+    writeMetrics([{ date: earlier }, { date }])
+    const first = await run('push')
+    assert.equal(first.status, 0, first.stderr)
+    assert.deepEqual(requests.map((entry) => entry.date), [earlier])
+    assert.deepEqual(JSON.parse(first.stdout), { status: 'queued', sent: 0, pending: 2, rejected: 0 })
+    ready = true
+    const second = await run('push')
+    assert.equal(second.status, 0, second.stderr)
+    assert.deepEqual(JSON.parse(second.stdout), { status: 'up-to-date', sent: 2, pending: 0, rejected: 0 })
+    assert.deepEqual(requests.map((entry) => entry.date), [earlier, earlier, date])
+  })
+}
+
+test('hourly push removes malformed outbox JSON without a retained metric', async (t) => {
+  const { dream, run } = await ingestFixture(t)
+  const outbox = join(dream, 'outbox')
+  mkdirSync(outbox)
+  const corrupt = join(outbox, `${ingestDate()}.json`)
+  writeFileSync(corrupt, '{')
+  const result = await run('push')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(existsSync(corrupt), false)
 })
 
 test('push removes abandoned outbox temp files under the runner lock', async (t) => {

@@ -354,10 +354,11 @@ rows stop joining new ones; counts stay right.
 Enable pushes through fleet tooling, which writes `"push": true` to
 `<guide-root>/hub.json`. The hourly
 runner queues measured days in `dream/outbox/` and retries delivery when the
-hub is unavailable. It checks the last seven days for changed envelopes to
-cover catch-up edits. An invalid or rejected date leaves the other dates
-eligible to send. Backfill can retry a rejected date. Queued envelopes expire
-after 14 days. `push` runs this step now.
+hub is unavailable. It checks the last 180 days for new or changed envelopes.
+An invalid or rejected date leaves the other dates eligible to send. Backfill
+can retry a rejected date. Queued envelopes expire after 14 days. Receipts keep
+unchanged dates from being sent again during the 180-day retention window.
+`push` runs this step now.
 `backfill` sends the retained ledger and daily counts for up to 180 days.
 Remove the `push` key to turn it off, especially before running an older
 client that rejects the key.
@@ -642,7 +643,7 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | `dream/state.json` | Nights, batches with their dispatches, provider probes, and guidance revision observations | Batches 14 days |
 | `dream/run.lock` | The runner lock, while a run holds it | During a run |
 | `dream/runs/<night>/` | Request bodies, model responses, and `excluded.json` | 14 days |
-| `dream/outbox/` | Counts-only envelopes queued for the hub | 14 days |
+| `dream/outbox/` | Counts-only envelopes queued for the hub and hashes of deliveries | Envelopes 14 days, receipts 180 days |
 | `dream/hub-report-status.json` | Latest validated hub report status | Replaced on refresh |
 | `dream/ledger.jsonl` | Prompt, review, delegate, and session rows | 180 days |
 | `dream/metrics.jsonl` | Daily rows and imported audit rows | Kept |

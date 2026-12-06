@@ -1,8 +1,7 @@
-// The outbox owns one complete envelope per activity date. A failed request leaves the
-// exact bytes queued, and a successful response records which hub received them.
+// The outbox keeps pending envelopes and a receipt for the last delivery of each date.
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { catchUpDays } from './dream-read.mjs'
 import { exact, modelTokenTotals } from './dream-sessions.mjs'
 import { dateBefore, dreamPaths, ensureDirInside, localDate, readJsonFile, readJsonl, withRunLock, writeJsonDurably } from './dream-state.mjs'
 import { envelopeDays, ledgerDays, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
@@ -30,6 +29,36 @@ const ledgerByDay = (path) => {
 
 const skippedDate = (date) => process.stderr.write(`Field Guide hub: skipped ingest for ${date}.\n`)
 
+const envelopeHash = (text) => createHash('sha256').update(text).digest('hex')
+
+const saveItem = ({ paths, date, item }) => writeJsonDurably({
+  path: join(paths.outbox, `${date}.json`), value: item, root: paths.guideRoot,
+})
+
+const retainedItem = ({ item, now }) => {
+  if (typeof item?.sentTo === 'string' && typeof item.text === 'string') {
+    return { sent: { origin: item.sentTo, hash: envelopeHash(item.text) } }
+  }
+  if (item?.sent && item.text === undefined) return item
+  if (Number.isFinite(item?.queuedAt) && item.queuedAt >= now - envelopeDays * 86400000) return item
+  return item?.sent ? { sent: item.sent } : null
+}
+
+const loadItem = ({ paths, date, path, now }) => {
+  let saved
+  try {
+    saved = readJsonFile({ path, fallback: null })
+  } catch (error) {
+    if (error instanceof SyntaxError) unlinkSync(path)
+    skippedDate(date)
+    return null
+  }
+  const item = retainedItem({ item: saved, now })
+  if (!item) unlinkSync(path)
+  else if (item !== saved) saveItem({ paths, date, item })
+  return item
+}
+
 const loadOutbox = ({ paths, now, today }) => {
   ensureDirInside({ dir: paths.outbox, root: paths.guideRoot })
   const items = new Map()
@@ -42,19 +71,18 @@ const loadOutbox = ({ paths, now, today }) => {
     }
     const date = name.slice(0, -5)
     if (!name.endsWith('.json') || !wireDate(date)) continue
-    try {
-      const item = readJsonFile({ path, fallback: null })
-      if (!Number.isFinite(item?.queuedAt) || item.queuedAt < now - envelopeDays * 86400000 || date < oldest) unlinkSync(path)
-      else items.set(date, item)
-    } catch {
-      skippedDate(date)
+    if (date < oldest) {
+      unlinkSync(path)
+      continue
     }
+    const item = loadItem({ paths, date, path, now })
+    if (item) items.set(date, item)
   }
   return items
 }
 
-const retainedMetrics = ({ paths, today, days }) => latestMetrics({
-  paths, since: dateBefore({ date: today, days }),
+const retainedMetrics = ({ paths, today }) => latestMetrics({
+  paths, since: dateBefore({ date: today, days: ledgerDays }),
 }).filter(({ date }) => date <= today)
 
 const envelopesFor = ({ paths, newest }) => {
@@ -69,19 +97,27 @@ const envelopesFor = ({ paths, newest }) => {
 export const printNight = ({ guideRoot, night }) => previewNight({
   guideRoot, night,
   savedEnvelope: ({ paths, date, today }) => {
-    const metrics = retainedMetrics({ paths, today, days: ledgerDays })
+    const metrics = retainedMetrics({ paths, today })
     const metric = metrics.find((entry) => entry.date === date)
     return metric ? JSON.parse(envelopesFor({ paths, newest: metrics.at(-1).date })(metric)) : null
   },
 })
 
-const saveItem = ({ paths, date, item }) => writeJsonDurably({
-  path: join(paths.outbox, `${date}.json`), value: item, root: paths.guideRoot,
-})
+const nextItem = ({ previous, text, now, backfill, origin }) => {
+  const sent = previous?.sent
+  if (!backfill) {
+    if (previous?.text === text) return previous
+    if (sent?.origin === origin && sent.hash === envelopeHash(text)) {
+      return previous.text === undefined ? previous : { sent }
+    }
+  }
+  const queuedAt = previous?.rejected ? now : previous?.queuedAt ?? now
+  return { sent, text, queuedAt }
+}
 
-const queueDays = ({ paths, items, today, now, backfill }) => {
-  // A catch-up night can update facts another catch-up window back.
-  const metrics = retainedMetrics({ paths, today, days: backfill ? ledgerDays : 2 * catchUpDays + 1 })
+const queueDays = ({ paths, items, today, now, backfill, origin }) => {
+  // A resumed session can update its start date anywhere in the retained ledger.
+  const metrics = retainedMetrics({ paths, today })
   if (metrics.length === 0) return
   const envelope = envelopesFor({ paths, newest: metrics.at(-1).date })
   for (const metric of metrics) {
@@ -95,9 +131,8 @@ const queueDays = ({ paths, items, today, now, backfill }) => {
       continue
     }
     const previous = items.get(date)
-    if (!backfill && previous?.text === text) continue
-    const queuedAt = previous?.sentTo || previous?.rejectedBy ? now : previous?.queuedAt ?? now
-    const item = { text, queuedAt, sentTo: null }
+    const item = nextItem({ previous, text, now, backfill, origin })
+    if (item === previous) continue
     saveItem({ paths, date, item })
     items.set(date, item)
   }
@@ -116,7 +151,7 @@ const pushEnvelope = async ({ origin, body }) => {
       method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body,
       signal: AbortSignal.timeout(10000),
     })
-    if (response.status >= 400 && response.status < 500) {
+    if (response.status === 400 || response.status === 413) {
       await response.body?.cancel().catch(() => {})
       return 'rejected'
     }
@@ -127,8 +162,11 @@ const pushEnvelope = async ({ origin, body }) => {
 }
 
 const sendQueued = async ({ paths, items, origin }) => {
-  const pending = [...items].filter(([, item]) => item.sentTo !== origin && item.rejectedBy !== origin)
+  const envelopes = [...items].filter(([, item]) => item.text !== undefined)
+  // Older rejectedBy markers could come from a temporary 4xx. Let those files retry.
+  const pending = envelopes.filter(([, item]) => item.rejected !== origin)
     .sort(([a], [b]) => a.localeCompare(b))
+  let rejected = envelopes.length - pending.length
   let sent = 0
   let remaining = pending.length
   for (const [date, item] of pending) {
@@ -144,14 +182,16 @@ const sendQueued = async ({ paths, items, origin }) => {
     if (result === 'retry') break
     if (result === 'rejected') {
       skippedDate(date)
-      saveItem({ paths, date, item: { ...item, rejectedBy: origin } })
+      saveItem({ paths, date, item: { ...item, rejected: origin } })
+      rejected += 1
     } else {
-      saveItem({ paths, date, item: { ...item, sentTo: origin } })
+      saveItem({ paths, date, item: { sent: { origin, hash: envelopeHash(body) } } })
       sent += 1
     }
     remaining -= 1
   }
-  return { status: remaining === 0 ? 'up-to-date' : 'queued', sent, pending: remaining }
+  const status = remaining > 0 ? 'queued' : rejected > 0 ? 'rejected' : 'up-to-date'
+  return { status, sent, pending: remaining, rejected }
 }
 
 export const pushNightly = ({ guideRoot, backfill = false, now = Date.now() }) => {
@@ -162,7 +202,7 @@ export const pushNightly = ({ guideRoot, backfill = false, now = Date.now() }) =
   return withRunLock({ paths, action: () => {
     const items = loadOutbox({ paths, now, today })
     if (!config?.push) return { status: 'disabled' }
-    queueDays({ paths, items, today, now, backfill })
+    queueDays({ paths, items, today, now, backfill, origin: config.origin })
     return sendQueued({ paths, items, origin: config.origin })
   } })
 }

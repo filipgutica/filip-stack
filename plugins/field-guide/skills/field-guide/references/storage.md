@@ -844,7 +844,9 @@ confirmation. The hub stores what machines send and never creates authority.
 
 **Ingest and reports.** The client posts `{ date, rows }` to
 `/ingest/v1/push`. The [wire schema](nightly-report.md#wire-rows) requires
-one day row and accepts other rows only for that date. A successful push
+one day row and accepts other rows only for that date. An envelope holds the
+sessions that started on its date, so a prompt can name a session in an earlier
+envelope or outside the reader's `since` window. A successful push
 returns `{ "recorded": true }` and replaces that machine's entire activity
 date in one SQLite transaction. The hub accepts up to 240 pushes per enrolled
 label per hour, including a 180-day backfill. It rejects old and far-future
