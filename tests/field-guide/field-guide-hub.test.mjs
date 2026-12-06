@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { METHODS, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -9,12 +9,13 @@ import { dirname, join, resolve } from 'node:path'
 import { StatementSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { confirmFromPrompt, promptInjection } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
+import { confirmFromPrompt, promptInjection, syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 import { startHub } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs'
-import { readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
-import { fingerprintFor } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
+import { backupHubDb, readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
+import { baselineRetirementId, fingerprintFor, retirementRevocationId } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
-import { fieldGuideScript, runCli } from './nightly-fixture.mjs'
+import { runSync } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
+import { createGitRepo, faultPreload, fieldGuideScript, runCli } from './nightly-fixture.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
 import { scratchGuide } from './sync-fixture.mjs'
 
@@ -80,11 +81,13 @@ const hubConfigFile = (t) => {
   return { directory, config, file }
 }
 
+const closeHubAfter = (t, { server, db }) => t.after(() => new Promise((resolveClose) => server.close(() => { db.close(); resolveClose() })))
+
 const startTestHub = async (t, ui) => {
   const fixture = hubConfigFile(t)
   const { directory, config } = fixture
   const hub = await startHub({ config, whois, uiDirectory: ui?.absent ? join(directory, 'absent-ui') : ui ? writeUi({ directory, ...ui }) : undefined })
-  t.after(() => new Promise((resolveClose) => hub.server.close(() => { hub.db.close(); resolveClose() })))
+  closeHubAfter(t, hub)
   return { ...hub, ...fixture }
 }
 
@@ -402,7 +405,7 @@ test('the backup snapshots a live WAL database, prunes snapshots, and restores t
 
   const restoredSocket = join(restoredDir, 'hub.sock')
   const restored = await startHub({ config: { ...config, socket: restoredSocket, database: restoredDb }, whois })
-  t.after(() => new Promise((resolveClose) => restored.server.close(() => { restored.db.close(); resolveClose() })))
+  closeHubAfter(t, restored)
   const page = await send({ socket: restoredSocket, path: '/memory', method: 'GET', framing: '\r\n' })
   assert.equal(page.status, 200)
   const data = page.body.match(/<script type="application\/json" id="hub-page-data">([^]*?)<\/script>/u)
@@ -463,11 +466,6 @@ test('two machines converge through a dev hub on loopback', async (t) => {
   const input = join(machines[0].root, 'input.json')
   writeFileSync(input, JSON.stringify({ schemaVersion: 2, active: [record], retired: [] }))
   machines[0].cli('import', '--input', input)
-  const sync = async ({ guideRoot }) => {
-    const result = await runCli({ machine: { env: process.env }, script: fieldGuideScript, args: ['sync', '--guide-root', guideRoot] })
-    assert.equal(result.status, 0, result.stderr)
-    return JSON.parse(result.stdout).result
-  }
   await sync(machines[0])
   await sync(machines[1])
   const memory = JSON.parse(readFileSync(join(machines[1].guideRoot, 'memory.json'), 'utf8'))
@@ -493,7 +491,7 @@ test('two machines converge through a dev hub on loopback', async (t) => {
 })
 
 // Points a scratch guide at a hub, syncs it, or imports shared guidance into it as another machine's export.
-const point = ({ guideRoot }, url) => writeFileSync(join(guideRoot, 'hub.json'), JSON.stringify({ url }))
+const point = ({ guideRoot }, url, projects) => writeFileSync(join(guideRoot, 'hub.json'), JSON.stringify({ url, projects }))
 const sync = async ({ guideRoot }) => {
   const result = await runCli({ machine: { env: process.env }, script: fieldGuideScript, args: ['sync', '--guide-root', guideRoot] })
   assert.equal(result.status, 0, result.stderr)
@@ -579,6 +577,295 @@ test('session start still injects standing guidance when the sync client cannot 
 })
 const arrivalHeader = 'Field Guide: sync brought confirmations made on other machines, so this guidance now carries [confirmed] here. To remove one you did not make, run its command:'
 const shortIdOf = (guidanceId) => guidanceId.slice('guidance:v1:'.length, 'guidance:v1:'.length + 8)
+
+const projectIdentity = 'remote:example.com/acme/widgets'
+const projectRemote = 'https://example.com/acme/widgets.git'
+const projectExchange = ({ subscriptions = [projectIdentity], projects = {}, capability = true } = {}) => {
+  const body = exchange({ active: [], annotations: annotations() })
+  const next = { ...body.state, ...(Object.keys(projects).length > 0 ? { projects } : {}) }
+  return { subscriptions, state: next, digest: stateDigest(next), ...(capability ? { projectRestore: true } : {}) }
+}
+
+test('project exchange requires restore capability and portable, unique subscriptions', async (t) => {
+  const { config, db } = await startTestHub(t)
+  const project = state({ annotations: annotations() })
+  const valid = projectExchange({ projects: { [projectIdentity]: project } })
+  const sharedAnnotations = state().annotations
+  const repeatedFingerprint = annotations({ [fingerprint]: { ...sharedAnnotations.records[fingerprint], confirmations: [] } })
+  const repeatedEntry = annotations({ [`fingerprint:v1:${'e'.repeat(64)}`]: sharedAnnotations.records[fingerprint] })
+  const withProjectAnnotations = (annotations) => {
+    const body = projectExchange({ projects: { [projectIdentity]: { ...project, annotations } } })
+    const next = { ...body.state, annotations: sharedAnnotations }
+    return { ...body, state: next, digest: stateDigest(next) }
+  }
+  for (const [body, error] of [
+    [projectExchange({ capability: false }), /project restore capability/u],
+    [projectExchange({ subscriptions: [], capability: false, projects: { [projectIdentity]: project } }), /project restore capability/u],
+    [{ ...valid, projectRestore: 'true' }, /projectRestore/u],
+    [{ ...valid, subscriptions: ['common-dir:/some/repo'] }, /remote repository identity/u],
+    [{ ...valid, subscriptions: [projectIdentity, projectIdentity] }, /unique/u],
+    [{ ...valid, state: { ...valid.state, projects: { 'remote:/some/repo': project } } }, /remote repository identity/u],
+    [{ ...valid, state: { ...valid.state, projects: { [projectIdentity]: { ...project, standing: [] } } } }, /standing/u],
+    [withProjectAnnotations(repeatedFingerprint), /repeats.*across guidance blocks/u],
+    [withProjectAnnotations(repeatedEntry), /repeats annotation entry/u],
+  ]) {
+    const refused = await send({ socket: config.socket, body })
+    assert.equal(refused.status, 400)
+    assert.match(refused.body.error, error)
+  }
+  const subscribed = await send({ socket: config.socket, body: valid })
+  assert.equal(subscribed.status, 200, JSON.stringify(subscribed.body))
+  assert.deepEqual(subscribed.body.state.projects[projectIdentity], project)
+  assert.notEqual(subscribed.body.digest, exchange({ active: [], annotations: annotations() }).digest)
+  const otherHeaders = replacing('X-Forwarded-For', '100.64.0.3')
+  const sharedOnly = await send({ socket: config.socket, headers: otherHeaders, body: projectExchange({ subscriptions: [], capability: false }) })
+  assert.equal(sharedOnly.body.state.projects, undefined)
+  assert.equal(sharedOnly.body.revision, subscribed.body.revision)
+  await send({ socket: config.socket, headers: otherHeaders, path: '/sync/v1/receipt', body: { revision: subscribed.body.revision, digest: subscribed.body.digest } })
+  assert.equal(db.receipts().find(({ machine }) => machine === 'machine-b').matched, false)
+  await send({ socket: config.socket, path: '/sync/v1/receipt', body: { revision: subscribed.body.revision, digest: subscribed.body.digest } })
+  assert.equal(db.receipts().find(({ machine }) => machine === 'machine-a').matched, true)
+})
+
+const projectMachine = (t, { remote = projectRemote } = {}) => {
+  let repoRoot
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  const machine = scratchGuide(t, { guideDir: '.field-guide', checkout: (root) => {
+    repoRoot = createGitRepo(join(root, 'checkout'))
+    if (remote) git('remote', 'set-url', 'origin', remote)
+    else git('remote', 'remove', 'origin')
+    return repoRoot
+  } })
+  const { cli } = machine
+  const input = ({ command, ...value }) => {
+    const file = join(machine.root, 'project-input.json')
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, ...value }))
+    return cli(command, '--input', file).result
+  }
+  return {
+    ...machine, repoRoot, git, cli,
+    records: () => JSON.parse(readFileSync(join(machine.guideRoot, 'memory.json'), 'utf8')).guidance,
+    cache: () => JSON.parse(readFileSync(join(machine.guideRoot, 'sync-state.json'), 'utf8')),
+    start: () => sessionStart({ home: machine.root, extra: { cwd: repoRoot } }),
+    capture: (learning = record.learning) => input({
+      command: 'submit', decision: 'capture', confidence: 'high', scope: 'project', subjectKey: record.subjectKey,
+      learning, explicitPreference: true,
+      evidence: { summary: 'A preference about tools.', pointers: [{ kind: 'conversation', client: 'codex', threadId: 'thread-1', turnId: createHash('sha256').update(learning).digest('hex') }] },
+    }).targetId,
+    withdraw: (targetId) => input({ command: 'transition', action: 'withdraw', reason: 'Retired.', source: 'user', targetId }),
+    archive: (id) => {
+      const spec = { command: 'maintain', action: 'archive', targetIds: [id], reason: 'Archived.' }
+      return input({ ...spec, apply: true, previewToken: input(spec).previewToken }).operations?.[0]
+    },
+  }
+}
+
+test('project sync follows live checkouts, and announces and revokes project confirmations', async (t) => {
+  const hub = await startHubCli(t)
+  t.after(() => rmSync(hub.stateDir, { recursive: true, force: true }))
+  const [first, second, third] = [projectMachine(t), projectMachine(t), projectMachine(t, { remote: null })]
+  for (const each of [first, second, third]) each.start()
+  const guidanceId = first.capture()
+  const id = shortIdOf(guidanceId)
+  third.capture('Local checkout guidance.')
+  assert.match(confirmFromPrompt({ guideRoot: first.guideRoot, prompt: `confirm fg:${id}`, mainThread: true, host: 'claude' }).systemMessage, /^Field Guide confirmed/u)
+  point(first, hub.url)
+  point(second, hub.url, false)
+  point(third, hub.url, true)
+  const before = first.records()
+  await sync(first)
+  await sync(second)
+  assert.deepEqual(first.records(), before)
+  assert.deepEqual(second.records(), [])
+  assert.equal(first.cache().state.projects, undefined)
+  point(second, hub.url, true)
+  await sync(second)
+  assert.deepEqual(second.records(), [], 'the first machine never uploaded while off')
+  point(first, hub.url, true)
+  await sync(first)
+  second.git('remote', 'set-url', 'origin', 'https://example.com/acme/other.git')
+  await sync(second)
+  assert.deepEqual(second.records(), [])
+  second.git('remote', 'set-url', 'origin', projectRemote)
+  await sync(second)
+  await sync(third)
+  assert.deepEqual(third.records().map(({ learning }) => learning), ['Local checkout guidance.'])
+  assert.equal(third.cache().state.projects, undefined)
+  assert.deepEqual(second.records().map(({ id }) => id), [guidanceId])
+  assert.match(second.start().systemMessage, new RegExp(`confirmed on dev: unconfirm --id ${id}`, 'u'))
+  assert.equal(second.start().systemMessage, undefined)
+  second.cli('unconfirm', '--id', id)
+  await sync(second)
+  await sync(first)
+  const injection = promptInjection({ repoRoot: first.repoRoot, guideRoot: first.guideRoot, prompt: record.learning, excludeIds: [], mainThread: true })
+  assert.ok(injection?.text.includes(record.learning), injection?.text)
+  assert.doesNotMatch(injection.text, /\[confirmed\]/u)
+  rmSync(join(second.repoRoot, '.git'), { recursive: true })
+  const other = first.capture('Keep the test runner current.')
+  await sync(first)
+  await sync(second)
+  assert.deepEqual(second.records().map(({ id }) => id), [guidanceId])
+  assert.ok(first.records().some(({ id }) => id === other))
+  point(first, hub.url, false)
+  const held = first.records()
+  await sync(first)
+  assert.deepEqual(first.records(), held)
+})
+
+test('hub.json accepts only a boolean project switch', async (t) => {
+  const machine = projectMachine(t)
+  point(machine, 'https://hub.example.com', 'true')
+  const result = await runCli({
+    machine: { env: process.env }, script: fieldGuideScript, args: ['sync', '--guide-root', machine.guideRoot],
+  })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /projects must be boolean/u)
+})
+
+test('the client refuses an unsolicited project before saving or importing it', async (t) => {
+  const machine = projectMachine(t)
+  const { state: unsolicited, digest } = projectExchange({ projects: { [projectIdentity]: state({ annotations: annotations() }) } })
+  let exchanges = 0
+  await assert.rejects(runSync({
+    guideRoot: machine.guideRoot, store: syncStore,
+    post: async (path) => {
+      assert.equal(path, '/sync/v1/exchange')
+      exchanges += 1
+      return { revision: 1, state: unsolicited, digest, origins: {} }
+    },
+  }), /unsubscribed project/u)
+  assert.equal(exchanges, 1)
+  assert.deepEqual(machine.records(), [])
+  assert.throws(() => machine.cache(), { code: 'ENOENT' })
+})
+
+test('a retired legacy project record regenerates its baseline ID after losing sync state', async (t) => {
+  const hub = await startHubCli(t)
+  t.after(() => rmSync(hub.stateDir, { recursive: true, force: true }))
+  const machine = projectMachine(t)
+  const id = machine.capture()
+  machine.withdraw(id)
+  machine.start()
+  point(machine, hub.url, true)
+  const target = id.replace('guidance', 'fingerprint')
+  const expected = [{ fingerprint: target, retirements: [baselineRetirementId(target)], acknowledged: [] }]
+  await sync(machine)
+  assert.deepEqual(machine.cache().state.projects[projectIdentity].retired, expected)
+  rmSync(join(machine.guideRoot, 'sync-state.json'))
+  await sync(machine)
+  assert.deepEqual(machine.cache().state.projects[projectIdentity].retired, expected)
+})
+
+test('a project retirement survives only when its canonical memory write lands', async (t) => {
+  for (const file of ['sync-state.json', 'memory.md']) {
+    const hub = await startHubCli(t)
+    t.after(() => rmSync(hub.stateDir, { recursive: true, force: true }))
+    const machine = projectMachine(t)
+    point(machine, hub.url, true)
+    machine.start()
+    const targetId = machine.capture()
+    const input = join(machine.root, 'withdraw.json')
+    writeFileSync(input, JSON.stringify({ schemaVersion: 1, action: 'withdraw', targetId, reason: 'Retired.', source: 'user' }))
+    const stopped = await runCli({
+      machine: { env: process.env },
+      script: fieldGuideScript,
+      args: ['transition', '--input', input, '--repo-root', machine.repoRoot, '--guide-root', machine.guideRoot],
+      preload: faultPreload,
+      env: { FG_FAULT_ROOT: machine.guideRoot, FG_CRASH_AFTER_RENAME: file },
+    })
+    assert.equal(stopped.status, 86, stopped.stderr)
+    const fingerprint = targetId.replace('guidance', 'fingerprint')
+    const staged = machine.cache().pendingProjectRetirements.entries[fingerprint].retirements
+    await sync(machine)
+    const block = machine.cache().state.projects[projectIdentity]
+    if (file === 'memory.md') {
+      assert.equal(block.active.length, 0)
+      assert.deepEqual(block.retired[0].retirements, staged)
+    } else {
+      assert.equal(block.active.length, 1)
+      assert.deepEqual(block.retired, [])
+    }
+  }
+})
+
+test('project archive undo acknowledges only its own retirement after a peer withdraws', async (t) => {
+  const hub = await startHubCli(t)
+  t.after(() => rmSync(hub.stateDir, { recursive: true, force: true }))
+  const [first, second, offline] = [projectMachine(t), projectMachine(t), projectMachine(t)]
+  for (const each of [first, second, offline]) { point(each, hub.url, true); each.start() }
+  const id = first.capture()
+  for (const each of [first, second, offline]) await sync(each)
+  const archived = first.archive(id)
+  assert.ok(archived?.operationId, 'project archive has a journaled undo')
+  second.withdraw(id)
+  await sync(second)
+  await sync(first)
+  assert.deepEqual(first.cli('undo-operation', '--id', archived.operationId).result.keptRetiredIds, [id])
+  await sync(first)
+  await sync(offline)
+  assert.equal(offline.records()[0].status, 'withdrawn')
+  const [retired] = first.cache().state.projects[projectIdentity].retired
+  assert.equal(retired.retirements.length, 2)
+  assert.equal(retired.acknowledged.length, 1)
+  for (const each of [first, second, offline]) {
+    assert.equal(each.records()[0].status, 'withdrawn')
+    assert.equal(each.records()[0].retirements, undefined)
+    each.cli('validate')
+  }
+})
+
+test('an offline project copy restores after archive undo and reseeds a hub from an old snapshot', async (t) => {
+  const original = await startHubCli(t)
+  t.after(() => rmSync(original.stateDir, { recursive: true, force: true }))
+  const [first, second, offline] = [projectMachine(t), projectMachine(t), projectMachine(t)]
+  for (const each of [first, second, offline]) { point(each, original.url, true); each.start() }
+  const id = first.capture()
+  await sync(first)
+  await sync(offline)
+  const { config } = hubConfigFile(t)
+  await backupHubDb({ database: join(original.stateDir, 'hub.db'), destination: config.database })
+  const archive = first.archive(id)
+  assert.ok(archive?.operationId)
+  await sync(first)
+  await sync(second)
+  assert.deepEqual(second.records(), [])
+  const [retirement] = second.cache().state.projects[projectIdentity].retired
+  assert.ok(retirement, 'the subscriber holds the retirement without a local record')
+  const fp = id.replace('guidance', 'fingerprint')
+  assert.equal(existsSync(join(second.guideRoot, 'annotations.json')), false)
+  await sync(offline)
+  assert.equal(offline.records()[0].status, 'withdrawn')
+  const annotationsOnPeer = JSON.parse(readFileSync(join(offline.guideRoot, 'annotations.json'), 'utf8'))
+  assert.ok(annotationsOnPeer.records[fp].revocations.includes(retirementRevocationId(retirement.retirements[0])))
+  assert.deepEqual(first.cli('undo-operation', '--id', archive.operationId).result.restoredIds, [id])
+  await sync(first)
+  await sync(second)
+  assert.equal(second.records()[0].status, 'active')
+  const retired = first.capture('Keep temporary tools retired.')
+  await sync(first)
+  await sync(second)
+  // The peer holds both active records while the hub stops receiving its exchanges.
+  second.withdraw(retired)
+  const restored = await startHub({ config, whois })
+  closeHubAfter(t, restored)
+  const syncRestored = (machine) => runSync({
+    guideRoot: machine.guideRoot, store: syncStore, projects: true,
+    post: async (path, body) => {
+      const response = await send({ socket: config.socket, path, body })
+      assert.equal(response.status, 200, JSON.stringify(response.body))
+      return response.body
+    },
+  })
+  await syncRestored(second)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * 24 * 60 * 60 * 1000 })
+  await syncRestored(offline)
+  assert.deepEqual(offline.records().map(({ id }) => id), [id])
+  assert.equal(offline.records()[0].transitions.at(-1).source, 'project-sync')
+  assert.equal(offline.records()[0].status, 'active')
+})
 // Reads confirmation the way a main-thread hook renders it.
 const renderedConfirmed = ({ guideRoot }) => {
   const injection = promptInjection({ repoRoot: fileURLToPath(repositoryRoot), guideRoot, prompt: record.learning, excludeIds: [], mainThread: true })

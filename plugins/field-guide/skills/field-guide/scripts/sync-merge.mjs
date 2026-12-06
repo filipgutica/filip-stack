@@ -1,9 +1,5 @@
-// Merge rules for memory sync. A state is shared guidance and its annotations:
-// { active, retired, annotations }, sync state version 3 without its version field: active and
-// retired have the portable export's shape, each active record may carry its createdAt, and
-// annotations has the annotations.json shape. Every rule is a union, so the order of inputs and the
-// gaps between syncs never change the result. The hub and every machine use these rules, so this
-// module imports no Field Guide script and no store.
+// Shared guidance and each project use the same sync block: { active, retired, annotations }.
+// Every merge is a union. The hub and client use these rules without importing the local store.
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
@@ -22,8 +18,13 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`
 const compare = (left, right) => left < right ? -1 : left > right ? 1 : 0
 const sortEntries = (entries) => [...entries].sort(([left], [right]) => compare(left, right))
 
-// Returns the shared fingerprint of a portable active record.
-const sharedFingerprint = ({ subjectKey, learning }) => fingerprintFor({ scope: { kind: 'shared' }, subjectKey, learning })
+const sharedScope = { kind: 'shared' }
+const projectScope = (repositoryIdentity) => ({ kind: 'project', repositoryIdentity })
+const fingerprintIn = (scope) => ({ subjectKey, learning }) => fingerprintFor({ scope, subjectKey, learning })
+
+const withProjects = (shared, entries) => entries.length > 0 ? { ...shared, projects: Object.fromEntries(entries) } : shared
+export const selectProjects = ({ projects, ...shared }, identities) => withProjects(shared,
+  identities.filter((identity) => Object.hasOwn(projects ?? {}, identity)).map((identity) => [identity, projects[identity]]))
 
 /**
  * Returns the state of a shared guidance export, version 1 or 2, and an annotations file. Either
@@ -46,12 +47,13 @@ const stableValue = (value) => {
 // Unions active records by fingerprint and retirement sets by fingerprint. When two inputs hold one
 // fingerprint with different details, the record whose serialization sorts first wins, so every
 // order of inputs picks the same record.
-const mergeGuidance = (inputs) => {
+const mergeGuidance = ({ inputs, scope }) => {
   const activeByFingerprint = new Map()
   const retired = new Map()
+  const fingerprintOf = fingerprintIn(scope)
   for (const input of inputs) {
     for (const record of input.active) {
-      const fingerprint = sharedFingerprint(record)
+      const fingerprint = fingerprintOf(record)
       const normalized = stableValue(record)
       const previous = activeByFingerprint.get(fingerprint)
       if (!previous || json(normalized) < json(previous)) activeByFingerprint.set(fingerprint, normalized)
@@ -104,10 +106,26 @@ const mergeAnnotations = (inputs) => {
  * Returns the union of states. The result is validated whole, so inputs that are each valid but
  * conflict together, such as one entry ID used as a confirmation and as a trigger, are refused.
  */
-export const mergeStates = (states) => {
-  const { active, retired } = mergeGuidance(states)
+const mergeBlock = ({ states, scope }) => {
+  const { active, retired } = mergeGuidance({ inputs: states, scope })
   const annotations = mergeAnnotations(states.map(({ annotations: each }) => each))
-  return validateSyncState({ schemaVersion: 3, active, retired, annotations })
+  return { active, retired, annotations }
+}
+
+export const mergeStates = (states) => {
+  const byProject = new Map()
+  for (const { projects = {} } of states) {
+    for (const [identity, block] of Object.entries(projects)) {
+      const blocks = byProject.get(identity) ?? []
+      blocks.push(block)
+      byProject.set(identity, blocks)
+    }
+  }
+  const shared = mergeBlock({ states, scope: sharedScope })
+  const projects = sortEntries(byProject).map(([identity, blocks]) => [
+    identity, mergeBlock({ states: blocks, scope: projectScope(identity) }),
+  ])
+  return validateSyncState(withProjects({ schemaVersion: 3, ...shared }, projects))
 }
 
 const retiredBy = (retired) => {
@@ -123,7 +141,7 @@ const retiredBy = (retired) => {
  * retire leaves as its fingerprint only, so its text stays where it was written. Each retirement ID
  * also revokes its fingerprint's confirmations, as import records it.
  */
-export const projectState = (state) => {
+const projectBlock = (state, scope) => {
   const isRetired = retiredBy(state.retired)
   const records = structuredClone(state.annotations.records)
   for (const { fingerprint, retirements } of state.retired) {
@@ -131,20 +149,23 @@ export const projectState = (state) => {
     records[fingerprint] = { ...record, revocations: sortedUnion(record.revocations, retirements.map(retirementRevocationId)) }
   }
   return {
-    active: state.active.filter((record) => !isRetired(sharedFingerprint(record))),
+    active: state.active.filter((record) => !isRetired(fingerprintIn(scope)(record))),
     retired: state.retired,
     annotations: mergeAnnotations([{ records }]),
   }
 }
+
+export const projectState = (state) => withProjects(projectBlock(state, sharedScope),
+  sortEntries(Object.entries(state.projects ?? {})).map(([identity, block]) => [identity, projectBlock(block, projectScope(identity))]))
 
 /**
  * Returns a digest of what a state means: the projected active fingerprints, the retirement sets,
  * and the annotation entry IDs. Record details are left out, because a machine keeps its own
  * details for a fingerprint, so two machines that agree have equal digests.
  */
-export const stateDigest = (state) => {
-  const { active: projected, retired: retiredEntries, annotations } = projectState(state)
-  const active = [...new Set(projected.map(sharedFingerprint))].sort()
+const digestFields = (state, scope) => {
+  const { active: projected, retired: retiredEntries, annotations } = projectBlock(state, scope)
+  const active = [...new Set(projected.map(fingerprintIn(scope)))].sort()
   const retired = sortEntries(retiredEntries.map(({ fingerprint, retirements, acknowledged }) => [
     fingerprint, [[...retirements].sort(), [...acknowledged].sort()],
   ]))
@@ -156,8 +177,11 @@ export const stateDigest = (state) => {
       [...record.revocations].sort(),
     ],
   ]).filter(([, lists]) => lists.some((ids) => ids.length > 0))
-  return sha256(JSON.stringify({ active, retired, annotationIds }))
+  return { active, retired, annotationIds }
 }
+
+export const stateDigest = (state) => sha256(JSON.stringify(withProjects(digestFields(state, sharedScope),
+  sortEntries(Object.entries(state.projects ?? {})).map(([identity, block]) => [identity, digestFields(block, projectScope(identity))]))))
 
 /**
  * Fails unless the received state keeps everything the sent state held: every retirement and
@@ -165,7 +189,8 @@ export const stateDigest = (state) => {
  * acknowledgment, and revocation. It also fails when the received state publishes a record its
  * own sets retire.
  */
-export const verifyNothingLost = ({ sent, received }) => {
+const verifyBlock = ({ sent, received, scope }) => {
+  const fingerprintOf = fingerprintIn(scope)
   const retired = new Map(received.retired.map((entry) => [entry.fingerprint, entry]))
   const isRetired = retiredBy(received.retired)
   for (const { fingerprint, retirements, acknowledged } of sent.retired) {
@@ -174,16 +199,25 @@ export const verifyNothingLost = ({ sent, received }) => {
       fail(`sync lost retirement history for ${fingerprint}`)
     }
   }
-  const active = new Set(received.active.map(sharedFingerprint))
+  const active = new Set(received.active.map(fingerprintOf))
   for (const fingerprint of active) {
     if (isRetired(fingerprint)) fail(`sync resurrected ${fingerprint}`)
   }
   for (const record of sent.active) {
-    const fingerprint = sharedFingerprint(record)
+    const fingerprint = fingerprintOf(record)
     if (!active.has(fingerprint) && !isRetired(fingerprint)) fail(`sync lost active guidance for ${fingerprint}`)
   }
   const annotations = mergeAnnotations([received.annotations])
   if (!isDeepStrictEqual(mergeAnnotations([sent.annotations, annotations]), annotations)) {
     fail('sync lost annotation history')
+  }
+}
+
+export const verifyNothingLost = ({ sent, received }) => {
+  verifyBlock({ sent, received, scope: sharedScope })
+  for (const [identity, block] of Object.entries(sent.projects ?? {})) {
+    const incoming = received.projects?.[identity]
+    if (!incoming) fail(`sync lost project guidance for ${identity}`)
+    verifyBlock({ sent: block, received: incoming, scope: projectScope(identity) })
   }
 }

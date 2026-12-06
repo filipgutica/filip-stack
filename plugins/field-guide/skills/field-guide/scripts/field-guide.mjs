@@ -47,6 +47,7 @@ import {
   fingerprintFor,
   fingerprintPattern,
   hashIdentity,
+  isProjectIdentity,
   normalizeLearning,
   portableKey,
   requireString,
@@ -63,6 +64,16 @@ import {
   validatePortableSharedGuidance,
   validateRetirementSets,
 } from './portable-schema.mjs'
+import {
+  attachProjectRetirements,
+  cloneMemoryWithProjectRetirements,
+  projectRetirementEntries,
+  projectSetsFor,
+  recordCheckout,
+  setProjectRetirements,
+  stageProjectRetirements,
+  tracksProjectRetirements,
+} from './project-sync.mjs'
 
 const scriptPath = fileURLToPath(import.meta.url)
 
@@ -248,7 +259,7 @@ const projectKeyFor = ({ guideRoot, repositoryName, identity }) => {
   return `${baseKey}-${suffix}`
 }
 
-export const resolvePaths = ({ repoRoot: inputRoot, guideRoot: inputGuideRoot }) => {
+const repositoryFor = (inputRoot) => {
   const requestedRoot = resolve(inputRoot)
   const gitRoot = realpathSync(git({ repoRoot: requestedRoot, args: ['rev-parse', '--show-toplevel'] }))
   const remote = git({ repoRoot: gitRoot, args: ['remote', 'get-url', 'origin'], optional: true })
@@ -258,6 +269,11 @@ export const resolvePaths = ({ repoRoot: inputRoot, guideRoot: inputGuideRoot })
     commonDir: git({ repoRoot: gitRoot, args: ['rev-parse', '--git-common-dir'] }),
   })
   const identity = identityFor({ normalizedRemote, commonDir })
+  return { gitRoot, remote, normalizedRemote, commonDir, identity }
+}
+
+export const resolvePaths = ({ repoRoot: inputRoot, guideRoot: inputGuideRoot }) => {
+  const { gitRoot, remote, normalizedRemote, identity } = repositoryFor(inputRoot)
   const repositoryName = repositoryNameFor({ normalizedRemote, gitRoot })
   const guideRoot = guideRootFor(inputGuideRoot)
   const projectKey = projectKeyFor({ guideRoot, repositoryName, identity })
@@ -279,6 +295,18 @@ export const resolvePaths = ({ repoRoot: inputRoot, guideRoot: inputGuideRoot })
     origin: remote.length > 0 ? remote : null,
     identity,
   }
+}
+
+const identityAt = (commonDir) => {
+  if (!statSync(commonDir, { throwIfNoEntry: false })?.isDirectory()) return null
+  const normalizedRemote = normalizeRemote(git({ repoRoot: commonDir, args: ['--git-dir', commonDir, 'remote', 'get-url', 'origin'], optional: true }))
+  return identityFor({ normalizedRemote, commonDir })
+}
+
+/** Records the checkout for future sync runs without sending or importing guidance. */
+export const rememberCheckout = ({ repoRoot, guideRoot }) => {
+  const { identity, commonDir } = repositoryFor(repoRoot)
+  recordCheckout({ guideRoot, identity, commonDir, writeTextAtomically })
 }
 
 /** Returns the repository's normalized `origin` remote, such as `github.com/owner/repo`, or ''. */
@@ -646,9 +674,11 @@ const validateMemory = (memory) => {
       ])
       if (!allowedEdges.has(edge)) fail(`${guidance.id} has an illegal lifecycle transition: ${edge}`)
       if (edge === 'archived->active') requireJournaledRestore({ guidance, index })
-      // Only shared sync restores withdrawn guidance, after another machine's undo acknowledged its retirements.
-      if (edge === 'withdrawn->active' && (guidance.scope.kind !== 'shared' || guidance.transitions[index].source !== 'shared-sync')) {
-        fail(`${guidance.id} withdrawn->active requires shared scope and source shared-sync`)
+      if (edge === 'withdrawn->active') {
+        const { source } = guidance.transitions[index]
+        const shared = guidance.scope.kind === 'shared' && source === 'shared-sync'
+        const project = isProjectIdentity(guidance.scope.repositoryIdentity) && source === 'project-sync'
+        if (!shared && !project) fail(`${guidance.id} withdrawn->active requires shared scope and source shared-sync, or remote project scope and source project-sync`)
       }
       // Superseded guidance leaves that status only as the second half of withdrawing its replacement.
       if (edge === 'superseded->active' || edge === 'superseded->withdrawn') {
@@ -657,7 +687,8 @@ const validateMemory = (memory) => {
       }
       // It moves to withdrawn, not active, only because another retirement is outstanding. Sets only
       // grow, so a later restore through shared sync may acknowledge that retirement.
-      if (edge === 'superseded->withdrawn' && index === guidance.transitions.length - 1 && !hasUnacknowledgedRetirement(retirementSetsOf(guidance))) {
+      if (edge === 'superseded->withdrawn' && index === guidance.transitions.length - 1
+        && (guidance.scope.kind === 'shared' || tracksProjectRetirements(guidance)) && !hasUnacknowledgedRetirement(retirementSetsOf(guidance))) {
         fail(`${guidance.id} superseded->withdrawn requires an outstanding retirement`)
       }
     }
@@ -748,7 +779,9 @@ const readMemoryBlock = (paths) => {
 
 const readMarkdownMemory = (paths) => {
   const parsed = readMemoryBlock(paths)
-  return parsed === null ? null : validateMemory(parsed)
+  if (parsed === null) return null
+  if (Array.isArray(parsed?.guidance)) attachProjectRetirements({ paths, memory: parsed })
+  return validateMemory(parsed)
 }
 
 const readMemory = (paths) => readMarkdownMemory(paths)
@@ -1019,11 +1052,13 @@ const writeMemoryViews = ({ paths, memory: content, syncing = false }) => {
     description: 'Candidate and active guidance with bounded evidence pointers.',
   })
   const rendered = renderMemoryIndex(memory)
+  const finishProjectRetirements = stageProjectRetirements({ paths, current, memory, writeTextAtomically })
   if (syncing) writeTextAtomically({ path: syncMemoryWritePath(paths), content: contentDigest(rendered), mode: 0o600 })
   writeTextAtomically({ path: paths.memoryIndexFile, content: rendered })
   writeMemoryAtomically({ paths, memory })
   // Last, so a write that did not update the watermark is detectable.
   writeWatermark({ paths, memory })
+  finishProjectRetirements?.()
   if (syncing) unlinkSync(syncMemoryWritePath(paths))
 }
 
@@ -1065,7 +1100,7 @@ const finishSyncMemoryWrite = (paths) => {
 
 // Whether annotations.json must hold an entry for a record: each annotation-aware write that
 // creates a record writes one, but a shared import carries only the entries another machine exported.
-const needsHistoryEntry = ({ transitions }) => transitions[0]?.source !== 'shared-sync'
+const needsHistoryEntry = ({ transitions }) => !['shared-sync', 'project-sync'].includes(transitions[0]?.source)
 
 // An older plugin may have retired, restored, deleted, or recaptured guidance since the last
 // annotation-aware write. Revoke every fingerprint in memory, annotations, or the watermark once,
@@ -1291,38 +1326,55 @@ const submitObservation = ({ paths, inputPath, inputJson }) => (
   withMemoryLock({ paths, action: () => submitObservationUnlocked({ paths, inputPath, inputJson }) })
 )
 
-// Shared sync orders retirements and restores with two grow-only sets of IDs on each shared
-// fingerprint. A user retirement adds a random ID. Withdrawing a replacement acknowledges only
-// the ID of the supersession it created. Import only copies IDs. A record is retired while any
-// ID is unacknowledged. A shared record retired before the sets existed counts as one baseline ID.
+// Sync orders retirements and restores with two grow-only sets of IDs per fingerprint. Withdrawing
+// a replacement acknowledges only its supersession. A record stays retired while any ID is
+// outstanding. A record retired before the sets existed counts as one baseline ID.
 
-const retirementSetsOf = (guidance) => ({
+const retirementSetsOf = (guidance) => projectSetsFor(guidance) ?? ({
   retirements: guidance.retirements
     ?? (guidance.scope.kind === 'shared' && retiredStatuses.has(guidance.status) ? [baselineRetirementId(guidance.fingerprint)] : []),
   acknowledged: guidance.acknowledged ?? [],
 })
 
+const tracksRetirements = (guidance) => guidance.scope.kind === 'shared' || tracksProjectRetirements(guidance)
+
 const hasUnacknowledgedRetirement = ({ retirements, acknowledged }) => retirements.some((id) => !acknowledged.includes(id))
 
 const setRetirementSets = ({ guidance, retirements, acknowledged }) => {
-  guidance.retirements = sortedUnion(retirements)
-  guidance.acknowledged = sortedUnion(acknowledged)
+  const sets = { retirements: sortedUnion(retirements), acknowledged: sortedUnion(acknowledged) }
+  if (guidance.scope.kind === 'project') setProjectRetirements({ guidance, sets })
+  else Object.assign(guidance, sets)
 }
 
 // Call before the retirement transition, while the current status still decides the baseline.
-// Returns the new ID, or undefined for repository-scoped guidance.
-const addRetirement = (guidance) => {
-  if (guidance.scope.kind !== 'shared') return undefined
+const addRetirement = (guidance, id) => {
+  if (!tracksRetirements(guidance)) return undefined
   const { retirements, acknowledged } = retirementSetsOf(guidance)
-  const retirementId = `retirement:v1:${randomBytes(32).toString('hex')}`
+  const retirementId = id ?? `retirement:v1:${randomBytes(32).toString('hex')}`
   setRetirementSets({ guidance, retirements: [...retirements, retirementId], acknowledged })
+  return retirementId
+}
+
+// A project supersession cannot store its retirement ID on the transition. Hash the unique edge
+// so undo can identify its own ID even if unrelated retirements have since arrived.
+const projectSupersessionId = ({ fingerprint, at, replacementId, operationId }) =>
+  hashIdentity({ prefix: 'retirement', values: ['project-supersession', fingerprint, at, replacementId, operationId ?? null] })
+
+const supersede = ({ guidance, replacementId, reason, source, now, operationId }) => {
+  const projectId = tracksProjectRetirements(guidance)
+    ? projectSupersessionId({ fingerprint: guidance.fingerprint, at: now, replacementId, operationId })
+    : undefined
+  const retirementId = addRetirement(guidance, projectId)
+  appendTransition({ guidance, to: 'superseded', reason, source, now, replacementId, operationId, retirementId: projectId ? undefined : retirementId })
   return retirementId
 }
 
 // A supersession made before its transition stored an ID used the baseline ID.
 const acknowledgeOwnSupersession = (superseded) => {
   const { retirements, acknowledged } = retirementSetsOf(superseded)
-  const own = superseded.transitions.at(-1).retirementId ?? baselineRetirementId(superseded.fingerprint)
+  const transition = superseded.transitions.at(-1)
+  const projectId = projectSupersessionId({ ...transition, fingerprint: superseded.fingerprint })
+  const own = transition.retirementId ?? (retirements.includes(projectId) ? projectId : baselineRetirementId(superseded.fingerprint))
   if (retirements.includes(own)) setRetirementSets({ guidance: superseded, retirements, acknowledged: [...acknowledged, own] })
 }
 
@@ -1729,15 +1781,12 @@ const transitionGuidanceUnlocked = ({ paths, inputPath }) => {
     if (replacement.status === 'candidate') {
       appendTransition({ guidance: replacement, to: 'active', reason: input.reason, source: input.source, now })
     }
-    const retirementId = addRetirement(target)
-    appendTransition({
+    supersede({
       guidance: target,
-      to: 'superseded',
       reason: input.reason,
       source: input.source,
       now,
       replacementId: replacement.id,
-      retirementId,
     })
   }
 
@@ -1815,7 +1864,8 @@ const deleteGuidanceUnlocked = ({ paths, inputPath }) => {
   if (target.scope.kind === 'shared') {
     revokeConfirmations({ annotationsFile: paths.annotationsFile, fingerprints: [target.fingerprint] })
   } else {
-    // Project annotations never sync, and once the record is gone export would treat them as shared.
+    // The project retirement travels with its own scope. Remove local annotations for this
+    // record so a later shared export cannot mistake them for shared annotations.
     const annotations = readAnnotations(paths.annotationsFile)
     delete annotations.records[target.fingerprint]
     writeAnnotations({ path: paths.annotationsFile, annotations })
@@ -1904,6 +1954,7 @@ const localPortableAnnotations = ({ paths, memory }) => {
   const { operations } = journalForDisplay(paths)
   const projectFingerprints = new Set([
     ...fingerprintsOf('project'),
+    ...Object.keys(projectRetirementEntries({ paths, memory })),
     ...[...(operations?.values() ?? [])].filter(({ scope }) => scope === 'project')
       .flatMap(({ fingerprints, replacementFingerprint }) => [...fingerprints, ...(replacementFingerprint ? [replacementFingerprint] : [])]),
   ])
@@ -1923,18 +1974,41 @@ const localPortableAnnotations = ({ paths, memory }) => {
  * retirement sets of every shared record, the annotations export would write, and the detail hash
  * of every shared record by fingerprint. The caller holds the memory lock.
  */
-const localSharedState = (paths) => {
+const localSharedState = (paths, projects = false) => {
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
   const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
   return {
-    active: shared.filter(({ status }) => status === 'active').map((guidance) => ({ ...portableRecord(guidance), createdAt: guidance.createdAt })),
-    retired: shared.map((guidance) => ({ fingerprint: guidance.fingerprint, ...retirementSetsOf(guidance) }))
-      .filter(({ retirements }) => retirements.length > 0),
-    annotations: localPortableAnnotations({ paths, memory }),
-    fingerprints: shared.map(({ fingerprint }) => fingerprint),
+    ...localSyncBlock({ guidance: shared, annotations: localPortableAnnotations({ paths, memory }) }),
     details: Object.fromEntries(shared.map((guidance) => [guidance.fingerprint, detailHash(guidance)])),
+    ...(projects ? { projects: localProjectBlocks({ paths, memory }) } : {}),
   }
+}
+
+const localSyncBlock = ({ guidance, annotations }) => ({
+  active: guidance.filter(({ status }) => status === 'active').map((record) => ({ ...portableRecord(record), createdAt: record.createdAt })),
+  retired: guidance.map((record) => ({ fingerprint: record.fingerprint, ...retirementSetsOf(record) }))
+    .filter(({ retirements }) => retirements.length > 0),
+  annotations,
+  fingerprints: guidance.map(({ fingerprint }) => fingerprint),
+})
+
+const localProjectBlocks = ({ paths, memory }) => {
+  const { records } = readAnnotations(paths.annotationsFile)
+  const projectRecords = memory.guidance.filter(({ scope }) => isProjectIdentity(scope.repositoryIdentity))
+  const byIdentity = Map.groupBy(projectRecords, ({ scope }) => scope.repositoryIdentity)
+  const missing = Object.entries(projectRetirementEntries({ paths, memory }))
+    .filter(([fingerprint]) => !projectRecords.some((guidance) => guidance.fingerprint === fingerprint))
+  const retiredByIdentity = Map.groupBy(missing, ([, { identity }]) => identity)
+  return Object.fromEntries([...new Set([...byIdentity.keys(), ...retiredByIdentity.keys()])].map((identity) => {
+    const guidance = byIdentity.get(identity) ?? []
+    const deleted = retiredByIdentity.get(identity) ?? []
+    const fingerprints = [...guidance.map(({ fingerprint }) => fingerprint), ...deleted.map(([fingerprint]) => fingerprint)]
+    const annotations = { ...emptyAnnotations(), records: Object.fromEntries(fingerprints.filter((id) => Object.hasOwn(records, id)).map((id) => [id, records[id]])) }
+    const block = localSyncBlock({ guidance, annotations })
+    block.retired.push(...deleted.map(([fingerprint, { retirements, acknowledged }]) => ({ fingerprint, retirements, acknowledged })))
+    return [identity, block]
+  }))
 }
 
 /**
@@ -1942,10 +2016,10 @@ const localSharedState = (paths) => {
  * Sync compares the list before and after an import to find confirmations that arrived. The caller
  * holds the memory lock.
  */
-const countedSharedConfirmations = (paths) => {
+const countedSharedConfirmations = (paths, projects = []) => {
   const annotations = readAnnotations(paths.annotationsFile)
   return readInitializedMemory(paths).guidance
-    .filter(({ scope, status }) => scope.kind === 'shared' && status === 'active')
+    .filter(({ scope, status }) => status === 'active' && (scope.kind === 'shared' || projects.includes(scope.repositoryIdentity)))
     .flatMap((guidance) => countingConfirmations({ record: annotations.records[guidance.fingerprint] ?? emptyAnnotationRecord(), guidance })
       .map(({ id }) => ({ guidanceId: guidance.id, entryId: id })))
 }
@@ -1967,16 +2041,15 @@ const mergeRetirementSets = ({ entries, local }) => {
 }
 
 // Adds each exported active record that is not retired, and promotes a matching local candidate.
-const addActiveRecords = ({ memory, input, local, now, result }) => {
+const addActiveRecords = ({ memory, input, local, now, result, scope, source }) => {
   const entries = new Map(input.retired.map((entry) => [entry.fingerprint, entry]))
   for (const record of input.active) {
-    const scope = { kind: 'shared' }
     const fingerprint = fingerprintFor({ scope, subjectKey: record.subjectKey, learning: record.learning })
     const existing = local.get(fingerprint)
     const entry = entries.get(fingerprint)
     if (hasUnacknowledgedRetirement(existing ? retirementSetsOf(existing) : entry ?? { retirements: [], acknowledged: [] })) continue
     if (existing?.status === 'candidate') {
-      appendTransition({ guidance: existing, to: 'active', reason: 'active-on-another-machine', source: 'shared-sync', now })
+      appendTransition({ guidance: existing, to: 'active', reason: 'active-on-another-machine', source, now })
       result.promoted.push(existing.id)
     }
     if (existing) continue
@@ -1988,25 +2061,27 @@ const addActiveRecords = ({ memory, input, local, now, result }) => {
       status: 'active',
       evidenceIds: [],
       independentEvidenceCount: 0,
-      transitions: [{ from: null, to: 'active', reason: 'imported-shared-guidance', source: 'shared-sync', at: now }],
-      ...(entry ? { retirements: entry.retirements, acknowledged: entry.acknowledged } : {}),
+      transitions: [{ from: null, to: 'active', reason: `imported-${scope.kind}-guidance`, source, at: now }],
       createdAt: record.createdAt ?? now,
       updatedAt: now,
     }
+    if (entry) setRetirementSets({ guidance, retirements: entry.retirements, acknowledged: entry.acknowledged })
     validateGuidanceRecord(guidance)
     memory.guidance.push(guidance)
+    local.set(fingerprint, guidance)
     result.created.push(guidance.id)
   }
 }
 
-// Withdraws each candidate or active shared record that its sets retire, and restores each
-// withdrawn shared record that its sets no longer retire.
-const reconcileSharedStatus = ({ memory, now, result }) => {
-  const input = { action: 'import', reason: 'retired-on-another-machine', source: 'shared-sync' }
-  for (const guidance of memory.guidance.filter(({ scope }) => scope.kind === 'shared')) {
-    const retired = hasUnacknowledgedRetirement(retirementSetsOf(guidance))
-    if (!retired && guidance.status === 'withdrawn') {
-      appendTransition({ guidance, to: 'active', reason: 'restored-on-another-machine', source: 'shared-sync', now })
+// Withdraws each candidate or active record that its sets retire, and restores withdrawn
+// guidance once every retirement in its set has been acknowledged.
+const reconcileSyncedStatus = ({ memory, local, now, result, source }) => {
+  const input = { action: 'import', reason: 'retired-on-another-machine', source }
+  for (const guidance of local.values()) {
+    const sets = retirementSetsOf(guidance)
+    const retired = hasUnacknowledgedRetirement(sets)
+    if (!retired && sets.retirements.length > 0 && guidance.status === 'withdrawn') {
+      appendTransition({ guidance, to: 'active', reason: 'restored-on-another-machine', source, now })
       result.restored.push(guidance.id)
     }
     if (!retired || !['candidate', 'active'].includes(guidance.status)) continue
@@ -2014,6 +2089,25 @@ const reconcileSharedStatus = ({ memory, now, result }) => {
     result.retired.push(guidance.id)
     for (const each of superseded) result[each.status === 'active' ? 'restored' : 'retired'].push(each.id)
   }
+}
+
+const importSyncBlock = ({ memory, input, incoming, annotations, scope, now, result }) => {
+  const source = `${scope.kind}-sync`
+  const local = new Map(memory.guidance.filter((guidance) => sameScope(guidance.scope, scope))
+    .map((guidance) => [guidance.fingerprint, guidance]))
+  const setsChanged = mergeRetirementSets({ entries: input.retired, local })
+  addActiveRecords({ memory, input, local, now, result, scope, source })
+  reconcileSyncedStatus({ memory, local, now, result, source })
+  // There is no project record to determine the scope of a parked annotation. Keep it in the
+  // project's sync block until the record arrives, so the legacy export cannot treat it as shared.
+  const entries = Object.entries(incoming?.records ?? {}).filter(([fingerprint]) => scope.kind === 'shared' || local.has(fingerprint))
+  const merged = mergeAnnotations(annotations, { records: Object.fromEntries(entries) })
+  for (const { fingerprint, retirements } of input.retired) {
+    if (scope.kind === 'project' && !local.has(fingerprint)) continue
+    const record = annotationRecordFor({ annotations: merged, fingerprint })
+    record.revocations = sortedUnion(record.revocations, retirements.map(retirementRevocationId))
+  }
+  return { annotations: merged, setsChanged }
 }
 
 // Merges exported shared guidance by fingerprint into shared-scope records only. A fingerprint
@@ -2037,16 +2131,15 @@ const importSharedState = ({ paths, input, incoming, syncing = false }) => {
   if (!memory) fail('Field-guide memory is not initialized; run init first')
   const now = new Date().toISOString()
   const result = { created: [], promoted: [], retired: [], restored: [] }
-  const local = new Map(memory.guidance.filter(({ scope }) => scope.kind === 'shared').map((guidance) => [guidance.fingerprint, guidance]))
-  const setsChanged = mergeRetirementSets({ entries: input.retired, local })
-  addActiveRecords({ memory, input, local, now, result })
-  reconcileSharedStatus({ memory, now, result })
-  // Exported retirement IDs revoke too, even for a fingerprint without a local record, so the
-  // result does not depend on which export arrives first.
-  const annotations = mergeAnnotations(readAnnotations(paths.annotationsFile), incoming ?? emptyAnnotations())
-  for (const { fingerprint, retirements } of input.retired) {
-    const record = annotationRecordFor({ annotations, fingerprint })
-    record.revocations = sortedUnion(record.revocations, retirements.map(retirementRevocationId))
+  let { annotations, setsChanged } = importSyncBlock({
+    memory, input, incoming, annotations: readAnnotations(paths.annotationsFile), scope: { kind: 'shared' }, now, result,
+  })
+  for (const [repositoryIdentity, project] of Object.entries(input.projects ?? {})) {
+    const imported = importSyncBlock({
+      memory, input: project, incoming: project.annotations, annotations, scope: { kind: 'project', repositoryIdentity }, now, result,
+    })
+    annotations = imported.annotations
+    setsChanged ||= imported.setsChanged
   }
   if (Object.keys(annotations.records).length > 0) writeAnnotations({ path: paths.annotationsFile, annotations })
   if (setsChanged || Object.values(result).some((ids) => ids.length > 0)) {
@@ -2996,7 +3089,7 @@ const repairCache = ({ paths, input }) => {
 // invalid change fails before any preview, proposal, journal entry, or annotation write. Returns
 // what the change returns.
 const requireValidChange = ({ memory, change, label }) => {
-  const trial = structuredClone(memory)
+  const trial = cloneMemoryWithProjectRetirements(memory)
   const result = change(trial)
   try {
     validateMemory({ ...trial, schemaVersion: schemaVersionFor(trial) })
@@ -3006,26 +3099,25 @@ const requireValidChange = ({ memory, change, label }) => {
   return result
 }
 
-// Archives one record. A shared record gets a retirement ID, so the archive reaches other machines.
-// Returns that ID, or undefined for project guidance.
+// Archives one record and returns the retirement ID it minted, if the scope syncs.
 const archiveRecord = ({ guidance, reason, source, now, operationId }) => {
   const retirementId = addRetirement(guidance)
   appendTransition({ guidance, to: 'archived', reason, source, now, operationId })
   return retirementId
 }
 
-// A manual archive of active shared guidance is journaled as one operation per record, and its
+// A manual archive of active guidance that syncs is journaled as one operation per record, and its
 // pending entry stores the retirement ID the archive minted, so undo-operation acknowledges only
 // that ID. The ID stays off the transition, which older copies accept only on a supersession. A
-// manual archive of project guidance, or of a shared record that is not active, stays final and
+// manual archive of a local-only or inactive record stays final and
 // unjournaled: the undo restores to active, which would promote a candidate past activation or
 // leave a superseded record withdrawn by a supersession that its replacement's undo no longer
 // reaches. operationIds names the journaled targets.
 const journaledArchiveIds = (targets) => new Map(targets
-  .filter(({ scope, status }) => scope.kind === 'shared' && status === 'active')
+  .filter((guidance) => guidance.status === 'active' && tracksRetirements(guidance))
   .map(({ id }) => [id, newOperationId()]))
 
-const sharedArchiveEntries = ({ memory, targets, retirementIds, operationIds, reason, now }) => targets
+const archiveEntries = ({ memory, targets, retirementIds, operationIds, reason, now }) => targets
   .filter(({ id }) => operationIds.has(id))
   .map((target) => newPendingEntry({
     memory: { revision: memory.revision },
@@ -3039,7 +3131,7 @@ const sharedArchiveEntries = ({ memory, targets, retirementIds, operationIds, re
     fields: { retirementIds: [retirementIds.get(target.id)], inverse: `undo-operation --id ${operationIds.get(target.id)}` },
   }))
 
-// Applies an archive that includes shared guidance as journaled operations: a transition with an
+// Applies an archive that includes guidance that syncs as journaled operations: a transition with an
 // operation ID makes the store version 2, so every installed copy must read it.
 const applyJournaledArchive = ({ paths, memory, targets, archive, operationIds, reason, now }) => {
   requireCurrentReaders()
@@ -3049,7 +3141,7 @@ const applyJournaledArchive = ({ paths, memory, targets, archive, operationIds, 
   const retirementIds = archive(memory)
   const annotations = readAnnotations(paths.annotationsFile)
   targets.forEach(({ fingerprint }) => revokeRecord(annotationRecordFor({ annotations, fingerprint })))
-  const entries = sharedArchiveEntries({ memory, targets, retirementIds, operationIds, reason, now })
+  const entries = archiveEntries({ memory, targets, retirementIds, operationIds, reason, now })
   commitOperations({ paths, memory, annotations, entries })
   const targetIds = new Map([...operationIds].map(([targetId, operationId]) => [operationId, targetId]))
   return entries.map((entry) => ({ targetId: targetIds.get(entry.operationId), ...appliedResult(entry) }))
@@ -3078,7 +3170,7 @@ const maintainUnlocked = ({ paths, inputPath }) => {
   })]))
   const trialRetirementIds = requireValidChange({ memory, change: archive, label: 'archived' })
   // The journal guards the reason as new text, so a reason it refuses fails before the preview.
-  sharedArchiveEntries({ memory, targets, retirementIds: trialRetirementIds, operationIds, reason: input.reason, now })
+  archiveEntries({ memory, targets, retirementIds: trialRetirementIds, operationIds, reason: input.reason, now })
   const previewToken = maintenancePreviewToken({ memory, input })
   if (input.apply !== true) {
     return {
@@ -3499,7 +3591,7 @@ const planConsolidation = ({ memory, annotations, excused = [], targetIds, repla
 }
 
 // Adds the replacement and supersedes each target in place. Evidence links carry over without
-// new evidence. Targets are project guidance, so they get no retirement IDs for now.
+// new evidence.
 const applyConsolidation = ({ memory, plan, operationId, reason, source, now }) => {
   const { targets } = plan
   const replacement = {
@@ -3523,8 +3615,7 @@ const applyConsolidation = ({ memory, plan, operationId, reason, source, now }) 
   replacement.independentEvidenceCount = evidenceCountFor({ guidance: replacement, memory })
   memory.guidance.push(replacement)
   const retirementIds = targets.flatMap((target) => {
-    const retirementId = addRetirement(target)
-    appendTransition({ guidance: target, to: 'superseded', reason, source, now, replacementId: replacement.id, retirementId, operationId })
+    const retirementId = supersede({ guidance: target, reason, source, now, replacementId: replacement.id, operationId })
     return retirementId ? [retirementId] : []
   })
   return { replacement, retirementIds }
@@ -3566,9 +3657,8 @@ const consolidateInPlace = ({ memory, annotations, plan, reason, source, now, fi
   })
 }
 
-// An automated archive is journaled and reversible; a manual archive of project guidance through
-// maintain stays final. Only active project guidance is archived this way: shared changes are
-// proposals.
+// An automated archive is journaled and reversible. Only active project guidance is archived
+// this way: shared changes are proposals.
 const archiveInPlace = ({ memory, annotations, target, reason, now, fields = {} }) => {
   if (target.status !== 'active' || target.scope.kind !== 'project') fail('an automated archive requires active project guidance')
   requireValidChange({
@@ -3578,7 +3668,7 @@ const archiveInPlace = ({ memory, annotations, target, reason, now, fields = {} 
   })
   const operationId = newOperationId()
   const revision = memory.revision
-  archiveRecord({ guidance: target, reason, source: 'dream', now, operationId })
+  const retirementId = archiveRecord({ guidance: target, reason, source: 'dream', now, operationId })
   revokeRecord(annotationRecordFor({ annotations, fingerprint: target.fingerprint }))
   return newPendingEntry({
     memory: { revision },
@@ -3589,7 +3679,7 @@ const archiveInPlace = ({ memory, annotations, target, reason, now, fields = {} 
     fingerprints: [target.fingerprint],
     reason,
     now,
-    fields: { retirementIds: [], inverse: `undo-operation --id ${operationId}`, ...fields },
+    fields: { retirementIds: retirementId ? [retirementId] : [], inverse: `undo-operation --id ${operationId}`, ...fields },
   })
 }
 
@@ -3842,22 +3932,23 @@ const undoConsolidation = ({ memory, operation, operationId, now }) => {
   }
 }
 
-// An archive of shared guidance stored the one retirement ID it minted, and the undo acknowledges
+// An archive of synced guidance stores the one retirement ID it minted, and the undo acknowledges
 // only that ID; a record's set can hold other retirements' IDs, so none is guessed. While another
 // retirement is outstanding, the record leaves archived through the same restore edge and is
-// withdrawn in the same operation, so shared sync restores it once that retirement is
+// withdrawn in the same operation, so sync restores it once that retirement is
 // acknowledged too.
 const undoArchive = ({ memory, operation, operationId, now }) => {
   const target = memory.guidance.find(({ fingerprint }) => fingerprint === operation.fingerprints[0])
   if (!target || target.status !== 'archived' || target.transitions.at(-1).operationId !== operation.operationId) {
     conflict(`the record archived by operation ${shortId(operation.operationId)} changed since then`)
   }
-  if (operation.scope === 'shared') {
+  if (tracksRetirements(target)) {
     // validate links a restore only to an archive that names exactly one record.
     if (operation.fingerprints.length !== 1) fail(`operation ${shortId(operation.operationId)} names more than one record, so it stays final`)
     const [own] = operation.retirementIds ?? []
-    if (operation.retirementIds?.length !== 1 || !isString(own) || !target.retirements?.includes(own)) {
-      fail(`operation ${shortId(operation.operationId)} archived shared guidance but stored no retirement ID, so it stays final`)
+    const stored = target.retirements ?? projectSetsFor(target)?.retirements
+    if (operation.retirementIds?.length !== 1 || !isString(own) || !stored?.includes(own)) {
+      fail(`operation ${shortId(operation.operationId)} archived ${operation.scope} guidance but stored no retirement ID, so it stays final`)
     }
     const { retirements, acknowledged } = retirementSetsOf(target)
     setRetirementSets({ guidance: target, retirements, acknowledged: [...acknowledged, own] })
@@ -4756,7 +4847,7 @@ const dreamRun = ({ paths, input, memory, journal, annotations, liveDigests, pub
     runId,
     guideRoot: paths.guideRoot,
     now: new Date().toISOString(),
-    memory: structuredClone(memory),
+    memory: cloneMemoryWithProjectRetirements(memory),
     annotations: structuredClone(annotations),
     excused,
     lapsed,
@@ -5244,7 +5335,7 @@ const runNightlyReader = (argv) => {
 
 /** The store functions the sync client uses; it takes them as an argument instead of importing this CLI. */
 export const syncStore = {
-  acquireLock, releaseLock, guideFilesFor, guideRootFor, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations,
+  acquireLock, releaseLock, guideFilesFor, guideRootFor, identityAt, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations,
 }
 
 const main = async () => {

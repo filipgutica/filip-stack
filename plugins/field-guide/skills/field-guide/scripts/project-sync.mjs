@@ -1,0 +1,147 @@
+// Project retirement sets live beside canonical memory. A pending set is selected only if its
+// memory write landed. A local operation and the sync client both update this file under memory.lock.
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { dirname, isAbsolute, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import {
+  assertClosedFields, assertObject, baselineRetirementId, fail, fingerprintPattern, isProjectIdentity,
+  requireProjectIdentity, validateRetirementSets,
+} from './portable-schema.mjs'
+
+const stateVersion = 1
+const pending = 'pendingProjectRetirements'
+const committed = 'projectRetirements'
+const syncDocumentPath = (paths) => join(dirname(paths.memoryFile), 'sync-state.json')
+
+export const readSyncDocument = (path) => {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (!stat) return { schemaVersion: stateVersion }
+  if (!stat.isFile()) fail('sync-state.json must be a regular file')
+  const file = JSON.parse(readFileSync(path, 'utf8'))
+  assertObject({ value: file, label: 'sync-state.json' })
+  assertClosedFields({
+    value: file,
+    fields: ['schemaVersion', 'pending', 'revision', 'digest', 'state', 'origins', 'arrival', 'subscriptions', committed, pending],
+    label: 'sync-state.json',
+  })
+  if (file.schemaVersion !== stateVersion) fail(`sync-state.json has unsupported schema version: ${file.schemaVersion}`)
+  return file
+}
+
+export const writeSyncDocument = ({ path, file, writeTextAtomically }) => writeTextAtomically({
+  path, content: `${JSON.stringify(file, null, 2)}\n`, mode: 0o600,
+})
+
+const projectSyncEnabled = (paths) => {
+  const hubFile = join(dirname(paths.memoryFile), 'hub.json')
+  if (!lstatSync(hubFile, { throwIfNoEntry: false })?.isFile()) return false
+  try {
+    return JSON.parse(readFileSync(hubFile, 'utf8'))?.projects === true
+  } catch {
+    // Sync reports invalid hub settings. Local commands still work with the existing ID sets.
+    return false
+  }
+}
+
+const memoryHash = (memory) => createHash('sha256').update(JSON.stringify(memory)).digest('hex')
+
+const retirementEntries = (value) => {
+  assertObject({ value, label: 'project retirement sets' })
+  for (const [fingerprint, entry] of Object.entries(value)) {
+    if (!fingerprintPattern.test(fingerprint)) fail('project retirement sets need guidance fingerprints')
+    assertObject({ value: entry, label: 'project retirement set' })
+    assertClosedFields({ value: entry, fields: ['identity', 'retirements', 'acknowledged'], label: 'project retirement set' })
+    requireProjectIdentity(entry.identity)
+    validateRetirementSets({ ...entry, label: 'project retirement set' })
+  }
+  return value
+}
+
+const effectiveRetirements = ({ file, memory }) => {
+  const staged = file[pending]
+  return retirementEntries(staged && staged.memoryHash === memoryHash(memory) ? staged.entries : file[committed] ?? {})
+}
+
+// The metadata stays out of the canonical document and its JSON cache.
+const byRecord = new WeakMap()
+export const projectSetsFor = (guidance) => byRecord.get(guidance)
+export const tracksProjectRetirements = (guidance) => byRecord.has(guidance)
+export const setProjectRetirements = ({ guidance, sets }) => byRecord.set(guidance, sets)
+
+export const attachProjectRetirements = ({ paths, memory }) => {
+  const projects = memory.guidance.filter((guidance) => isProjectIdentity(guidance?.scope?.repositoryIdentity))
+  if (projects.length === 0) return
+  const entries = projectRetirementEntries({ paths, memory })
+  const enabled = projectSyncEnabled(paths)
+  for (const guidance of projects) {
+    const entry = entries[guidance.fingerprint]
+    if (entry && entry.identity === guidance.scope.repositoryIdentity) {
+      setProjectRetirements({ guidance, sets: { retirements: entry.retirements, acknowledged: entry.acknowledged } })
+    } else if (enabled) {
+      const retired = ['archived', 'withdrawn', 'superseded'].includes(guidance.status)
+      byRecord.set(guidance, retired ? { retirements: [baselineRetirementId(guidance.fingerprint)], acknowledged: [] } : undefined)
+    }
+  }
+}
+
+export const cloneMemoryWithProjectRetirements = (memory) => {
+  const clone = structuredClone(memory)
+  for (const [index, guidance] of memory.guidance.entries()) {
+    if (byRecord.has(guidance)) byRecord.set(clone.guidance[index], byRecord.get(guidance))
+  }
+  return clone
+}
+
+// Local deletes keep the set and its project identity, so a hub restored from an old snapshot
+// cannot bring the deleted record back. The same staging covers journaled and ordinary writes.
+export const stageProjectRetirements = ({ paths, current, memory, writeTextAtomically }) => {
+  const kept = new Set(memory.guidance.map(({ fingerprint }) => fingerprint))
+  const deleted = current.guidance.filter(({ fingerprint }) => !kept.has(fingerprint))
+  const updates = [...memory.guidance, ...deleted].flatMap((guidance) => {
+    const sets = projectSetsFor(guidance)
+    return sets ? [[guidance.fingerprint, { identity: guidance.scope.repositoryIdentity, ...sets }]] : []
+  })
+  const path = syncDocumentPath(paths)
+  if (updates.length === 0 && !existsSync(path)) return null
+  const file = readSyncDocument(path)
+  const before = effectiveRetirements({ file, memory: current })
+  const after = { ...before, ...Object.fromEntries(updates) }
+  if (!file[pending] && isDeepStrictEqual(before, after)) return null
+  writeSyncDocument({
+    path, writeTextAtomically,
+    file: { ...file, [committed]: before, [pending]: { memoryHash: memoryHash(memory), entries: after } },
+  })
+  return () => {
+    delete file[pending]
+    writeSyncDocument({ path, writeTextAtomically, file: { ...file, [committed]: after } })
+  }
+}
+
+export const projectRetirementEntries = ({ paths, memory }) =>
+  effectiveRetirements({ file: readSyncDocument(syncDocumentPath(paths)), memory })
+
+// Store one file per Git common directory. Starting sessions in two checkouts concurrently
+// cannot lose one of them. These paths stay local, including when a worktree is removed.
+export const recordCheckout = ({ guideRoot, identity, commonDir, writeTextAtomically }) => {
+  if (!isProjectIdentity(identity)) return
+  const directory = join(guideRoot, 'sync-checkouts')
+  const path = join(directory, `${createHash('sha256').update(commonDir).digest('hex')}.json`)
+  const content = `${JSON.stringify({ identity, commonDir })}\n`
+  if (existsSync(path) && readFileSync(path, 'utf8') === content) return
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  writeTextAtomically({ path, content, mode: 0o600 })
+}
+
+export const currentSubscriptions = ({ guideRoot, identityAt }) => {
+  const directory = join(guideRoot, 'sync-checkouts')
+  if (!existsSync(directory)) return []
+  const subscriptions = new Set()
+  for (const file of readdirSync(directory).filter((name) => /^[0-9a-f]{64}\.json$/u.test(name))) {
+    const { identity, commonDir } = JSON.parse(readFileSync(join(directory, file), 'utf8'))
+    if (isProjectIdentity(identity) && typeof commonDir === 'string' && isAbsolute(commonDir) && identityAt(commonDir) === identity) {
+      subscriptions.add(identity)
+    }
+  }
+  return [...subscriptions].sort()
+}

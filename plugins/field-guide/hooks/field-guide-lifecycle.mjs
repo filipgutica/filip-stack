@@ -13,10 +13,10 @@ let fieldGuide
 const loadFieldGuide = async () => {
   const { appendAnalyticsEvent } = await import('../skills/field-guide/scripts/field-guide-analytics.mjs')
   const {
-    confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
+    confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, rememberCheckout, retractionFor, sessionStartInjection, storeVersionNotice,
   } = await import('../skills/field-guide/scripts/field-guide.mjs')
   fieldGuide = {
-    appendAnalyticsEvent, confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, retractionFor, sessionStartInjection, storeVersionNotice,
+    appendAnalyticsEvent, confirmFromPrompt, eventInjection, isMainThread, originOf, promptInjection, promptSource, rememberCheckout, retractionFor, sessionStartInjection, storeVersionNotice,
   }
 }
 
@@ -195,6 +195,11 @@ const sessionStartContext = (input) => {
   // A new session has a new ID, so state at startup belongs to a parent session:
   // Codex subagent hooks reuse the parent's session ID. Keep the parent's state.
   if (input.source === 'startup' && existsSync(sessionStatePath(input.session_id))) return null
+  try {
+    fieldGuide.rememberCheckout({ repoRoot: input.cwd, guideRoot: guideRoot() })
+  } catch {
+    // Outside Git or when the checkout cannot be recorded, retrieval still runs.
+  }
   try {
     const kept = input.source === 'compact' ? readSessionState(input.session_id) : newSessionState()
     let injection = null

@@ -17,15 +17,16 @@ process.on('exit', () => rmSync(emptyConfigHome, { recursive: true, force: true 
  * Creates an initialized guide in a scratch folder, removed after the test, and a CLI that runs in
  * it. With `guideDir: '.field-guide'` the folder is a home whose guide the lifecycle hook reads.
  */
-export const scratchGuide = (t, { guideDir = 'guide' } = {}) => {
+export const scratchGuide = (t, { guideDir = 'guide', checkout } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'field-guide-sync-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const guideRoot = join(root, guideDir)
+  const repoRoot = checkout ? checkout(root) : fileURLToPath(repositoryRoot)
   const cli = (...args) => {
-    const result = spawnSync(process.execPath, [fieldGuideScript, ...args, '--repo-root', fileURLToPath(repositoryRoot), '--guide-root', guideRoot], { encoding: 'utf8' })
+    const result = spawnSync(process.execPath, [fieldGuideScript, ...args, '--repo-root', repoRoot, '--guide-root', guideRoot], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
     return JSON.parse(result.stdout)
   }
   cli('init')
-  return { root, guideRoot, cli }
+  return { root, guideRoot, repoRoot, cli }
 }

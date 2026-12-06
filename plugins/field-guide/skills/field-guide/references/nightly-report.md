@@ -57,6 +57,7 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   Each activation runs `field-guide.mjs sync --guide-root <root>` in its own
   process, then runs the nightly report check. The report check runs even if
   sync fails. Sync does nothing when the guide has no `hub.json`.
+  See [hub sync](storage.md#hub-sync) to opt in to project guidance sync.
   `--no-enable` writes files only. `--if-installed` refreshes an existing
   unit and runner using the guide root the unit names. `host-config update`
   uses it to refresh the installation. `uninstall` disables the timer and
