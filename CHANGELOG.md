@@ -1,3 +1,10 @@
+# [6.66.0](https://github.com/filipgutica/filip-stack/compare/v6.65.0...v6.66.0) (2026-12-06)
+
+
+### Features
+
+* **workflow-analytics:** add the workflow analytics hub ([#362](https://github.com/filipgutica/filip-stack/issues/362)) ([c547b3b](https://github.com/filipgutica/filip-stack/commit/c547b3b147d45fa44a3b2b4f459d52ecde34c0e4))
+
 # [6.65.0](https://github.com/filipgutica/filip-stack/compare/v6.64.0...v6.65.0) (2026-12-06)
 
 
