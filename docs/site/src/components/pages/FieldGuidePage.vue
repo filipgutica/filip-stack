@@ -292,6 +292,15 @@ const management = [
     <h2 id="sync">Advanced: share preferences between machines</h2>
     <div class="prose">
       <p>
+        The hub shares global guidance by default. To also sync project guidance,
+        update every Field Guide installation, then set <code>"projects": true</code>
+        in each guide's <code>hub.json</code>. Open a session in a repository to
+        subscribe that machine. The machine sends and receives project guidance and
+        confirmations while the checkout still has a network origin for that repository.
+        The nightly job flags possible archives and merges of synced project guidance
+        for you to review.
+      </p>
+      <p>
         Sync <code>~/.config/filip-stack/field-guide.json</code> and
         <code>field-guide-annotations.json</code> with your dotfile manager. The
         second file carries confirmations and event tags.

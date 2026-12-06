@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { backupHubDb, maxExchangeBytes, memoryDataVersion, openHubDb, readMemoryPage } from './hub-db.mjs'
 import { loadHubUi, renderMemoryPage } from './hub-ui.mjs'
-import { assertClosedFields, assertObject, fail, validateSyncState } from './portable-schema.mjs'
+import { assertClosedFields, assertObject, fail, requireSubscriptions, validateSyncState } from './portable-schema.mjs'
 import { stateDigest } from './sync-merge.mjs'
 
 const maxSocketPathBytes = 107
@@ -113,11 +113,13 @@ const readJsonBody = async ({ request, response, headers }) => {
 
 const validateExchange = (body) => {
   assertObject({ value: body, label: 'exchange' })
-  assertClosedFields({ value: body, fields: ['subscriptions', 'state', 'digest'], label: 'exchange' })
-  if (!Array.isArray(body.subscriptions) || body.subscriptions.length > 0) fail('exchange subscriptions must be empty; project sync is not available')
+  assertClosedFields({ value: body, fields: ['subscriptions', 'state', 'digest', 'projectRestore'], label: 'exchange' })
+  const subscriptions = requireSubscriptions(body.subscriptions)
   const state = validateSyncState(body.state)
+  if (body.projectRestore !== undefined && body.projectRestore !== true) fail('exchange projectRestore must be true when declared')
+  if ((subscriptions.length > 0 || state.projects) && body.projectRestore !== true) fail('exchange requires the project restore capability')
   if (body.digest !== stateDigest(state)) fail('exchange digest does not match its state')
-  return state
+  return { state, subscriptions }
 }
 
 const validateReceipt = (body) => {
@@ -132,9 +134,9 @@ const validateReceipt = (body) => {
 const routes = {
   '/sync/v1/exchange': {
     POST: ({ body, machine, db }) => {
-      const state = checkBody(() => validateExchange(body))
+      const exchange = checkBody(() => validateExchange(body))
       try {
-        return db.exchange({ machine, state })
+        return db.exchange({ machine, ...exchange })
       } catch (error) {
         // A state that is valid alone but conflicts with the hub's, such as one entry ID with other data.
         if (error.code === 'MERGE_REFUSED') refuse(409, error.message)

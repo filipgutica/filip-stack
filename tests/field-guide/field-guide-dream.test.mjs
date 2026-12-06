@@ -484,6 +484,23 @@ test('dream apply changes no confirmed record and queues a contradiction with co
   assert.ok(subjectFor(next) && subjectFor(next, 'git-cleanup', 'shared'))
 })
 
+test('dream apply flags archives and consolidations of tracked project records', () => {
+  const { guide } = setup('dream-synced-project')
+  const [first, second, third] = cleanupTexts.map((learning) => guide.learn(learning))
+  writeFileSync(join(guide.guideRoot, 'hub.json'), JSON.stringify({ url: 'https://hub.example.test', projects: true }))
+  guide.writeClaudeMd()
+  const input = dreamInput(guide.plan(), [
+    { action: 'archive', targetId: first, duplicateOf: 'live:claude-md', reason: 'Global guidance says this.' },
+    { action: 'consolidate', targetIds: [second, third], replacement: { learning: 'Clean up a merged branch.', confidence: 'high' }, reason: 'Same rule.' },
+  ])
+  const applied = guide.dreamApply(input, { previewToken: guide.dreamApply(input).previewToken })
+  assert.deepEqual(applied.flags.map(({ kind, targetIds }) => [kind, targetIds]), [
+    ['shared-proposal', [first]], ['shared-overlap', [second, third]],
+  ])
+  assert.deepEqual(applied.operations, [])
+  assert.deepEqual(guide.activeIds(), [first, second, third].sort())
+})
+
 test('dream apply archives an unconfirmed project duplicate reversibly', () => {
   const { guide } = setup('reversible-archive')
   const [first] = cleanupTexts.map((learning) => guide.learn(learning))

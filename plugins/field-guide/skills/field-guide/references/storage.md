@@ -521,12 +521,11 @@ signal, and it does not change files.
 
 Use `maintain --input <json-file>` for explicit archive or cache-repair
 maintenance. The input follows `schemas/maintenance-v1.schema.json`. Archive
-accepts candidate, active, superseded, or withdrawn target IDs. Each active
-shared target is archived as its own journaled operation, and the applied result
-lists each operation ID with its target ID and undo deadline. A manual archive of project
-guidance, or of a shared record that is not active, is not journaled and stays
-final: an undo restores to active, which would skip a candidate's activation or
-outlive a supersession that only its replacement's undo reverses. An archive whose
+accepts candidate, active, superseded, or withdrawn target IDs. An active shared
+record or an active project record tracked by hub sync gets its own journaled
+operation. The applied result lists the operation ID, target ID, and undo
+deadline. Other manual archives stay final. Undo restores an active record or
+leaves it withdrawn if another retirement is outstanding. An archive whose
 result the store would reject, such as one of a replacement that still
 supersedes records, fails in its dry run and changes nothing. `repair-cache`
 rebuilds only `memory.json` from a valid canonical `memory.md`; it never changes
@@ -584,8 +583,8 @@ Import does these steps:
    to `active` only if a user undo on another machine acknowledged its
    supersession and nothing else retires it.
 4. It restores a withdrawn record that the sets no longer retire, through
-   `withdrawn->active` with source `shared-sync`. Only shared sync uses that
-   transition.
+   `withdrawn->active`. Shared guidance uses source `shared-sync` and project
+   guidance uses `project-sync`.
 
 Export merges the output file's sets with the local sets first. It then leaves
 out of `active` any record whose fingerprint has an outstanding ID, so a
@@ -656,7 +655,7 @@ Known limits:
 
 ### Hub sync
 
-`sync [--guide-root <path>]` exchanges shared guidance with a hub instead of a
+`sync [--guide-root <path>]` exchanges guidance with a hub instead of a
 dotfile. It needs no repository and does nothing until `hub.json` in the guide
 root names the hub: `{ "url": "https://<hub host>" }`. Include the port when
 the hub uses a non-default HTTPS port. Plain HTTP is accepted only for a hub
@@ -665,11 +664,46 @@ before checking whether the report is due. The report check still runs if
 sync fails. `sync.lock` keeps two runs apart. The memory lock is held only
 while the store is read or written, never across a request.
 
+**Project sync.** After every plugin copy on every machine can read project
+restores, set `"projects": true` beside `"url"` in `hub.json`. The client checks
+installed readers before a project exchange. The switch is off by default. A
+session start records the repository's identity and Git common directory in
+`sync-checkouts/`. The machine exchanges guidance for checkouts whose Git common
+directory still exists and whose current network origin matches the recorded
+identity. Locally held records remain after a checkout stops qualifying. Projects
+identified only by their Git directory stay local.
+
+Each project block carries its own active records, retirement IDs, and
+annotations. A record retired before project sync had an ID uses a
+deterministic baseline ID. Once a project is tracked for sync, earlier nightly
+archives with empty journal `retirementIds` are final.
+
+Keep and back up `sync-state.json` beside canonical memory. It holds project
+retirement IDs, acknowledgments, and history for deleted records that may exist
+nowhere else. The file stages ID changes against the new canonical memory so
+an interrupted local write can recover. Undo a project archive with a
+journaled retirement ID on the machine that made it. Undo acknowledges that
+ID only.
+Another outstanding ID leaves the record withdrawn. When every ID has been
+acknowledged, sync can restore a withdrawn project record with source
+`project-sync`.
+
+Remove the `projects` key from `hub.json` to return to shared-only exchanges.
+Older clients require the key to be absent. Local project records and
+retirement history remain, and withdrawals and deletions of previously synced
+projects still record retirements for a later exchange. After a machine's first
+project exchange, the first plugin version with project sync is the oldest
+supported version on that machine. This minimum applies even after turning
+project sync off because the plugin still reads the saved project history.
+
 Sync state version 3 is the version 2 export with the annotations file inside:
 `{ schemaVersion: 3, active, retired, annotations }`. An active record may also
 carry its `createdAt`, which a record created by import keeps. Every field is
 checked as a store record checks it. `export` still writes version 2, so older
 machines and the dotfile route are unchanged.
+With project sync on, `projects` may map remote identities to blocks with the
+same `active`, `retired`, and `annotations` fields. An annotation for a missing
+project record waits in that project's block in `sync-state.json`.
 
 The merge rules in `scripts/sync-merge.mjs` are the dotfile route's merge, used
 by the hub and every machine. Active records and retirement sets unite by
@@ -690,7 +724,7 @@ these steps in order:
 
 1. If `sync-state.json` is marked pending, import its state first. This replays
    a run that stopped after step 4, even when the hub is down.
-2. Send the store's shared state, united with `sync-state.json`, to
+2. Send the store's enabled state, united with `sync-state.json`, to
    `/sync/v1/exchange`.
 3. Check that the answer's digest matches its state and that it keeps
    everything sent.
@@ -710,6 +744,7 @@ watermark reconciliation applies. Sync rejects HTTP redirects.
 To return to dotfiles, remove `hub.json` and run
 `filip-stack field-guide-sync`. Export replays a pending answer locally before
 writing either portable file, so it also works while the hub is offline.
+Only shared guidance uses the portable files.
 
 Confirmations, triggers, acknowledgments, and revocations of shared records
 travel with the state and merge as the annotations section above describes, so
@@ -732,7 +767,7 @@ remove `sync-seed.json` after checking the store; the next sync then runs
 without one.
 
 **Arrivals.** Each import, the replay of step 1 included, compares the
-confirmations that count for active shared records before and after it. A
+confirmations that count for active records in the exchanged scopes before and after it. A
 confirmation that counts only afterwards arrived from another machine, even one
 that waited in `annotations.json` until its record arrived. The import writes
 those to a file in `sync-arrivals/` with the guidance ID, the entry ID,
@@ -787,18 +822,19 @@ Every request passes the gate before the hub reads its body:
 5. One `Content-Type: application/json`, optionally with `charset=utf-8`, and
    at most 4 MiB of body.
 
-The exchange body is `{ subscriptions, state, digest }`. `subscriptions` must
-be empty until project sync ships, `state` is sync state version 3, and
-`digest` must match it. Every object in it is closed, so a body that names a
+The exchange body is `{ subscriptions, state, digest }`. `state` is sync state
+version 3, and `digest` must match it. To send project blocks or subscribe to
+projects, the client must also declare `"projectRestore": true`. Every object
+in the exchange is closed, so a body that names a
 standing, approval, proposal, or origin field is refused. The hub merges the
 state in one transaction and records the gate's label as the first delivery
 of each new entry. Each entry ID belongs to one fingerprint and kind.
 A conflicting state returns 409. A union that could not fit in the next
 4 MiB exchange returns 413. Both leave the hub unchanged.
-It answers `{ revision, state, digest, origins }`. The
-revision grows only when the digest changes. A receipt
-`{ revision, digest }` is recorded with whether it matches the digest the hub
-answered at that revision.
+It answers `{ revision, state, digest, origins }` for shared guidance and the
+requested projects. The revision grows when the digest of the whole hub state
+changes. A receipt `{ revision, digest }` matches the machine's most recent
+answer, so two machines can match the same revision with different digests.
 
 No hub module loads the CLI, the lifecycle hook, or the code that creates a
 confirmation. The hub stores what machines send and never creates authority.

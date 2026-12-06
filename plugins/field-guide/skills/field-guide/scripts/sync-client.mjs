@@ -1,14 +1,14 @@
-// The memory sync client: `field-guide.mjs sync` sends this store's shared guidance to the hub and
+// The memory sync client: `field-guide.mjs sync` sends this store's guidance to the hub and
 // imports the merged state it answers. It runs only when <guide-root>/hub.json names a hub. The
 // CLI passes its store functions in as `store`, so this module does not import the CLI back.
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, validateAnnotations, validateSyncState } from './portable-schema.mjs'
-import { mergeStates, projectState, stateDigest, stateOf, verifyNothingLost } from './sync-merge.mjs'
+import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, requireSubscriptions, validateAnnotations, validateSyncState } from './portable-schema.mjs'
+import { currentSubscriptions, readHubConfig, readSyncDocument, writeSyncDocument } from './project-sync.mjs'
+import { mergeStates, projectState, selectProjects, stateDigest, stateOf, verifyNothingLost } from './sync-merge.mjs'
 
-const syncStateVersion = 1
 const digestPattern = /^[0-9a-f]{64}$/u
 const annotationIdPattern = /^annotation:v1:[0-9a-f]{64}$/u
 const guidanceIdPattern = /^guidance:v1:[0-9a-f]{64}$/u
@@ -18,7 +18,7 @@ const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
 // Two requests and two imports must finish well inside the 60-second age at which a lock is stale.
 const requestTimeoutMs = 20_000
 
-// Sync touches the guide's shared files only, so it runs outside any repository.
+// Sync runs outside any repository.
 const syncFilesFor = ({ guideRoot, store }) => ({
   ...store.guideFilesFor(guideRoot),
   guideRoot,
@@ -43,27 +43,6 @@ const readJson = (path) => {
   } catch (error) {
     fail(`${path} is not valid JSON: ${error.message}`)
   }
-}
-
-const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
-
-// hub.json is { "url": "https://<hub host>" }. Plain HTTP is allowed only to this machine, for
-// `field-guide-hub.mjs serve --dev`.
-const readHubUrl = (hubFile) => {
-  const config = readJson(hubFile)
-  assertObject({ value: config, label: 'hub.json' })
-  assertClosedFields({ value: config, fields: ['url'], label: 'hub.json' })
-  let url
-  try {
-    url = new URL(config.url)
-  } catch {
-    fail('hub.json url must be an absolute URL')
-  }
-  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && loopbackHosts.has(url.hostname))
-  if (!secure || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
-    fail('hub.json url must be https://<host> with no path, query, or user, or http on this machine')
-  }
-  return url.origin
 }
 
 // The seed manifest records what a machine's first sync must not change: the details of every
@@ -153,20 +132,23 @@ const validateArrivalBaseline = (arrival) => {
 // fingerprints this machine never held, and each confirmation's first-delivery machine. While
 // pending, its import has not finished, so the next run imports it first.
 const readSyncState = (syncStateFile) => {
-  if (!existsSync(syncStateFile)) return null
-  const file = readJson(syncStateFile)
-  assertObject({ value: file, label: 'sync-state.json' })
-  assertClosedFields({ value: file, fields: ['schemaVersion', 'pending', 'revision', 'digest', 'state', 'origins', 'arrival'], label: 'sync-state.json' })
-  if (file.schemaVersion !== syncStateVersion) fail(`sync-state.json has unsupported schema version: ${file.schemaVersion}`)
-  if (typeof file.pending !== 'boolean') fail('sync-state.json pending must be boolean')
-  if (!digestPattern.test(file.digest)) fail('sync-state.json digest must be a SHA-256 digest')
-  if (file.arrival !== undefined) validateArrivalBaseline(file.arrival)
-  return { ...file, revision: validateRevision(file.revision), state: validateSyncState(file.state), origins: validateOrigins(file.origins) }
+  const { state, revision, digest, pending, origins, arrival, subscriptions } = readSyncDocument(syncStateFile)
+  if (state === undefined && revision === undefined && pending === undefined) return null
+  if (typeof pending !== 'boolean') fail('sync-state.json pending must be boolean')
+  if (!digestPattern.test(digest)) fail('sync-state.json digest must be a SHA-256 digest')
+  if (arrival !== undefined) validateArrivalBaseline(arrival)
+  return { pending, revision: validateRevision(revision), digest, state: validateSyncState(state),
+    origins: validateOrigins(origins), arrival, subscriptions: subscriptions === undefined ? [] : requireSubscriptions(subscriptions) }
 }
 
-const writeSyncState = ({ store, syncStateFile, pending, revision, digest, state, origins, arrival }) => {
-  const content = { schemaVersion: syncStateVersion, pending, revision, digest, state: { schemaVersion: 3, ...state }, origins, ...(pending && arrival ? { arrival } : {}) }
-  store.writeTextAtomically({ path: syncStateFile, content: `${JSON.stringify(content, null, 2)}\n`, mode: 0o600 })
+// The memory lock protects the project retirement sets that local operations write here too.
+const writeSyncState = ({ store, syncStateFile, pending, revision, digest, state, origins, arrival, subscriptions = [] }) => {
+  const saved = readSyncDocument(syncStateFile)
+  delete saved.arrival
+  delete saved.subscriptions
+  const file = { ...saved, pending, revision, digest, state: { schemaVersion: 3, ...state }, origins,
+    ...(pending && arrival ? { arrival } : {}), ...(pending && subscriptions.length > 0 ? { subscriptions } : {}) }
+  writeSyncDocument({ path: syncStateFile, file, writeTextAtomically: store.writeTextAtomically })
 }
 
 // Replays use the same file. The hook can claim it after the pending mark has been cleared.
@@ -181,26 +163,39 @@ const writeArrivals = ({ store, arrivalsDir, arrivals, id }) => {
 
 // Snapshot confirmations already counting and local confirmations for the answer's active records.
 const arrivalBaseline = ({ store, files, state }) => {
-  const local = store.localSharedState(files)
-  const parked = state.active
-    .map(({ subjectKey, learning }) => fingerprintFor({ scope: { kind: 'shared' }, subjectKey, learning }))
-    .flatMap((fingerprint) => local.annotations.records[fingerprint]?.confirmations.map(({ id }) => id) ?? [])
-  return { id: randomUUID(), before: store.countedSharedConfirmations(files).map(confirmationKey), parked }
+  const projects = Object.keys(state.projects ?? {})
+  const { records } = store.readAnnotations(files.annotationsFile)
+  const localEntries = (block, scope) => block.active
+    .map(({ subjectKey, learning }) => fingerprintFor({ scope, subjectKey, learning }))
+    .flatMap((fingerprint) => records[fingerprint]?.confirmations.map(({ id }) => id) ?? [])
+  const parked = [
+    ...localEntries(state, { kind: 'shared' }),
+    ...projects.flatMap((repositoryIdentity) => localEntries(state.projects[repositoryIdentity], { kind: 'project', repositoryIdentity })),
+  ]
+  return { id: randomUUID(), before: store.countedSharedConfirmations(files, projects).map(confirmationKey), parked }
 }
 
 // Only announce confirmations supplied by the answer or unparked by its import. The saved
 // baseline keeps newer local confirmations out of a replay.
-const importState = ({ store, files, answer }) => store.withMemoryLock({
+const importState = ({ store, files, answer, subscriptions = answer.subscriptions }) => store.withMemoryLock({
   paths: files,
   action: () => {
-    const { state, origins } = answer
+    const state = selectProjects(answer.state, subscriptions)
+    const { origins } = answer
     const arrival = answer.arrival ?? arrivalBaseline({ store, files, state })
-    if (!answer.arrival) writeSyncState({ store, ...files, ...answer, pending: true, arrival })
+    // A crash can commit a project's confirmation before the machine stops subscribing to it.
+    const noticeState = answer.arrival ? selectProjects(answer.state, answer.subscriptions) : state
     const before = new Set(arrival.before)
-    const received = Object.values(state.annotations.records).flatMap(({ confirmations }) => confirmations.map(({ id }) => id))
+    const received = [noticeState, ...Object.values(noticeState.projects ?? {})].flatMap(({ annotations }) =>
+      Object.values(annotations.records).flatMap(({ confirmations }) => confirmations.map(({ id }) => id)))
     const eligible = new Set([...received, ...(arrival.parked ?? [])])
-    const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations, syncing: true })
-    const arrivals = store.countedSharedConfirmations(files).filter((each) => eligible.has(each.entryId) && !before.has(confirmationKey(each)))
+    const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations, syncing: true,
+      beforeWrite: () => {
+        if (!answer.arrival) writeSyncState({ store, ...files, ...answer, pending: true, arrival })
+      },
+    })
+    const arrivals = store.countedSharedConfirmations(files, Object.keys(noticeState.projects ?? {}))
+      .filter((each) => eligible.has(each.entryId) && !before.has(confirmationKey(each)))
       .map(({ guidanceId, entryId }) => ({ guidanceId, entryId, ...(Object.hasOwn(origins, entryId) ? { origin: origins[entryId] } : {}) }))
     writeArrivals({ store, arrivalsDir: files.arrivalsDir, arrivals, id: arrival.id })
     return imported
@@ -233,11 +228,32 @@ const validateAnswer = (answer) => {
 
 // What the store holds after import: its shared state, plus the retirement sets of fingerprints
 // it has no record of, which import cannot store and sync-state.json keeps instead.
-const heldState = ({ local, received }) => {
+const wireBlock = ({ active, retired, annotations }) => ({ active, retired, annotations })
+const wireState = (local) => ({
+  ...wireBlock(local),
+  ...(local.projects ? { projects: Object.fromEntries(Object.entries(local.projects).map(([identity, block]) => [identity, wireBlock(block)])) } : {}),
+})
+
+const withoutProjectHistory = ({ state, fingerprints }) => ({
+  ...state,
+  retired: state.retired.filter(({ fingerprint }) => !fingerprints.has(fingerprint)),
+  annotations: { ...state.annotations, records: Object.fromEntries(Object.entries(state.annotations.records).filter(([id]) => !fingerprints.has(id))) },
+})
+
+const parkedState = ({ local, received, project = false }) => {
   const known = new Set(local.fingerprints)
+  const annotations = emptyAnnotations()
+  if (project) annotations.records = Object.fromEntries(Object.entries(received.annotations.records).filter(([id]) => !known.has(id)))
+  return { active: [], retired: received.retired.filter(({ fingerprint }) => !known.has(fingerprint)), annotations }
+}
+
+const heldState = ({ local, received }) => {
+  const parked = Object.fromEntries(Object.entries(received.projects ?? {}).map(([identity, block]) => [identity,
+    parkedState({ local: local.projects?.[identity] ?? { fingerprints: [] }, received: block, project: true }),
+  ]))
   return projectState(mergeStates([
-    { active: local.active, retired: local.retired, annotations: local.annotations },
-    { active: [], retired: received.retired.filter(({ fingerprint }) => !known.has(fingerprint)), annotations: emptyAnnotations() },
+    wireState(local),
+    { ...parkedState({ local, received }), projects: parked },
   ]))
 }
 
@@ -250,10 +266,15 @@ const withSyncLock = async ({ files, store, action }) => {
   }
 }
 
-const replayPending = ({ previous, store, files }) => {
+const saveAnswer = ({ store, files, answer }) => store.withMemoryLock({
+  paths: files, action: () => writeSyncState({ store, ...files, ...answer, pending: false }),
+})
+
+const replayPending = ({ previous, store, files, subscriptions = [] }) => {
   if (!previous?.pending) return
-  importState({ store, files, answer: previous })
-  writeSyncState({ store, ...files, ...previous, pending: false })
+  const eligible = previous.subscriptions.filter((identity) => subscriptions.includes(identity))
+  importState({ store, files, answer: previous, subscriptions: eligible })
+  saveAnswer({ store, files, answer: previous })
 }
 
 /** Finishes the last import offline before the dotfile export reads the store and its tombstones. */
@@ -266,27 +287,41 @@ export const exportWithSyncState = ({ guideRoot, store, action }) => {
   } })
 }
 
+const exchangeBody = ({ local, previous, subscriptions, seedState, projects }) => {
+  const inputs = [
+    wireState(local),
+    ...(previous ? [selectProjects(previous.state, subscriptions)] : []),
+    ...(seedState ? [seedState] : []),
+  ]
+  const state = projectState(mergeStates(inputs.map((input) => withoutProjectHistory({ state: input, fingerprints: local.projectFingerprints }))))
+  return {
+    subscriptions,
+    ...(projects ? { projectRestore: true } : {}),
+    state: { schemaVersion: 3, ...state },
+    digest: stateDigest(state),
+  }
+}
+
 /**
  * Runs one exchange with the hub, in order: replay a pending answer, send this store's state, keep
  * the answer as pending, import it and check that nothing was lost, then clear the mark and send
  * the receipt. A run that stops before the receipt reports failure, and the next run replays.
  */
-export const runSync = ({ guideRoot, post, store }) => {
+export const runSync = ({ guideRoot, post, store, projects = false }) => {
   const files = syncFilesFor({ guideRoot, store })
-  const saveSyncState = (fields) => writeSyncState({ store, ...files, ...fields })
-  const localState = () => store.withMemoryLock({ paths: files, action: () => store.localSharedState(files) })
   return withSyncLock({ files, store, action: async () => {
     const previous = readSyncState(files.syncStateFile)
-    // Before a machine's first exchange, record what the sync must not change. Until
-    // sync-state.json exists no hub state has reached the store, so a run that failed before then
-    // records the manifest again, and a change the user made in between is not refused.
+    // Before a machine's first exchange, record what the sync must not change. A run that failed
+    // before saving an answer records the manifest again, including any intervening local changes.
     if (!previous && !readSeed(files.seedFile)?.verified) {
       const manifest = store.withMemoryLock({ paths: files, action: () => seedManifestOf({ local: store.localSharedState(files), files }) })
       writeSeed({ store, seedFile: files.seedFile, verified: false, manifest })
     }
     const seed = readSeed(files.seedFile)
     const seeding = seed !== null && !seed.verified
-    replayPending({ previous, store, files })
+    const subscriptions = projects ? currentSubscriptions({ guideRoot, identityAt: store.identityAt }) : []
+    const localState = () => store.withMemoryLock({ paths: files, action: () => store.localSharedState(files, subscriptions) })
+    replayPending({ previous, store, files, subscriptions })
     const local = localState()
     // Until the seed is verified, each exchange also sends the dotfile route's two files.
     const dotfiles = dotfilePaths()
@@ -294,19 +329,13 @@ export const runSync = ({ guideRoot, post, store }) => {
       guidance: existsSync(dotfiles.guidance) ? readJson(dotfiles.guidance) : undefined,
       annotations: existsSync(dotfiles.annotations) ? readJson(dotfiles.annotations) : undefined,
     }) : null
-    const sent = projectState(mergeStates([
-      { active: local.active, retired: local.retired, annotations: local.annotations },
-      ...(previous ? [previous.state] : []),
-      ...(seedState ? [seedState] : []),
-    ]))
-    const answer = validateAnswer(await post('/sync/v1/exchange', {
-      subscriptions: [],
-      state: { schemaVersion: 3, ...sent },
-      digest: stateDigest(sent),
-    }))
+    const request = exchangeBody({ local, previous, subscriptions, seedState, projects })
+    const answer = validateAnswer(await post('/sync/v1/exchange', request))
+    if (Object.keys(answer.state.projects ?? {}).some((identity) => !subscriptions.includes(identity))) fail('hub answered with an unsubscribed project')
     if (stateDigest(answer.state) !== answer.digest) fail('hub answer digest does not match its state')
-    verifyNothingLost({ sent, received: answer.state })
-    const kept = { revision: answer.revision, digest: answer.digest, state: answer.state, origins: { ...answer.origins, ...previous?.origins } }
+    verifyNothingLost({ sent: request.state, received: answer.state })
+    const state = { ...answer.state, projects: { ...previous?.state.projects, ...answer.state.projects } }
+    const kept = { ...answer, state: validateSyncState({ schemaVersion: 3, ...state }), subscriptions, origins: { ...answer.origins, ...previous?.origins } }
     const imported = importState({ store, files, answer: kept })
     const held = heldState({ local: localState(), received: answer.state })
     verifyNothingLost({ sent: answer.state, received: held })
@@ -317,7 +346,7 @@ export const runSync = ({ guideRoot, post, store }) => {
       verifySeed({ manifest: seed.manifest, current })
       writeSeed({ store, seedFile: files.seedFile, verified: true, manifest: seed.manifest })
     }
-    saveSyncState({ ...kept, pending: false })
+    saveAnswer({ store, files, answer: kept })
     await post('/sync/v1/receipt', { revision: answer.revision, digest: answer.digest })
     return { revision: answer.revision, digest: answer.digest, replayed: Boolean(previous?.pending), ...imported }
   } })
@@ -377,8 +406,10 @@ export const syncCommand = async ({ args, store }) => {
   if (unsupported) fail(`--${unsupported} is not supported for sync`)
   const guideRoot = store.guideRootFor(options['guide-root'])
   const { hubFile } = syncFilesFor({ guideRoot, store })
-  const result = existsSync(hubFile)
-    ? await runSync({ guideRoot, store, post: hubTransport(readHubUrl(hubFile)) })
+  const hub = readHubConfig(hubFile)
+  if (hub?.projects) store.requireProjectSyncReaders()
+  const result = hub
+    ? await runSync({ guideRoot, store, post: hubTransport(hub.origin), projects: hub.projects })
     : { configured: false }
   process.stdout.write(`${JSON.stringify({ guideRoot, result }, null, 2)}\n`)
 }

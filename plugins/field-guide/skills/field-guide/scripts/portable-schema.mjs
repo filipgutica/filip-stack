@@ -238,6 +238,21 @@ export const validatePortableFields = (guidance) => {
   validateExamples(guidance.examples)
 }
 
+// Wire identities carry only the normalized host and path. Classify the original Git URL before
+// using this shape to decide whether a local checkout is portable.
+export const isProjectIdentity = (value) => typeof value === 'string' && byteLength(value) <= 1024
+  && /^remote:(?:[a-z0-9-]+\.)+[a-z0-9-]+(?::[0-9]{1,5})?(?:\/(?!\.{1,2}(?:\/|$))[a-zA-Z0-9._~-]+)+$/u.test(value)
+
+export const requireProjectIdentity = (value) => {
+  if (!isProjectIdentity(value)) fail('project sync requires a remote repository identity')
+  return value
+}
+
+export const requireSubscriptions = (value) => {
+  if (!Array.isArray(value) || new Set(value).size !== value.length) fail('project subscriptions must be a unique array')
+  return value.map(requireProjectIdentity)
+}
+
 /**
  * Returns a SHA-256 hash of the details a machine keeps for a fingerprint: confidence, linked
  * subjects, generic, and examples, in the form an export writes them. The seed manifest compares
@@ -250,29 +265,55 @@ export const detailHash = ({ confidence, linkedSubjects, generic, examples }) =>
   examples: (examples ?? []).map(({ kind, language, code }) => ({ kind, language, code })),
 })).digest('hex')
 
+export const syncBlockFingerprints = ({ input, scope }) => [
+  ...input.active.map((record) => fingerprintFor({ scope, ...record })),
+  ...input.retired.map(({ fingerprint }) => fingerprint),
+  ...Object.keys(input.annotations.records),
+]
+
 /**
- * Validates sync state version 3 and returns { active, retired, annotations }. It is the version 2
- * export with its annotations file inside, and each active record may carry its createdAt. Every
- * field is checked as a store record checks it, so state the hub accepts imports on every machine.
+ * Validates one guidance block. Shared state and each project have the same closed fields.
+ * The entire exchange shares one owner for each fingerprint and annotation entry ID.
  */
-export const validateSyncState = (input) => {
-  assertObject({ value: input, label: 'sync state' })
-  assertClosedFields({ value: input, fields: ['schemaVersion', 'active', 'retired', 'annotations'], label: 'sync state' })
-  if (input.schemaVersion !== 3) fail(`unsupported sync state version: ${input.schemaVersion}`)
+const validateSyncBlock = ({ input, scope, ids, owners }) => {
+  assertObject({ value: input, label: 'sync block' })
+  assertClosedFields({ value: input, fields: ['active', 'retired', 'annotations'], label: 'sync block' })
   if (!Array.isArray(input.active) || !Array.isArray(input.retired)) fail('sync state needs active and retired arrays')
   for (const record of input.active) {
-    assertObject({ value: record, label: 'shared guidance' })
-    assertClosedFields({ value: record, fields: [...portableGuidanceFields, 'createdAt'], label: 'shared guidance' })
+    assertObject({ value: record, label: 'sync guidance' })
+    assertClosedFields({ value: record, fields: [...portableGuidanceFields, 'createdAt'], label: 'sync guidance' })
     validatePortableFields(record)
-    if (record.createdAt !== undefined) requireTimestamp({ value: record.createdAt, label: 'shared guidance createdAt' })
+    if (record.createdAt !== undefined) requireTimestamp({ value: record.createdAt, label: 'sync guidance createdAt' })
   }
   const annotations = validateAnnotations(input.annotations)
-  const ids = new Set()
+  const retired = validatePortableRetired(input.retired)
+  const fingerprints = new Set(syncBlockFingerprints({ input: { active: input.active, retired, annotations }, scope }))
+  for (const fingerprint of fingerprints) {
+    if (owners.has(fingerprint)) fail(`sync state repeats ${fingerprint} across guidance blocks`)
+    owners.add(fingerprint)
+  }
   for (const { confirmations, triggers } of Object.values(annotations.records)) {
     for (const { id } of [...confirmations, ...triggers]) {
       if (ids.has(id)) fail(`sync state repeats annotation entry ${id} across fingerprints`)
       ids.add(id)
     }
   }
-  return { active: input.active, retired: validatePortableRetired(input.retired), annotations }
+  return { active: input.active, retired, annotations }
+}
+
+/** Validates the shared state and optional project blocks in sync state version 3. */
+export const validateSyncState = (input) => {
+  assertObject({ value: input, label: 'sync state' })
+  const { schemaVersion, projects, ...shared } = input
+  if (schemaVersion !== 3) fail(`unsupported sync state version: ${schemaVersion}`)
+  const ids = new Set()
+  const owners = new Set()
+  const state = validateSyncBlock({ input: shared, scope: { kind: 'shared' }, ids, owners })
+  if (projects === undefined) return state
+  assertObject({ value: projects, label: 'sync projects' })
+  const entries = Object.entries(projects).map(([identity, block]) => {
+    const scope = { kind: 'project', repositoryIdentity: requireProjectIdentity(identity) }
+    return [identity, validateSyncBlock({ input: block, scope, ids, owners })]
+  })
+  return entries.length > 0 ? { ...state, projects: Object.fromEntries(entries) } : state
 }

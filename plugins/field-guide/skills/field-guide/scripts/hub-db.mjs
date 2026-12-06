@@ -1,9 +1,9 @@
-// hub.db: the hub's one SQLite file. It holds the merged shared state and its revision, the digest
+// hub.db: the hub's one SQLite file. It holds the merged shared and project state and its revision, the digest
 // of each revision, the machine that first delivered each annotation entry, and each machine's
 // latest exchange and receipt. Only the hub opens it.
 import { DatabaseSync } from 'node:sqlite'
 import { emptyAnnotations, fingerprintFor, retirementRevocationId, validateSyncState } from './portable-schema.mjs'
-import { mergeStates, projectState, stateDigest } from './sync-merge.mjs'
+import { mergeStates, projectState, selectProjects, stateDigest } from './sync-merge.mjs'
 
 export const maxExchangeBytes = 4 * 1024 * 1024
 export const memoryDataVersion = 1
@@ -49,8 +49,8 @@ CREATE TABLE IF NOT EXISTS receipts (
 `
 
 const emptyState = () => ({ active: [], retired: [], annotations: emptyAnnotations() })
-const entryIds = (state) => Object.values(state.annotations.records)
-  .flatMap(({ confirmations, triggers }) => [...confirmations, ...triggers].map(({ id }) => id))
+const entryIds = (state) => [state, ...Object.values(state.projects ?? {})].flatMap(({ annotations }) =>
+  Object.values(annotations.records).flatMap(({ confirmations, triggers }) => [...confirmations, ...triggers].map(({ id }) => id)))
 
 const activeByFingerprint = (state) => new Map(state.active.map((record) => [
   fingerprintFor({ scope: { kind: 'shared' }, ...record }), record,
@@ -136,7 +136,7 @@ export const readMemoryPage = (path) => {
     const { active, retirements } = pageGuidance(db)
     const machines = db.prepare(`
       SELECT exchanges.machine AS label, exchanges.at AS syncedAt, receipts.revision,
-        receipts.revision = ? AND receipts.matched = 1 AS matched
+        receipts.revision = ? AND receipts.digest = exchanges.digest AND receipts.matched = 1 AS matched
       FROM exchanges LEFT JOIN receipts USING (machine) ORDER BY label
     `).all(revision).map((machine) => ({ ...machine, matched: Boolean(machine.matched) }))
     const changes = db.prepare('SELECT id, fingerprint, subject, kind, machine, at FROM memory_changes ORDER BY id DESC LIMIT ?')
@@ -170,7 +170,7 @@ export const openHubDb = (path) => {
   const addRevision = db.prepare('INSERT INTO revisions (revision, digest, at) VALUES (?, ?, ?)')
   const addChange = db.prepare('INSERT INTO memory_changes (fingerprint, subject, kind, machine, at) VALUES (?, ?, ?, ?, ?)')
   const pruneChanges = db.prepare('DELETE FROM memory_changes WHERE id <= (SELECT id FROM memory_changes ORDER BY id DESC LIMIT 1 OFFSET ?)')
-  const revisionDigest = db.prepare('SELECT digest FROM revisions WHERE revision = ?')
+  const lastExchange = db.prepare('SELECT revision, digest FROM exchanges WHERE machine = ?')
   const addOrigin = db.prepare('INSERT OR IGNORE INTO origins (entry_id, machine, at) VALUES (?, ?, ?)')
   const originOf = db.prepare('SELECT machine FROM origins WHERE entry_id = ?')
   const recordExchange = db.prepare('INSERT INTO exchanges (machine, revision, digest, at) VALUES (?, ?, ?, ?) ON CONFLICT (machine) DO UPDATE SET revision = excluded.revision, digest = excluded.digest, at = excluded.at')
@@ -194,7 +194,7 @@ export const openHubDb = (path) => {
      * the projected merged state, its digest and revision, and the first-delivery machine of each
      * entry in it. The revision grows only when the digest changes.
      */
-    exchange: ({ machine, state }) => transaction(() => {
+    exchange: ({ machine, state, subscriptions = [] }) => transaction(() => {
       const at = new Date().toISOString()
       const row = readMemory.get()
       const stored = row ? validateSyncState(JSON.parse(row.state)) : emptyState()
@@ -204,28 +204,34 @@ export const openHubDb = (path) => {
       } catch (error) {
         throw Object.assign(error, { code: 'MERGE_REFUSED' })
       }
-      const answer = { schemaVersion: 3, ...projectState(merged) }
-      const digest = stateDigest(answer)
-      const exchangeBytes = Buffer.byteLength(JSON.stringify({ subscriptions: [], state: answer, digest }))
+      const projected = projectState(merged)
+      const wholeDigest = stateDigest(projected)
+      const exchangeBytes = Buffer.byteLength(JSON.stringify({
+        subscriptions, ...(projected.projects ? { projectRestore: true } : {}),
+        state: { schemaVersion: 3, ...projected }, digest: wholeDigest,
+      }))
       if (exchangeBytes > maxExchangeBytes) {
         throw Object.assign(new Error('merged state exceeds the exchange limit'), { code: 'EXCHANGE_TOO_LARGE' })
       }
       let revision = row?.revision ?? 0
-      if (!row || digest !== stateDigest(stored)) {
+      if (!row || wholeDigest !== stateDigest(stored)) {
         revision += 1
-        addRevision.run(revision, digest, at)
-        for (const change of memoryChanges({ before: projectState(stored), after: answer })) addChange.run(...change, machine, at)
+        addRevision.run(revision, wholeDigest, at)
+        for (const change of memoryChanges({ before: projectState(stored), after: projected })) addChange.run(...change, machine, at)
         pruneChanges.run(recentLimit)
       }
       writeMemory.run(revision, JSON.stringify({ schemaVersion: 3, ...merged }))
       for (const id of entryIds(state)) addOrigin.run(id, machine, at)
+      const answer = { schemaVersion: 3, ...selectProjects(projected, subscriptions) }
+      const digest = stateDigest(answer)
       recordExchange.run(machine, revision, digest, at)
       const origins = Object.fromEntries(entryIds(answer).map((id) => [id, originOf.get(id)?.machine]).filter(([, label]) => label))
       return { revision, state: answer, digest, origins }
     }),
-    /** Records a machine's receipt, and whether it names a digest the hub answered at that revision. */
+    /** Matches a receipt to this machine's latest exchange, including its subscribed view. */
     receipt: ({ machine, revision, digest }) => {
-      const matched = revisionDigest.get(revision)?.digest === digest
+      const exchange = lastExchange.get(machine)
+      const matched = exchange?.revision === revision && exchange.digest === digest
       recordReceipt.run(machine, revision, digest, matched ? 1 : 0, new Date().toISOString())
       return { recorded: true }
     },
