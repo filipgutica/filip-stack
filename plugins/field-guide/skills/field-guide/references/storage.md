@@ -472,7 +472,7 @@ field-guide.mjs suppress list
 field-guide.mjs suppress remove <guidance-id>
 ```
 
-`standing set` takes one to six active shared records, by full ID or a hex
+`standing set` takes one to eight active shared records, by full ID or a hex
 prefix of at least eight characters, in the order the session-start hook shows
 them. It refuses project records, retired records, and suppressed records.
 `retrieval.json` holds `schemaVersion` 1, `standing` (the current IDs),

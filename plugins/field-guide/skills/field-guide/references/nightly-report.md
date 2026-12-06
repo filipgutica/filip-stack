@@ -261,8 +261,12 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
   report-only until a probe passes.
-- A reply cut off at `max_tokens` (`finish_reason` `length`) or with empty
-  content is a failed dispatch: it is not used, and its batch stays open.
+- A reply cut off at `max_tokens` (`finish_reason` `length`), with empty
+  content, or, for a classify batch, with no JSON `items` list, such as a
+  refusal in prose, is a failed dispatch: it is not used, and its batch stays
+  open. Recovery applies the same check to a reply a killed run stored. When a
+  run closes a batch of another date after its second failed dispatch, the
+  run's report counts its prompts as not scored after two tries.
 - Each batch body is stored with a fingerprint of the sources, their kinds and
   deny terms, the `since` date, and the scrub version. When the fingerprint changes, an open
   body with no answer is dropped unsent and deleted; the prompts of the night
@@ -466,7 +470,9 @@ names: `interactive_sessions`, `scheduled_runs`, `user_prompts`,
 host and typed-prompt bucket 1, 2-5, 6+, summed over a session's hook events
 on the activity date), `unjoined_sessions`, `excluded`, `by_source` (work and
 personal counts), `store`, `changes`, `model` (dispatches, the probes among
-them, body bytes, output tokens, unknown, over-cap), `yield`, and
+them, body bytes, output tokens, unknown, over-cap; output tokens are the
+reported usage of an accepted reply and the reserved `max_tokens` of any other
+dispatch), `yield`, and
 `delegation` (work and review delegates started, follow-ups and the
 delegates they went to, cancels, restarts, and
 sends to other threads). `user_prompts` counts what the user typed in

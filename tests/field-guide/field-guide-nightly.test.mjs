@@ -15,7 +15,7 @@ import {
 } from './nightly-fixture.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
 
-const { appendJsonl, rewriteJsonl } = await import(new URL('scripts/dream-state.mjs', fieldGuideSkillRoot))
+const { appendJsonl, localDate, rewriteJsonl } = await import(new URL('scripts/dream-state.mjs', fieldGuideSkillRoot))
 
 const hookScript = fileURLToPath(new URL('hooks/field-guide-lifecycle.mjs', fieldGuidePluginRoot))
 const repoPath = fileURLToPath(repositoryRoot)
@@ -485,25 +485,75 @@ test('every request reaches the endpoint only after its reservation is on disk',
   })
 })
 
+// A night whose first classify dispatch fails while three of the day's four are spent, so the
+// batch gets no retry today and stays open with one failed dispatch.
+const failedOnce = async ({ endpoint }) => {
+  const machine = await setupMachine({ endpoint })
+  simpleSession({ machine })
+  const { night } = nightDates()
+  const state = readState(machine)
+  const spent = Array.from({ length: 3 }, (_, index) => ({ n: index + 1, night, at: new Date().toISOString(), bodyBytes: 1, maxTokens: 1, status: 'ok', outputTokens: 1 }))
+  state.batches.spent = { id: 'spent', kind: 'classify', host: 'codex', date: night, night, items: [], dispatches: spent, status: 'skipped' }
+  writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+  json(await dream(machine, ['run', '--night', night]))
+  const after = readState(machine)
+  const batch = Object.values(after.batches).find(({ id }) => id !== 'spent')
+  assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['open', ['failed']])
+  return { machine, night, state: after, batch }
+}
+
+// The batch was scored on its second dispatch, after the first failed.
+const assertRetried = ({ machine, batchId }) => {
+  const batch = readState(machine).batches[batchId]
+  assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['scored', ['failed', 'ok']])
+  assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 2)
+}
+
 test('a truncated or empty reply is a failed dispatch: the batch stays open and a later run scores it', async () => {
   const truncated = { body: { choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 4000 } } }
   await withEndpoint({ respond: ({ index }) => (index === 0 ? truncated : null) }, async (endpoint) => {
-    const machine = await setupMachine({ endpoint })
-    simpleSession({ machine })
-    const { night } = nightDates()
-    // Three of the day's four dispatches are spent, so the failed one gets no retry today.
-    const state = readState(machine)
-    const spent = Array.from({ length: 3 }, (_, index) => ({ n: index + 1, night, at: new Date().toISOString(), bodyBytes: 1, maxTokens: 1, status: 'ok', outputTokens: 1 }))
-    state.batches.spent = { id: 'spent', kind: 'classify', host: 'codex', date: night, night, items: [], dispatches: spent, status: 'skipped' }
-    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
-    json(await dream(machine, ['run', '--night', night]))
-    const [batch] = Object.values(readState(machine).batches).filter(({ id }) => id !== 'spent')
-    assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['open', ['failed']])
+    const { machine, night, batch } = await failedOnce({ endpoint })
     assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 0)
     assert.match(readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8'), /2 eligible prompts not scored; 2 wait for a later run/u)
     passADay({ machine })
     json(await dream(machine, ['run', '--night', night]))
-    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 2)
+    assertRetried({ machine, batchId: batch.id })
+  })
+})
+
+const refusal = { body: { choices: [{ message: { role: 'assistant', content: "I can't produce that classification as written." }, finish_reason: 'stop' }], usage: { completion_tokens: 12 } } }
+
+test('a reply that is no classification, such as a refusal, is a failed dispatch, so the batch is sent once more', async () => {
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? refusal : null) }, async (endpoint) => {
+    const { machine } = await simpleNight(endpoint)
+    assertRetried({ machine, batchId: Object.keys(readState(machine).batches)[0] })
+  })
+})
+
+test('a batch of another night closed after its second failed dispatch is counted in this run\'s report', async () => {
+  await withEndpoint({ respond: () => refusal }, async (endpoint) => {
+    const { machine, night, state, batch } = await failedOnce({ endpoint })
+    // The batch came from two nights before, so tonight's own counts do not include its prompts.
+    const earlier = localDate(new Date(Date.now() - 2 * 86400000))
+    Object.assign(state.batches[batch.id], { date: earlier, night: earlier })
+    passADay({ machine, state })
+    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(readState(machine).batches[batch.id].status, 'skipped')
+    assert.match(JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8')).text, /2 prompts from another night not scored after two tries/u)
+  })
+})
+
+test('recovery fails a stored reply that is no classification, so the batch is sent once more', async () => {
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? refusal : null) }, async (endpoint) => {
+    const { machine, night, state, batch } = await failedOnce({ endpoint })
+    // A killed older runner left the refusal stored under a reserved dispatch.
+    const entry = state.batches[batch.id].dispatches[0]
+    Object.assign(entry, { status: 'reserved' })
+    delete entry.reason
+    writeFileSync(join(machine.guideRoot, 'dream', 'runs', entry.night, `${batch.file}-1.response.json`), JSON.stringify({ content: refusal.body.choices[0].message.content, outputTokens: 12 }))
+    passADay({ machine, state })
+    json(await dream(machine, ['run', '--night', night]))
+    assertRetried({ machine, batchId: batch.id })
   })
 })
 

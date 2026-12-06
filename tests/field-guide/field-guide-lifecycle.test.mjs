@@ -1598,13 +1598,13 @@ const spendPromptAllowance = (session) => {
 
 test('standing records come first in stored order and within their allowance, then project records and the index, after every compaction', () => {
   const { home, repoRoot, guideRoot, capture } = seedGuide()
-  const ids = captureShared({ capture, count: 7, prefix: 'standing-rule', learning: (index) => `Standing rule ${index}: say what changed in one plain line.` })
+  const ids = captureShared({ capture, count: 9, prefix: 'standing-rule', learning: (index) => `Standing rule ${index}: say what changed in one plain line.` })
   writeStanding({ guideRoot, ids: [...ids.slice(1), ids[0]] })
   const session = sessionOf({ home, cwd: repoRoot, sessionId: 'session-standing' })
   for (const source of ['startup', 'compact']) {
     const [standing, project, index] = session.start(source).split('\n\n')
-    // Six records at most; the seventh goes to the index.
-    assert.deepEqual(standing.split('\n'), [standingHeader, ...[1, 2, 3, 4, 5, 6].map((rule) => `- [standing-rule-${rule}] Standing rule ${rule}: say what changed in one plain line.`)])
+    // Eight records at most; the ninth goes to the index.
+    assert.deepEqual(standing.split('\n'), [standingHeader, ...[1, 2, 3, 4, 5, 6, 7, 8].map((rule) => `- [standing-rule-${rule}] Standing rule ${rule}: say what changed in one plain line.`)])
     assert.ok(standing.length <= 1280, String(standing.length))
     assert.deepEqual(project.split('\n'), ['Field Guide: stored user guidance for this repository. Follow it when it applies.', '- [release-process] Run the packaging check before tagging a release.'])
     assert.equal(index, 'Other stored Field Guide subjects: stacked-prs, standing-rule-0, vue-reactivity. Retrieve one with $field-guide:field-guide when the task touches it.')
@@ -1874,7 +1874,7 @@ test('the standing and suppress commands keep their lists in private files and r
   assert.deepEqual(result('standing', 'set', third), { standing: [third], previous: [first, second] })
   assert.deepEqual(result('standing', 'list').standing.map(({ state }) => state), ['eligible'])
   assert.match(failure('standing', 'set', projectId), /only shared guidance can be standing/)
-  assert.match(failure('standing', 'set', ...Array(7).fill(first)), /1 to 6 guidance IDs/)
+  assert.match(failure('standing', 'set', ...Array(9).fill(first)), /1 to 8 guidance IDs/)
   assert.match(failure('standing', 'set', '0123abcd'), /no guidance matches/)
   assert.match(failure('standing', 'set', first, '--repo-root', repoRoot), /--repo-root is not supported for standing set/)
   assert.match(failure('standing', 'show'), /Usage: field-guide\.mjs standing <list\|set\|clear>/)

@@ -127,6 +127,7 @@ const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) =>
     while (batch.status === 'open' && !batch.dispatches.some(({ status }) => status === 'ok')) {
       if (batch.dispatches.length >= caps.dispatchesPerBatch) {
         batch.status = 'skipped'
+        batch.skippedOn = night
         saveState({ paths, state })
         break
       }
@@ -273,10 +274,17 @@ const modelNumbers = ({ state, night }) => {
 
 // The date's prompts in batches still open, after a failed dispatch or a spent daily cap: a later
 // run sends them.
-const waitingNotes = ({ state, date }) => {
-  const waiting = Object.values(state.batches).filter((batch) => batch.kind === 'classify' && batch.status === 'open' && batch.date === date)
-    .reduce((sum, { items }) => sum + items.length, 0)
-  return waiting ? [`${waiting} ${waiting === 1 ? 'waits' : 'wait'} for a later run`] : []
+// Prompts of this date that wait for a later run, and prompts of other dates whose batch this
+// night closed after its second failed dispatch, which no other report would mention.
+const waitingNotes = ({ state, date, night }) => {
+  const classify = Object.values(state.batches).filter((batch) => batch.kind === 'classify')
+  const count = (batches) => batches.reduce((sum, { items }) => sum + items.length, 0)
+  const waiting = count(classify.filter((batch) => batch.status === 'open' && batch.date === date))
+  const closed = count(classify.filter((batch) => batch.status === 'skipped' && batch.skippedOn === night && batch.date !== date))
+  return [
+    ...(waiting ? [`${waiting} ${waiting === 1 ? 'waits' : 'wait'} for a later run`] : []),
+    ...(closed ? [`${closed} ${closed === 1 ? 'prompt' : 'prompts'} from another night not scored after two tries`] : []),
+  ]
 }
 
 const providerNotes = ({ config, state, prompts, keyProblem }) => hosts.flatMap((host) => {
@@ -337,7 +345,7 @@ export const scoreNight = async ({ paths, config, state, reading, latest, skippe
     return reportText({
       paths, night, row: latestRows(current.filter((entry) => entry.instrument === 'nightly' && entry.date === date))[0] ?? row, week: weekSoFar({ metrics: current, date }),
       queue, review: review.reportLine, failure,
-      problems: [...waitingNotes({ state, date }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped,
+      problems: [...waitingNotes({ state, date, night }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped,
     })
   }
   // `failure` is a catch-up night's, which tonight's report carries.
