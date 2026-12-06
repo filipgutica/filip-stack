@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { maxIngestBytes, serializeEnvelope } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
+import { analyticsSchema, dreamOnHub, reportStatus, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
+import { startHub } from '../../plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs'
+import privateStrings from './private-strings.json' with { type: 'json' }
+
+const now = Date.now()
+const night = localDate(now)
+const date = dateBefore({ date: night, days: 1 })
+const day = {
+  kind: 'day', date, collectorRelease: '6.65.0', interactiveSessions: 1, eligibleSessions: 1,
+  typedPrompts: 5, eligiblePrompts: 4, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+}
+const key = (char) => `k:${char.repeat(64)}`
+const review = {
+  kind: 'review-round', date, host: 'codex', session: key('a'), id: key('b'),
+  reviewKind: 'review-loop', run: key('c'), round: 2, pr: key('d'),
+  findings: { blocker: 1, should: 0, nit: 0 }, newFindings: { blocker: 1, should: 0 },
+  preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes',
+}
+const envelope = { date, rows: [day, review] }
+
+test('a fresh analytics-only database publishes and expires both copies of old days', (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  db.exec(analyticsSchema)
+  const old = dateBefore({ date: night, days: 181 })
+  for (const [machine, activity] of [['machine-a', date], ['machine-b', old]]) {
+    const text = serializeEnvelope({ date: activity, rows: [{ ...day, date: activity }] })
+    storeIngest({ db, machine, text, now })
+  }
+  assert.equal(dreamOnHub({ db, now, reportHour: 0, ifDue: false }).status, 'published')
+  assert.deepEqual(reportStatus(db), { night, failed: false })
+  assert.equal(dreamOnHub({ db, now, reportHour: 0, ifDue: false }).status, 'already-published')
+  for (const table of ['ingest_ledger', 'ingest_metrics', 'ingest_machines']) {
+    assert.deepEqual(db.prepare(`SELECT machine FROM ${table}`).all().map(({ machine }) => machine), ['machine-a'])
+  }
+  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'revisions'").get(), undefined)
+})
+
+test('a failed metric write leaves the previous day intact', (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  db.exec(analyticsSchema)
+  const machine = 'machine-a'
+  storeIngest({ db, machine, text: serializeEnvelope(envelope), now })
+  db.exec("CREATE TRIGGER refuse_metrics BEFORE UPDATE ON ingest_metrics BEGIN SELECT RAISE(ABORT, 'test failure'); END")
+  assert.throws(() => storeIngest({ db, machine, text: serializeEnvelope({ date, rows: [day] }), now }), /test failure/u)
+  assert.deepEqual(JSON.parse(db.prepare('SELECT rows FROM ingest_ledger').get().rows), envelope.rows)
+})
+
+const gateHeaders = {
+  host: 'localhost', 'x-forwarded-host': 'hub.example.ts.net', 'tailscale-user-login': 'user@example.invalid',
+  'x-forwarded-for': '100.64.0.1', 'content-type': 'application/json',
+}
+const send = ({ socketPath, method = 'GET', path, extra = {}, body }) => new Promise((resolve, reject) => {
+  const headers = { ...gateHeaders, ...extra }
+  const text = body && JSON.stringify(body)
+  if (text) headers['content-length'] = Buffer.byteLength(text)
+  const req = request({ socketPath, method, path, headers }, (res) => {
+    res.setEncoding('utf8')
+    let text = ''
+    res.on('data', (chunk) => { text += chunk })
+    res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }))
+    res.on('error', reject)
+  })
+  req.setTimeout(3000, () => req.destroy(new Error('test request timed out')))
+  req.on('error', reject)
+  req.end(text)
+})
+
+test('the analytics hub gates exact routes and keeps private values out of storage and pages', async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'wa-hub-'))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  const config = {
+    host: 'hub.example.ts.net', logins: ['user@example.invalid'], machines: { nodeA: 'machine-a' },
+    socket: join(scratch, 'hub.sock'), database: join(scratch, 'hub.db'),
+  }
+  mkdirSync(join(scratch, 'ui'))
+  const shell = '<!doctype html><html lang="en"><!-- hub-page-data --></html>'
+  writeFileSync(join(scratch, 'ui', 'index.html'), shell)
+  writeFileSync(join(scratch, 'ui', 'manifest.json'), JSON.stringify({
+    dataVersion: 1, sourceTree: 'a'.repeat(40),
+    files: { 'index.html': { contentType: 'text/html; charset=utf-8', sha256: createHash('sha256').update(shell).digest('hex') } },
+  }))
+  const { server, db } = await startHub({
+    config, uiDirectory: join(scratch, 'ui'),
+    whois: (address) => ({ Node: { StableID: address === '100.64.0.1' ? 'nodeA' : 'unknown' } }),
+  })
+  t.after(() => { server.close(); db.close() })
+  const get = (path, extra) => send({ socketPath: config.socket, path, extra })
+  const push = (body, extra) => send({ socketPath: config.socket, method: 'POST', path: '/ingest/v1/push', body, extra })
+  for (const path of ['/memory', '/overview/', '/ingest/v1/push?x=1', '/ingest/v1/integrations/field-guide', '/sync/v1/exchange']) {
+    assert.equal((await get(path)).status, 404, path)
+  }
+  assert.equal((await get('/ingest/v1/push')).status, 405)
+  assert.equal((await get('/report/v1/status')).status, 404)
+  assert.equal((await get('/overview', { 'tailscale-user-login': 'other@example.invalid' })).status, 403)
+  assert.equal((await get('/overview', { 'sec-fetch-site': 'cross-site' })).status, 403)
+  assert.equal((await get('/overview', { 'x-forwarded-for': '100.64.0.2' })).status, 200)
+  assert.equal((await push(envelope, { 'x-forwarded-for': '100.64.0.2' })).status, 403)
+  assert.equal((await push(envelope, { origin: 'https://hub.example.ts.net' })).status, 403)
+  assert.equal((await push(envelope, { 'content-type': 'text/plain' })).status, 415)
+  assert.equal((await push({ date, rows: [day], padding: 'a'.repeat(maxIngestBytes) })).status, 413)
+  for (const candidate of [
+    ...privateStrings.map((value) => ({ date, rows: [{ ...day, collectorRelease: value }] })),
+    { date, rows: [day, { ...review, reviewKind: 'sol-loop' }] },
+    { date, rows: [day, { ...review, preventable: { ...review.preventable, [privateStrings[0]]: 1 } }] },
+    { date, rows: [day, { kind: 'prompt', date, text: privateStrings[5] }] },
+    { date, rows: [{ ...day, guidance: privateStrings[6] }] },
+    { date, rows: [{ ...day, [privateStrings[4]]: 1 }] },
+  ]) {
+    assert.throws(() => serializeEnvelope(candidate), /wire row/u)
+    const response = await push(candidate)
+    assert.equal(response.status, 400)
+    for (const value of privateStrings) assert.ok(!response.text.includes(value))
+  }
+  assert.equal((await push(envelope)).status, 200)
+  assert.equal((await push({ date, rows: [{ ...day, typedPrompts: 7 }, review] })).status, 200)
+  dreamOnHub({ db, now, reportHour: 0, ifDue: false })
+  assert.deepEqual(JSON.parse((await get('/report/v1/status')).text), { night, failed: false })
+  assert.equal((await get('/report/v1/status', { 'sec-fetch-site': 'same-origin' })).status, 403)
+  const ledger = db.prepare('SELECT * FROM ingest_ledger').all()
+  assert.equal(ledger.length, 1)
+  assert.equal(ledger[0].machine, 'machine-a')
+  for (const path of ['/overview', '/log', '/reports']) {
+    const page = await get(path)
+    assert.equal(page.status, 200)
+    assert.match(page.headers['content-security-policy'], /style-src-attr 'none'/u)
+    assert.match(page.text, /machine-a/u)
+    assert.doesNotMatch(page.text, /k:[0-9a-f]{64}/u)
+    for (const value of privateStrings) assert.ok(!page.text.includes(value))
+  }
+  const databaseBytes = readFileSync(config.database + '-wal')
+  for (const value of privateStrings) assert.ok(!databaseBytes.includes(value))
+})

@@ -13,12 +13,6 @@ export const dateBefore = ({ date, days }) => {
   return localDate(new Date(year, month - 1, day - days, 12))
 }
 
-/** Local midnight at the start of a YYYY-MM-DD date, in milliseconds. */
-export const dateStartMs = (date) => {
-  const [year, month, day] = date.split('-').map(Number)
-  return new Date(year, month - 1, day).getTime()
-}
-
 /** The ISO week of a YYYY-MM-DD date, such as 2026-W49. */
 export const isoWeek = (date) => {
   const [year, month, day] = date.split('-').map(Number)

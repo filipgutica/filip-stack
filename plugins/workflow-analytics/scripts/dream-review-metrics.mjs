@@ -1,7 +1,7 @@
 const roundBucket = (round) => (round >= 3 ? '3+' : String(round))
 
 /** New blocker and should findings per round (1, 2, 3+) and the preventable share of round 1. */
-export const findingYield = (rows) => {
+const findingYield = (rows) => {
   const buckets = Object.fromEntries(['1', '2', '3+'].map((bucket) => {
     const rounds = rows.filter(({ round }) => roundBucket(round) === bucket)
     const fresh = rounds.reduce((sum, { newFindings }) => sum + newFindings.blocker + newFindings.should, 0)
@@ -27,19 +27,19 @@ export const reviewSummary = (rows) => {
   const runs = new Map()
   rows.forEach((row) => runs.set(row.run, [...(runs.get(row.run) ?? []), row]))
   const runList = [...runs.values()]
-  const solRuns = runList.filter((run) => run[0].reviewKind === 'sol-loop')
-  const councilRuns = runList.filter((run) => run[0].reviewKind === 'council')
+  const loopRuns = runList.filter((run) => run[0].reviewKind === 'review-loop')
+  const panelRuns = runList.filter((run) => run[0].reviewKind === 'review-panel')
   const roundsOf = (run) => Math.max(...run.map(({ round }) => round))
-  const hitBudget = solRuns.filter((run) => roundsOf(run) >= 3 && run.at(-1).verdict !== 'approve').length
+  const hitBudget = loopRuns.filter((run) => roundsOf(run) >= 3 && run.at(-1).verdict !== 'approve').length
   const prs = new Map()
   rows.filter(({ pr }) => pr).forEach((row) => prs.set(row.pr, (prs.get(row.pr) ?? 0) + 1))
   return {
-    sol_loop_runs: solRuns.length,
-    rounds_per_run: { mean: mean(solRuns.map(roundsOf)), median: median(solRuns.map(roundsOf)), max: solRuns.length ? Math.max(...solRuns.map(roundsOf)) : null },
-    share_hit_budget: solRuns.length ? Number((hitBudget / solRuns.length).toFixed(2)) : null,
+    review_loop_runs: loopRuns.length,
+    rounds_per_run: { mean: mean(loopRuns.map(roundsOf)), median: median(loopRuns.map(roundsOf)), max: loopRuns.length ? Math.max(...loopRuns.map(roundsOf)) : null },
+    share_hit_budget: loopRuns.length ? Number((hitBudget / loopRuns.length).toFixed(2)) : null,
     findings: rows.reduce((sum, { findings }) => ({ blocker: sum.blocker + findings.blocker, should: sum.should + findings.should, nit: sum.nit + findings.nit }), { blocker: 0, should: 0, nit: 0 }),
-    council_runs: councilRuns.length,
-    council_rounds_mean: mean(councilRuns.map(roundsOf)),
+    review_panel_runs: panelRuns.length,
+    panel_rounds_mean: mean(panelRuns.map(roundsOf)),
     prs_reviewed: prs.size,
     review_rounds_per_pr: prs.size ? mean([...prs.values()]) : null,
     yield: findingYield(rows),

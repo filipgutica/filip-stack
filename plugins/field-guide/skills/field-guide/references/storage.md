@@ -798,8 +798,7 @@ personal values, so it lives outside this repository:
 | `machines` | Tailscale stable node ID to machine label (`[a-z0-9-]{1,32}`) |
 | `socket` | Absolute path of the unix socket `tailscale serve` forwards to |
 | `database` | Absolute path of `hub.db` |
-| `tailscaleSocket` | Optional. The tailscaled LocalAPI socket |
-| `reportHour` | Optional. The earliest hour in the hub's local time for the morning report, 0 to 23. Defaults to 7 |
+| `tailscaleSocket` | Optional; tailscaled's LocalAPI socket |
 
 The hub listens only on the socket, mode 0600, and binds no TCP port. It
 refuses to start unless the directories of the socket and of `hub.db` are not
@@ -813,17 +812,15 @@ Every request passes the gate before the hub reads its body:
 1. Exactly one `Host: localhost`, one `X-Forwarded-Host` equal to `host`, and
    one `Tailscale-User-Login` on `logins`. Headers are counted as received, so
    a repeated or comma-joined gate header is refused.
-2. An exact method and path. Machine routes are `POST /sync/v1/exchange`,
-   `POST /sync/v1/receipt`, `POST /ingest/v1/push`, and bodyless
-   `GET /report/v1/status`. Document routes are bodyless GETs to `/memory`,
-   `/overview`, `/log`, and `/reports`. Listed assets also accept bodyless
-   GETs. Other paths return 404. Other methods return 405.
+2. An exact method and path. Machine routes are `POST /sync/v1/exchange` and
+   `POST /sync/v1/receipt`. Page routes are bodyless `GET /memory` and
+   `GET` for each listed asset. Other paths return 404. Other methods return 405.
 3. A machine route refuses any `Origin` or `Sec-Fetch-Site` header.
 4. One `X-Forwarded-For` address, which tailscaled's `whois` must resolve to a
    `Node.StableID` in `machines`. The label comes from that map, never from the
    body or the node's name.
-5. Body routes require `Content-Type: application/json`, optionally with
-   `charset=utf-8`. The limit is 4 MiB for sync and 2 MiB for ingest.
+5. One `Content-Type: application/json`, optionally with `charset=utf-8`, and
+   at most 4 MiB of body.
 
 The exchange body is `{ subscriptions, state, digest }`. `state` is sync state
 version 3, and `digest` must match it. To send project blocks or subscribe to
@@ -841,32 +838,6 @@ answer, so two machines can match the same revision with different digests.
 
 No hub module loads the CLI, the lifecycle hook, or the code that creates a
 confirmation. The hub stores what machines send and never creates authority.
-
-**Ingest and reports.** The client posts `{ date, rows }` to
-`/ingest/v1/push`. The [wire schema](nightly-report.md#wire-rows) requires
-one day row and accepts other rows only for that date. An envelope holds the
-sessions that started on its date, so a prompt can name a session in an earlier
-envelope or outside the reader's `since` window. A successful push
-returns `{ "recorded": true }` and replaces that machine's entire activity
-date in one SQLite transaction. The hub accepts up to 240 pushes per enrolled
-label per hour, including a 180-day backfill. It rejects old and far-future
-dates. `GET /report/v1/status` returns `{ night, proposals, failed }`, or 404
-before a report exists. The report has zero proposals in counts-only mode.
-`failed` indicates that the hub has no counts for the report's activity date.
-
-The hub service checks for a due report and prunes expired data at startup
-and hourly. It publishes one report for the previous activity date after
-`reportHour` in the hub's local time. Late pushes update that date's counts
-under the same report. The job prunes ledger rows and reports after 180 days,
-and sync revision logs after 90 days. Daily numeric metrics stay in the database.
-To remove a machine's analytics, disable its push or revoke its enrollment,
-then run `field-guide-hub.mjs drop --config <file> --machine <label>`.
-This clears that label's data from all analytics views and keeps shared memory.
-
-**Overview, Log, and Reports.** Overview shows weekly trends, tokens, and
-push times. Log shows recent activity with counts only. Reports shows one
-morning entry with counts for each machine that reported. Unique pull requests,
-review rounds, and escaped fixes stay per machine. Reload a page to refresh.
 
 **Memory page.** Enter the configured HTTPS hub URL with `/memory` in the
 browser's address bar or open it from a bookmark. The page shows each machine
@@ -898,10 +869,10 @@ node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <file> --ui-
 
 The service checks every listed file's SHA-256 before listening and serves
 only listed assets.
-Document routes return 503 when the bundle is missing or its data version differs.
+`/memory` returns 503 when the bundle is missing or its data version differs.
 Machine routes still work in either case.
 
-`serve --dev [--port <n>]` is the only TCP mode, for trying the hub on one
+`serve --dev [--port <n>]` is the only TCP mode, for trying sync on one
 machine. It binds 127.0.0.1, opens a scratch `hub.db` in a new temporary
 directory, prints `{ url, stateDir }`, and names every machine caller `dev`.
 It requires its own loopback address in `Host` and applies the same route
@@ -926,42 +897,6 @@ To restore a snapshot, follow these steps.
 2. Copy the snapshot over the `hub.db` file named by the config.
 3. Remove `hub.db-wal` and `hub.db-shm` next to that file if they exist.
 4. Start the service. Open `/memory` to check the restored revision.
-5. If you restored or rebuilt the database at the same URL, run
-   `field-guide-dream.mjs backfill --guide-root <guide-root>` on each pushing
-   client. Hourly push resends only days whose envelopes changed locally.
-
-### Set up a Field Guide hub
-
-1. Use an always-on host with Node.js 24 LTS or Node.js 22.22.2 or later in the
-   22.x line, Tailscale Serve with HTTPS enabled, and a Field Guide release
-   with the hub UI bundle. Use the same Field Guide release on clients.
-2. Run `field-guide-dream.mjs install --guide-root <guide-root>` on each
-   machine. This installs the hourly runner. [Configure the nightly reader
-   sources](nightly-report.md#configuration) on machines that will send counts.
-3. On the hub host, save the service config above at a private path of
-   your choice. Use a private directory with mode 0700 for the socket and database. Set `host` to the Serve DNS name, such as
-   `hub.example.ts.net`, and map each client's stable node ID to a label.
-4. Start the hub as its unprivileged owner. Use a persistent service if it
-   should start after a reboot.
-
-   ```text
-   node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <hub-server-config> --ui-dir <guide-root>/runner/hub-ui
-   ```
-
-5. Add the private Serve route with `sudo tailscale serve --bg unix:<absolute-socket-path>`.
-   Check `tailscale serve status` for the HTTPS route and keep Funnel off.
-   [Tailscale Serve reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
-6. Schedule `field-guide-hub.mjs backup --config <file> --to <backup-dir> --keep 7`
-   under the hub's user. Restore the first snapshot to a scratch path to verify it.
-7. On each client, configure the hub URL and run
-   `field-guide-dream.mjs read --print` to inspect the counts. Enable pushes
-   through fleet tooling so it writes `"push": true` to `<guide-root>/hub.json`,
-   then run `field-guide-dream.mjs backfill` once. Hand edits conflict with
-   a fleet-owned `hub.json`. Remove the `push` key before downgrading.
-   Older clients reject the key even when its value is `false`.
-8. Open `https://hub.example.ts.net/memory` to check the sync receipt.
-   Open `/overview` after a push. Use `serve --dev --ui-dir <built-ui-dir>`
-   and a scratch guide root to try the pages without Tailscale.
 
 The optional `.obsidian/` directory is not part of the index contract. Field-guide
 commands ignore all files below it.

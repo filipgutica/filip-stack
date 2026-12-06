@@ -21,6 +21,7 @@ import { prepareRetrieval, retrievalTests } from './retrieval.mjs'
 import { skillRulesTests } from './rules.mjs'
 import { readSkillScenarios } from './skill-scenarios.mjs'
 import { prepareRules, workflowRulesTests } from './workflow-rules.mjs'
+import { prepare as prepareAnalyticsSetup, tests as analyticsSetupTests } from './analytics-setup.mjs'
 import { codingStandardsTests } from './coding-standards.mjs'
 
 const evalsDir = new URL('./', import.meta.url).pathname
@@ -56,6 +57,7 @@ const evals = {
     skills: () => new Set(readSkillScenarios().filter(({ rules }) => rules.length > 0).map(({ skill }) => skill)),
   },
   'hill-climb': { tests: hillClimbTests, prepare: prepareHillClimb, title: modelTitle },
+  'analytics-setup': { tests: analyticsSetupTests, prepare: prepareAnalyticsSetup, title: modelTitle },
   retrieval: { tests: retrievalTests, prepare: prepareRetrieval, title: modelTitle },
 }
 

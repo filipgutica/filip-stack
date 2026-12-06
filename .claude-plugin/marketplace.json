@@ -14,6 +14,10 @@
       "source": "./plugins/field-guide"
     },
     {
+      "name": "workflow-analytics",
+      "source": "./plugins/workflow-analytics"
+    },
+    {
       "name": "guardrails",
       "source": "./plugins/guardrails"
     }

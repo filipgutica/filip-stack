@@ -22,6 +22,7 @@
     { "file": "evals/rules.mjs", "exports": ["baseRules", "headRules", "scoreRule"] },
     { "file": "evals/workflow-rules.mjs", "exports": ["baseRules", "headRules", "scoreWorkflowRule"] },
     { "file": "evals/hill-climb.mjs", "exports": ["baseHillClimb", "headHillClimb", "scoreHillClimb"] },
+    { "file": "evals/analytics-setup.mjs", "exports": ["base", "head", "score"] },
     { "file": "evals/retrieval.mjs", "exports": ["baseRetrieval", "headRetrieval", "scoreRetrieval"] },
   ],
   "ignorePatterns": [
@@ -34,6 +35,7 @@
     "**/{fixtures,__fixtures__,generated}/**",
     "**/*.generated.*",
     "plugins/field-guide/hub/ui/**",
+    "plugins/workflow-analytics/hub/ui/**",
     "**/.astro/**",
     // This gate owns JavaScript/TypeScript; the site build resolves CSS and Vite queries.
     "**/*.css",

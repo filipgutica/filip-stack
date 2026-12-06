@@ -17,18 +17,18 @@ type Week = {
   prompts: number
   eligiblePrompts: number
   followUpsPerWork: number | null
-  reviews: { rounds: number; prs: number; roundsPerSolRun: number | null }
+  reviews: { rounds: number; prs: number; roundsPerReviewLoopRun: number | null }
   escaped: { week: string; fixes: number; reviewed: number; pending: number } | null
   tokens: Record<Source, TokenCount[]>
 }
 export type OverviewData = {
-  machines: { label: string; pushedAt: string; guidance: string }[]
+  machines: { label: string; pushedAt: string; collectorRelease: string }[]
   weeks: Week[]
 }
 type Activity = {
   date: string
   machine: string
-  kind: 'session' | 'review-round' | 'delegate' | 'prompt'
+  kind: 'session' | 'review-round' | 'delegate'
   counts: Record<string, number | null>
 }
 export type LogData = {
@@ -92,11 +92,11 @@ const chartRows = ({ weeks, labels, value }: {
 
 const promptVolume = (row: Week) => row.eligiblePrompts
 const followUps = (row: Week) => row.followUpsPerWork
-const solRounds = (row: Week) => row.reviews.roundsPerSolRun
+const loopRounds = (row: Week) => row.reviews.roundsPerReviewLoopRun
 const countSeries = [
   ['Eligible prompts', promptVolume, 'Prompts'],
   ['Follow-ups per work delegate', followUps, 'Follow-ups per delegate'],
-  ['Review rounds per Sol run', solRounds, 'Rounds per run'],
+  ['Rounds per review-loop run', loopRounds, 'Rounds per run'],
 ] as const
 
 const OverviewTrends = ({ weeks, labels }: { weeks: Week[]; labels: string[] }) => (
@@ -174,11 +174,11 @@ export const Overview = ({ data: { machines, weeks } }: { data: OverviewData }) 
     </>}
     <HubTable title={latest ? `Machines in ${weekLabel(latest)}` : 'Machines'}
       empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
-      columns={['Machine', 'Guidance revision', numeric('Eligible prompts'), numeric('Reviewed PRs'), numeric('Review rounds'), 'Last push']}>
-      {machines.map(({ label, pushedAt, guidance }) => (
+      columns={['Machine', 'Collector release', numeric('Eligible prompts'), numeric('Reviewed PRs'), numeric('Review rounds'), 'Last push']}>
+      {machines.map(({ label, pushedAt, collectorRelease }) => (
         <TableRow key={label}>
           <TableCell>{label}</TableCell>
-          <TableCell>{guidance === 'unknown' ? 'Unknown' : guidance.slice(0, 12)}</TableCell>
+          <TableCell>{collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</TableCell>
           <TableCell numeric>{latestWeeks.get(label)?.eligiblePrompts ?? '—'}</TableCell>
           <TableCell numeric>{latestWeeks.get(label)?.reviews.prs ?? '—'}</TableCell>
           <TableCell numeric>{latestWeeks.get(label)?.reviews.rounds ?? '—'}</TableCell>
@@ -193,20 +193,12 @@ const kinds = {
   session: 'Session',
   'review-round': 'Review round',
   delegate: 'Delegate',
-  prompt: 'Prompt',
 }
 const activityDetail = ({ kind, counts }: Activity) => {
   switch (kind) {
     case 'session': return `${countLabel(counts.prompts ?? 0, 'prompt')}, ${countLabel(counts.turns ?? 0, 'turn')}`
     case 'review-round': return `Round ${counts.round}, ${countLabel(counts.blockers ?? 0, 'blocker')}, ${counts.should} should-fix`
     case 'delegate': return countLabel(counts.restarts ?? 0, 'restart')
-    case 'prompt': {
-      const { shared, project } = counts
-      if (shared != null && project != null) return `${shared} shared, ${project} project guidance records`
-      if (shared != null) return countLabel(shared, 'shared guidance record')
-      if (project != null) return countLabel(project, 'project guidance record')
-      return 'Guidance counts unavailable'
-    }
   }
 }
 
@@ -253,7 +245,7 @@ const reportCounts = (row: ReportMachine) => [
 ]
 
 const reportLines = ({ night, date, machines }: Report) => [
-  `Field Guide morning report for ${showDay(night)}`,
+  `Workflow Analytics report for ${showDay(night)}`,
   `Activity on ${showDay(date)}`,
   ...machines.flatMap((machine) => [machine.machine, ...reportCounts(machine)]),
   ...(machines.length ? [] : ['No machines sent counts for this report.']),
@@ -263,7 +255,7 @@ const downloadReports = (reports: Report[], week: string) => {
   const href = URL.createObjectURL(new Blob([JSON.stringify(reports, null, 2)], { type: 'application/json' }))
   const link = document.createElement('a')
   link.href = href
-  link.download = `field-guide-${week}.json`
+  link.download = `workflow-analytics-${week}.json`
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(href), 1000)
 }

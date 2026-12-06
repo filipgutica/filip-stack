@@ -96,7 +96,7 @@ const management = [
   </section>
 
   <section aria-labelledby="hub">
-    <h2 id="hub">Use the Field Guide hub</h2>
+    <h2 id="hub">Check shared memory</h2>
     <p>
       If your machines sync through a Field Guide hub, open <code>/memory</code>
       on the hub. Check which machines have acknowledged the current revision,
@@ -106,11 +106,9 @@ const management = [
     <p>
       The hub uses your Tailscale login for page access and can use a
       custom HTTPS port. With the nightly timer installed, your guide syncs
-      hourly. Opt in to send nightly counts and open <code>/overview</code>
-      for machine trends, <code>/log</code> for activity, and
-      <code>/reports</code> for the morning report. Prompt and transcript
-      text stay on each machine.
-      <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/storage.md#set-up-a-field-guide-hub">Set up a Field Guide hub</a>.
+      hourly. See the
+      <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/storage.md#hub-service">hub service reference</a>
+      for setup, backups, and restore.
     </p>
   </section>
 

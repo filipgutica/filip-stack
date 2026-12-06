@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { loadAnalyticsUi } from '../../plugins/workflow-analytics/scripts/hub-ui.mjs'
 import { loadHubUi } from '../../plugins/field-guide/skills/field-guide/scripts/hub-ui.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
 
@@ -57,12 +58,16 @@ assert.ok(!await exists(new URL('hooks/', new URL('../workflow/', fieldGuidePlug
 const pluginFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'plugins'], {
   cwd: fileURLToPath(repositoryRoot), encoding: 'utf8',
 }).split('\n').filter(Boolean)
-const hubUiPrefix = 'plugins/field-guide/hub/ui/'
-const uiFiles = pluginFiles.filter((path) => path.startsWith(hubUiPrefix))
-if (uiFiles.length > 0) {
-  const ui = loadHubUi()
+const bundles = new Map([
+  ['plugins/field-guide/hub/ui/', loadHubUi],
+  ['plugins/workflow-analytics/hub/ui/', loadAnalyticsUi],
+])
+for (const [prefix, load] of bundles) {
+  const files = pluginFiles.filter((path) => path.startsWith(prefix))
+  if (!files.length) continue
+  const ui = load()
   assert.ok(ui, 'shipped Hub UI must have a manifest')
-  assert.deepEqual(uiFiles.map((name) => name.slice(hubUiPrefix.length)).sort(), ['manifest.json', ...Object.keys(ui.manifest.files)].sort())
+  assert.deepEqual(files.map((name) => name.slice(prefix.length)).sort(), ['manifest.json', ...Object.keys(ui.manifest.files)].sort())
 }
 for (const path of pluginFiles) {
   assert.ok(!path.split('/').includes('node_modules'), `${path}: plugins ship no node_modules`)
@@ -70,10 +75,14 @@ for (const path of pluginFiles) {
 }
 // Static imports and re-exports, side-effect imports, and dynamic imports with a literal specifier.
 const specifier = /(?:^(?:import|export|\})[^'"\n]*\bfrom\s*|^import\s*|\bimport\(\s*)['"]([^'"]+)['"]/gmu
-for (const path of pluginFiles.filter((each) => !each.startsWith(hubUiPrefix) && /\.(?:mjs|cjs|js)$/u.test(each))) {
+for (const path of pluginFiles.filter((each) => ![...bundles.keys()].some((prefix) => each.startsWith(prefix)) && /\.(?:mjs|cjs|js)$/u.test(each))) {
   const source = await readFile(new URL(path, repositoryRoot), 'utf8')
   for (const [, name] of source.matchAll(specifier)) {
     assert.match(name, /^(?:node:|\.\.?\/)/u, `${path} imports ${name}; plugins may import only node: built-ins and relative files`)
+    if (name.startsWith('.')) {
+      const root = new URL(path.split('/').slice(0, 2).join('/') + '/', repositoryRoot)
+      assert.ok(new URL(name, new URL(path, repositoryRoot)).href.startsWith(root.href), `${path} imports outside its plugin: ${name}`)
+    }
   }
 }
 

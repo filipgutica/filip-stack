@@ -42,6 +42,7 @@ const groups = [
       link({ label: "filip-stack CLI", href: "/filip-stack/cli/" }),
       link({ label: "Design system", href: "/filip-stack/design-system/" }),
       link({ label: "Field Guide", href: "/filip-stack/field-guide/" }),
+      link({ label: "Workflow Analytics", href: "/filip-stack/workflow-analytics/" }),
     ],
   },
 ];
@@ -92,6 +93,13 @@ const contents = skill && content
         v-else-if="page === '/filip-stack/design-system/'"
       />
       <FieldGuidePage v-else-if="page === '/filip-stack/field-guide/'" />
+      <section v-else-if="page === '/filip-stack/workflow-analytics/'" class="intro" aria-labelledby="title">
+        <h1 id="title">Workflow Analytics</h1>
+        <p class="lede">View counts of coding sessions, reviews, and delegates in a separate hub.</p>
+        <p>Overview shows weekly trends. Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
+        <p>The hub accepts counts and fixed categories. This version ships the server and a synthetic demo.</p>
+        <p><a :href="`${repository}#workflow-analytics`">Try the synthetic demo</a></p>
+      </section>
       <GuidesPage v-else-if="page === guidesHref" />
       <AgentReadyEnvironmentsPage
         v-else-if="page === '/filip-stack/agent-ready-environments/'"

@@ -59,7 +59,7 @@ export const loadHubUi = (directory = installedUi) => {
 const jsonEscapes = { '<': '\\u003c', '>': '\\u003e', '&': '\\u0026', '\u2028': '\\u2028', '\u2029': '\\u2029' }
 
 /** Inserts one inert JSON block. Use a replacement function so literal dollar signs survive. */
-export const renderHubPage = ({ shell, data }) => {
+export const renderMemoryPage = ({ shell, data }) => {
   const json = JSON.stringify(data).replace(/[<>&\u2028\u2029]/gu, (character) => jsonEscapes[character])
   return shell.toString('utf8').replace(placeholder, () => `<script type="application/json" id="hub-page-data">${json}</script>`)
 }

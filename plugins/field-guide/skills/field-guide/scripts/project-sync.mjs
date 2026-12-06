@@ -50,9 +50,8 @@ export const readHubConfig = (hubFile) => {
     fail(`${hubFile} is not valid JSON: ${error.message}`)
   }
   assertObject({ value: config, label: 'hub.json' })
-  assertClosedFields({ value: config, fields: ['url', 'projects', 'push'], label: 'hub.json' })
+  assertClosedFields({ value: config, fields: ['url', 'projects'], label: 'hub.json' })
   if (config.projects !== undefined && typeof config.projects !== 'boolean') fail('hub.json projects must be boolean')
-  if (config.push !== undefined && typeof config.push !== 'boolean') fail('hub.json push must be boolean')
   let url
   try {
     url = new URL(config.url)
@@ -63,7 +62,7 @@ export const readHubConfig = (hubFile) => {
   if (!secure || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
     fail('hub.json url must be https://<host> with no path, query, or user, or http on this machine')
   }
-  return { origin: url.origin, projects: config.projects === true, push: config.push === true }
+  return { origin: url.origin, projects: config.projects === true }
 }
 
 const projectSyncEnabled = (paths) => {

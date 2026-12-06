@@ -1,19 +1,17 @@
 // The closed analytics wire schema shared by the machine serializer and the hub.
-import { exact, sessionRowFields } from './dream-sessions.mjs'
+import { exact, sessionRowFields } from './dream-session-metrics.mjs'
 
 const count = (value) => Number.isSafeInteger(value) && value >= 0
 const bool = (value) => typeof value === 'boolean'
-export const wireDate = (value) => {
+const wireDate = (value) => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false
   const time = Date.parse(`${value}T12:00:00Z`)
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value
 }
+const collectorRelease = (value) => value === 'unknown' || (typeof value === 'string' && /^(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}$/u.test(value))
 const keyed = (value) => typeof value === 'string' && /^k:[0-9a-f]{64}$/u.test(value)
 const oneOf = (...values) => (value) => values.includes(value)
 const nullable = (validate) => (value) => value === null || validate(value)
-const listOf = (validate) => (value) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
-  && Reflect.ownKeys(value).length === value.length + 1 && value.every(validate)
-const recordId = (value) => typeof value === 'string' && /^guidance:v1:[0-9a-f]{64}$/u.test(value)
 const countsOf = (...keys) => (value) => exact(value, Object.fromEntries(keys.map((key) => [key, count])))
 
 const host = oneOf('claude', 'codex')
@@ -24,11 +22,11 @@ const pick = (fields, names) => Object.fromEntries(names.map((name) => [name, fi
 const rowKinds = {
   session: {
     kind: oneOf('session'),
-    ...pick(sessionRowFields, ['host', 'sessionKind', 'source', 'guidance', 'typedPrompts', 'turns', 'tools', 'wallMinutes', 'transcriptRows', 'models']),
+    ...pick(sessionRowFields, ['host', 'sessionKind', 'source', 'typedPrompts', 'turns', 'tools', 'wallMinutes', 'transcriptRows', 'models']),
     date: wireDate, session: keyed,
   },
   'review-round': {
-    kind: oneOf('review-round'), id: keyed, date: wireDate, host, session: keyed, reviewKind: oneOf('council', 'sol-loop'), run: keyed, round: count, pr: nullable(keyed),
+    kind: oneOf('review-round'), id: keyed, date: wireDate, host, session: keyed, reviewKind: oneOf('review-loop', 'review-panel'), run: keyed, round: count, pr: nullable(keyed),
     findings: countsOf('blocker', 'should', 'nit'), newFindings: countsOf('blocker', 'should'),
     preventable: countsOf('docs-drift', 'pr-claims', 'viewport-a11y', 'tests-without-fix'), verdict: nullable(oneOf('approve', 'changes')),
   },
@@ -42,10 +40,9 @@ const rowKinds = {
   },
   'delegate-cancel': { kind: oneOf('delegate-cancel'), id: keyed, date: wireDate, task: keyed },
   'other-send': { kind: oneOf('other-send'), id: keyed, date: wireDate, send: keyed },
-  prompt: { kind: oneOf('prompt'), date: wireDate, session: keyed, sharedGuidance: nullable(listOf(recordId)), projectGuidance: nullable(count) },
   day: {
     kind: oneOf('day'), date: wireDate, interactiveSessions: count, eligibleSessions: count, typedPrompts: count, eligiblePrompts: count, scheduledRuns: count,
-    excluded: countsOf('opening', 'outside-sources'), store: countsOf('active', 'candidate', 'standing', 'suppressed'), guidance: sessionRowFields.guidance,
+    excluded: countsOf('opening', 'outside-sources'), collectorRelease,
   },
   'escaped-fixes': { kind: oneOf('escaped-fixes'), date: wireDate, week: (value) => typeof value === 'string' && /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/u.test(value), fixes: count, reviewed: count, pending: count },
 }
@@ -65,21 +62,20 @@ const plainCopy = (value) => {
  * Serializes one wire row as JSON text, or throws. The row's JSON must match its kind's field list
  * exactly; the error names the kind and the first field that fails, never a value.
  */
-export const serializeRow = (value) => {
+const serializeRow = (value) => {
   const row = plainCopy(value)
   const kind = row?.kind
   const fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
   if (!fields) throw new Error('wire row of an unknown kind')
   if (!exact(row, fields)) {
-    const field = Reflect.ownKeys(row).find((name) => !Object.hasOwn(fields, name) || !fields[name](row[name])) ?? Object.keys(fields).find((name) => !Object.hasOwn(row, name))
-    throw new Error(`wire row ${kind} fails at ${String(field)}`)
+    const field = Object.keys(fields).find((name) => !fields[name](row[name]))
+    throw new Error(field ? `wire row ${kind} fails at ${field}` : `wire row ${kind} has unexpected fields`)
   }
   return JSON.stringify(row)
 }
 
 export const maxIngestBytes = 2 * 1024 * 1024
 export const ledgerDays = 180
-export const envelopeDays = 14
 
 /** Both the outbox and the hub validate the exact bytes accepted at the wire boundary. */
 export const serializeEnvelope = (value) => {

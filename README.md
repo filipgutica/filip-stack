@@ -42,6 +42,7 @@ Workflow is enough to start. Every other part is optional.
 | [Workflow](#workflow) | Five skills for engineering tasks | Plugin |
 | [Standalone skills](#standalone-skills) | Independent skills you install individually | Skills CLI |
 | [Field Guide](#field-guide) | Memory of your preferences, corrections, and lessons | Plugin |
+| [Workflow Analytics](#workflow-analytics) | View counts of coding sessions, reviews, and delegates in a separate hub | Plugin |
 | [Guardrails](#guardrails) | Shell hook blocking AI attribution and prompting before 1Password commands | Plugin |
 | [Host config](#host-config) | Shared global guidance and agent profiles across machines | Homebrew CLI and a checkout |
 | [Design system](https://github.com/filipgutica/design-system) | Design language agents follow for visual work | Plugin, from its own marketplace |
@@ -172,6 +173,26 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
   intact, maintenance never archives or merges guidance you ever confirmed. See
   [dreaming.md](plugins/field-guide/skills/field-guide/references/dreaming.md) for
   the full maintenance rules.
+
+## Workflow Analytics
+
+Try the hub with synthetic data from a source checkout. The browser check
+starts the hub, sends the fixture, exercises the three pages, and exits.
+
+```sh
+pnpm --dir apps install --frozen-lockfile
+pnpm --dir apps -r build
+node scripts/hub-ui-assets.mjs manifest
+pnpm --dir apps/workflow-analytics-ui exec playwright install chromium
+pnpm --dir apps/workflow-analytics-ui test:browser
+```
+
+An installed hub includes the compiled UI. Run
+`node <plugin>/scripts/workflow-analytics-hub.mjs serve --dev` and open
+`/overview` at the loopback URL it prints. This version provides the hub and
+its counts API. Client collection and setup are pending.
+
+[Workflow Analytics page](https://filipgutica.github.io/filip-stack/workflow-analytics/)
 
 ## Guardrails
 

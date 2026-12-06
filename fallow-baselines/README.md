@@ -8,7 +8,7 @@ the current tree with these committed baselines and fail on new findings:
 | --- | --- | --- |
 | Unused files, exports, types and dependencies | `dead-code.json` | 0 |
 | Function complexity | `health.json` | 9: 2 critical, 5 high, 2 moderate |
-| Duplication | `dupes.json` | 13 clone groups, 26 instances |
+| Duplication | `dupes.json` | 44 clone groups, 88 instances |
 
 The root configuration covers scripts, tests, plugin hooks and scripts, and the
 site source and tests. It excludes skill and host templates, evaluation artifacts,
@@ -50,7 +50,9 @@ baseline accepts. Without them, Fallow matches the stable `clone_fingerprints`.
 The save commands report the unsuppressed findings; dead-code and health can exit
 1 while still writing their baselines. Inspect each result and the baseline diff,
 update the counts above, and commit the baseline with the reviewed change. CI
-never regenerates baselines.
+never regenerates baselines. The analytics split adds clones where separate
+plugin payloads carry related hub code. A separate test enforces byte equality
+for the identity gate.
 
 ## Not covered
 

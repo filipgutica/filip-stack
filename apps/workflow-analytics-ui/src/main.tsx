@@ -1,0 +1,52 @@
+import '@filipgutica/design-system/fonts.css'
+import '@filipgutica/design-system/tokens.css'
+import '@filipgutica/ui-react/styles.css'
+import { AppShell } from '@filipgutica/ui-react/components/app-shell'
+import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
+import { StatusLine } from '@filipgutica/ui-react/components/status-line'
+import type { ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { dataVersion } from '../app-data.json'
+import { Log, Overview, Reports } from './analytics'
+import type { LogData, OverviewData, ReportData } from './analytics'
+
+type Pages = { Overview: OverviewData; Log: LogData; Reports: ReportData }
+
+const readPageData = <Data,>(): Data | null => {
+  try {
+    const text = document.getElementById('hub-page-data')?.textContent
+    if (!text) return null
+    const parsed: Data & { dataVersion: number } = JSON.parse(text)
+    return parsed?.dataVersion === dataVersion ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+const links = [
+  { href: '/overview', label: 'Overview' },
+  { href: '/log', label: 'Log' },
+  { href: '/reports', label: 'Reports' },
+] as const
+const path = window.location.pathname
+const title = links.find(({ href }) => href === path)?.label ?? 'Overview'
+document.title = `${title} · Workflow Analytics`
+
+const Page = <Name extends keyof Pages>({ name, View }: { name: Name; View: (props: { data: Pages[Name] }) => ReactNode }) => {
+  const data = readPageData<Pages[Name]>()
+  return data ? <View data={data} /> : (
+    <SectionHeader level={1} title={name}>
+      <StatusLine tone="danger">{name} data is unavailable. Reload this page to try again.</StatusLine>
+    </SectionHeader>
+  )
+}
+
+const root = document.getElementById('root')
+if (root) createRoot(root).render(
+  <AppShell brand="Workflow Analytics" brandHref="/overview" navLabel="Hub"
+    links={links.map((link) => ({ ...link, current: link.href === path }))}>
+    {title === 'Overview' && <Page name="Overview" View={Overview} />}
+    {title === 'Log' && <Page name="Log" View={Log} />}
+    {title === 'Reports' && <Page name="Reports" View={Reports} />}
+  </AppShell>,
+)
