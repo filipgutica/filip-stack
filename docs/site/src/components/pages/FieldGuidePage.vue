@@ -26,7 +26,7 @@ const management = [
   {
     command: "Ask the agent to make a rule standing",
     description:
-      "Shows up to six shared records first in every session, for rules no prompt would match (standing set).",
+      "Shows up to eight shared records first in every session, for rules no prompt would match (standing set).",
   },
   {
     command: "Ask the agent to suppress a record that conflicts with your instructions",
@@ -198,7 +198,7 @@ const management = [
       <li>
         <div>
           <p>
-            <strong>Session start.</strong> Injects up to six standing records
+            <strong>Session start.</strong> Injects up to eight standing records
             you picked, up to three records for this repository, and a one-line
             list of other subjects to look up. Outside a repository, it injects
             only a shorter standing list.

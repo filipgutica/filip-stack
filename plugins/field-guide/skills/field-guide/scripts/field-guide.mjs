@@ -2417,7 +2417,7 @@ const fittedInjection = ({ paths, header, candidates, lineFor, maxRecords, maxCh
 }
 
 // Session-start sections, in emitted order. Sizes are characters of rendered text.
-const standingMaxRecords = 6
+const standingMaxRecords = 8
 const standingChars = { repository: 1280, outside: 512 }
 const projectSection = { maxRecords: 3, maxChars: 512 }
 // Restored records already spent the prompt and event allowances once, so they get that much again.

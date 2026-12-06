@@ -216,7 +216,12 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
   const entry = { n: batch.dispatches.length + 1, night, at: new Date().toISOString(), bodyBytes: Buffer.byteLength(body), maxTokens: batch.maxTokens, status: 'reserved' }
   batch.dispatches.push(entry)
   saveState({ paths, state })
-  const result = await postRequest({ endpoint, key, body, maxTokens: batch.maxTokens })
+  let result = await postRequest({ endpoint, key, body, maxTokens: batch.maxTokens })
+  // A classifier sometimes answers in prose, such as a refusal. Failing that dispatch lets the batch
+  // be sent once more instead of being scored with no items.
+  if (result.ok && batch.kind === 'classify' && !Array.isArray(jsonFrom(result.content)?.items)) {
+    result = { ok: false, status: 'failed', reason: 'reply is no classification' }
+  }
   if (result.ok) {
     writeJsonDurably({ path: responsePath({ paths, batch, dispatch: entry }), value: { content: result.content, outputTokens: result.outputTokens }, root: paths.guideRoot })
     Object.assign(entry, { status: 'ok', outputTokens: result.outputTokens })

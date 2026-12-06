@@ -507,6 +507,16 @@ test('a truncated or empty reply is a failed dispatch: the batch stays open and 
   })
 })
 
+test('a reply that is no classification, such as a refusal, is a failed dispatch, so the batch is sent once more', async () => {
+  const refusal = { body: { choices: [{ message: { role: 'assistant', content: "I can't produce that classification as written." }, finish_reason: 'stop' }], usage: { completion_tokens: 12 } } }
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? refusal : null) }, async (endpoint) => {
+    const { machine } = await simpleNight(endpoint)
+    const [batch] = Object.values(readState(machine).batches)
+    assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['scored', ['failed', 'ok']])
+    assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 2)
+  })
+})
+
 // A main thread that starts one implementation delegate, sends it follow-ups, and cancels it.
 const delegateSession = ({ machine, id = 'parent', cwd = machine.personal, task = 'task-1', followUps }) => {
   const { at } = nightDates()

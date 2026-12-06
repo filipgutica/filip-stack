@@ -35,7 +35,7 @@ The `SessionStart` hook matches `startup`, `clear`, and `compact`. It skips
 It injects these sections, in order. Sizes are characters of the rendered
 section, header included, as the hook log counts them:
 
-1. **Standing guidance**: up to six active shared records from
+1. **Standing guidance**: up to eight active shared records from
    `retrieval.json`, in the order the user set with `standing set`, within
    1,280 characters. `config.json` `standingChars` replaces that allowance; 0
    turns the section off. The section exists for rules that share no words

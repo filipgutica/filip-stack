@@ -261,8 +261,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
   report-only until a probe passes.
-- A reply cut off at `max_tokens` (`finish_reason` `length`) or with empty
-  content is a failed dispatch: it is not used, and its batch stays open.
+- A reply cut off at `max_tokens` (`finish_reason` `length`), with empty
+  content, or, for a classify batch, with no JSON `items` list, such as a
+  refusal in prose, is a failed dispatch: it is not used, and its batch stays
+  open.
 - Each batch body is stored with a fingerprint of the sources, their kinds and
   deny terms, the `since` date, and the scrub version. When the fingerprint changes, an open
   body with no answer is dropped unsent and deleted; the prompts of the night
