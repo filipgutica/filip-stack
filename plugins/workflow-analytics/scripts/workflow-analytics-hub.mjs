@@ -55,7 +55,7 @@ const ingestText = ({ body, now }) => {
   const text = serializeEnvelope(body)
   // A client may be on the other side of midnight. It cannot extend the retention window.
   const today = localDate(now)
-  if (body.date < dateBefore({ date: today, days: ledgerDays + 1 }) || body.date > dateBefore({ date: today, days: -1 })) {
+  if (body.date < dateBefore({ date: today, days: ledgerDays }) || body.date > dateBefore({ date: today, days: -1 })) {
     fail('ingest date is outside the retention window')
   }
   return text

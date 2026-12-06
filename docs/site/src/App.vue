@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { UiBreadcrumbs } from "@filipgutica/ui";
 import { UiSiteHeader, UiSiteNav } from "@filipgutica/ui/site";
 import type { Catalog, CatalogSkill, SkillContent } from "./catalog";
 import { pageContents } from "./page-contents";
@@ -93,13 +94,24 @@ const contents = skill && content
         v-else-if="page === '/filip-stack/design-system/'"
       />
       <FieldGuidePage v-else-if="page === '/filip-stack/field-guide/'" />
-      <section v-else-if="page === '/filip-stack/workflow-analytics/'" class="intro" aria-labelledby="title">
-        <h1 id="title">Workflow Analytics</h1>
-        <p class="lede">View counts of coding sessions, reviews, and delegates in a separate hub.</p>
-        <p>Overview shows weekly trends. Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
-        <p>The hub accepts counts and fixed categories. This version ships the server and a synthetic demo.</p>
-        <p><a :href="`${repository}#workflow-analytics`">Try the synthetic demo</a></p>
-      </section>
+      <template v-else-if="page === '/filip-stack/workflow-analytics/'">
+        <section class="intro" aria-labelledby="title">
+          <UiBreadcrumbs
+            :items="[{ label: 'Overview', href: '/filip-stack/' }, { label: 'Workflow Analytics' }]"
+          />
+          <h1 id="title">Workflow Analytics</h1>
+          <p class="lede">View counts of coding sessions, reviews, and delegates in a separate hub.</p>
+          <p>Overview shows weekly trends. Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
+        </section>
+        <section aria-labelledby="stored-data">
+          <h2 id="stored-data">What the hub stores</h2>
+          <p>The hub stores counts, fixed categories, and keyed identifiers formatted as <code>k:</code> followed by 64 hexadecimal characters. The pages omit those identifiers.</p>
+        </section>
+        <section aria-labelledby="try-the-demo">
+          <h2 id="try-the-demo">Try the synthetic demo</h2>
+          <p>This version ships the server and a demo that uses synthetic data. <a :href="`${repository}#workflow-analytics`">Read the demo instructions</a>.</p>
+        </section>
+      </template>
       <GuidesPage v-else-if="page === guidesHref" />
       <AgentReadyEnvironmentsPage
         v-else-if="page === '/filip-stack/agent-ready-environments/'"

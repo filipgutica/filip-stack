@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { maxIngestBytes, serializeEnvelope } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
 import { analyticsSchema, dreamOnHub, reportStatus, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
+import { reviewSummary } from '../../plugins/workflow-analytics/scripts/dream-review-metrics.mjs'
 import { startHub } from '../../plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
@@ -77,27 +78,39 @@ const send = ({ socketPath, method = 'GET', path, extra = {}, body }) => new Pro
   req.end(text)
 })
 
-test('the analytics hub gates exact routes and keeps private values out of storage and pages', async (t) => {
+const hubConfig = (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'wa-hub-'))
   t.after(() => rmSync(scratch, { recursive: true, force: true }))
-  const config = {
-    host: 'hub.example.ts.net', logins: ['user@example.invalid'], machines: { nodeA: 'machine-a' },
+  return {
+    host: 'hub.example.ts.net', logins: ['user@example.invalid'],
+    machines: { nodeA: 'machine-a', nodeB: 'machine-b' },
     socket: join(scratch, 'hub.sock'), database: join(scratch, 'hub.db'),
   }
-  mkdirSync(join(scratch, 'ui'))
+}
+
+const push = (config, body, extra) => send({ socketPath: config.socket, method: 'POST', path: '/ingest/v1/push', body, extra })
+const machineBHeaders = { 'x-forwarded-for': '100.64.0.3' }
+const startTestHub = async (t, options) => {
+  const hub = await startHub(options)
+  t.after(() => { hub.server.close(); hub.db.close() })
+  return hub
+}
+
+test('the analytics hub gates exact routes and keeps private values out of storage and pages', async (t) => {
+  const config = hubConfig(t)
+  const uiDirectory = join(dirname(config.database), 'ui')
+  mkdirSync(uiDirectory)
   const shell = '<!doctype html><html lang="en"><!-- hub-page-data --></html>'
-  writeFileSync(join(scratch, 'ui', 'index.html'), shell)
-  writeFileSync(join(scratch, 'ui', 'manifest.json'), JSON.stringify({
+  writeFileSync(join(uiDirectory, 'index.html'), shell)
+  writeFileSync(join(uiDirectory, 'manifest.json'), JSON.stringify({
     dataVersion: 1, sourceTree: 'a'.repeat(40),
     files: { 'index.html': { contentType: 'text/html; charset=utf-8', sha256: createHash('sha256').update(shell).digest('hex') } },
   }))
-  const { server, db } = await startHub({
-    config, uiDirectory: join(scratch, 'ui'),
+  const { db } = await startTestHub(t, {
+    config, uiDirectory,
     whois: (address) => ({ Node: { StableID: address === '100.64.0.1' ? 'nodeA' : 'unknown' } }),
   })
-  t.after(() => { server.close(); db.close() })
   const get = (path, extra) => send({ socketPath: config.socket, path, extra })
-  const push = (body, extra) => send({ socketPath: config.socket, method: 'POST', path: '/ingest/v1/push', body, extra })
   for (const path of ['/memory', '/overview/', '/ingest/v1/push?x=1', '/ingest/v1/integrations/field-guide', '/sync/v1/exchange']) {
     assert.equal((await get(path)).status, 404, path)
   }
@@ -106,10 +119,10 @@ test('the analytics hub gates exact routes and keeps private values out of stora
   assert.equal((await get('/overview', { 'tailscale-user-login': 'other@example.invalid' })).status, 403)
   assert.equal((await get('/overview', { 'sec-fetch-site': 'cross-site' })).status, 403)
   assert.equal((await get('/overview', { 'x-forwarded-for': '100.64.0.2' })).status, 200)
-  assert.equal((await push(envelope, { 'x-forwarded-for': '100.64.0.2' })).status, 403)
-  assert.equal((await push(envelope, { origin: 'https://hub.example.ts.net' })).status, 403)
-  assert.equal((await push(envelope, { 'content-type': 'text/plain' })).status, 415)
-  assert.equal((await push({ date, rows: [day], padding: 'a'.repeat(maxIngestBytes) })).status, 413)
+  assert.equal((await push(config, envelope, { 'x-forwarded-for': '100.64.0.2' })).status, 403)
+  assert.equal((await push(config, envelope, { origin: 'https://hub.example.ts.net' })).status, 403)
+  assert.equal((await push(config, envelope, { 'content-type': 'text/plain' })).status, 415)
+  assert.equal((await push(config, { date, rows: [day], padding: 'a'.repeat(maxIngestBytes) })).status, 413)
   for (const candidate of [
     ...privateStrings.map((value) => ({ date, rows: [{ ...day, collectorRelease: value }] })),
     { date, rows: [day, { ...review, reviewKind: 'sol-loop' }] },
@@ -119,12 +132,12 @@ test('the analytics hub gates exact routes and keeps private values out of stora
     { date, rows: [{ ...day, [privateStrings[4]]: 1 }] },
   ]) {
     assert.throws(() => serializeEnvelope(candidate), /wire row/u)
-    const response = await push(candidate)
+    const response = await push(config, candidate)
     assert.equal(response.status, 400)
     for (const value of privateStrings) assert.ok(!response.text.includes(value))
   }
-  assert.equal((await push(envelope)).status, 200)
-  assert.equal((await push({ date, rows: [{ ...day, typedPrompts: 7 }, review] })).status, 200)
+  assert.equal((await push(config, envelope)).status, 200)
+  assert.equal((await push(config, { date, rows: [{ ...day, typedPrompts: 7 }, review] })).status, 200)
   dreamOnHub({ db, now, reportHour: 0, ifDue: false })
   assert.deepEqual(JSON.parse((await get('/report/v1/status')).text), { night, failed: false })
   assert.equal((await get('/report/v1/status', { 'sec-fetch-site': 'same-origin' })).status, 403)
@@ -139,6 +152,73 @@ test('the analytics hub gates exact routes and keeps private values out of stora
     assert.doesNotMatch(page.text, /k:[0-9a-f]{64}/u)
     for (const value of privateStrings) assert.ok(!page.text.includes(value))
   }
-  const databaseBytes = readFileSync(config.database + '-wal')
-  for (const value of privateStrings) assert.ok(!databaseBytes.includes(value))
+  for (const file of [config.database, config.database + '-wal']) {
+    const bytes = readFileSync(file)
+    for (const value of privateStrings) assert.ok(!bytes.includes(value))
+  }
+})
+
+
+test('HTTP ingest accepts only dates the hub can retain, with one day of clock skew ahead', async (t) => {
+  const config = hubConfig(t)
+  t.mock.method(Date, 'now', () => now)
+  await startTestHub(t, { config, whois: () => ({ Node: { StableID: 'nodeA' } }) })
+  for (const [offset, expectedStatus] of [[182, 400], [-2, 400], [181, 400], [180, 200], [-1, 200]]) {
+    const activity = dateBefore({ date: night, days: offset })
+    const response = await push(config, { date: activity, rows: [{ ...day, date: activity }] })
+    assert.equal(response.status, expectedStatus, activity)
+  }
+})
+
+test('HTTP ingest caps each machine at 240 pushes an hour and keeps same-date rows separate', async (t) => {
+  const config = hubConfig(t)
+  t.mock.method(Date, 'now', () => now)
+  const { db } = await startTestHub(t, {
+    config, whois: (address) => ({ Node: { StableID: address === '100.64.0.1' ? 'nodeA' : 'nodeB' } }),
+  })
+  for (let attempt = 1; attempt <= 240; attempt += 1) {
+    assert.equal((await push(config, envelope)).status, 200, `push ${attempt}`)
+  }
+  assert.equal((await push(config, envelope)).status, 429)
+  const second = { date, rows: [{ ...day, typedPrompts: 9 }] }
+  assert.equal((await push(config, second, machineBHeaders)).status, 200)
+  const ledger = db.prepare('SELECT machine, rows FROM ingest_ledger WHERE date = ? ORDER BY machine').all(date)
+  assert.deepEqual(ledger.map(({ machine, rows }) => [machine, JSON.parse(rows)]), [
+    ['machine-a', envelope.rows], ['machine-b', second.rows],
+  ])
+})
+
+test('HTTP ingest rejects a JSON __proto__ field and writes no ledger row', async (t) => {
+  const config = hubConfig(t)
+  const { db } = await startTestHub(t, { config, whois: () => ({ Node: { StableID: 'nodeA' } }) })
+  const row = { ...day, ['__proto__']: { typedPrompts: 99 } }
+  assert.equal((await push(config, { date, rows: [row] })).status, 400)
+  assert.equal(db.prepare('SELECT count(*) AS count FROM ingest_ledger').get().count, 0)
+})
+
+test('a truncated whois response returns 403 and leaves the hub running', async (t) => {
+  const config = hubConfig(t)
+  config.tailscaleSocket = join(dirname(config.socket), 'whois.sock')
+  const fake = createServer((_, response) => {
+    response.writeHead(200, { 'content-length': 128 })
+    response.write('{', () => response.socket?.end())
+  })
+  t.after(() => fake.close())
+  await new Promise((resolve, reject) => {
+    fake.once('error', reject)
+    fake.listen(config.tailscaleSocket, resolve)
+  })
+  await startTestHub(t, { config })
+  assert.equal((await push(config, envelope)).status, 403)
+  assert.equal((await push(config, envelope)).status, 403)
+})
+
+test('review metrics handle both many runs and a long run without a call-argument limit', () => {
+  const singleRounds = Array.from({ length: 140_000 }, (_, run) => ({ ...review, run, round: 1 }))
+  assert.equal(reviewSummary(singleRounds).rounds_per_run.max, 1)
+  const longRun = Array.from({ length: 140_000 }, (_, round) => ({ ...review, round: round + 1 }))
+  const { review_loop_runs, rounds_per_run, share_hit_budget } = reviewSummary(singleRounds.concat(longRun))
+  assert.equal(review_loop_runs, 140_001)
+  assert.deepEqual(rounds_per_run, { mean: 2, median: 1, max: 140_000 })
+  assert.equal(share_hit_budget, 0)
 })

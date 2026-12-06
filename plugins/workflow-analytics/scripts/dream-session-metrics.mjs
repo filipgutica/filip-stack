@@ -48,7 +48,6 @@ export const modelTokenTotals = (rows) => {
       const split = byModel.get(entry.model) ?? { main: tokens(), child: tokens() }
       addTokens(isChild(sessionKind) ? split.child : split.main, entry)
       byModel.set(entry.model, split)
-      byModel.set(entry.model, split)
     }
   }
   return [...byModel].map(([model, { main, child }]) => ({ model, main: sumTokens(main), child: sumTokens(child) }))

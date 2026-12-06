@@ -55,12 +55,14 @@ jobs:
         run: |
           pnpm --dir apps/field-guide-hub-ui install --frozen-lockfile --ignore-scripts
           pnpm --dir apps/field-guide-hub-ui build
+          pnpm --dir apps/workflow-analytics-ui install --frozen-lockfile --ignore-scripts
           pnpm --dir apps/workflow-analytics-ui build
           node scripts/hub-ui-assets.mjs manifest
 
       - name: Test Hub UI in Chromium
         run: |
           pnpm --dir apps/field-guide-hub-ui exec playwright install --with-deps chromium
+          pnpm --dir apps/workflow-analytics-ui exec playwright install --with-deps chromium
           pnpm --dir apps/field-guide-hub-ui test:browser
           pnpm --dir apps/workflow-analytics-ui test:browser
 

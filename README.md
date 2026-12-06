@@ -180,8 +180,10 @@ Try the hub with synthetic data from a source checkout. The browser check
 starts the hub, sends the fixture, exercises the three pages, and exits.
 
 ```sh
-pnpm --dir apps install --frozen-lockfile
-pnpm --dir apps -r build
+pnpm --dir apps/field-guide-hub-ui install --frozen-lockfile
+pnpm --dir apps/field-guide-hub-ui build
+pnpm --dir apps/workflow-analytics-ui install --frozen-lockfile
+pnpm --dir apps/workflow-analytics-ui build
 node scripts/hub-ui-assets.mjs manifest
 pnpm --dir apps/workflow-analytics-ui exec playwright install chromium
 pnpm --dir apps/workflow-analytics-ui test:browser

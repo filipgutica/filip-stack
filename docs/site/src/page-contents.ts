@@ -54,6 +54,14 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
       ],
     },
   ],
+  "/filip-stack/workflow-analytics/": [
+    {
+      items: [
+        { href: "#stored-data", label: "What the hub stores" },
+        { href: "#try-the-demo", label: "Try the synthetic demo" },
+      ],
+    },
+  ],
   "/filip-stack/agent-ready-environments/": [
     {
       label: "The idea",

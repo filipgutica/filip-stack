@@ -96,6 +96,10 @@ export const tailscaleWhois = (socketPath) => (address) => new Promise((resolveW
     timeout: whoisTimeoutMs,
   }, (response) => {
     const chunks = []
+    response.on('error', rejectWhois)
+    response.on('close', () => {
+      if (!response.complete) rejectWhois(new Error('whois closed before the response completed'))
+    })
     response.on('data', (chunk) => chunks.push(chunk))
     response.on('end', () => {
       if (response.statusCode !== 200) return rejectWhois(new Error(`whois answered ${response.statusCode}`))

@@ -12,8 +12,7 @@ const bundles = [
 ]
 const maxBytes = 1_500_000
 const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
-// Both builds use the workspace lockfile, so bind artifacts to the entire apps tree.
-const sourceTree = () => git(['rev-parse', 'HEAD:apps']).trim()
+const sourceTree = (app) => git(['rev-parse', `HEAD:${app}`]).trim()
 
 const verifyArtifact = ({ directory, load }) => {
   const ui = load(directory)
@@ -33,7 +32,7 @@ const manifest = ({ app, load }) => {
     if (!contentType) throw new Error(`Unexpected build output: ${name}`)
     return [name, { sha256: hashAsset(readFileSync(join(directory, name))), contentType }]
   }))
-  writeFileSync(join(directory, 'manifest.json'), `${JSON.stringify({ dataVersion, sourceTree: sourceTree(), files }, null, 2)}\n`)
+  writeFileSync(join(directory, 'manifest.json'), `${JSON.stringify({ dataVersion, sourceTree: sourceTree(app), files }, null, 2)}\n`)
   console.log(`Verified ${verifyArtifact({ directory, load }).size} bytes of Hub UI build output.`)
 }
 
@@ -41,7 +40,7 @@ const validatedBundle = ({ app, shipped, artifactVar, load }) => {
   const directory = process.env[artifactVar]
   if (!directory) throw new Error(`${artifactVar} must point to the validated Hub UI build`)
   const ui = verifyArtifact({ directory, load })
-  if (ui.manifest.sourceTree !== sourceTree()) throw new Error(`Hub UI artifact sourceTree does not match this checkout: ${app}`)
+  if (ui.manifest.sourceTree !== sourceTree(app)) throw new Error(`Hub UI artifact sourceTree does not match this checkout: ${app}`)
   return { ui, destination: join(root, shipped) }
 }
 

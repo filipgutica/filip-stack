@@ -24,18 +24,17 @@ const mean = (values) => (values.length ? Number((values.reduce((a, b) => a + b,
 
 /** The audit's review numbers for a set of review rows. */
 export const reviewSummary = (rows) => {
-  const runs = new Map()
-  rows.forEach((row) => runs.set(row.run, [...(runs.get(row.run) ?? []), row]))
-  const runList = [...runs.values()]
+  const runList = [...Map.groupBy(rows, ({ run }) => run).values()]
   const loopRuns = runList.filter((run) => run[0].reviewKind === 'review-loop')
   const panelRuns = runList.filter((run) => run[0].reviewKind === 'review-panel')
-  const roundsOf = (run) => Math.max(...run.map(({ round }) => round))
-  const hitBudget = loopRuns.filter((run) => roundsOf(run) >= 3 && run.at(-1).verdict !== 'approve').length
+  const roundsOf = (run) => run.reduce((max, { round }) => Math.max(max, round), 0)
+  const loopRounds = loopRuns.map(roundsOf)
+  const hitBudget = loopRuns.filter((run, index) => loopRounds[index] >= 3 && run.at(-1).verdict !== 'approve').length
   const prs = new Map()
   rows.filter(({ pr }) => pr).forEach((row) => prs.set(row.pr, (prs.get(row.pr) ?? 0) + 1))
   return {
     review_loop_runs: loopRuns.length,
-    rounds_per_run: { mean: mean(loopRuns.map(roundsOf)), median: median(loopRuns.map(roundsOf)), max: loopRuns.length ? Math.max(...loopRuns.map(roundsOf)) : null },
+    rounds_per_run: { mean: mean(loopRounds), median: median(loopRounds), max: loopRounds.reduce((max, rounds) => Math.max(max ?? rounds, rounds), null) },
     share_hit_budget: loopRuns.length ? Number((hitBudget / loopRuns.length).toFixed(2)) : null,
     findings: rows.reduce((sum, { findings }) => ({ blocker: sum.blocker + findings.blocker, should: sum.should + findings.should, nit: sum.nit + findings.nit }), { blocker: 0, should: 0, nit: 0 }),
     review_panel_runs: panelRuns.length,
