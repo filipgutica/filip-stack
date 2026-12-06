@@ -274,7 +274,7 @@ const modelNumbers = ({ state, night }) => {
 
 // The date's prompts in batches still open, after a failed dispatch or a spent daily cap: a later
 // run sends them.
-// Prompts of this date that wait for a later run, and prompts of earlier dates whose batch this
+// Prompts of this date that wait for a later run, and prompts of other dates whose batch this
 // night closed after its second failed dispatch, which no other report would mention.
 const waitingNotes = ({ state, date, night }) => {
   const classify = Object.values(state.batches).filter((batch) => batch.kind === 'classify')
@@ -283,7 +283,7 @@ const waitingNotes = ({ state, date, night }) => {
   const closed = count(classify.filter((batch) => batch.status === 'skipped' && batch.skippedOn === night && batch.date !== date))
   return [
     ...(waiting ? [`${waiting} ${waiting === 1 ? 'waits' : 'wait'} for a later run`] : []),
-    ...(closed ? [`${closed} from an earlier night not scored after two tries`] : []),
+    ...(closed ? [`${closed} ${closed === 1 ? 'prompt' : 'prompts'} from another night not scored after two tries`] : []),
   ]
 }
 

@@ -530,7 +530,7 @@ test('a reply that is no classification, such as a refusal, is a failed dispatch
   })
 })
 
-test('a batch of an earlier night closed after its second failed dispatch is counted in that night\'s report', async () => {
+test('a batch of another night closed after its second failed dispatch is counted in this run\'s report', async () => {
   await withEndpoint({ respond: () => refusal }, async (endpoint) => {
     const { machine, night, state, batch } = await failedOnce({ endpoint })
     // The batch came from two nights before, so tonight's own counts do not include its prompts.
@@ -539,7 +539,7 @@ test('a batch of an earlier night closed after its second failed dispatch is cou
     passADay({ machine, state })
     json(await dream(machine, ['run', '--night', night]))
     assert.equal(readState(machine).batches[batch.id].status, 'skipped')
-    assert.match(JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8')).text, /2 from an earlier night not scored after two tries/u)
+    assert.match(JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8')).text, /2 prompts from another night not scored after two tries/u)
   })
 })
 
