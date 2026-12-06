@@ -561,7 +561,10 @@ const sessionStart = ({ home, extra = {}, script = hookScript }) => {
   const result = spawnSync(process.execPath, [script], {
     input: `${JSON.stringify(input)}\n`,
     encoding: 'utf8',
-    env: { ...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: '/plugins/field-guide', PLUGIN_ROOT: undefined, T3CODE_THREAD_ID: undefined },
+    env: {
+      ...process.env, HOME: home, CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined,
+      CLAUDE_PLUGIN_ROOT: '/plugins/field-guide', PLUGIN_ROOT: undefined, T3CODE_THREAD_ID: undefined,
+    },
   })
   assert.equal(result.status, 0, result.stderr)
   return JSON.parse(result.stdout)
@@ -654,11 +657,14 @@ const projectMachine = (t, { remote = projectRemote } = {}) => {
     records: () => JSON.parse(readFileSync(join(machine.guideRoot, 'memory.json'), 'utf8')).guidance,
     cache: () => JSON.parse(readFileSync(join(machine.guideRoot, 'sync-state.json'), 'utf8')),
     start: () => sessionStart({ home: machine.root, extra: { cwd: repoRoot } }),
-    capture: (learning = record.learning) => input({
+    capture: (learning = record.learning, relationship) => input({
       command: 'submit', decision: 'capture', confidence: 'high', scope: 'project', subjectKey: record.subjectKey,
-      learning, explicitPreference: true,
+      learning, relationship, explicitPreference: true,
       evidence: { summary: 'A preference about tools.', pointers: [{ kind: 'conversation', client: 'codex', threadId: 'thread-1', turnId: createHash('sha256').update(learning).digest('hex') }] },
     }).targetId,
+    supersede: (targetId, replacementId) => input({
+      command: 'transition', action: 'supersede', targetId, replacementId, confirmed: true, reason: 'Refined.', source: 'user',
+    }),
     withdraw: (targetId) => input({ command: 'transition', action: 'withdraw', reason: 'Retired.', source: 'user', targetId }),
     delete: (targetId) => {
       const spec = { command: 'delete', targetId }
@@ -762,20 +768,20 @@ test('project sync refuses an installed copy that cannot read project retirement
   const machine = projectMachine(t)
   const versions = join(machine.root, '.codex', 'plugins', 'cache', 'filip-stack', 'field-guide')
   const olderSchemas = join(versions, '1.0.0', 'skills', 'field-guide', 'schemas')
-  mkdirSync(olderSchemas, { recursive: true })
-  for (const name of ['memory-v2.schema.json', 'dream-apply-v1.schema.json']) writeFileSync(join(olderSchemas, name), '{}')
   machine.start()
   const id = machine.capture()
   point(machine, hub.url, true)
-  const refused = await runSyncCli(machine)
-  assert.equal(refused.status, 1, refused.stdout)
-  assert.match(refused.stderr, /Codex .*older and cannot read project retirements/u)
-  assert.throws(machine.cache, { code: 'ENOENT' })
   const input = join(machine.root, 'archive.json')
   const archive = { schemaVersion: 1, action: 'archive', targetIds: [id], reason: 'Archived.' }
   writeFileSync(input, JSON.stringify(archive))
   const { previewToken } = machine.cli('maintain', '--input', input).result
   writeFileSync(input, JSON.stringify({ ...archive, apply: true, previewToken }))
+  mkdirSync(olderSchemas, { recursive: true })
+  for (const name of ['memory-v2.schema.json', 'dream-apply-v1.schema.json']) writeFileSync(join(olderSchemas, name), '{}')
+  const refused = await runSyncCli(machine)
+  assert.equal(refused.status, 1, refused.stdout)
+  assert.match(refused.stderr, /Codex .*older and cannot read project retirements/u)
+  assert.throws(machine.cache, { code: 'ENOENT' })
   const refusedArchive = await runCli({ machine, script: fieldGuideScript,
     args: ['maintain', '--input', input, '--guide-root', machine.guideRoot, '--repo-root', machine.repoRoot],
   })
@@ -787,6 +793,20 @@ test('project sync refuses an installed copy that cannot read project retirement
   const { operationId } = machine.archive(id)
   assert.deepEqual(machine.cli('undo-operation', '--id', operationId).result.restoredIds, [id])
   machine.cli('validate')
+})
+
+test('superseding a tracked project record requires readers before the first exchange', (t) => {
+  const machine = projectMachine(t)
+  const id = machine.capture()
+  const replacement = machine.capture('Keep tools current weekly.', { kind: 'refines', targetId: id })
+  point(machine, 'https://hub.example.com', true)
+  const olderCopy = join(machine.root, '.codex', 'plugins', 'cache', 'filip-stack', 'field-guide', '1.0.0')
+  mkdirSync(olderCopy, { recursive: true })
+  const memory = join(machine.guideRoot, 'memory.md')
+  const before = readFileSync(memory, 'utf8')
+  assert.throws(() => machine.supersede(id, replacement), /Codex .*older and cannot read project retirements/u)
+  assert.equal(readFileSync(memory, 'utf8'), before)
+  assert.throws(machine.cache, { code: 'ENOENT' })
 })
 
 test('local retrieval tolerates unknown or unreadable sync state while sync refuses it', async (t) => {
@@ -965,6 +985,9 @@ test('project sync skips broken checkout entries and subscribes to healthy entri
   writeFileSync(join(directory, `${'a'.repeat(64)}.json`), '{invalid')
   writeFileSync(join(directory, `${'b'.repeat(64)}.json`), 'null')
   mkdirSync(join(directory, `${'c'.repeat(64)}.json`))
+  writeFileSync(join(directory, `${'d'.repeat(64)}.json`), JSON.stringify({
+    identity: projectIdentity, commonDir: join(machine.root, 'x'.repeat(4096)),
+  }))
   await runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true, post: async (path, body) => {
     if (path === '/sync/v1/receipt') return {}
     assert.deepEqual(body.subscriptions, [projectIdentity])
@@ -1121,6 +1144,88 @@ test('losing sync state after a journaled project archive still lets undo restor
   assert.equal(second.records()[0].status, 'active')
 })
 
+test('local reads and sync recover after losing a synced supersession retirement', async (t) => {
+  const { machines: [first, second] } = await projectPair(t)
+  const id = first.capture()
+  first.capture('Keep build results visible.')
+  await sync(first)
+  await sync(second)
+  const replacement = first.capture('Keep tools current weekly.', { kind: 'refines', targetId: id })
+  first.supersede(id, replacement)
+  await sync(first)
+  await sync(second)
+  second.withdraw(replacement)
+  await sync(second)
+  await sync(first)
+  const { from, to, source } = first.records().find((guidance) => guidance.id === id).transitions.at(-1)
+  assert.deepEqual({ from, to, source }, { from: 'superseded', to: 'withdrawn', source: 'project-sync' })
+  const expected = first.cache().state.projects[projectIdentity].retired
+  const cache = join(first.guideRoot, 'sync-state.json')
+  for (const loss of ['missing', 'malformed']) {
+    await t.test(loss, async () => {
+      if (loss === 'missing') rmSync(cache)
+      else writeFileSync(cache, '{invalid')
+      first.cli('validate')
+      first.cli('retrieve', '--subject', record.subjectKey)
+      assert.match(first.start().hookSpecificOutput.additionalContext, /Keep build results visible/u)
+      if (loss === 'malformed') {
+        const refused = await runSyncCli(first)
+        assert.equal(refused.status, 1, refused.stdout)
+        assert.match(refused.stderr, /Expected property name/u)
+        assert.equal(readFileSync(cache, 'utf8'), '{invalid')
+        rmSync(cache)
+      }
+      await sync(first)
+      assert.deepEqual(first.cache().state.projects[projectIdentity].retired, expected)
+      first.cli('validate')
+    })
+  }
+})
+
+test('losing sync state after a partial archive undo lets the other undo restore both copies', async (t) => {
+  const { machines: [first, second] } = await projectPair(t)
+  const id = first.capture()
+  await sync(first)
+  await sync(second)
+  const firstArchive = first.archive(id)
+  const secondArchive = second.archive(id)
+  await sync(first)
+  await sync(second)
+  await sync(first)
+  assert.deepEqual(first.cli('undo-operation', '--id', firstArchive.operationId).result.keptRetiredIds, [id])
+  await sync(first)
+  assert.equal(first.records()[0].transitions.at(-1).source, 'undo-operation')
+  rmSync(join(first.guideRoot, 'sync-state.json'))
+  await sync(first)
+  await sync(second)
+  assert.deepEqual(second.cli('undo-operation', '--id', secondArchive.operationId).result.restoredIds, [id])
+  await sync(second)
+  await sync(first)
+  assert.deepEqual([first.records()[0].status, second.records()[0].status], ['active', 'active'])
+})
+
+test('losing sync state after undoing a consolidation keeps its replacement retired', async (t) => {
+  const { machines: [first, second] } = await projectPair(t)
+  const targetIds = [first.capture(), first.capture('Keep build results visible.')]
+  const input = join(first.root, 'consolidate.json')
+  const plan = {
+    schemaVersion: 1, targetIds, replacement: { learning: 'Keep tools current and build results visible.', confidence: 'high' },
+    reason: 'Combine related guidance.', source: 'user',
+  }
+  writeFileSync(input, JSON.stringify(plan))
+  const { previewToken } = first.cli('consolidate', '--input', input).result
+  writeFileSync(input, JSON.stringify({ ...plan, previewToken, apply: true }))
+  const { operationId, replacementId } = first.cli('consolidate', '--input', input).result
+  await sync(first)
+  await sync(second)
+  assert.equal(second.records().find(({ id }) => id === replacementId).status, 'active')
+  first.cli('undo-operation', '--id', operationId)
+  rmSync(join(first.guideRoot, 'sync-state.json'))
+  await sync(first)
+  await sync(second)
+  assert.equal(second.records().find(({ id }) => id === replacementId).status, 'withdrawn')
+})
+
 test('a project retirement survives only when its canonical memory write lands', async (t) => {
   for (const file of ['sync-state.json', 'memory.md']) {
     const hub = await startHubCli(t)
@@ -1132,7 +1237,7 @@ test('a project retirement survives only when its canonical memory write lands',
     const input = join(machine.root, 'withdraw.json')
     writeFileSync(input, JSON.stringify({ schemaVersion: 1, action: 'withdraw', targetId, reason: 'Retired.', source: 'user' }))
     const stopped = await runCli({
-      machine: { env: process.env },
+      machine,
       script: fieldGuideScript,
       args: ['transition', '--input', input, '--repo-root', machine.repoRoot, '--guide-root', machine.guideRoot],
       preload: faultPreload,

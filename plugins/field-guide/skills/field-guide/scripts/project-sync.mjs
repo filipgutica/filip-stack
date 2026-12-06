@@ -112,8 +112,11 @@ const readProjectTracking = ({ paths, memory }) => {
 const initialProjectRetirements = ({ guidance, archiveRetirementId }) => {
   if (!['archived', 'withdrawn', 'superseded'].includes(guidance.status)) return undefined
   const transition = Array.isArray(guidance.transitions) ? guidance.transitions.at(-1) : undefined
-  // A sync withdrawal already has IDs at the hub. A new baseline would make its undo incomplete.
+  // A sync withdrawal or partial undo retains existing IDs. A consolidation undo also withdraws
+  // its replacement with a new ID, so that withdrawal still needs a baseline if its sets are lost.
   if (transition?.source === 'project-sync') return undefined
+  if (transition?.source === 'undo-operation' && transition.operationId
+    && (transition.from === 'superseded' || guidance.transitions.at(-2)?.operationId === transition.operationId)) return undefined
   const archiveId = guidance.status === 'archived' && transition?.operationId ? archiveRetirementId(guidance) : undefined
   return { retirements: [archiveId ?? baselineRetirementId(guidance.fingerprint)], acknowledged: [] }
 }
@@ -188,16 +191,14 @@ export const currentSubscriptions = ({ guideRoot, identityAt }) => {
   const subscriptions = new Set()
   for (const file of readdirSync(directory, { withFileTypes: true })) {
     if (!file.isFile() || !/^[0-9a-f]{64}\.json$/u.test(file.name)) continue
-    let entry
     try {
-      entry = JSON.parse(readFileSync(join(directory, file.name), 'utf8'))
+      const { identity, commonDir } = JSON.parse(readFileSync(join(directory, file.name), 'utf8')) ?? {}
+      if (isProjectIdentity(identity) && typeof commonDir === 'string' && isAbsolute(commonDir) && identityAt(commonDir) === identity) {
+        subscriptions.add(identity)
+      }
     } catch {
-      // A damaged local checkout entry must not block exchanges for other checkouts.
+      // An unreadable entry or checkout must not block exchanges for other checkouts.
       continue
-    }
-    const { identity, commonDir } = entry ?? {}
-    if (isProjectIdentity(identity) && typeof commonDir === 'string' && isAbsolute(commonDir) && identityAt(commonDir) === identity) {
-      subscriptions.add(identity)
     }
   }
   return [...subscriptions].sort()

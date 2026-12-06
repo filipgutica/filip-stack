@@ -692,10 +692,10 @@ const validateMemory = (memory) => {
         const replacement = memory.guidance.find(({ id }) => id === guidance.transitions[index - 1].replacementId)
         if (!replacement?.transitions.some(({ to }) => to === 'withdrawn')) fail(`${guidance.id} ${edge === 'superseded->active' ? 'restoration' : edge} requires its replacement to be withdrawn`)
       }
-      // It moves to withdrawn, not active, only because another retirement is outstanding. Sets only
-      // grow, so a later restore through shared sync may acknowledge that retirement.
+      // An outstanding retirement keeps it withdrawn. If project sets are missing, sync can
+      // recover them from the hub before checking this invariant.
       if (edge === 'superseded->withdrawn' && index === guidance.transitions.length - 1
-        && (guidance.scope.kind === 'shared' || tracksProjectRetirements(guidance)) && !hasUnacknowledgedRetirement(retirementSetsOf(guidance))) {
+        && (guidance.scope.kind === 'shared' || projectSetsFor(guidance) !== undefined) && !hasUnacknowledgedRetirement(retirementSetsOf(guidance))) {
         fail(`${guidance.id} superseded->withdrawn requires an outstanding retirement`)
       }
     }
@@ -1364,6 +1364,7 @@ const setRetirementSets = ({ guidance, retirements, acknowledged }) => {
 // Call before the retirement transition, while the current status still decides the baseline.
 const addRetirement = (guidance, id) => {
   if (!tracksRetirements(guidance)) return undefined
+  if (tracksProjectRetirements(guidance)) requireProjectSyncReaders()
   const { retirements, acknowledged } = retirementSetsOf(guidance)
   const retirementId = id ?? `retirement:v1:${randomBytes(32).toString('hex')}`
   setRetirementSets({ guidance, retirements: [...retirements, retirementId], acknowledged })
@@ -3172,7 +3173,6 @@ const applyJournaledArchive = ({ paths, memory, targets, archive, operationIds, 
   requireCurrentReaders()
   // Its undo writes a restore, so every installed copy must also read that before it is offered.
   requireCurrentReaders({ readerFile: dreamRunReaderFile, reads: 'a restored archive' })
-  if (targets.some(tracksProjectRetirements)) requireProjectSyncReaders()
   recoverOperations({ paths, memory })
   const retirementIds = archive(memory)
   const annotations = readAnnotations(paths.annotationsFile)
