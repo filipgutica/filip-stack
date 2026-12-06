@@ -135,13 +135,17 @@ export const claimReport = ({ guideRoot }) => {
   const paths = dreamPaths(guideRoot)
   const report = readJsonFile({ path: paths.report, fallback: null })
   if (typeof report?.id !== 'string' || typeof report.text !== 'string') return null
-  ensureDirInside({ dir: paths.claims, root: guideRoot })
+  return claimOnce({ paths, id: report.id }) ? report.text : null
+}
+
+export const claimOnce = ({ paths, id }) => {
+  ensureDirInside({ dir: paths.claims, root: paths.guideRoot })
   try {
-    const descriptor = openSync(join(paths.claims, sha256Hex(report.id).slice(0, 32)), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
+    const descriptor = openSync(join(paths.claims, sha256Hex(id).slice(0, 32)), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600)
     closeSync(descriptor)
   } catch (error) {
-    if (error.code === 'EEXIST') return null
+    if (error.code === 'EEXIST') return false
     throw error
   }
-  return report.text
+  return true
 }

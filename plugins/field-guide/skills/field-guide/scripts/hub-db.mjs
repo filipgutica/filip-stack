@@ -2,11 +2,12 @@
 // of each revision, the machine that first delivered each annotation entry, and each machine's
 // latest exchange and receipt. Only the hub opens it.
 import { DatabaseSync } from 'node:sqlite'
+import { analyticsPages, analyticsSchema, dreamOnHub, dropMachineIngest, hubParity, reportStatus, storeIngest } from './hub-analytics.mjs'
 import { emptyAnnotations, fingerprintFor, retirementRevocationId, validateSyncState } from './portable-schema.mjs'
 import { mergeStates, projectState, selectProjects, stateDigest } from './sync-merge.mjs'
 
 export const maxExchangeBytes = 4 * 1024 * 1024
-export const memoryDataVersion = 1
+export const hubDataVersion = 2
 const recentLimit = 12
 
 const schema = `
@@ -142,7 +143,7 @@ export const readMemoryPage = (path) => {
     const changes = db.prepare('SELECT id, fingerprint, subject, kind, machine, at FROM memory_changes ORDER BY id DESC LIMIT ?')
       .all(recentLimit).map(({ fingerprint, ...change }) => ({ ...change, guidance: change.kind === 'Retired' ? null : active.get(fingerprint)?.learning ?? null }))
     const confirmations = confirmationsFor({ db, active, retirements })
-    return { dataVersion: memoryDataVersion, revision, machines, changes, confirmations }
+    return { dataVersion: hubDataVersion, revision, machines, changes, confirmations }
   } finally {
     db.close()
   }
@@ -163,8 +164,9 @@ export const backupHubDb = async ({ database, destination }) => {
 /** Opens hub.db, creating its tables, and returns the hub's sync operations. */
 export const openHubDb = (path) => {
   const db = new DatabaseSync(path)
+  db.exec('PRAGMA busy_timeout = 5000')
   db.exec('PRAGMA journal_mode = WAL')
-  db.exec(schema)
+  db.exec(schema + analyticsSchema)
   const readMemory = db.prepare('SELECT revision, state FROM memory WHERE id = 1')
   const writeMemory = db.prepare('INSERT INTO memory (id, revision, state) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, state = excluded.state')
   const addRevision = db.prepare('INSERT INTO revisions (revision, digest, at) VALUES (?, ?, ?)')
@@ -235,6 +237,10 @@ export const openHubDb = (path) => {
       recordReceipt.run(machine, revision, digest, matched ? 1 : 0, new Date().toISOString())
       return { recorded: true }
     },
+    ingest: ({ machine, text, now }) => transaction(() => storeIngest({ db, machine, text, now })),
+    dream: ({ now = Date.now(), reportHour, ifDue }) => transaction(() => dreamOnHub({ db, now, reportHour, ifDue })),
+    reportStatus: () => reportStatus(db),
+    drop: (machine) => transaction(() => dropMachineIngest({ db, machine })),
     /** Returns the first-delivery machine of an entry, for tests and the Memory page. */
     originOf: (id) => originOf.get(id)?.machine ?? null,
     receipts: () => db.prepare('SELECT machine, revision, digest, matched FROM receipts ORDER BY machine').all()
@@ -242,3 +248,21 @@ export const openHubDb = (path) => {
     close: () => db.close(),
   }
 }
+
+const readAnalytics = ({ database, read }) => {
+  const db = new DatabaseSync(database, { readOnly: true })
+  try {
+    db.exec('BEGIN')
+    return read(db)
+  } finally {
+    db.close()
+  }
+}
+
+export const readAnalyticsPage = ({ path, database }) => readAnalytics({
+  database, read: (db) => ({ dataVersion: hubDataVersion, ...analyticsPages[path](db) }),
+})
+
+export const readHubParity = ({ database, machine, since }) => readAnalytics({
+  database, read: (db) => hubParity({ db, machine, since }),
+})

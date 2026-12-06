@@ -13,10 +13,12 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { backupHubDb, maxExchangeBytes, memoryDataVersion, openHubDb, readMemoryPage } from './hub-db.mjs'
-import { loadHubUi, renderMemoryPage } from './hub-ui.mjs'
+import { backupHubDb, hubDataVersion, maxExchangeBytes, openHubDb, readAnalyticsPage, readHubParity, readMemoryPage } from './hub-db.mjs'
+import { loadHubUi, renderHubPage } from './hub-ui.mjs'
 import { assertClosedFields, assertObject, fail, requireSubscriptions, validateSyncState } from './portable-schema.mjs'
 import { stateDigest } from './sync-merge.mjs'
+import { dateBefore, localDate } from './dream-calendar.mjs'
+import { ledgerDays, maxIngestBytes, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
 
 const maxSocketPathBytes = 107
 const devLabel = 'dev'
@@ -95,17 +97,17 @@ const machineLabel = async ({ headers, config, whois }) => {
   return config.machines[stableId]
 }
 
-const readJsonBody = async ({ request, response, headers }) => {
+const readJsonBody = async ({ request, response, headers, limit = maxExchangeBytes }) => {
   const types = headers.get('content-type') ?? []
   if (types.length !== 1 || !jsonMediaTypes.has(types[0].toLowerCase().replace(/\s+/gu, ''))) refuse(415, 'the body must be application/json')
   const declared = Number(headers.get('content-length')?.[0] ?? 0)
-  if (declared > maxExchangeBytes) refuse(413, 'the body is too large')
+  if (declared > limit) refuse(413, 'the body is too large')
   if (headers.get('expect')?.[0]?.toLowerCase() === '100-continue') response.writeContinue()
   const chunks = []
   let size = 0
-  for await (const chunk of request) {
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += chunk.length
-    if (size > maxExchangeBytes) refuse(413, 'the body is too large')
+    if (size > limit) refuse(413, 'the body is too large')
     chunks.push(chunk)
   }
   return checkBody(() => JSON.parse(Buffer.concat(chunks).toString('utf8')))
@@ -131,7 +133,41 @@ const validateReceipt = (body) => {
 }
 
 // Every route the hub answers, by exact path and method. Nothing else falls through to a page.
+const ingestPath = '/ingest/v1/push'
+const pagePaths = new Set(['/memory', '/overview', '/log', '/reports'])
+
+const ingestText = ({ body, now }) => {
+  const text = serializeEnvelope(body)
+  // A client may be on the other side of midnight. It cannot extend the retention window.
+  const today = localDate(now)
+  if (body.date < dateBefore({ date: today, days: ledgerDays + 1 }) || body.date > dateBefore({ date: today, days: -1 })) {
+    fail('ingest date is outside the retention window')
+  }
+  return text
+}
+
+// One window per enrolled label. A full 180-day backfill fits in one window.
+const ingestRateLimit = () => {
+  const windows = new Map()
+  return ({ machine, now }) => {
+    const hour = Math.floor(now / 3600000)
+    const previous = windows.get(machine)
+    const requests = previous?.hour === hour ? previous.requests + 1 : 1
+    if (requests > 240) refuse(429, 'this machine reached its hourly ingest limit')
+    windows.set(machine, { hour, requests })
+  }
+}
+
 const routes = {
+  [ingestPath]: {
+    POST: ({ body, machine, db }) => {
+      const now = Date.now()
+      return db.ingest({ machine, text: checkBody(() => ingestText({ body, now })), now })
+    },
+  },
+  '/report/v1/status': {
+    GET: ({ db }) => db.reportStatus() ?? refuse(404, 'no hub report yet'),
+  },
   '/sync/v1/exchange': {
     POST: ({ body, machine, db }) => {
       const exchange = checkBody(() => validateExchange(body))
@@ -156,11 +192,15 @@ const pageHeaders = {
   'cross-origin-resource-policy': 'same-origin',
   'cross-origin-opener-policy': 'same-origin',
 }
-const memoryCsp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const pageCsp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+const checkBodyless = (headers) => {
+  if (headers.has('transfer-encoding') || Number(headers.get('content-length')?.[0] ?? 0) !== 0) refuse(400, 'GET requests must be bodyless')
+}
 
 const checkPageRead = ({ request, headers, origin }) => {
   if (request.method !== 'GET') refuse(405, 'method not allowed')
-  if (headers.has('transfer-encoding') || Number(headers.get('content-length')?.[0] ?? 0) !== 0) refuse(400, 'page reads must be bodyless')
+  checkBodyless(headers)
   if (headers.has('sec-fetch-site') && !['none', 'same-origin'].includes(single({ headers, name: 'sec-fetch-site' }))) refuse(403, 'invalid page fetch site')
   if (headers.has('origin') && single({ headers, name: 'origin' }) !== origin) refuse(403, 'invalid page origin')
 }
@@ -176,26 +216,26 @@ const sendAsset = ({ response, headers, asset }) => {
   response.writeHead(200, { ...responseHeaders, 'content-length': bytes.length }).end(bytes)
 }
 
-const sendMemory = ({ response, ui, database }) => {
-  const compatible = ui?.manifest.dataVersion === memoryDataVersion
+const sendDocument = ({ response, ui, database, path }) => {
+  const compatible = ui?.manifest.dataVersion === hubDataVersion
   const text = compatible
-    ? renderMemoryPage({ shell: ui.shell, data: readMemoryPage(database) })
-    : '<!doctype html><html lang="en"><meta charset="utf-8"><title>Memory unavailable</title><p>Memory is unavailable.</p></html>'
+    ? renderHubPage({ shell: ui.shell, data: path === '/memory' ? readMemoryPage(database) : readAnalyticsPage({ path, database }) })
+    : '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page unavailable</title><p>This page is unavailable.</p></html>'
   response.writeHead(compatible ? 200 : 503, {
     ...pageHeaders,
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': memoryCsp,
+    'content-security-policy': pageCsp,
     'content-length': Buffer.byteLength(text),
   }).end(text)
 }
 
 const servePage = ({ request, response, headers, ui, database, origin }) => {
   const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
-  if (!asset && request.url !== '/memory') return false
+  if (!asset && !pagePaths.has(request.url)) return false
   checkPageRead({ request, headers, origin })
   if (asset) sendAsset({ response, headers, asset })
-  else sendMemory({ response, ui, database })
+  else sendDocument({ response, ui, database, path: request.url })
   return true
 }
 
@@ -216,28 +256,35 @@ const send = ({ response, status, body }) => {
  * logins, and the machine map, and `whois` resolves an address to tailscaled's whois answer. With
  * `dev`, the identity checks are replaced by a loopback Host check and the fixed label `dev`.
  */
-const createHubHandler = ({ config = null, db, database, ui, whois = null, dev = null }) => async (request, response) => {
-  try {
-    const headers = receivedHeaders(request.rawHeaders)
-    if (dev) checkDevRequest({ headers, port: dev.port })
-    else checkServedRequest({ headers, config })
-    const origin = dev ? `http://${single({ headers, name: 'host' })}` : `https://${config.host}`
-    if (servePage({ request, response, headers, ui, database, origin })) return
-    const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
-    if (!route) refuse(404, 'not found')
-    const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
-    if (!handle) refuse(405, 'method not allowed')
-    const machine = await machineLabel({ headers, config, whois })
-    const body = await readJsonBody({ request, response, headers })
-    send({ response, status: 200, body: handle({ body, machine, db }) })
-  } catch (error) {
-    if (!(error instanceof Refusal)) {
-      send({ response, status: 500, body: { error: 'internal error' } })
-      process.stderr.write(`field-guide-hub: ${error.stack}\n`)
-      return
+const createHubHandler = ({ config = null, db, database, ui, whois = null, dev = null }) => {
+  const checkRate = ingestRateLimit()
+  return async (request, response) => {
+    try {
+      const headers = receivedHeaders(request.rawHeaders)
+      if (dev) checkDevRequest({ headers, port: dev.port })
+      else checkServedRequest({ headers, config })
+      const origin = dev ? `http://${single({ headers, name: 'host' })}` : `https://${config.host}`
+      if (servePage({ request, response, headers, ui, database, origin })) return
+      const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
+      if (!route) refuse(404, 'not found')
+      const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
+      if (!handle) refuse(405, 'method not allowed')
+      const machine = await machineLabel({ headers, config, whois })
+      const ingest = request.url === ingestPath
+      if (ingest) checkRate({ machine, now: Date.now() })
+      const body = request.method === 'POST'
+        ? await readJsonBody({ request, response, headers, limit: ingest ? maxIngestBytes : maxExchangeBytes })
+        : checkBodyless(headers)
+      send({ response, status: 200, body: handle({ body, machine, db }) })
+    } catch (error) {
+      if (!(error instanceof Refusal)) {
+        send({ response, status: 500, body: { error: 'internal error' } })
+        process.stderr.write(`field-guide-hub: ${error.stack}\n`)
+        return
+      }
+      send({ response, status: error.status, body: { error: error.message } })
+      request.resume()
     }
-    send({ response, status: error.status, body: { error: error.message } })
-    request.resume()
   }
 }
 
@@ -291,6 +338,7 @@ const startDevHub = async ({ port = 0, uiDirectory }) => {
   const stateDir = mkdtempSync(join(tmpdir(), 'field-guide-hub-dev-'))
   const database = join(stateDir, 'hub.db')
   const db = openHubDb(database)
+  db.dream({ reportHour: 0, ifDue: false })
   const dev = { port }
   const server = hubServer({ db, database, ui, dev })
   await listen(server, { host: '127.0.0.1', port })
@@ -330,7 +378,7 @@ const requireAbsolute = ({ value, label }) => {
 const readHubConfig = (path) => {
   const config = JSON.parse(readFileSync(path, 'utf8'))
   assertObject({ value: config, label: 'hub config' })
-  assertClosedFields({ value: config, fields: ['host', 'logins', 'machines', 'socket', 'database', 'tailscaleSocket'], label: 'hub config' })
+  assertClosedFields({ value: config, fields: ['host', 'logins', 'machines', 'socket', 'database', 'tailscaleSocket', 'reportHour'], label: 'hub config' })
   const host = typeof config.host === 'string' && /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::([1-9]\d{0,4}))?$/u.exec(config.host)
   if (!host || Number(host[1] ?? 0) > 65535) fail('hub config host must be a host name with an optional port (1–65535)')
   if (!Array.isArray(config.logins) || config.logins.length === 0 || config.logins.some((login) => typeof login !== 'string' || !/^[^\s,]{1,256}$/u.test(login))) {
@@ -344,7 +392,9 @@ const readHubConfig = (path) => {
   requireAbsolute({ value: config.socket, label: 'socket' })
   requireAbsolute({ value: config.database, label: 'database' })
   if (config.tailscaleSocket !== undefined) requireAbsolute({ value: config.tailscaleSocket, label: 'tailscaleSocket' })
-  return config
+  const reportHour = config.reportHour === undefined ? 7 : config.reportHour
+  if (!Number.isInteger(reportHour) || reportHour < 0 || reportHour > 23) fail('hub config reportHour must be an hour from 0 to 23')
+  return { ...config, reportHour }
 }
 
 // Publish a completed snapshot without replacing a file when two backups use the same timestamp.
@@ -383,7 +433,23 @@ const usage = [
   'Usage: field-guide-hub.mjs serve --config <file> [--ui-dir <dir>]',
   '       field-guide-hub.mjs serve --dev [--port <n>] [--ui-dir <dir>]',
   '       field-guide-hub.mjs backup --config <file> --to <dir> --keep <n>',
+  '       field-guide-hub.mjs dream --config <file> [--if-due]',
+  '       field-guide-hub.mjs parity --config <file> --machine <label> --since YYYY-MM-DD',
+  '       field-guide-hub.mjs drop --config <file> --machine <label>',
 ].join('\n')
+
+const scheduleHubDream = ({ server, db, reportHour }) => {
+  const run = () => {
+    try {
+      db.dream({ reportHour, ifDue: true })
+    } catch {
+      process.stderr.write('Field Guide hub: could not publish the report or prune expired data.\n')
+    }
+  }
+  run()
+  const timer = setInterval(run, 3600000).unref()
+  server.once('close', () => clearInterval(timer))
+}
 
 const serve = async (args) => {
   const { values } = parseArgs({
@@ -394,9 +460,9 @@ const serve = async (args) => {
   const port = values.port === undefined ? 0 : Number(values.port)
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port must be a port number')
   const uiDirectory = values['ui-dir']
-  const hub = values.dev
-    ? await startDevHub({ port, uiDirectory })
-    : await startHub({ config: readHubConfig(values.config), uiDirectory })
+  const config = values.dev ? null : readHubConfig(values.config)
+  const hub = config ? await startHub({ config, uiDirectory }) : await startDevHub({ port, uiDirectory })
+  if (config) scheduleHubDream({ ...hub, reportHour: config.reportHour })
   process.stdout.write(`${JSON.stringify(values.dev ? { url: hub.url, stateDir: hub.stateDir } : { socket: hub.server.address() })}\n`)
   const stop = () => hub.server.close(() => hub.db.close())
   process.once('SIGINT', stop)
@@ -426,9 +492,44 @@ const backupCommand = async (args) => {
   }
 }
 
+const privateDatabase = (file) => {
+  const config = readHubConfig(file)
+  requirePrivateDirectory(dirname(config.database))
+  return config
+}
+
+const updateHub = ({ file, update }) => {
+  const { database, reportHour } = privateDatabase(file)
+  const db = openHubDb(database)
+  try {
+    process.stdout.write(`${JSON.stringify(update({ db, reportHour }))}\n`)
+  } finally {
+    db.close()
+  }
+}
+
+const dreamCommand = (args) => {
+  const { values } = parseArgs({ args, options: { config: { type: 'string' }, 'if-due': { type: 'boolean' } } })
+  if (!values.config) fail(usage)
+  updateHub({ file: values.config, update: ({ db, reportHour }) => db.dream({ reportHour, ifDue: values['if-due'] }) })
+}
+
+const machineCommand = ({ args, parity }) => {
+  const { values } = parseArgs({
+    args, options: { config: { type: 'string' }, machine: { type: 'string' }, ...(parity ? { since: { type: 'string' } } : {}) },
+  })
+  if (!values.config || !machineLabelPattern.test(values.machine ?? '') || (parity && !wireDate(values.since))) fail(usage)
+  if (!parity) return updateHub({ file: values.config, update: ({ db }) => db.drop(values.machine) })
+  const { database } = privateDatabase(values.config)
+  const rows = readHubParity({ database, machine: values.machine, since: values.since })
+  process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`)
+}
+
 const main = async () => {
   const [command, ...args] = process.argv.slice(2)
   if (command === 'serve') return serve(args)
+  if (command === 'dream') return dreamCommand(args)
+  if (command === 'parity' || command === 'drop') return machineCommand({ args, parity: command === 'parity' })
   if (command === 'backup') return backupCommand(args)
   fail(usage)
 }
