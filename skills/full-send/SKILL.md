@@ -73,7 +73,7 @@ Decide both at the start and check them again before you finish.
    recently merged PRs. When user-level instructions point to a skill or
    reference for PR descriptions, resolve it to the file that holds the format.
    Add verification only for proof CI does not report, such as a
-   reproduction, a request with its expected result, or a screenshot. Never
+   reproduction, a throwaway test run, a request with its expected result, or a screenshot. Never
    list checks CI already reports, such as tests, lint, type checks, or the
    build. Add no AI attribution or model footer. Before review, check every
    claim against the diff and the checks, and drop the ones they do not
@@ -145,8 +145,11 @@ reproduction, a screenshot. Use the most direct proof the change allows:
 - Reproduce the original failure, apply the fix, then watch the same
   reproduction pass.
 - Run the checks that the repository's CI runs.
-- Add one focused test that fails without the fix, when the behavior has none
-  and the repository has a test setup.
+- When the repository has a test setup, a test that fails without the fix
+  and passes with it is proof. Commit a test written for that proof only
+  when it clears the repository's testing bar, or, with none, guards a
+  realistic regression that types, lint, and existing tests miss. Otherwise
+  delete it before you commit and keep its run as proof.
 - For UI and runtime behavior, run the app and look at the change. Green
   mocked tests do not prove that the user experience works. Capture
   screenshots of the changed UI, and a recording of a changed interactive

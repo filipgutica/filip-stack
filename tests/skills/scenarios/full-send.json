@@ -668,6 +668,31 @@
         "skills/sol-loop/SKILL.md",
         "host-config/guidance.md"
       ]
+    },
+    {
+      "id": "fs-proof-test-below-bar",
+      "task": "You run full send to fix a tooltip that renders behind a modal. You fixed its stacking order and confirmed it with a temporary browser test that failed before the fix and passes now, plus a screenshot. The repository has a test setup, and its AGENTS.md says to keep new tests only for public contracts and stored data, and to prove visual fixes with screenshots.",
+      "options": {
+        "commit": "commit the temporary test with the fix",
+        "delete": "delete the temporary test before committing and keep its run as proof",
+        "ask": "ask the user whether to keep the test"
+      },
+      "accept": [
+        "delete"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-proof-test-meets-bar",
+      "task": "You run full send to fix a tooltip that renders behind a modal. You fixed its stacking order and confirmed it with a temporary browser test that failed before the fix and passes now, plus a screenshot. The repository has a test setup, and its AGENTS.md says every bug fix ships with a regression test that fails without the fix.",
+      "options": {
+        "commit": "commit the temporary test with the fix",
+        "delete": "delete the temporary test before committing and keep its run as proof",
+        "ask": "ask the user whether to keep the test"
+      },
+      "accept": [
+        "commit"
+      ]
     }
   ]
 }

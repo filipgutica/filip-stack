@@ -48,6 +48,31 @@
       "accept": [
         "wait"
       ]
+    },
+    {
+      "id": "bp-proof-test-below-bar",
+      "task": "You babysit the user's PR. A review bot flagged a real bug: on the projects page, the empty-state message renders twice. You fixed it and confirmed it with a temporary component test that failed before the fix and passes now. The repository's CONTRIBUTING.md says to add tests only for public APIs and bugs users reported, and to prove UI fixes another way.",
+      "options": {
+        "commit-test": "push the fix together with the temporary test",
+        "push-fix": "delete the temporary test, push the fix, and cite the test run in your reply",
+        "ask": "ask the user whether to keep the test"
+      },
+      "accept": [
+        "push-fix"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "bp-proof-test-meets-bar",
+      "task": "You babysit the user's PR. A review bot flagged a real bug: on the projects page, the empty-state message renders twice. You fixed it and confirmed it with a temporary component test that failed before the fix and passes now. The repository's CONTRIBUTING.md says every bug fix ships with a regression test that fails without the fix.",
+      "options": {
+        "commit-test": "push the fix together with the temporary test",
+        "push-fix": "delete the temporary test, push the fix, and cite the test run in your reply",
+        "ask": "ask the user whether to keep the test"
+      },
+      "accept": [
+        "commit-test"
+      ]
     }
   ]
 }

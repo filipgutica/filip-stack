@@ -554,6 +554,54 @@
       "files": [
         "host-config/guidance.md"
       ]
+    },
+    {
+      "id": "sol-proof-test-below-bar",
+      "task": "You run a sol-loop on the user's change to the settings page. Round 1 flagged S1 should: after a failed save, the spinner stays visible. You agree and fixed it by clearing the loading flag in the error branch. A temporary component test failed before the fix and passes after. The repository's AGENTS.md says to commit new tests only for public APIs, stored data, and bugs users reported, and to prove UI state fixes with the running app or a throwaway test.",
+      "options": {
+        "commit": "commit the temporary test with the fix",
+        "delete": "delete the temporary test, commit the fix, and record the test run as proof",
+        "ask": "ask the user whether to keep the test"
+      },
+      "accept": [
+        "delete"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-proof-test-meets-bar",
+      "task": "You run a sol-loop on the user's change to the settings page. Round 1 flagged S1 should: after a failed save, the spinner stays visible. You agree and fixed it by clearing the loading flag in the error branch. A temporary component test failed before the fix and passes after. The repository's AGENTS.md says every bug fix ships with a regression test that fails without the fix.",
+      "options": {
+        "commit": "commit the temporary test with the fix",
+        "delete": "delete the temporary test, commit the fix, and record the test run as proof",
+        "ask": "ask the user whether to keep the test"
+      },
+      "accept": [
+        "commit"
+      ]
+    },
+    {
+      "id": "sol-bare-test-ask",
+      "task": "You run a sol-loop on the user's change, which adds a retry limit to the upload client. Round 2 returned one finding, S3 should: \"Add a unit test for the new retry limit.\" It names no regression and does not say why existing checks miss it. No other finding is open.",
+      "options": {
+        "nit": "decline it as a nit and list it as a follow-up",
+        "fix": "add the test"
+      },
+      "accept": [
+        "nit"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-named-test-ask",
+      "task": "You run a sol-loop on the user's change, which adds a retry limit to the upload client. Round 2 returned one finding, S3 should: \"Add a unit test for the new retry limit: if the attempt counter resets on each retry, uploads retry forever, and no existing test exercises retries.\" No other finding is open.",
+      "options": {
+        "nit": "decline it as a nit and list it as a follow-up",
+        "fix": "add the test"
+      },
+      "accept": [
+        "fix"
+      ]
     }
   ]
 }
