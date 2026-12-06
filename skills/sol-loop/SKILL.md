@@ -79,7 +79,9 @@ Repo: <abs path> Base: <sha> Intent: <intent> Out of scope: <scope> Checks: <res
 See: git diff <base> [-- <paths>]; git status --short (read untracked).
 Read surrounding code. Find bugs, broken callers, mismatch with intent.
 Skip style unless it hides a bug. Hold to the smallest change. Flag code,
-tests, or guards the intent does not need. Other paths, rare cases, small
+guards, or low-value or redundant tests the intent does not need, and name the
+fix: delete, trim, or fold. Ask for a test only when you name the realistic
+regression and why existing checks miss it. Other paths, rare cases, small
 perf, extra compat: nits.
 blocker = intended case wrong. should = real bug callers will hit, in intent. nit = rest.
 Reply:
@@ -89,12 +91,17 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)
 
 ## 3. Answer findings
 
-Check each finding and severity yourself. Another path, rare case, or
-small cost is a nit, whatever label it came with.
+Check each finding and severity yourself. Another path, rare case, small
+cost, or a bare ask for a test that does not clear the repository's testing
+bar is a nit, whatever label it came with. With no stated bar, a test clears
+it when it guards a realistic regression that types, lint, and existing tests
+miss.
 
 - Agree: smallest fix. Prefer delete or narrow over new lock, cache,
-  helper, or option. Fix the case that happened. Add one focused test
-  that fails without the fix, if intent needs it.
+  helper, or option. Fix the case that happened and prove the fix with a
+  reproduction, a throwaway test, or a runtime check. Commit a test only
+  when it clears the testing bar; delete throwaway tests after the proof.
+  Never add a test only to satisfy a nit.
 - Disagree: say why, with evidence (file:line, test, output).
 - Out of scope or nit: decline in one line. List as follow-up.
 

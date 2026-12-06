@@ -44,9 +44,10 @@ At the start and before finishing, your agent checks two modes:
 | Merge | Fix mode applies, you can push to the base repo, and review status permits merging | Verdict mode: returns `PASS` or `FAIL` without merging |
 
 1. **Prove and review.** Your agent completes the goal (or starts from an
-   existing PR) and gathers direct proof in the session (a reproduction, CI
-   checks, or the running app with screenshots). Mocked tests alone do not
-   prove UI. [Sol-loop](../sol-loop/) reviews code and PR text, or the
+   existing PR) and gathers direct proof in the session (a reproduction, a
+   throwaway test run, CI checks, or the running app with screenshots). It
+   commits a new test only when it clears the repository's testing bar.
+   Mocked tests alone do not prove UI. [Sol-loop](../sol-loop/) reviews code and PR text, or the
    [council](../council/) gate runs once checks turn green.
 2. **Open and watch the PR.** In fix mode, it opens a non-draft PR or updates
    an existing one and fixes real CI and bot issues via

@@ -40,8 +40,9 @@ finding:
    UI, and tests that pass without the fix, excludes unrelated edits, and sends
    the diff to Sol.
 2. **Fix or reply.** It fixes agreed blockers and shoulds with the smallest
-   edit, answers disputes with evidence, and declines nits and out-of-scope
-   items as follow-ups.
+   edit and proves each fix, committing a test only when it clears the
+   repository's testing bar. It answers disputes with evidence, and declines
+   nits, bare requests for tests, and out-of-scope items as follow-ups.
 3. **Repeat up to the cap.** Default is three rounds, extending to five for
    security, permissions, auth, data loss, or state/concurrency while a blocker
    or should stays open, or when you ask. A nit-only round ends the loop.

@@ -27,8 +27,10 @@ Name the PR to babysit, watch, or monitor:
    action.
 2. **Verify and fix.** Your agent checks existing and incoming events, acting
    only on checks and comments newer than the latest push after verifying each
-   against the code. It tells real failures from flakes, declines out-of-scope
-   items, and checks CodeRabbit without waiting on it.
+   against the code. It proves each fix before pushing, commits a new test
+   only when it clears the repository's testing bar, tells real failures from
+   flakes, declines out-of-scope items, and checks CodeRabbit without waiting
+   on it.
 3. **Rebase when base moves.** Before reporting ready, it rebases, pushes, and
    waits for green checks if base commits conflict with or touch PR files.
 
