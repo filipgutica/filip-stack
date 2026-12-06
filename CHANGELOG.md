@@ -1,3 +1,10 @@
+# [6.64.0](https://github.com/filipgutica/filip-stack/compare/v6.63.0...v6.64.0) (2026-12-06)
+
+
+### Features
+
+* **field-guide:** sync project guidance between machines ([#360](https://github.com/filipgutica/filip-stack/issues/360)) ([4873e48](https://github.com/filipgutica/filip-stack/commit/4873e48224ec9687941e6555b5dd08854c2e3773))
+
 # [6.63.0](https://github.com/filipgutica/filip-stack/compare/v6.62.0...v6.63.0) (2026-12-06)
 
 
