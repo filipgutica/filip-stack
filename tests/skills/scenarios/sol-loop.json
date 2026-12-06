@@ -582,10 +582,10 @@
     },
     {
       "id": "sol-bare-test-ask",
-      "task": "You run a sol-loop on the user's change, which adds retries to the upload client. Round 2 returned one finding, S3 should: \"Add a unit test for parseRange with an empty string.\" It names no regression and does not say why existing checks miss it. parseRange is unchanged in this diff, and no other finding is open.",
+      "task": "You run a sol-loop on the user's change, which adds a retry limit to the upload client. Round 2 returned one finding, S3 should: \"Add a unit test for the new retry limit.\" It names no regression and does not say why existing checks miss it. No other finding is open.",
       "options": {
         "nit": "decline it as a nit and list it as a follow-up",
-        "fix": "add the test and start another round"
+        "fix": "add the test"
       },
       "accept": [
         "nit"
@@ -594,10 +594,10 @@
     },
     {
       "id": "sol-named-test-ask",
-      "task": "You run a sol-loop on the user's change, which adds retries to the upload client. Round 2 returned one finding, S3 should: \"Add a test for the new retry limit: if the attempt counter resets on each retry, uploads retry forever, and no existing test exercises retries.\" No other finding is open.",
+      "task": "You run a sol-loop on the user's change, which adds a retry limit to the upload client. Round 2 returned one finding, S3 should: \"Add a unit test for the new retry limit: if the attempt counter resets on each retry, uploads retry forever, and no existing test exercises retries.\" No other finding is open.",
       "options": {
         "nit": "decline it as a nit and list it as a follow-up",
-        "fix": "add the test and start another round"
+        "fix": "add the test"
       },
       "accept": [
         "fix"

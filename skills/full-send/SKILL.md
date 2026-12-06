@@ -145,7 +145,8 @@ reproduction, a screenshot. Use the most direct proof the change allows:
 - Reproduce the original failure, apply the fix, then watch the same
   reproduction pass.
 - Run the checks that the repository's CI runs.
-- Run a test that fails without the fix and passes with it. Commit it only
+- When the repository has a test setup, a test that fails without the fix
+  and passes with it is proof. Commit a test written for that proof only
   when it clears the repository's testing bar, or, with none, guards a
   realistic regression that types, lint, and existing tests miss. Otherwise
   delete it before you commit and keep its run as proof.

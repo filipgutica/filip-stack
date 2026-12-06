@@ -683,8 +683,8 @@
       "needsNewGuidance": true
     },
     {
-      "id": "fs-proof-test-no-bar-real-gap",
-      "task": "You run full send to fix a date parser that returns null for dates before 1970. You confirmed the fix with a temporary unit test that failed before the fix and passes now. The repository has a test setup and states no rule about which tests to keep. No existing test covers dates before 1970, and types and lint cannot catch the bug.",
+      "id": "fs-proof-test-meets-bar",
+      "task": "You run full send to fix a tooltip that renders behind a modal. You fixed its stacking order and confirmed it with a temporary browser test that failed before the fix and passes now, plus a screenshot. The repository has a test setup, and its AGENTS.md says every bug fix ships with a regression test that fails without the fix.",
       "options": {
         "commit": "commit the temporary test with the fix",
         "delete": "delete the temporary test before committing and keep its run as proof",
