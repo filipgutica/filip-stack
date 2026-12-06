@@ -337,11 +337,23 @@ const syncArrivals = async ({ input, reusedSession }) => {
   }
 }
 
+const hubReportNotice = async ({ input, reusedSession }) => {
+  if (input.source !== 'startup' || reusedSession || isSubagent(input) || !mainThreadFor(input)) return null
+  if (!existsSync(join(guideRoot(), 'hub.json'))) return null
+  try {
+    const { claimHubReport } = await import('../skills/field-guide/scripts/hub-report-client.mjs')
+    return await claimHubReport({ guideRoot: guideRoot() })
+  } catch {
+    return null
+  }
+}
+
 const sessionStartOutput = async (input) => {
   // Read before sessionStartContext writes this session's state.
   const reusedSession = input.source === 'startup' && typeof input.session_id === 'string' && existsSync(sessionStatePath(input.session_id))
   const additionalContext = sessionStartContext(input)
-  const notice = [fieldGuide.storeVersionNotice({ guideRoot: guideRoot() }), await syncArrivals({ input, reusedSession })].filter(Boolean).join('\n\n')
+  const [arrivals, hubReport] = await Promise.all([syncArrivals({ input, reusedSession }), hubReportNotice({ input, reusedSession })])
+  const notice = [fieldGuide.storeVersionNotice({ guideRoot: guideRoot() }), arrivals, hubReport].filter(Boolean).join('\n\n')
   return {
     ...(notice ? { systemMessage: notice } : {}),
     ...(additionalContext ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } } : {}),

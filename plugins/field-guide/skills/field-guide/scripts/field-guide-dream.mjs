@@ -17,6 +17,8 @@ import { installed, install, uninstall } from './dream-install.mjs'
 import { nightSpend } from './dream-model.mjs'
 import { importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
 import { previewNight } from './dream-wire.mjs'
+import { wireDate } from './dream-wire-schema.mjs'
+import { localParity, pushNightly, runHourlyHubTasks } from './dream-ingest.mjs'
 import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, writeDurably } from './dream-state.mjs'
 import { cutToJsonBytes, jsonBytes, scrubPaths } from './dream-text.mjs'
 import { appliesWith, applyDreamRun, audit, dreamState, installedPluginCopies, liveSources, redactUnsafeText, resolvePaths, reviewedRecord, runIfEntryPoint } from './field-guide.mjs'
@@ -277,8 +279,15 @@ const parseArgs = (argv) => {
 
 // The nightly job's commands take no repository; each accepts --guide-root.
 const jobFlags = new Map([['--if-due', 'ifDue'], ['--no-enable', 'noEnable'], ['--if-installed', 'ifInstalled'], ['--print', 'print']])
-const jobValues = new Map([['--guide-root', 'guideRoot'], ['--night', 'night']])
-const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | read --print [--night YYYY-MM-DD] | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
+const jobValues = new Map([['--guide-root', 'guideRoot'], ['--night', 'night'], ['--since', 'since']])
+const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | read --print [--night YYYY-MM-DD] | push | backfill | parity --since YYYY-MM-DD | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
+
+const validateJobOptions = ({ command, options }) => {
+  if (command === 'metrics' && (options.files.shift() !== 'import' || options.files.length === 0)) fail(jobUsage)
+  if (options.night && !/^\d{4}-\d{2}-\d{2}$/u.test(options.night)) fail('--night takes a YYYY-MM-DD date')
+  if (command === 'parity' ? !wireDate(options.since) : options.since !== undefined) fail(jobUsage)
+  if ((command === 'read') !== Boolean(options.print)) fail(`read needs --print, and only read takes it: read shows what would leave and sends nothing\n${jobUsage}`)
+}
 
 const parseJobArgs = (argv) => {
   const [command, ...rest] = argv
@@ -290,10 +299,7 @@ const parseJobArgs = (argv) => {
     else if (command === 'metrics' && !word.startsWith('--')) options.files.push(word)
     else fail(`Invalid argument: ${word}\n${jobUsage}`)
   }
-  if (command === 'metrics' && (options.files.shift() !== 'import' || options.files.length === 0)) fail(jobUsage)
-  if (options.night && !/^\d{4}-\d{2}-\d{2}$/u.test(options.night)) fail('--night takes a YYYY-MM-DD date')
-  // Until the outbox ships, read only shows what would leave.
-  if ((command === 'read') !== Boolean(options.print)) fail(`read needs --print, and only read takes it: read shows what would leave and sends nothing\n${jobUsage}`)
+  validateJobOptions({ command, options })
   return { command, options: { ...options, guideRoot: resolve(options.guideRoot ?? join(homedir(), '.field-guide')) } }
 }
 
@@ -313,7 +319,16 @@ const jobStatus = ({ guideRoot }) => {
 }
 
 const jobHandlers = {
-  run: ({ guideRoot, ifDue, night }) => runJob({ guideRoot, ifDue, night: night ?? null }),
+  run: async ({ guideRoot, ifDue, night }) => {
+    try {
+      return await runJob({ guideRoot, ifDue, night: night ?? null })
+    } finally {
+      if (ifDue) await runHourlyHubTasks({ guideRoot })
+    }
+  },
+  push: ({ guideRoot }) => pushNightly({ guideRoot }),
+  backfill: ({ guideRoot }) => pushNightly({ guideRoot, backfill: true }),
+  parity: ({ guideRoot, since }) => localParity({ guideRoot, since }),
   read: ({ guideRoot, night }) => previewNight({ guideRoot, night: night ?? null }),
   probe: ({ guideRoot }) => probeProviders({ guideRoot }),
   status: jobStatus,

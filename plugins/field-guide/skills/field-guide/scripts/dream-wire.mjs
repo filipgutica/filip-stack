@@ -8,7 +8,9 @@ import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync, readF
 import { storeSnapshot } from './field-guide.mjs'
 import { hookSessions, readHookLog, storeCounts } from './dream-metrics.mjs'
 import { readNight } from './dream-read.mjs'
-import { exact, observeGuidance, sessionRowFields } from './dream-sessions.mjs'
+import { observeGuidance } from './dream-sessions.mjs'
+import { serializeEnvelope, serializeRow } from './dream-wire-schema.mjs'
+export { serializeRow } from './dream-wire-schema.mjs'
 import { appliedGuidanceCommit, dateBefore, dreamPaths, loadState, localDate, readDreamConfig } from './dream-state.mjs'
 
 const keyName = 'wire.key'
@@ -56,76 +58,8 @@ export const wireKey = ({ guideRoot }) => {
   }
 }
 
-const count = (value) => Number.isSafeInteger(value) && value >= 0
-const bool = (value) => typeof value === 'boolean'
-const date = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value) && new Date(`${value}T12:00:00Z`).toISOString().startsWith(value)
-const keyed = (value) => typeof value === 'string' && /^k:[0-9a-f]{64}$/u.test(value)
-const oneOf = (...values) => (value) => values.includes(value)
-const nullable = (validate) => (value) => value === null || validate(value)
-const listOf = (validate) => (value) => Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype
-  && Reflect.ownKeys(value).length === value.length + 1 && value.every(validate)
-const recordId = (value) => typeof value === 'string' && /^guidance:v1:[0-9a-f]{64}$/u.test(value)
-const countsOf = (...keys) => (value) => exact(value, Object.fromEntries(keys.map((key) => [key, count])))
-
-const host = oneOf('claude', 'codex')
-const source = oneOf('personal', 'work')
 const pick = (fields, names) => Object.fromEntries(names.map((name) => [name, fields[name]]))
-
-/** The closed field list of each row kind. */
-const rowKinds = {
-  session: {
-    kind: oneOf('session'),
-    ...pick(sessionRowFields, ['date', 'host', 'sessionKind', 'source', 'guidance', 'typedPrompts', 'turns', 'tools', 'wallMinutes', 'transcriptRows', 'models']),
-    session: keyed,
-  },
-  'review-round': {
-    kind: oneOf('review-round'), id: keyed, date, host, session: keyed, reviewKind: oneOf('council', 'sol-loop'), run: keyed, round: count, pr: nullable(keyed),
-    findings: countsOf('blocker', 'should', 'nit'), newFindings: countsOf('blocker', 'should'),
-    preventable: countsOf('docs-drift', 'pr-claims', 'viewport-a11y', 'tests-without-fix'), verdict: nullable(oneOf('approve', 'changes')),
-  },
-  delegate: {
-    kind: oneOf('delegate'), id: keyed, date, host, session: keyed, task: keyed, role: oneOf('review', 'implementation', 'design', 'research', 'test', 'general'),
-    group: oneOf('review', 'work'), provider: oneOf('claude', 'codex', 'antigravity', 'other'), native: bool, remote: bool, restart: bool,
-  },
-  'follow-up': {
-    kind: oneOf('follow-up'), id: keyed, date, host, task: keyed, role: oneOf('review', 'implementation', 'design', 'research', 'test', 'general'),
-    n: count, mode: oneOf('queue', 'steer'), afterHandback: bool, chars: count, source, send: keyed,
-  },
-  'delegate-cancel': { kind: oneOf('delegate-cancel'), id: keyed, date, task: keyed },
-  'other-send': { kind: oneOf('other-send'), id: keyed, date, send: keyed },
-  prompt: { kind: oneOf('prompt'), date, session: keyed, sharedGuidance: nullable(listOf(recordId)), projectGuidance: nullable(count) },
-  day: {
-    kind: oneOf('day'), date, interactiveSessions: count, eligibleSessions: count, typedPrompts: count, scheduledRuns: count,
-    excluded: countsOf('opening', 'outside-sources'), store: countsOf('active', 'candidate', 'standing', 'suppressed'), guidance: sessionRowFields.guidance,
-  },
-}
-
-// The row as the plain JSON value its text would hold. Checking this copy, not the value passed in,
-// means a getter, a proxy, or a toJSON cannot change the text after the check.
-const plainCopy = (value) => {
-  try {
-    const text = JSON.stringify(value)
-    return text === undefined ? undefined : JSON.parse(text)
-  } catch {
-    throw new Error('wire row cannot be written as JSON')
-  }
-}
-
-/**
- * Serializes one wire row as JSON text, or throws. The row's JSON must match its kind's field list
- * exactly; the error names the kind and the first field that fails, never a value.
- */
-export const serializeRow = (value) => {
-  const row = plainCopy(value)
-  const kind = row?.kind
-  const fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
-  if (!fields) throw new Error('wire row of an unknown kind')
-  if (!exact(row, fields)) {
-    const field = Reflect.ownKeys(row).find((name) => !Object.hasOwn(fields, name) || !fields[name](row[name])) ?? Object.keys(fields).find((name) => !Object.hasOwn(row, name))
-    throw new Error(`wire row ${kind} fails at ${String(field)}`)
-  }
-  return JSON.stringify(row)
-}
+const recordId = (value) => typeof value === 'string' && /^guidance:v1:[0-9a-f]{64}$/u.test(value)
 
 // The guidance IDs a Claude session was shown up to a prompt, from the hook log, or null when the
 // session cannot be joined: Codex hook input carries no rollout ID.
@@ -179,6 +113,7 @@ const dayWireRow = ({ reading, snapshot, observations }) => ({
   interactiveSessions: reading.day.sessions.length,
   eligibleSessions: reading.day.sessions.filter(({ eligible }) => eligible).length,
   typedPrompts: reading.day.typedPrompts,
+  eligiblePrompts: reading.day.prompts.length,
   scheduledRuns: reading.day.scheduledRuns,
   excluded: { opening: reading.day.excluded.opening ?? 0, 'outside-sources': reading.day.excluded['outside-sources'] ?? 0 },
   store: storeCounts(snapshot),
@@ -189,17 +124,51 @@ const dayWireRow = ({ reading, snapshot, observations }) => ({
  * The rows of a night that may leave this machine, each serialized: the date's day row, session
  * rows, review rounds, delegate rows, and one counts-only prompt row per eligible typed prompt.
  */
+const keyedIds = (key) => (kind, value) => `k:${createHmac('sha256', key).update(`${kind}\0${value}`).digest('hex')}`
+
+const wireFacts = ({ sessions, reviews, delegates, date, keyOf }) => {
+  const onDate = (row) => row.date === date
+  return [
+    ...sessions.filter(onDate).map((row) => sessionWireRow({ row, keyOf })),
+    ...reviews.filter(onDate).map((row) => reviewWireRow({ row, keyOf })),
+    ...delegates.filter(onDate).map((row) => delegateWireRow({ row, keyOf })),
+  ]
+}
+
 export const wireRows = ({ reading, key, hooks, snapshot, observations }) => {
-  const keyOf = (kind, value) => `k:${createHmac('sha256', key).update(`${kind}\0${value}`).digest('hex')}`
+  const keyOf = keyedIds(key)
   const sharedIds = new Set(snapshot.guidance.filter((record) => record.scope.kind === 'shared').map(({ id }) => id))
-  const onDate = ({ date: day }) => day === reading.date
   return [
     dayWireRow({ reading, snapshot, observations }),
-    ...reading.sessions.filter(onDate).map((row) => sessionWireRow({ row, keyOf })),
-    ...reading.reviews.map((row) => reviewWireRow({ row, keyOf })),
-    ...reading.delegates.filter(onDate).map((row) => delegateWireRow({ row, keyOf })),
+    ...wireFacts({ ...reading, keyOf }),
     ...reading.day.prompts.map((prompt) => promptRow({ prompt: { ...prompt, date: reading.date }, keyOf, hooks, sharedIds })),
   ].map(serializeRow)
+}
+
+
+/** Serializes historical facts with the same field lists and HMAC namespace as a live reading. */
+export const wireLedger = ({ metric, ledger, key, escaped = [], liveRows = null }) => {
+  const { date } = metric
+  const keyOf = keyedIds(key)
+  const sessions = ledger.filter(({ kind }) => kind === 'session')
+  const day = {
+    kind: 'day', date, interactiveSessions: metric.interactive_sessions, eligibleSessions: metric.eligible_sessions,
+    typedPrompts: metric.user_prompts, eligiblePrompts: metric.eligible_prompts, scheduledRuns: metric.scheduled_runs,
+    excluded: { opening: metric.excluded.opening ?? 0, 'outside-sources': metric.excluded['outside-sources'] ?? 0 },
+    store: metric.store, guidance: liveRows?.find(({ kind }) => kind === 'day')?.guidance ?? sessions.at(-1)?.guidance ?? 'unknown',
+  }
+  // Pre-ingest ledgers have detail rows only for scored prompts. Their aggregate still counts
+  // every eligible prompt. Hook-time guidance IDs are sent only when the live reading has them.
+  const prompts = liveRows?.filter(({ kind }) => kind === 'prompt') ?? ledger.filter(({ kind }) => kind === 'prompt').map((row) => ({
+    kind: 'prompt', date, session: keyOf('session', row.session), sharedGuidance: null, projectGuidance: null,
+  }))
+  const facts = wireFacts({
+    date, keyOf, sessions, reviews: ledger.filter(({ kind }) => kind === 'review-round'),
+    delegates: ledger.filter(({ kind }) => ['delegate', 'follow-up', 'delegate-cancel', 'other-send'].includes(kind)),
+  })
+  return serializeEnvelope({ date, rows: [day, ...facts, ...prompts, ...escaped.map(({ week, escapedFixes, reviewedPrs, pending }) => ({
+    kind: 'escaped-fixes', date, week, fixes: escapedFixes, reviewed: reviewedPrs, pending,
+  }))] })
 }
 
 const reasonCounts = (verdicts) => {

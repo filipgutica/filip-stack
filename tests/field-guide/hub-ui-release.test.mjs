@@ -97,7 +97,9 @@ test('release prepare restores tested bytes for the same source and replaces obs
   assert.equal(git(consumer, 'status', '--porcelain', '--', shipped), '')
   assert.ok(existsSync(join(consumer, shipped, 'assets/first.js')))
 
-  writeFileSync(join(producer, app, 'app-data.json'), '{ "dataVersion": 2 }\n')
+  const dataPath = join(producer, app, 'app-data.json')
+  const { dataVersion } = JSON.parse(readFileSync(dataPath, 'utf8'))
+  writeFileSync(dataPath, `${JSON.stringify({ dataVersion: dataVersion + 1 })}\n`)
   git(producer, 'add', app + '/app-data.json')
   git(producer, 'commit', '-qm', 'new UI source')
   const next = makeArtifact({ producer, file: 'next.js', bytes: 'export const next = true;\n' })

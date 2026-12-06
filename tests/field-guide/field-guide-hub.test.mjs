@@ -2,20 +2,22 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { METHODS, request as httpRequest } from 'node:http'
+import { METHODS, createServer, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { StatementSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { confirmFromPrompt, promptInjection, syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
+import { dateBefore, localDate } from '../../plugins/field-guide/skills/field-guide/scripts/dream-calendar.mjs'
 import { startHub } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs'
-import { backupHubDb, readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
+import { backupHubDb, hubDataVersion, readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
 import { baselineRetirementId, fingerprintFor, retirementRevocationId } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
 import { runSync } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
-import { createGitRepo, faultPreload, fieldGuideScript, runCli } from './nightly-fixture.mjs'
+import { claude, createGitRepo, faultPreload, fieldGuideScript, runCli, writeClaudeSession } from './nightly-fixture.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
 import { scratchGuide } from './sync-fixture.mjs'
 
@@ -50,7 +52,7 @@ const whois = async (address) => {
 
 const uiAsset = 'assets/test.js'
 const uiBody = 'export {};'
-const writeUi = ({ directory, dataVersion = 1, changed = false, shell = '<main><!-- hub-page-data --></main>', manifestFields = {} }) => {
+const writeUi = ({ directory, dataVersion = hubDataVersion, changed = false, shell = '<main><!-- hub-page-data --></main>', manifestFields = {} }) => {
   const uiDirectory = join(directory, 'ui')
   mkdirSync(join(uiDirectory, 'assets'), { recursive: true })
   const files = {}
@@ -328,10 +330,10 @@ const startHubCli = (t, args = ['serve', '--dev']) => new Promise((resolveStart,
 const hubCli = (args) => runCli({ machine: { env: process.env }, script: hubScript, args })
 
 test('configured hub ports match the forwarded host and page origin exactly', async (t) => {
-  const { config, file } = hubConfigFile(t)
+  const { config, directory, file } = hubConfigFile(t)
   const host = `${config.host}:10443`
   writeFileSync(file, JSON.stringify({ ...config, host }))
-  const { socket } = await startHubCli(t, ['serve', '--config', file])
+  const { socket } = await startHubCli(t, ['serve', '--config', file, '--ui-dir', writeUi({ directory })])
   const page = (headers) => send({ socket, path: '/memory', method: 'GET', headers, framing: '\r\n' })
   const headers = replacing('X-Forwarded-Host', host)
   assert.equal((await page([...headers, ['Origin', `https://${host}`]])).status, 200)
@@ -405,7 +407,9 @@ test('the backup snapshots a live WAL database, prunes snapshots, and restores t
   assert.equal(readMemoryPage(next.snapshot).revision, 2)
 
   const restoredSocket = join(restoredDir, 'hub.sock')
-  const restored = await startHub({ config: { ...config, socket: restoredSocket, database: restoredDb }, whois })
+  const restored = await startHub({
+    config: { ...config, socket: restoredSocket, database: restoredDb }, whois, uiDirectory: writeUi({ directory: restoredDir }),
+  })
   closeHubAfter(t, restored)
   const page = await send({ socket: restoredSocket, path: '/memory', method: 'GET', framing: '\r\n' })
   assert.equal(page.status, 200)
@@ -1419,9 +1423,17 @@ test('no hub module references the confirmation entry constructor or the confirm
   }
   visit(hubScript)
   const names = [...closure].map((path) => path.split('/').at(-1)).sort()
-  assert.deepEqual(names, ['field-guide-hub.mjs', 'hub-db.mjs', 'hub-ui.mjs', 'portable-schema.mjs', 'sync-merge.mjs'])
+  assert.deepEqual(names, [
+    'dream-calendar.mjs', 'dream-delegate-metrics.mjs', 'dream-review-metrics.mjs', 'dream-sessions.mjs',
+    'dream-wire-schema.mjs', 'field-guide-hub.mjs', 'hub-analytics.mjs', 'hub-db.mjs', 'hub-ui.mjs',
+    'portable-schema.mjs', 'sync-merge.mjs',
+  ])
   for (const path of closure) {
     assert.doesNotMatch(readFileSync(path, 'utf8'), /newAnnotationEntry|confirmFromPrompt|field-guide-lifecycle/u, path)
+  }
+  for (const module of ['dream-ingest.mjs', 'dream-wire.mjs', 'hub-report-client.mjs']) {
+    const source = readFileSync(new URL(`scripts/${module}`, fieldGuideSkillRoot), 'utf8')
+    assert.doesNotMatch(source, /newAnnotationEntry|confirmFromPrompt|importSharedState|applyDreamRun/u, module)
   }
 })
 
@@ -1466,20 +1478,23 @@ const browserContexts = () => {
 
 const checkRoute = async ({ socket, path, allowed, method, browser, pageAllowed }) => {
   const framing = method === 'POST' ? undefined : '\r\n'
-  const body = path === '/sync/v1/receipt' ? { revision: 1, digest: stateDigest(state()) } : exchange()
+  const bodies = { '/sync/v1/receipt': { revision: 1, digest: stateDigest(state()) }, '/ingest/v1/push': countsEnvelope() }
+  const body = bodies[path] ?? exchange()
   const reply = await send({ socket, path, method, headers: [...gateHeaders, ...browser], body, framing })
-  const admitted = allowed === 'GET' ? pageAllowed : browser.length === 0
+  const admitted = allowed === 'GET' && !path.startsWith('/report/') ? pageAllowed : browser.length === 0
   const expected = !allowed ? 404 : method !== allowed ? 405 : admitted ? 200 : 403
   assert.equal(reply.status, expected, JSON.stringify({ path, method, browser }))
   assert.doesNotMatch(reply.head, /access-control-/iu)
 }
 
 test('the hub dispatches every route type by exact path, method and browser context', async (t) => {
-  const { config: { socket } } = await startTestHub(t, {})
+  const { config: { socket }, db } = await startTestHub(t, {})
+  db.dream({ reportHour: 0, ifDue: false })
   const paths = [
-    ['/memory', 'GET'], [`/${uiAsset}`, 'GET'], ['/sync/v1/exchange', 'POST'], ['/sync/v1/receipt', 'POST'],
-    ...['/', '/memory/', '/Memory', '/memory?x=1', '//memory', '/overview', '/log', '/reports', '/index.html',
-      '/manifest.json', '/assets/unlisted.js', '/assets/missing.js', '/sync/v1/receipt/'].map((path) => [path, null]),
+    ...['/memory', '/overview', '/log', '/reports', `/${uiAsset}`, '/report/v1/status'].map((path) => [path, 'GET']),
+    ...['/sync/v1/exchange', '/sync/v1/receipt', '/ingest/v1/push'].map((path) => [path, 'POST']),
+    ...['/', '/memory/', '/Memory', '/memory?x=1', '//memory', '/overview/', '/log?x=1', '/reports/', '/index.html',
+      '/manifest.json', '/assets/unlisted.js', '/assets/missing.js', '/sync/v1/receipt/', '/ingest/v1/push/', '/report/v1/status/'].map((path) => [path, null]),
   ]
   const contexts = browserContexts()
   // Node dispatches CONNECT on a separate event, where the server accepts no tunnels.
@@ -1493,6 +1508,58 @@ test('the hub dispatches every route type by exact path, method and browser cont
   }
   const tunnel = await send({ socket, method: 'CONNECT', path: 'hub.example.com:443', framing: '\r\n' })
   assert.equal(tunnel.status, 0)
+})
+
+const ingestDate = () => dateBefore({ date: localDate(Date.now()), days: 1 })
+
+const countsEnvelope = ({ date = ingestDate(), typedPrompts = 2 } = {}) => ({
+  date,
+  rows: [{
+    kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts, eligiblePrompts: typedPrompts,
+    scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+    store: { active: 0, candidate: 0, standing: 0, suppressed: 0 }, guidance: 'unknown',
+  }],
+})
+
+const ingest = ({ socket, body = countsEnvelope(), headers = gateHeaders }) => send({ socket, path: '/ingest/v1/push', body, headers })
+const documentData = ({ body }) => JSON.parse(body.match(/id="hub-page-data">([^<]*)<\/script>/u)[1])
+const readPage = ({ socket, path }) => send({ socket, path, method: 'GET', framing: '\r\n' })
+
+test('ingest accepts the wire schema and refuses unknown row fields and body labels', async (t) => {
+  const { config: { socket } } = await startTestHub(t, {})
+  const valid = countsEnvelope()
+  const rowWithText = { ...valid.rows[0], prompt: 'fixture-only text' }
+  for (const body of [
+    { ...valid, rows: [rowWithText] },
+    { ...valid, machine: 'machine-b' },
+    { ...valid, date: '2026-02-30' },
+    { ...valid, rows: [...valid.rows, ...valid.rows] },
+  ]) assert.equal((await ingest({ socket, body })).status, 400)
+  assert.equal((await ingest({ socket, body: valid })).status, 200)
+})
+
+test('re-pushing a day replaces that machine’s rows and keeps overlapping reviews separate', async (t) => {
+  const { config: { socket } } = await startTestHub(t, {})
+  const date = ingestDate()
+  const key = `k:${'a'.repeat(64)}`
+  const round = { kind: 'review-round', id: key, session: key, date, host: 'claude', reviewKind: 'sol-loop',
+    run: key, round: 1, pr: key, findings: { blocker: 0, should: 0, nit: 0 }, newFindings: { blocker: 0, should: 0 },
+    preventable: { 'docs-drift': 0, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'approve' }
+  const body = countsEnvelope({ date })
+  body.rows.push(round, { kind: 'prompt', date, session: key, sharedGuidance: [`guidance:v1:${'f'.repeat(64)}`], projectGuidance: 3 })
+  assert.equal((await ingest({ socket, body })).status, 200)
+  const other = [...without('X-Forwarded-For'), ['X-Forwarded-For', '100.64.0.3']]
+  assert.equal((await ingest({ socket, body, headers: other })).status, 200)
+  const next = countsEnvelope({ date, typedPrompts: 4 })
+  next.rows.push(...body.rows.slice(1))
+  assert.equal((await ingest({ socket, body: next })).status, 200)
+  const overview = documentData(await readPage({ socket, path: '/overview' }))
+  assert.deepEqual(overview.weeks.map(({ machine, prompts, reviews }) => [machine, prompts, reviews.rounds, reviews.prs]), [
+    ['machine-a', 4, 1, 1], ['machine-b', 2, 1, 1],
+  ])
+  const log = documentData(await readPage({ socket, path: '/log' }))
+  assert.equal(log.activity.filter(({ kind }) => kind === 'prompt').length, 2)
+  assert.doesNotMatch(JSON.stringify(log), /guidance:v1|k:[a-f0-9]{64}/u)
 })
 
 test('bodyless page reads need the Serve gate but no enrolled machine even for conditional assets', async (t) => {
@@ -1537,12 +1604,17 @@ test('bodyless page reads need the Serve gate but no enrolled machine even for c
 })
 
 test('a missing or incompatible UI answers 503 on the document while sync remains available', async (t) => {
-  for (const ui of [{ absent: true }, { dataVersion: 2 }]) {
-    const { config: { socket } } = await startTestHub(t, ui)
-    const page = await send({ socket, path: '/memory', method: 'GET', framing: '\r\n' })
-    assert.equal(page.status, 503)
-    assert.equal(headerOf(page.head, 'content-security-policy'), csp)
+  for (const ui of [{ absent: true }, { dataVersion: hubDataVersion - 1 }]) {
+    const { config: { socket }, db } = await startTestHub(t, ui)
+    for (const path of ['/memory', '/overview', '/log', '/reports']) {
+      const page = await readPage({ socket, path })
+      assert.equal(page.status, 503)
+      assert.equal(headerOf(page.head, 'content-security-policy'), csp)
+    }
     assert.equal((await send({ socket })).status, 200)
+    assert.equal((await ingest({ socket })).status, 200)
+    db.dream({ reportHour: 0, ifDue: false })
+    assert.equal((await readPage({ socket, path: '/report/v1/status' })).status, 200)
     const asset = await send({ socket, path: `/${uiAsset}`, method: 'GET', framing: '\r\n' })
     assert.equal(asset.status, ui.absent ? 404 : 200)
   }
@@ -1596,7 +1668,7 @@ test('Memory escapes hostile guidance and exposes only the fields used in the vi
     return JSON.parse(scripts[0][1])
   }
   const page = await readView()
-  assert.equal(page.dataVersion, 1)
+  assert.equal(page.dataVersion, hubDataVersion)
   assert.equal(page.revision, 1)
   assert.deepEqual(page.machines.map(({ label, revision, matched }) => ({ label, revision, matched })), [{ label: 'machine-a', revision: 1, matched: true }])
   assert.deepEqual(page.changes.map(({ kind, guidance, machine }) => ({ kind, guidance, machine })), [{ kind: 'Added', guidance: guidance.learning, machine: 'machine-a' }])
@@ -1647,4 +1719,207 @@ test('Memory reads each displayed record’s acknowledgment and revocation array
   assert.deepEqual(page.confirmations.map(({ id, revoked }) => [id, revoked]),
     ids.slice(0, 12).map((id, index) => [id, index === 1 || index % 2 === 0]))
   assert.ok(arrayReads <= 2, `SQLite returned ${arrayReads} annotation arrays for one displayed record`)
+})
+
+test('the hub publishes one morning report and drops expired ledger and envelope data but keeps metrics', async (t) => {
+  const { config: { socket, database }, db } = await startTestHub(t, {})
+  const body = countsEnvelope()
+  assert.equal((await ingest({ socket, body })).status, 200)
+  assert.equal(db.dream({ reportHour: 0, ifDue: true }).status, 'published')
+  assert.equal(db.dream({ reportHour: 0, ifDue: true }).status, 'already-published')
+  const response = await readPage({ socket, path: '/report/v1/status' })
+  assert.equal(response.status, 200)
+  assert.equal(response.body.proposals, 0)
+  const page = documentData(await readPage({ socket, path: '/reports' }))
+  assert.equal(page.reports.length, 1)
+  const { DatabaseSync } = await import('node:sqlite')
+  const inspect = new DatabaseSync(database, { readOnly: true })
+  t.after(() => inspect.close())
+  const count = (table) => inspect.prepare(`SELECT count(*) AS n FROM ${table}`).get().n
+  db.dream({ reportHour: 0, ifDue: true, now: Date.now() + 15 * 86400000 })
+  assert.equal(count('ingest_envelopes'), 0)
+  assert.equal(count('ingest_ledger'), 1)
+  db.dream({ reportHour: 0, ifDue: true, now: Date.now() + 182 * 86400000 })
+  assert.equal(count('ingest_ledger'), 0)
+  assert.equal(count('hub_reports'), 2)
+  assert.equal(count('ingest_metrics'), 1)
+})
+
+const testHttpHub = async (t, handler) => {
+  const server = createServer(handler)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise((resolveClose) => server.close(resolveClose)))
+  return `http://127.0.0.1:${server.address().port}`
+}
+
+test('backfill sends only serialized history, respects push opt-in and expires failed deliveries', async (t) => {
+  const machine = scratchGuide(t)
+  const requests = []
+  let available = false
+  const url = await testHttpHub(t, async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    requests.push({ path: request.url, body: JSON.parse(Buffer.concat(chunks)) })
+    response.writeHead(available ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify({ recorded: true }))
+  })
+  const date = ingestDate()
+  const dream = join(machine.guideRoot, 'dream')
+  mkdirSync(dream)
+  writeFileSync(join(dream, 'metrics.jsonl'), JSON.stringify({
+    instrument: 'nightly', date, interactive_sessions: 1, eligible_sessions: 1, user_prompts: 2, eligible_prompts: 2,
+    scheduled_runs: 0, excluded: {}, store: { active: 0, candidate: 0, standing: 0, suppressed: 0 },
+  }) + '\n')
+  writeFileSync(join(dream, 'ledger.jsonl'), JSON.stringify({
+    date, kind: 'prompt', session: 'a'.repeat(64), paraphrase: 'fixture-only prompt text',
+    repo: 'fixture-only repository', path: '/fixture/only',
+  }) + '\n')
+  const configure = (push) => writeFileSync(join(machine.guideRoot, 'hub.json'), JSON.stringify({ url, push }))
+  const run = async (command) => {
+    const result = await runCli({ machine, args: [command, '--guide-root', machine.guideRoot] })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  configure(undefined)
+  assert.equal((await run('backfill')).status, 'disabled')
+  configure(false)
+  assert.equal((await run('backfill')).status, 'disabled')
+  const scheduled = await runCli({ machine, args: ['run', '--if-due', '--guide-root', machine.guideRoot] })
+  assert.equal(scheduled.status, 0, scheduled.stderr)
+  assert.deepEqual(requests, [])
+  configure('true')
+  const invalid = await runCli({ machine, args: ['push', '--guide-root', machine.guideRoot] })
+  assert.equal(invalid.status, 1)
+  assert.match(invalid.stderr, /hub.json push must be boolean/u)
+  assert.deepEqual(requests, [])
+  configure(true)
+  assert.equal((await run('backfill')).status, 'queued')
+  assert.equal(requests[0].path, '/ingest/v1/push')
+  assert.match(requests[0].body.rows[1].session, /^k:[a-f0-9]{64}$/u)
+  assert.doesNotMatch(JSON.stringify(requests[0]), /fixture-only|\/fixture\/only/u)
+  const queued = join(dream, 'outbox', `${date}.json`)
+  const item = JSON.parse(readFileSync(queued, 'utf8'))
+  writeFileSync(queued, JSON.stringify({ ...item, queuedAt: Date.now() - 15 * 86400000 }))
+  // An expired pending envelope is removed even if the source ledger has since aged out or changed.
+  writeFileSync(join(dream, 'metrics.jsonl'), '')
+  available = true
+  configure(false)
+  assert.equal((await run('push')).status, 'disabled')
+  assert.equal(requests.length, 1)
+  assert.equal(existsSync(queued), false)
+})
+
+test('session start validates hub status and claims a valid night only once', async (t) => {
+  const machine = scratchGuide(t, { guideDir: '.field-guide' })
+  let status
+  const url = await testHttpHub(t, (request, response) => {
+    assert.equal(request.url, '/report/v1/status')
+    assert.equal(request.method, 'GET')
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(status))
+  })
+  writeFileSync(join(machine.guideRoot, 'hub.json'), JSON.stringify({ url, push: true }))
+  const clock = join(machine.root, 'clock.mjs')
+  writeFileSync(clock, 'Date.now = () => Date.parse("2026-03-01T12:00:00Z")\n')
+  const open = async () => {
+    const child = spawn(process.execPath, ['--import', clock, hookScript], {
+      env: { ...machine.env, TZ: 'UTC', CLAUDE_PLUGIN_ROOT: '/plugins/field-guide', PLUGIN_ROOT: undefined, T3CODE_THREAD_ID: undefined },
+    })
+    const chunks = []
+    child.stdout.on('data', (chunk) => chunks.push(chunk))
+    const exit = once(child, 'close')
+    child.stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', cwd: machine.root, session_id: `fixture-${++hookSession}` }))
+    const [code] = await exit
+    assert.equal(code, 0)
+    return JSON.parse(Buffer.concat(chunks)).systemMessage ?? ''
+  }
+  const night = '2026-03-01'
+  for (status of [
+    { night: '2026-02-30', proposals: 1, failed: false },
+    { night: '2026-02-26', proposals: 1, failed: false },
+    { night: '2026-03-02', proposals: 1, failed: false },
+    { night, proposals: 6, failed: false },
+    { night, proposals: 1, failed: 'false' },
+    { night, proposals: 1, failed: false, text: 'fixture-only prompt text' },
+  ]) assert.doesNotMatch(await open(), /Field Guide hub/u)
+  status = { night, proposals: 1, failed: false }
+  assert.match(await open(), /Field Guide hub: .*1 proposal/u)
+  status = { ...status, proposals: 2, failed: true }
+  assert.doesNotMatch(await open(), /Field Guide hub/u)
+})
+
+test('the hourly runner publishes ingest and a hub report, with matching parity output', async (t) => {
+  const { config, file } = await startTestHub(t, {})
+  const machine = scratchGuide(t)
+  const date = ingestDate()
+  const at = (minute) => new Date(`${date}T12:${String(minute).padStart(2, '0')}:00`).toISOString()
+  const source = join(machine.root, 'source')
+  mkdirSync(source)
+  const delegate = (role, title, minute) => [
+    claude.tool({ name: 'mcp__t3-code__delegate_task', at: at(minute), id: `fixture-${role}`, input: { role, title, task: title } }),
+    claude.result({ toolUseId: `fixture-${role}`, at: at(minute), text: JSON.stringify({ taskId: role }) }),
+  ]
+  machine.env.CLAUDE_CONFIG_DIR = join(machine.root, '.claude')
+  const answer = claude.assistant({ text: 'Fixture answer', at: at(1) })
+  Object.assign(answer.message, { model: 'claude-sonnet-5-5', usage: { input_tokens: 17, output_tokens: 4, cache_read_input_tokens: 2 } })
+  writeClaudeSession({ machine, id: 'fixture-session', cwd: source, rows: [
+    claude.user({ text: 'Fixture question', at: at(0) }), answer,
+    ...delegate('implementation', 'Fixture work', 2),
+    ...delegate('review', 'Sol loop round 1', 3),
+    claude.user({ text: 'Fixture follow-up', at: at(4) }),
+  ] })
+  writeClaudeSession({ machine, id: 'fixture-opening', cwd: machine.root, rows: [
+    claude.user({ text: 'Fixture opening', at: at(0) }),
+  ] })
+  const url = await testHttpHub(t, async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const received = await ingest({ socket: config.socket, body: JSON.parse(Buffer.concat(chunks)) })
+    response.writeHead(received.status, { 'content-type': 'application/json' }).end(JSON.stringify(received.body))
+  })
+  writeFileSync(join(machine.guideRoot, 'hub.json'), JSON.stringify({ url, push: true }))
+  writeFileSync(join(machine.guideRoot, 'hub-server.json'), JSON.stringify({ ...config, reportHour: 0 }))
+  writeFileSync(join(machine.guideRoot, 'config.json'), JSON.stringify({ dream: { sources: [{ root: source }], reportHour: 0 } }))
+  const local = (args) => runCli({ machine, args: [...args, '--guide-root', machine.guideRoot] })
+  const scheduled = await local(['run', '--if-due'])
+  assert.equal(scheduled.status, 0, scheduled.stderr)
+  assert.match(scheduled.stdout, /done/u)
+  const status = await readPage({ socket: config.socket, path: '/report/v1/status' })
+  assert.equal(status.status, 200)
+  assert.equal(status.body.failed, false)
+  const localCounts = await local(['parity', '--since', date])
+  const hubCounts = await runCli({ machine, script: hubScript, args: ['parity', '--config', file, '--machine', 'machine-a', '--since', date] })
+  assert.equal(localCounts.status, 0, localCounts.stderr)
+  assert.equal(hubCounts.status, 0, hubCounts.stderr)
+  const localDay = JSON.parse(localCounts.stdout)
+  assert.deepEqual(localDay, [{
+    date, sessions: 2, prompts: 3, eligiblePrompts: 2, excluded: { opening: 0, 'outside-sources': 1 },
+    reviewRounds: 1, delegates: { work: 1, review: 1 }, tokens: 23,
+  }])
+  assert.deepEqual(localDay, JSON.parse(hubCounts.stdout))
+})
+
+test('dropping a machine clears its analytics and preserves other machines and shared memory', async (t) => {
+  const { config: { socket }, file } = await startTestHub(t, {})
+  const other = replacing('X-Forwarded-For', '100.64.0.3')
+  assert.equal((await send({ socket })).status, 200)
+  assert.equal((await ingest({ socket })).status, 200)
+  assert.equal((await ingest({ socket, headers: other })).status, 200)
+  const result = await runCli({ machine: { env: process.env }, script: hubScript, args: ['drop', '--config', file, '--machine', 'machine-a'] })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(documentData(await readPage({ socket, path: '/overview' })).machines.map(({ label }) => label), ['machine-b'])
+  assert.deepEqual(documentData(await readPage({ socket, path: '/memory' })).machines.map(({ label }) => label), ['machine-a'])
+})
+
+test('ingest limits body size and one machine’s rate without blocking another machine', async (t) => {
+  const { config: { socket } } = await startTestHub(t, {})
+  const path = '/ingest/v1/push'
+  const large = await send({ socket, path, framing: 'Content-Length: 2097153\r\n\r\n' })
+  assert.equal(large.status, 413)
+  for (let index = 1; index < 240; index += 1) assert.equal((await ingest({ socket })).status, 200)
+  // A wall clock on the exact hour could reset the local window during the check. Consume
+  // a full window even in that case so this assertion observes the limit.
+  let refused = await ingest({ socket })
+  for (let retry = 0; refused.status === 200 && retry < 240; retry += 1) refused = await ingest({ socket })
+  assert.equal(refused.status, 429)
+  assert.equal((await ingest({ socket, headers: replacing('X-Forwarded-For', '100.64.0.3') })).status, 200)
 })

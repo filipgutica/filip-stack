@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import AxeBuilder from '@axe-core/playwright'
 import { chromium } from 'playwright'
+import appData from './app-data.json' with { type: 'json' }
+import { dateBefore, localDate } from '../../plugins/field-guide/skills/field-guide/scripts/dream-calendar.mjs'
+import { serializeEnvelope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-wire-schema.mjs'
 import { confirmFromPrompt } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
@@ -89,7 +92,7 @@ const recordPolicyViolations = () => {
 
 const checkKeyboard = async (page) => {
   const order = []
-  for (const label of ['Skip to content', 'Field Guide', 'Memory']) {
+  for (const label of ['Skip to content', 'Field Guide', 'Overview', 'Log', 'Reports', 'Memory']) {
     await page.keyboard.press('Tab')
     const focused = page.locator(':focus')
     assert.equal(await focused.textContent(), label)
@@ -158,7 +161,7 @@ const checkDataVersion = async ({ browser, url }) => {
     await page.route('**/memory', async (route) => {
       const response = await route.fetch()
       const html = await response.text()
-      const incompatible = html.replace('"dataVersion":1', '"dataVersion":99')
+      const incompatible = html.replace(`"dataVersion":${appData.dataVersion}`, '"dataVersion":99')
       assert.notEqual(html, incompatible)
       await route.fulfill({ response, body: incompatible })
     })
@@ -170,6 +173,83 @@ const checkDataVersion = async ({ browser, url }) => {
   }
 }
 
+const seedAnalytics = async (url) => {
+  for (const offset of [8, 3, 1]) {
+    const date = dateBefore({ date: localDate(Date.now()), days: offset })
+    const body = serializeEnvelope({ date, rows: [
+      { kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts: offset + 4, eligiblePrompts: offset + 2,
+        scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+        store: { active: 0, candidate: 0, standing: 0, suppressed: 0 }, guidance: 'unknown' },
+      { kind: 'session', date, host: 'claude', session: `k:${'a'.repeat(64)}`, sessionKind: 'interactive', source: 'work',
+        guidance: 'unknown', typedPrompts: offset + 2, turns: 2, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
+        wallMinutes: 4, transcriptRows: 5, models: [{ model: 'claude-sonnet-5-5', input: 120000, output: 30000, cacheRead: 100000, cacheWrite: 0 }] },
+    ] })
+    const result = await fetch(`${url}/ingest/v1/push`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    assert.equal(result.status, 200, await result.text())
+  }
+}
+
+const checkAnalytics = async ({ browser, url, width, scheme }) => {
+  const context = await browser.newContext({ viewport: { width, height: 850 }, colorScheme: scheme, permissions: ['clipboard-read', 'clipboard-write'] })
+  const page = await context.newPage()
+  page.setDefaultTimeout(5000)
+  const errors = []
+  const requests = []
+  page.on('console', (entry) => { if (entry.type() === 'error') errors.push(entry.text()) })
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('request', (request) => requests.push(request.resourceType()))
+  await page.addInitScript(recordPolicyViolations)
+  try {
+    for (const name of ['Overview', 'Log', 'Reports']) {
+      const response = await page.goto(`${url}/${name.toLowerCase()}`)
+      assert.equal(response.status(), 200)
+      assert.equal((await response.allHeaders())['content-security-policy'], csp)
+      await page.getByRole('heading', { name, level: 1, exact: true }).waitFor({ timeout: 5000 })
+      assert.equal(await page.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page')
+      const selector = page.getByLabel(name === 'Overview' ? 'Source' : name === 'Log' ? 'Show' : 'Week', { exact: true })
+      await selector.focus()
+      assert.equal(await selector.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+      if (name === 'Overview') {
+        await page.locator('.recharts-line-curve').first().waitFor({ timeout: 5000 })
+        await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
+        await page.getByRole('columnheader', { name: 'Reviewed PRs' }).waitFor()
+        await selector.press('End')
+        await selector.press('Enter')
+        assert.equal(await selector.inputValue(), 'work')
+        await page.locator('summary').first().focus()
+        await page.keyboard.press('Enter')
+        assert.equal(await page.locator('details[open]').count(), 1)
+      }
+      if (name === 'Log') {
+        const activity = page.getByRole('region', { name: 'Recent activity' }).getByRole('table')
+        await activity.getByText('Counts only').first().waitFor()
+        await selector.selectOption('review-round')
+        assert.equal(await activity.count(), 0)
+      }
+      if (name === 'Reports') {
+        await page.getByRole('article').getByText('dev', { exact: true }).waitFor()
+        await page.getByRole('button', { name: 'Copy report text' }).click()
+        await page.getByRole('status').getByText('Copied report text.').waitFor()
+        assert.match(await page.evaluate(() => navigator.clipboard.readText()), /dev\n.*typed prompts/u)
+        const download = page.waitForEvent('download')
+        await page.getByRole('button', { name: 'Download JSON' }).click()
+        assert.match((await download).suggestedFilename(), /^field-guide-\d{4}-W\d{2}\.json$/u)
+      }
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      if (capture) await page.screenshot({ path: join(capture, `${name.toLowerCase()}-${width}-${scheme}.png`), fullPage: true })
+      const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      assert.deepEqual(axe.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [], name)
+      assert.deepEqual(await page.evaluate(() => window.policyViolations), [], name)
+    }
+    assert.deepEqual(errors, [])
+    assert.equal(requests.includes('fetch') || requests.includes('xhr'), false)
+    console.log(JSON.stringify({ width, scheme, pages: ['Overview', 'Log', 'Reports'], wcagViolations: 0, cspViolations: 0 }))
+  } finally {
+    await context.close()
+  }
+}
+
 let stateDir
 let browser
 try {
@@ -177,11 +257,15 @@ try {
   stateDir = hub.stateDir
   if (capture) mkdirSync(capture, { recursive: true })
   await seed(hub.url)
+  await seedAnalytics(hub.url)
   browser = await chromium.launch()
   for (const [width, scheme] of [[1200, 'light'], [390, 'dark'], [375, 'light'], [320, 'dark']]) {
     await checkView({ browser, url: hub.url, width, scheme })
   }
   await checkDataVersion({ browser, url: hub.url })
+  for (const [width, scheme] of [[1200, 'light'], [390, 'dark'], [375, 'light'], [320, 'dark']]) {
+    await checkAnalytics({ browser, url: hub.url, width, scheme })
+  }
 } finally {
   await browser?.close()
   child.kill()

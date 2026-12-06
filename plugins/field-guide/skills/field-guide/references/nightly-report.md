@@ -18,6 +18,9 @@ Run them with the same Node that runs the utility. Each accepts
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs probe
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs run [--if-due] [--night YYYY-MM-DD]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs read --print [--night YYYY-MM-DD]
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs push
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs backfill
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs parity --since YYYY-MM-DD
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs status
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs install [--no-enable] [--if-installed]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs uninstall
@@ -55,8 +58,9 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   on Linux and WSL (`OnCalendar=hourly`, `Persistent=true`) or a launchd
   agent on macOS. The unit uses absolute paths to Node and the runner.
   Each activation runs `field-guide.mjs sync --guide-root <root>` in its own
-  process, then runs the nightly report check. The report check runs even if
-  sync fails. Sync does nothing when the guide has no `hub.json`.
+  process, then checks the local nightly report and hub jobs, even if sync
+  fails. The ingest and hub report jobs run on every activation when enabled,
+  including hours when the local report is already done.
   See [hub sync](storage.md#hub-sync) to opt in to project guidance sync.
   `--no-enable` writes files only. `--if-installed` refreshes an existing
   unit and runner using the guide root the unit names. `host-config update`
@@ -316,7 +320,8 @@ A run that fails publishes a report that says so and marks the night `failed`.
 ## Wire rows
 
 The wire serializer (`dream-wire.mjs`) makes every row that may leave this
-machine. Nothing sends them yet; `read --print` shows them. Each row kind has a
+machine. `read --print` shows the rows from the transcript reader. Hourly push
+and backfill use the same schema. Each row kind has a
 closed field list of numbers, booleans, listed enums, dates, record IDs, and
 keyed IDs, and a row with any other field or string fails to serialize:
 
@@ -328,15 +333,45 @@ keyed IDs, and a row with any other field or string fails to serialize:
   and row ID keyed.
 - `prompt`: one per eligible prompt: the date, the keyed session ID, the shared
   guidance IDs the hook log shows before it, and a count of the project ones
-  (both null for Codex or a session it cannot join).
+  (both null for Codex or a session it cannot join). Historical ledgers have
+  detail only for scored prompts. Backfill sends those details with null
+  guidance counts, and uses the day's metrics for the full prompt count.
+- `escaped-fixes`: weekly escaped fixes, reviewed pull requests, and pending
+  counts from the local review measurement.
 
-No row holds prompt or excerpt text, or any other free text. Sending typed
-text is not built.
+Wire rows carry counts, allowlisted labels, and IDs. Prompt text, excerpts,
+transcripts, finding text, repository names, and paths stay on the machine.
 
 Keyed IDs are HMAC-SHA256 under a key the machine makes once in
 `<guide-root>/wire.key`, mode 0600, and never prints or sends. A key file that
 is a link, or that another user can read, is refused. If the key is lost, old
 rows stop joining new ones; counts stay right.
+
+### Send counts to a hub
+
+Set `"push": true` in `<guide-root>/hub.json` to send counts. The hourly
+runner queues measured days in `dream/outbox/` and retries delivery when the
+hub is unavailable. It replaces the envelope when the local ledger updates
+that day. Queued envelopes expire after 14 days. `push` runs this step now.
+`backfill` sends the retained ledger and daily counts for up to 180 days.
+Remove the `push` key to turn it off, especially before running an older
+client that rejects the key.
+
+Local classification and reporting continue. The hub computes counts and
+publishes a morning report without a model. The first fresh main-thread
+session start to claim a hub night gets a short line built locally from that
+night's date, proposal count, and failure flag. Open `/reports` for details.
+
+For cutover, compare a week of dates for each enrolled label. Save the output
+of these commands on the same machine and compare it with `diff -u`. Both
+files must cover the same dates, with equal session, prompt, exclusion,
+review round, delegate, and token counts on every date.
+
+```text
+node field-guide-dream.mjs parity --guide-root <client-guide-root> --since YYYY-MM-DD > local-counts.json
+node field-guide-hub.mjs parity --config <hub-server-config> --machine <label> --since YYYY-MM-DD > hub-counts.json
+diff -u local-counts.json hub-counts.json
+```
 
 ### Share rule counts
 
@@ -601,6 +636,7 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | `dream/state.json` | Nights, batches with their dispatches, provider probes, and guidance revision observations | Batches 14 days |
 | `dream/run.lock` | The runner lock, while a run holds it | During a run |
 | `dream/runs/<night>/` | Request bodies, model responses, and `excluded.json` | 14 days |
+| `dream/outbox/` | Counts-only envelopes queued for the hub | 14 days |
 | `dream/ledger.jsonl` | Prompt, review, delegate, and session rows | 180 days |
 | `dream/metrics.jsonl` | Daily rows and imported audit rows | Kept |
 | `dream/queue.json` | Open and expired proposals | Current |

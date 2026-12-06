@@ -204,7 +204,8 @@ const validRows = {
   'delegate-cancel': { kind: 'delegate-cancel', id: k, date: '2026-12-02', task: k },
   'other-send': { kind: 'other-send', id: k, date: '2026-12-02', send: k },
   prompt: { kind: 'prompt', date: '2026-12-02', session: k, sharedGuidance: [`guidance:v1:${'b'.repeat(64)}`], projectGuidance: 0 },
-  day: { kind: 'day', date: '2026-12-02', interactiveSessions: 2, eligibleSessions: 1, typedPrompts: 3, scheduledRuns: 0, excluded: { opening: 1, 'outside-sources': 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 }, guidance: 'abc1234' },
+  'escaped-fixes': { kind: 'escaped-fixes', date: '2026-12-02', week: '2026-W48', fixes: 1, reviewed: 3, pending: 1 },
+  day: { kind: 'day', date: '2026-12-02', interactiveSessions: 2, eligibleSessions: 1, typedPrompts: 3, eligiblePrompts: 2, scheduledRuns: 0, excluded: { opening: 1, 'outside-sources': 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 }, guidance: 'abc1234' },
 }
 
 test('every row kind serializes its closed field list', () => {
