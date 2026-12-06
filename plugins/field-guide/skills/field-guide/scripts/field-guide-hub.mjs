@@ -6,14 +6,14 @@
 //
 // The hub stores and merges what machines send. It never creates a confirmation, approval, or
 // standing entry, and this module and its imports do not reach the code that does.
-import { chmodSync, lstatSync, mkdtempSync, readFileSync, realpathSync, unlinkSync } from 'node:fs'
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import { isIP } from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { maxExchangeBytes, memoryDataVersion, openHubDb, readMemoryPage } from './hub-db.mjs'
+import { backupHubDb, maxExchangeBytes, memoryDataVersion, openHubDb, readMemoryPage } from './hub-db.mjs'
 import { loadHubUi, renderMemoryPage } from './hub-ui.mjs'
 import { assertClosedFields, assertObject, fail, validateSyncState } from './portable-schema.mjs'
 import { stateDigest } from './sync-merge.mjs'
@@ -22,6 +22,7 @@ const maxSocketPathBytes = 107
 const devLabel = 'dev'
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
 const digestPattern = /^[0-9a-f]{64}$/u
+const snapshotPattern = /^hub-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.db$/u
 const defaultTailscaleSocket = '/var/run/tailscale/tailscaled.sock'
 const whoisTimeoutMs = 5000
 const jsonMediaTypes = new Set(['application/json', 'application/json;charset=utf-8'])
@@ -253,9 +254,10 @@ const listen = (server, target) => new Promise((resolveListen, rejectListen) => 
 
 // A private directory is the hub's access control on its own host: only its user may enter the
 // directories that hold its socket and hub.db, whatever modes the files inside get.
-const requirePrivateDirectory = (path) => {
+const requirePrivateDirectory = (path, expectedMode) => {
   const directory = lstatSync(path, { throwIfNoEntry: false })
-  if (!directory?.isDirectory() || directory.uid !== process.getuid() || (directory.mode & 0o077) !== 0) {
+  const permissionMask = expectedMode === undefined ? 0o077 : 0o777
+  if (!directory?.isDirectory() || directory.uid !== process.getuid() || (directory.mode & permissionMask) !== (expectedMode ?? 0)) {
     fail(`${path} must be a directory, not a link, owned by this user, that no one else can enter (mode 0700)`)
   }
 }
@@ -327,7 +329,8 @@ const readHubConfig = (path) => {
   const config = JSON.parse(readFileSync(path, 'utf8'))
   assertObject({ value: config, label: 'hub config' })
   assertClosedFields({ value: config, fields: ['host', 'logins', 'machines', 'socket', 'database', 'tailscaleSocket'], label: 'hub config' })
-  if (typeof config.host !== 'string' || !/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/u.test(config.host)) fail('hub config host must be a host name')
+  const host = typeof config.host === 'string' && /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::([1-9]\d{0,4}))?$/u.exec(config.host)
+  if (!host || Number(host[1] ?? 0) > 65535) fail('hub config host must be a host name with an optional port (1–65535)')
   if (!Array.isArray(config.logins) || config.logins.length === 0 || config.logins.some((login) => typeof login !== 'string' || !/^[^\s,]{1,256}$/u.test(login))) {
     fail('hub config logins must list at least one login')
   }
@@ -342,25 +345,90 @@ const readHubConfig = (path) => {
   return config
 }
 
-const usage = 'Usage: field-guide-hub.mjs serve --config <file> | serve --dev [--port <n>] [--ui-dir <path>]'
+// Publish a completed snapshot without replacing a file when two backups use the same timestamp.
+const publishSnapshot = ({ staged, directory }) => {
+  for (let time = Date.now(); ; time += 1) {
+    const timestamp = new Date(time).toISOString().replaceAll(':', '-')
+    const snapshot = join(directory, `hub-${timestamp}.db`)
+    try {
+      linkSync(staged, snapshot)
+      return snapshot
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
+  }
+}
 
-const main = async () => {
-  const { positionals, values } = parseArgs({
-    args: process.argv.slice(2),
-    allowPositionals: true,
+const pruneSnapshots = ({ directory, database, keep }) => {
+  const source = realpathSync(database)
+  const liveName = dirname(source) === realpathSync(directory) ? basename(source) : null
+  const snapshots = readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name !== liveName && snapshotPattern.test(entry.name))
+    .map(({ name }) => name).sort().reverse()
+  let removed = 0
+  for (const name of snapshots.slice(keep)) {
+    try {
+      unlinkSync(join(directory, name))
+      removed += 1
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
+  return { kept: Math.min(keep, snapshots.length), removed }
+}
+
+const usage = [
+  'Usage: field-guide-hub.mjs serve --config <file> [--ui-dir <dir>]',
+  '       field-guide-hub.mjs serve --dev [--port <n>] [--ui-dir <dir>]',
+  '       field-guide-hub.mjs backup --config <file> --to <dir> --keep <n>',
+].join('\n')
+
+const serve = async (args) => {
+  const { values } = parseArgs({
+    args,
     options: { config: { type: 'string' }, dev: { type: 'boolean' }, port: { type: 'string' }, 'ui-dir': { type: 'string' } },
   })
-  if (positionals.length !== 1 || positionals[0] !== 'serve') fail(usage)
-  if (values.dev ? values.config !== undefined : values.config === undefined || values.port !== undefined || values['ui-dir'] !== undefined) fail(usage)
+  if (values.dev ? values.config !== undefined : values.config === undefined || values.port !== undefined) fail(usage)
   const port = values.port === undefined ? 0 : Number(values.port)
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port must be a port number')
+  const uiDirectory = values['ui-dir']
   const hub = values.dev
-    ? await startDevHub({ port, uiDirectory: values['ui-dir'] })
-    : await startHub({ config: readHubConfig(values.config) })
+    ? await startDevHub({ port, uiDirectory })
+    : await startHub({ config: readHubConfig(values.config), uiDirectory })
   process.stdout.write(`${JSON.stringify(values.dev ? { url: hub.url, stateDir: hub.stateDir } : { socket: hub.server.address() })}\n`)
   const stop = () => hub.server.close(() => hub.db.close())
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
+}
+
+const backupCommand = async (args) => {
+  const { values } = parseArgs({ args, options: { config: { type: 'string' }, to: { type: 'string' }, keep: { type: 'string' } } })
+  if (!values.config || !values.to || values.keep === undefined) fail(usage)
+  const keep = Number(values.keep)
+  if (!/^\d+$/u.test(values.keep) || !Number.isSafeInteger(keep) || keep < 1) fail('--keep must be a positive integer')
+  const { database } = readHubConfig(values.config)
+  requirePrivateDirectory(dirname(database))
+  const directory = resolve(values.to)
+  mkdirSync(directory, { mode: 0o700, recursive: true })
+  requirePrivateDirectory(directory, 0o700)
+  const staging = mkdtempSync(join(directory, '.hub-backup-'))
+  try {
+    const staged = join(staging, 'hub.db')
+    await backupHubDb({ database, destination: staged })
+    chmodSync(staged, 0o600)
+    const snapshot = publishSnapshot({ staged, directory })
+    const retained = pruneSnapshots({ directory, database, keep })
+    process.stdout.write(`${JSON.stringify({ snapshot, ...retained })}\n`)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+const main = async () => {
+  const [command, ...args] = process.argv.slice(2)
+  if (command === 'serve') return serve(args)
+  if (command === 'backup') return backupCommand(args)
+  fail(usage)
 }
 
 const isEntryPoint = () => {

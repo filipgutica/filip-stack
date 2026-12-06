@@ -9,6 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { install } from '../../plugins/field-guide/skills/field-guide/scripts/dream-install.mjs'
 import {
   claude, codex, createGitRepo, createMachine, faultPreload, fieldGuideScript, nightDates, runCli, startEndpoint,
   writeClaudeSession, writeCodexSession, writeConfig,
@@ -1253,12 +1254,74 @@ test('install copies the runner and writes units that point only at it; uninstal
 
 test('a refresh of an installed unit keeps the guide root it was installed with', { skip: process.platform !== 'linux' }, async () => {
   const machine = createMachine()
-  const custom = join(machine.root, 'guide-elsewhere')
-  json(await runCli({ machine, args: ['install', '--no-enable', '--guide-root', custom] }))
+  const custom = join(machine.root, 'guide elsewhere')
+  const unit = join(machine.env.XDG_CONFIG_HOME, 'systemd', 'user', 'field-guide-nightly.service')
+  const runner = join(custom, 'runner', 'scripts')
+  mkdirSync(join(unit, '..'), { recursive: true })
+  // The old unit had only the nightly command.
+  writeFileSync(unit, `[Service]\nType=oneshot\nExecStart="${process.execPath}" "${join(runner, 'field-guide-dream.mjs')}" "run" "--if-due" "--guide-root" "${custom}"\n`)
   json(await dream(machine, ['install', '--if-installed', '--no-enable']))
-  const service = readFileSync(join(machine.env.XDG_CONFIG_HOME, 'systemd', 'user', 'field-guide-nightly.service'), 'utf8')
-  assert.ok(service.includes(`"--guide-root" "${custom}"`), 'the unit still names the installed guide root')
+  const service = readFileSync(unit, 'utf8')
+  assert.deepEqual(service.split('\n').filter((line) => line.startsWith('ExecStart=')), [
+    `ExecStart=-"${process.execPath}" "${join(runner, 'field-guide.mjs')}" "sync" "--guide-root" "${custom}"`,
+    `ExecStart="${process.execPath}" "${join(runner, 'field-guide-dream.mjs')}" "run" "--if-due" "--guide-root" "${custom}"`,
+  ])
   assert.equal(existsSync(join(machine.guideRoot, 'runner')), false, 'no runner copy under the default guide root')
+  const sync = await runCli({ machine, script: join(runner, 'field-guide.mjs'), args: ['sync', '--guide-root', custom] })
+  assert.deepEqual(json(sync).result, { configured: false })
+  assert.equal(existsSync(join(custom, 'sync-state.json')), false)
+})
+
+test('the launchd agent passes paths literally and runs nightly after its sync process fails', () => {
+  const machine = createMachine()
+  const custom = join(machine.root, `guide "'& $(touch injected) $HOME`)
+  const originalHome = process.env.HOME
+  process.env.HOME = machine.home
+  let installed
+  try {
+    install({ guideRoot: custom, platform: 'darwin', enable: false })
+    installed = install({ guideRoot: machine.guideRoot, platform: 'darwin', enable: false, ifInstalled: true })
+  } finally {
+    if (originalHome === undefined) delete process.env.HOME
+    else process.env.HOME = originalHome
+  }
+  const parsed = spawnSync('python3', ['-c', 'import json, plistlib, sys; print(json.dumps(plistlib.load(open(sys.argv[1], "rb"))))', installed.units[0]], { encoding: 'utf8' })
+  const plist = json(parsed)
+  assert.equal(plist.StartInterval, 3600)
+  const runner = join(installed.runner, 'scripts')
+  for (const [script, code] of [['field-guide.mjs', 7], ['field-guide-dream.mjs', 0]]) {
+    writeFileSync(join(runner, script), `console.log(JSON.stringify(process.argv.slice(2))); process.exitCode = ${code}\n`)
+  }
+  const [program, ...args] = plist.ProgramArguments
+  const run = spawnSync(program, args, { cwd: machine.root, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(run.stdout.trim().split('\n').map((line) => JSON.parse(line)), [
+    ['sync', '--guide-root', custom],
+    ['run', '--if-due', '--guide-root', custom],
+  ])
+  assert.equal(existsSync(join(machine.root, 'injected')), false)
+})
+
+test('install stages the shipped hub UI with the runner scripts and replaces it on refresh', { skip: process.platform !== 'linux' }, async () => {
+  const machine = createMachine()
+  const shipped = fileURLToPath(new URL('hub/ui/', fieldGuidePluginRoot))
+  json(await dream(machine, ['install', '--no-enable']))
+  const ui = join(machine.guideRoot, 'runner', 'hub-ui')
+  const manifest = readFileSync(join(shipped, 'manifest.json'))
+  assert.deepEqual(readFileSync(join(ui, 'manifest.json')), manifest)
+  for (const name of Object.keys(JSON.parse(manifest).files)) {
+    assert.deepEqual(readFileSync(join(ui, name)), readFileSync(join(shipped, name)), name)
+  }
+  writeFileSync(join(ui, 'obsolete'), '')
+  json(await dream(machine, ['install', '--if-installed', '--no-enable']))
+  assert.equal(existsSync(join(ui, 'obsolete')), false)
+  assert.deepEqual(readFileSync(join(ui, 'manifest.json')), manifest)
+
+  // The runner's scripts sit outside the plugin, so they have no adjacent bundle to copy.
+  const script = join(machine.guideRoot, 'runner', 'scripts', 'field-guide-dream.mjs')
+  const withoutUi = join(machine.root, 'guide-without-ui')
+  json(await runCli({ machine, script, args: ['install', '--no-enable', '--guide-root', withoutUi] }))
+  assert.equal(existsSync(join(withoutUi, 'runner', 'hub-ui')), false)
 })
 
 test('a scheduled run prints one status line; the report and error detail stay under the guide', async () => {

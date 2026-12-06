@@ -148,6 +148,18 @@ export const readMemoryPage = (path) => {
   }
 }
 
+/** Snapshots the live database, including commits still in its WAL. */
+export const backupHubDb = async ({ database, destination }) => {
+  const { backup } = await import('node:sqlite')
+  if (!backup) throw new Error('hub backup requires Node.js 22.16+ on the 22.x line or Node.js 23.8+')
+  const db = new DatabaseSync(database, { readOnly: true })
+  try {
+    await backup(db, destination)
+  } finally {
+    db.close()
+  }
+}
+
 /** Opens hub.db, creating its tables, and returns the hub's sync operations. */
 export const openHubDb = (path) => {
   const db = new DatabaseSync(path)

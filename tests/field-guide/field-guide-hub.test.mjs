@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { METHODS, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -65,7 +65,7 @@ const writeUi = ({ directory, dataVersion = 1, changed = false, shell = '<main><
   return uiDirectory
 }
 
-const startTestHub = async (t, ui) => {
+const hubConfigFile = (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'fgh-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const config = {
@@ -75,9 +75,17 @@ const startTestHub = async (t, ui) => {
     socket: join(directory, 'hub.sock'),
     database: join(directory, 'hub.db'),
   }
+  const file = join(directory, 'config.json')
+  writeFileSync(file, JSON.stringify(config))
+  return { directory, config, file }
+}
+
+const startTestHub = async (t, ui) => {
+  const fixture = hubConfigFile(t)
+  const { directory, config } = fixture
   const hub = await startHub({ config, whois, uiDirectory: ui?.absent ? join(directory, 'absent-ui') : ui ? writeUi({ directory, ...ui }) : undefined })
   t.after(() => new Promise((resolveClose) => hub.server.close(() => { hub.db.close(); resolveClose() })))
-  return { ...hub, config, directory }
+  return { ...hub, ...fixture }
 }
 
 const gateHeaders = [
@@ -298,21 +306,156 @@ test('the hub binds a TCP port only with --dev', async () => {
   assert.deepEqual([...source.matchAll(/\blisten\(server, (\{[^}]*\}|[\w.]+)\)/gu)].map(([, target]) => target), ['config.socket', "{ host: '127.0.0.1', port }"])
 })
 
-// Starts `serve --dev` and returns its URL once it prints it.
-const devHub = (t) => new Promise((resolveStart, rejectStart) => {
-  const child = spawn(process.execPath, [hubScript, 'serve', '--dev'], { stdio: ['ignore', 'pipe', 'pipe'] })
+// Starts the CLI and returns its address once it prints it.
+const startHubCli = (t, args = ['serve', '--dev']) => new Promise((resolveStart, rejectStart) => {
+  const child = spawn(process.execPath, [hubScript, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
   t.after(() => child.kill())
   let output = ''
+  let stderr = ''
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk })
   child.stdout.setEncoding('utf8')
   child.stdout.on('data', (chunk) => {
     output += chunk
     if (output.includes('\n')) resolveStart(JSON.parse(output.slice(0, output.indexOf('\n'))))
   })
-  child.on('exit', (status) => rejectStart(new Error(`dev hub exited with ${status}`)))
+  child.on('close', (status) => rejectStart(new Error(`hub exited with ${status}: ${stderr}`)))
+})
+
+const hubCli = (args) => runCli({ machine: { env: process.env }, script: hubScript, args })
+
+test('configured hub ports match the forwarded host and page origin exactly', async (t) => {
+  const { config, file } = hubConfigFile(t)
+  const host = `${config.host}:10443`
+  writeFileSync(file, JSON.stringify({ ...config, host }))
+  const { socket } = await startHubCli(t, ['serve', '--config', file])
+  const page = (headers) => send({ socket, path: '/memory', method: 'GET', headers, framing: '\r\n' })
+  const headers = replacing('X-Forwarded-Host', host)
+  assert.equal((await page([...headers, ['Origin', `https://${host}`]])).status, 200)
+  assert.equal((await page(gateHeaders)).status, 403)
+  assert.equal((await page([...headers, ['Origin', `https://${config.host}`]])).status, 403)
+})
+
+test('the hub refuses invalid configured ports', async (t) => {
+  const { config, file } = hubConfigFile(t)
+  for (const port of ['', '0', '01', '65536', '123456', '-1', '1e2', '443:443', '４４３']) {
+    writeFileSync(file, JSON.stringify({ ...config, socket: join(config.socket, 'invalid'), host: `${config.host}:${port}` }))
+    const result = await hubCli(['serve', '--config', file])
+    assert.equal(result.status, 1, port)
+    assert.match(result.stderr, /hub config host must/u, port)
+  }
+})
+
+test('configured serve uses the selected UI and refuses an asset with a bad hash', async (t) => {
+  const { directory, file } = hubConfigFile(t)
+  const uiDirectory = writeUi({ directory })
+  const invalidUi = writeUi({ directory: join(directory, 'invalid'), changed: true })
+  await assert.rejects(startHubCli(t, ['serve', '--config', file, '--ui-dir', invalidUi]), /hub UI SHA-256 mismatch/u)
+  const { socket } = await startHubCli(t, ['serve', '--config', file, '--ui-dir', uiDirectory])
+  const asset = await send({ socket, path: `/${uiAsset}`, method: 'GET', framing: '\r\n' })
+  assert.equal(asset.status, 200)
+  assert.equal(asset.body, uiBody)
+})
+
+test('the backup snapshots a live WAL database, prunes snapshots, and restores the saved revision', async (t) => {
+  const { config, directory, file } = await startTestHub(t, {})
+  const to = join(directory, 'backup')
+  const clock = join(directory, 'clock.mjs')
+  writeFileSync(clock, 'Date.now = () => Date.parse("2026-02-01T00:00:00.000Z"); process.umask(0o022)\n')
+  const takeBackup = async () => {
+    const result = await runCli({
+      machine: { env: process.env }, script: hubScript, preload: clock,
+      args: ['backup', '--config', file, '--to', to, '--keep', '1'],
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /^[^\n]+\n$/u)
+    return JSON.parse(result.stdout)
+  }
+  const { socket, database } = config
+  const first = await send({ socket })
+  assert.equal(first.body.revision, 1)
+  assert.ok(statSync(`${database}-wal`).size > 0)
+  const saved = await takeBackup()
+  assert.deepEqual(saved, { snapshot: saved.snapshot, kept: 1, removed: 0 })
+  assert.match(saved.snapshot.slice(to.length), /^\/hub-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.db$/u)
+  assert.equal(statSync(to).mode & 0o777, 0o700)
+  assert.equal(statSync(saved.snapshot).mode & 0o777, 0o600)
+
+  const restoredDir = join(directory, 'restored')
+  mkdirSync(restoredDir, { mode: 0o700 })
+  const restoredDb = join(restoredDir, 'hub.db')
+  copyFileSync(saved.snapshot, restoredDb)
+  const unrelated = 'other.db'
+  const invalidName = 'hub-not-a-timestamp.db'
+  const matchingDirectory = 'hub-2026-01-01T00-00-00.000Z.db'
+  const matchingLink = 'hub-2026-01-02T00-00-00.000Z.db'
+  writeFileSync(join(to, unrelated), 'unrelated')
+  writeFileSync(join(to, invalidName), 'unrelated')
+  mkdirSync(join(to, matchingDirectory))
+  symlinkSync(unrelated, join(to, matchingLink))
+
+  const second = await send({ socket, body: exchange({ active: [{ ...record, subjectKey: 'editor' }] }) })
+  assert.equal(second.body.revision, 2)
+  const next = await takeBackup()
+  assert.deepEqual(next, { snapshot: next.snapshot, kept: 1, removed: 1 })
+  assert.deepEqual(readdirSync(to).sort(), [unrelated, invalidName, matchingDirectory, matchingLink, next.snapshot.slice(to.length + 1)].sort())
+  assert.equal(readMemoryPage(next.snapshot).revision, 2)
+
+  const restoredSocket = join(restoredDir, 'hub.sock')
+  const restored = await startHub({ config: { ...config, socket: restoredSocket, database: restoredDb }, whois })
+  t.after(() => new Promise((resolveClose) => restored.server.close(() => { restored.db.close(); resolveClose() })))
+  const page = await send({ socket: restoredSocket, path: '/memory', method: 'GET', framing: '\r\n' })
+  assert.equal(page.status, 200)
+  const data = page.body.match(/<script type="application\/json" id="hub-page-data">([^]*?)<\/script>/u)
+  assert.equal(JSON.parse(data[1]).revision, 1)
+})
+
+test('the backup rejects invalid destinations and retention and leaves existing snapshots after failure', async (t) => {
+  const { directory, file } = hubConfigFile(t)
+  const to = join(directory, 'backup')
+  mkdirSync(to, { mode: 0o700 })
+  const linked = join(directory, 'linked')
+  symlinkSync(to, linked)
+  const shared = join(directory, 'shared')
+  mkdirSync(shared)
+  chmodSync(shared, 0o750)
+  const readOnly = join(directory, 'read-only')
+  mkdirSync(readOnly, { mode: 0o500 })
+  const args = ['backup', '--config', file]
+  for (const destination of [`${linked}/`, shared, readOnly]) {
+    const result = await hubCli([...args, '--to', destination, '--keep', '1'])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /owned by this user/u)
+  }
+  for (const keep of ['0', '-1', '1.5', '1e2', '9007199254740992']) {
+    const result = await hubCli([...args, '--to', to, `--keep=${keep}`])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /--keep must be a positive integer/u)
+  }
+  const snapshots = ['hub-2025-01-01T00-00-00.000Z.db', 'hub-2025-01-02T00-00-00.000Z.db']
+  for (const name of snapshots) writeFileSync(join(to, name), 'old snapshot')
+  const failed = await hubCli([...args, '--to', to, '--keep', '1'])
+  assert.equal(failed.status, 1)
+  assert.match(failed.stderr, /unable to open database file/u)
+  assert.deepEqual(readdirSync(to).sort(), snapshots)
+})
+
+test('backup retention keeps the live database when its name looks like a snapshot', async (t) => {
+  const { directory, config, file } = hubConfigFile(t)
+  const database = join(directory, 'hub-2025-01-01T00-00-00.000Z.db')
+  const live = { ...config, database }
+  writeFileSync(file, JSON.stringify(live))
+  const hub = await startHub({ config: live, whois })
+  t.after(() => new Promise((resolveClose) => hub.server.close(() => { hub.db.close(); resolveClose() })))
+  const first = await send({ socket: config.socket })
+  assert.equal(first.status, 200)
+  const saved = await hubCli(['backup', '--config', file, '--to', directory, '--keep', '1'])
+  assert.equal(saved.status, 0, saved.stderr)
+  assert.equal(JSON.parse(saved.stdout).removed, 0)
+  assert.equal(readMemoryPage(database).revision, first.body.revision)
 })
 
 test('two machines converge through a dev hub on loopback', async (t) => {
-  const { url, stateDir } = await devHub(t)
+  const { url, stateDir } = await startHubCli(t)
   t.after(() => rmSync(stateDir, { recursive: true, force: true }))
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/u)
   const machines = [scratchGuide(t), scratchGuide(t)]
@@ -366,7 +509,7 @@ test('a tombstone kept only in one machine’s sync state returns to a hub that 
   const [desktop, laptop, phone] = machines
   const statusOf = ({ guideRoot }) => JSON.parse(readFileSync(join(guideRoot, 'memory.json'), 'utf8')).guidance.map(({ status }) => status)
 
-  const first = await devHub(t)
+  const first = await startHubCli(t)
   t.after(() => rmSync(first.stateDir, { recursive: true, force: true }))
   for (const each of machines) point(each, first.url)
   give(desktop, { active: [record] })
@@ -377,7 +520,7 @@ test('a tombstone kept only in one machine’s sync state returns to a hub that 
   assert.deepEqual(statusOf(laptop), [])
 
   // A new hub with an empty database: only the laptop's sync-state.json still holds the tombstone.
-  const second = await devHub(t)
+  const second = await startHubCli(t)
   t.after(() => rmSync(second.stateDir, { recursive: true, force: true }))
   point(laptop, second.url)
   point(phone, second.url)
@@ -443,7 +586,7 @@ const renderedConfirmed = ({ guideRoot }) => {
 }
 
 test('a confirmation reaches another machine through the hub, shows its arrival once, and unconfirm there removes it on both', async (t) => {
-  const { url, stateDir } = await devHub(t)
+  const { url, stateDir } = await startHubCli(t)
   t.after(() => rmSync(stateDir, { recursive: true, force: true }))
   const first = scratchGuide(t)
   const second = scratchGuide(t, { guideDir: '.field-guide' })

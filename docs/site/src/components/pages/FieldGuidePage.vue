@@ -104,9 +104,11 @@ const management = [
       from. Reload the page to refresh it.
     </p>
     <p>
-      The hub uses your Tailscale login for page access. See the
+      The hub uses your Tailscale login for page access and can use a
+      custom HTTPS port. With the nightly timer installed, your guide syncs
+      hourly. See the
       <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/storage.md#hub-service">hub service reference</a>
-      for setup.
+      for setup, backups, and restore.
     </p>
   </section>
 
