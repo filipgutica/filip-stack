@@ -135,7 +135,9 @@ export const recoverDispatches = ({ paths, state }) => {
   for (const batch of Object.values(state.batches)) {
     for (const dispatch of batch.dispatches.filter(({ status }) => status === 'reserved')) {
       const stored = readJsonFile({ path: responsePath({ paths, batch, dispatch }), fallback: null })
-      Object.assign(dispatch, stored ? { status: 'ok', outputTokens: stored.outputTokens } : { status: 'unknown' })
+      // An earlier runner stored any reply; a classify reply with no items list is a failure.
+      const usable = stored && (batch.kind !== 'classify' || Array.isArray(jsonFrom(stored.content)?.items))
+      Object.assign(dispatch, usable ? { status: 'ok', outputTokens: stored.outputTokens } : stored ? { status: 'failed', reason: 'reply is no classification' } : { status: 'unknown' })
       changed = true
     }
   }
