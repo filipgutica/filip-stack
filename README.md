@@ -191,8 +191,29 @@ pnpm --dir apps/workflow-analytics-ui test:browser
 
 An installed hub includes the compiled UI. Run
 `node <plugin>/scripts/workflow-analytics-hub.mjs serve --dev` and open
-`/overview` at the loopback URL it prints. This version provides the hub and
-its counts API. Client collection and setup are pending.
+`/overview` at the loopback URL it prints.
+
+Install the client with Node.js 22.13 or newer on Linux or macOS. Set
+`client` to the path of the plugin's `scripts/workflow-analytics.mjs`.
+
+```sh
+node "$client" setup --hub https://hub.example.ts.net --source "$PWD" --dry-run
+node "$client" setup --hub https://hub.example.ts.net --source "$PWD"
+node "$client" print --night "$(date +%F)"
+```
+
+Setup installs an hourly user timer. Use `--source <dir>:work` for a work
+source, and repeat `--source` for multiple roots. `print` shows the rows for
+the day before the specified night. Add `--push` to setup after you review the
+rows. Before you enable push, `outbox` stages the pending rows for inspection
+and `status` shows the installed collector's release.
+
+The client keeps its ledger, queue, and `hub.json` under
+`~/.workflow-analytics`. Use `--root <dir>` for a separate client root. The
+startup hook uses the default root or the value of `WORKFLOW_ANALYTICS_ROOT`.
+The optional `classifiers.json` in the client root can override any pattern
+in `plugins/workflow-analytics/defaults/classifiers.json`. The hub accepts
+the shipped category names and the client keeps the patterns local.
 
 [Workflow Analytics page](https://filipgutica.github.io/filip-stack/workflow-analytics/)
 

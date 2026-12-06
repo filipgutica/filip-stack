@@ -1,0 +1,108 @@
+import { join } from 'node:path'
+import { dateBefore, localDate } from './dream-calendar.mjs'
+import { delegateRows, readDelegates } from './dream-delegates.mjs'
+import { childKinds, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
+import { reviewRows } from './dream-reviews.mjs'
+import { sessionRow } from './dream-sessions.mjs'
+import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
+import { encodeDay } from './dream-wire.mjs'
+import { readJson } from './client-files.mjs'
+
+const catchUpDays = 3
+
+const readClassifiers = (root) => {
+  const defaults = readJson(new URL('../defaults/classifiers.json', import.meta.url))
+  const overrides = readJson(join(root, 'classifiers.json')) ?? {}
+  if (Object.entries(overrides).some(([key, value]) => !Object.hasOwn(defaults, key) || typeof value !== 'string')) {
+    throw new Error('classifiers.json must map fixed category names to regular expressions')
+  }
+  const configured = { ...defaults, ...overrides }
+  const compile = (keys) => keys.map((key) => [key, new RegExp(configured[key], 'iu')])
+  return { review: compile(reviewKinds), preventable: compile(preventableThemes) }
+}
+
+const onDate = (date) => ({ at }) => typeof at === 'string' && localDate(at) === date
+
+const countDay = ({ sessions, date, collectorRelease }) => {
+  const onDay = onDate(date)
+  const counts = {
+    kind: 'day', date, collectorRelease, interactiveSessions: 0, eligibleSessions: 0,
+    typedPrompts: 0, eligiblePrompts: 0, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+  }
+  for (const session of sessions) {
+    const prompts = session.prompts.filter(onDay)
+    if (session.kind === 'scheduled' && (prompts.length || session.events.some((event) => event.kind === 'user' && onDay(event)))) counts.scheduledRuns += 1
+    if (childKinds.has(session.kind)) counts.typedPrompts += prompts.length
+    if (session.kind !== 'interactive' || prompts.length === 0) continue
+    counts.typedPrompts += prompts.length
+    counts.interactiveSessions += 1
+    if (session.eligible) {
+      counts.eligibleSessions += 1
+      counts.eligiblePrompts += prompts.filter(({ dropped }) => !dropped).length
+    } else {
+      counts.excluded[session.reason] += 1
+    }
+  }
+  return counts
+}
+
+const reviewWithRepo = ({ row, repo }) => row.pr?.startsWith('#') && repo.startsWith('github.com/')
+  ? { ...row, pr: `${repo.slice('github.com/'.length)}${row.pr}` } : row
+
+const parentKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
+
+const openReading = ({ root, config, date }) => {
+  const oldest = dateBefore({ date, days: catchUpDays })
+  const from = config.since && config.since > oldest ? config.since : oldest
+  const sessions = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
+    .map((file) => readSession({ ...file, sources: config.sources }))
+  const sources = new Map(sessions.map((session) => [session, realSourceFor({ path: session.cwds[0], sources: config.sources })]))
+  const parents = sessions.filter((session) => sources.get(session) && parentKinds.has(session.kind))
+  const classifiers = readClassifiers(root)
+  const repos = new Map()
+  const reviews = parents.flatMap((session) => {
+    const rows = reviewRows({ session, classifiers })
+    if (!rows.some(({ pr }) => pr?.startsWith('#'))) return rows
+    const [cwd] = session.cwds
+    if (!repos.has(cwd)) repos.set(cwd, originOf({ repoRoot: cwd }))
+    return rows.map((row) => reviewWithRepo({ row, repo: repos.get(cwd) }))
+  })
+  return { sessions, reviews, sources, delegation: readDelegates(parents) }
+}
+
+const sessionFacts = ({ session, date, source }) => sessionRow({
+  session, date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
+})
+
+export const measure = ({ root, config, dates, collectorRelease }) => {
+  const reading = openReading({ root, config, date: dates[0] })
+  return dates.map((date) => {
+    const { sessions, reviews, sources, delegation } = reading
+    const facts = [
+      ...sessions.filter((session) => sources.get(session) && localDate(session.facts.started) === date)
+        .map((session) => sessionFacts({ session, date, source: sources.get(session) })),
+      ...reviews.filter((row) => row.date === date),
+      ...delegateRows({ ...delegation, date, sourceOf: (session) => sources.get(session) }),
+    ]
+    const day = countDay({ sessions, date, collectorRelease })
+    return { date, text: encodeDay({ root, day, facts }) }
+  })
+}
+
+export const collectDays = ({ root, db, config, date, collectorRelease, ifDue }) => {
+  const owner = db.prepare('SELECT owner FROM days WHERE date = ?')
+  const previous = owner.get(date)
+  if (previous?.owner === 'migrated' || (ifDue && previous)) return { status: 'current', date }
+  if (config.since && date < config.since) return { status: 'before-since', date }
+  const dates = [date]
+  if (ifDue) {
+    for (let days = 1; days <= catchUpDays; days += 1) {
+      const earlier = dateBefore({ date, days })
+      if ((!config.since || earlier >= config.since) && owner.get(earlier)?.owner === 'native') dates.push(earlier)
+    }
+  }
+  const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
+    ON CONFLICT(date) DO UPDATE SET body = excluded.body WHERE days.owner = 'native'`)
+  for (const result of measure({ root, config, dates, collectorRelease })) save.run(result.date, result.text)
+  return { status: 'collected', date }
+}

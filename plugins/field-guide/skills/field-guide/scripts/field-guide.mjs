@@ -77,6 +77,12 @@ import {
   tracksProjectRetirements,
 } from './project-sync.mjs'
 
+import { normalizeRemote, promptSource } from './dream-reader.mjs'
+import { additionalUnsafeTextPatterns, redactUnsafeText } from './dream-text.mjs'
+
+export { originOf, promptSource } from './dream-reader.mjs'
+export { redactUnsafeText } from './dream-text.mjs'
+
 const scriptPath = fileURLToPath(import.meta.url)
 
 const git = ({ repoRoot, args, optional = false }) => {
@@ -179,29 +185,6 @@ const parseArgs = (argv) => {
   if (options.output && command !== 'export') fail('--output is supported only for export')
   if (command === 'export' && !options.output) fail('--output is required for export')
   return { command, options }
-}
-
-const normalizeRemote = (remote) => {
-  if (!remote) return ''
-
-  const scpStyle = remote.match(/^[^@]+@([^:]+):(.+)$/)
-  if (scpStyle) {
-    return `${scpStyle[1].toLowerCase()}/${scpStyle[2]}`
-      .replace(/\/+$/, '')
-      .replace(/\.git$/i, '')
-  }
-
-  const withoutTransport = remote
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
-    .replace(/^.*@/, '')
-  const firstSlash = withoutTransport.indexOf('/')
-  const normalized = firstSlash > 0
-    ? `${withoutTransport.slice(0, firstSlash).toLowerCase()}${withoutTransport.slice(firstSlash)}`
-    : withoutTransport
-
-  return normalized
-    .replace(/\/+$/, '')
-    .replace(/\.git$/i, '')
 }
 
 const slugify = (value) => (
@@ -316,9 +299,6 @@ export const rememberCheckout = ({ repoRoot, guideRoot }) => {
   recordCheckout({ guideRoot, identity, commonDir, writeTextAtomically })
 }
 
-/** Returns the repository's normalized `origin` remote, such as `github.com/owner/repo`, or ''. */
-export const originOf = ({ repoRoot }) => normalizeRemote(git({ repoRoot, args: ['remote', 'get-url', 'origin'], optional: true }))
-
 const emptyMemory = () => ({
   schemaVersion: 1,
   revision: 0,
@@ -331,66 +311,7 @@ const evidenceIdPattern = /^evidence:v1:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const guidanceIdPattern = /^guidance:v1:[0-9a-f]{64}$/
 const operationIdPattern = /^operation:v1:[0-9a-f]{64}$/
 
-// Text that this version writes for the first time, such as a consolidation's replacement, an
-// operation's reason, or a proposal, also refuses a query string or user information in a URL of
-// any scheme, and a home directory without a trailing separator. A query is a `?` and more text
-// in a token that starts with a scheme and a colon, with or without `//`, as in `mailto:a?b`.
-// Windows ignores the case of Users, so a drive-rooted home, such as C:\users\<name>, WSL's
-// /mnt/c/USERS/<name>, or /mnt/c/home/<name>, matches in any case. Stored records keep the
-// patterns above, which released versions wrote, so their stores stay valid.
-const unsafeNewTextPatterns = [
-  ...unsafePersistedTextPatterns,
-  { pattern: /[a-z][a-z0-9+.-]*:[^\s?]*\?\S/iu, reason: 'URL query string' },
-  { pattern: /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*@/iu, reason: 'URL user information' },
-  { pattern: /(?<![\w.-])\/(?:Users|home)\/[^/\s]+/u, reason: 'absolute home-directory path' },
-  { pattern: /(?:\/mnt\/[a-z]\/(?:users|home)|[a-z]:[\\/]users)[\\/][^\\/\s]+/iu, reason: 'absolute home-directory path' },
-]
-
-// Output that reaches a model but is never stored. Home paths are left to the caller, which
-// shortens them to ~.
-const unsafeOutputTextPatterns = unsafeNewTextPatterns.filter(({ reason }) => reason !== 'absolute home-directory path')
-
-// Every marker that opens a raw prompt block or closes a tag block.
-const rawBlockMarker = /<(\/?)(user|assistant|system)>|BEGIN (?:RAW )?PROMPT/giu
-const rawBlockEvent = ([, slash, tag]) => {
-  if (tag) return slash ? { closes: tag.toLowerCase() } : { opens: tag.toLowerCase() }
-  return { opens: 'prompt' }
-}
-// A prompt block closes only at a line of its own that holds END, in capitals.
-const promptBlockEnd = /^END(?: (?:RAW )?PROMPT)?$/u
-
-// Drops each line that starts inside a raw prompt block. The markers are read in order across
-// lines, and a block closes only at the closing marker of the innermost open block, so a block
-// that never closes runs to the end of the text. A line where a block opens stays, and the line
-// redaction replaces it.
-const withoutRawBlockBodies = (lines) => {
-  const open = []
-  return lines.filter((line) => {
-    const outside = open.length === 0
-    // The END line starts inside the block, so it is dropped too.
-    if (open.at(-1) === 'prompt' && promptBlockEnd.test(line.trim())) {
-      open.pop()
-      return false
-    }
-    for (const match of line.matchAll(rawBlockMarker)) {
-      const { opens, closes } = rawBlockEvent(match)
-      if (opens) open.push(opens)
-      else if (closes && open.at(-1) === closes) open.pop()
-    }
-    return outside
-  })
-}
-
-// Removes each private key block and each raw prompt block whole, and replaces each other line
-// that holds unsafe text, for output that reaches a model but is never stored.
-export const redactUnsafeText = (text) => withoutRawBlockBodies(text
-  .replace(/-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z ]+ )?PRIVATE KEY-----|$)/gu, '[redacted private key]')
-  .split('\n'))
-  .map((line) => {
-    const unsafe = unsafeOutputTextPatterns.find(({ pattern }) => pattern.test(line))
-    return unsafe ? `[redacted ${unsafe.reason}]` : line
-  })
-  .join('\n')
+const unsafeNewTextPatterns = [...unsafePersistedTextPatterns, ...additionalUnsafeTextPatterns]
 
 const requireSafePersistedString = (options) => {
   const value = requireString(options)
@@ -1610,37 +1531,6 @@ export const isMainThread = ({ agentId, env }) => (
   !(typeof agentId === 'string' && agentId.length > 0)
     && !delegateThreadPrefixes.some((prefix) => (env.T3CODE_THREAD_ID ?? '').startsWith(prefix))
 )
-
-// Prompts the user did not type. Each pattern matches the whole first line a host writes, so a
-// typed prompt that only starts with the same words stays typed. Keep these lists short and here.
-// A notice gets no prompt-matched guidance: T3 Code delegate completions, pull request watch
-// notices, scheduled-task prompts, and server notices, and Claude agent hand-backs and task
-// notifications.
-const noticePatterns = [
-  /^Delegated task node:\S+\n/u,
-  /^Update on pull request #\d+ \(https?:\/\/\S+\) which T3 Code is watching for you:(?:\n|$)/u,
-  /^Pull request #\d+ \(https?:\/\/\S+\) [^\n]*, so T3 Code stopped watching it\.(?:\n|$)/u,
-  /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\](?:\n|$)/u,
-  /^Note: the T3 server restarted, and this background work was cancelled before it finished\./u,
-  /^Your turn ended while [^\n.]* (?:was|were) still running\./u,
-  /^Another Claude session sent a message:\n<agent-message from="[^"\n]*">/u,
-  /^\[SYSTEM NOTIFICATION - NOT USER INPUT\]\n/u,
-  /^<task-notification>\n<task-id>/u,
-]
-// A message another agent sent through T3 Code, such as a delegate's brief, carries task content,
-// so it is matched, but it is not the user's.
-const agentPatterns = [
-  // A child on another machine adds the environment it runs in.
-  /^\[T3 Code: the agent in T3 thread "[^"\n]*"(?: on linked environment "[^"\n]*")? sent this message, not the user\.\](?:\n|$)/u,
-  /^\[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat\.\](?:\n|$)/u,
-]
-
-/** Classifies a prompt as `typed` by the user, sent by an `agent`, or a host `notice`. */
-export const promptSource = (prompt) => {
-  const text = prompt.trimStart()
-  if (noticePatterns.some((pattern) => pattern.test(text))) return 'notice'
-  return agentPatterns.some((pattern) => pattern.test(text)) ? 'agent' : 'typed'
-}
 
 const confirmPromptPattern = /^confirm fg:(\S+)$/u
 const confirmationMessage = ({ exact, text }) => ({ exact, systemMessage: text, context: text })

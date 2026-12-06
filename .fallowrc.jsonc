@@ -7,11 +7,17 @@
     "plugins/field-guide/skills/field-guide/scripts/field-guide-dream.mjs",
     "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs",
     "plugins/guardrails/hooks/guardrails.mjs",
+    "plugins/workflow-analytics/hooks/status.mjs",
+    "plugins/workflow-analytics/scripts/workflow-analytics.mjs",
     "docs/site/src/pages/**/*.astro",
   ],
   "includeEntryExports": true,
   // These default exports are consumed by their tools, rather than imported by source.
   "ignoreExports": [
+    // Field Guide uses these exports. The analytics copy must match its parser byte for byte.
+    {"file": "plugins/workflow-analytics/scripts/dream-reader.mjs", "exports": ["normalizeRemote", "claudeRoot", "codexRoot", "parseJsonLines", "promptSource", "userSource", "sessionKind", "typedPrompts", "scopeFor", "sourceFor", "shareOf", "eligibility", "transcriptSessionHashes"]},
+    {"file": "plugins/workflow-analytics/scripts/dream-sessions.mjs", "exports": ["assertSessionRow", "observeGuidance", "sessionBlock", "modelTokenTotals"]},
+    {"file": "plugins/workflow-analytics/scripts/dream-text.mjs", "exports": ["additionalUnsafeTextPatterns", "redactUnsafeText", "scrubVersion", "jsonBytes", "scrubPaths", "cutToJsonBytes", "namesWorkContext", "scrubField"]},
     { "file": "commitlint.config.js", "exports": ["default"] },
     { "file": ".github/commitlint-pr-title.mjs", "exports": ["default"] },
     { "file": "docs/site/astro.config.mjs", "exports": ["default"] },
@@ -55,6 +61,10 @@
     "maxCrap": 0,
   },
   "duplicates": {
+    // These exact copies are required for independent plugin installs. The pair test checks drift.
+    "ignore": [
+      "plugins/workflow-analytics/scripts/{dream-reader,dream-sessions,dream-text,dream-tool-calls,hub-gate}.mjs",
+    ],
     // Fallow's default duplicate ignores omit tests; tests are part of this gate.
     "ignoreDefaults": false,
     "minTokens": 50,

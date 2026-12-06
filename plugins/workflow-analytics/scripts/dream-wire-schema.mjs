@@ -1,14 +1,14 @@
 // The closed analytics wire schema shared by the machine serializer and the hub.
-import { exact, sessionRowFields } from './dream-session-metrics.mjs'
+import { exact, sessionRowFields } from './dream-sessions.mjs'
 
 const count = (value) => Number.isSafeInteger(value) && value >= 0
 const bool = (value) => typeof value === 'boolean'
-const wireDate = (value) => {
+export const wireDate = (value) => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false
   const time = Date.parse(`${value}T12:00:00Z`)
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value
 }
-const collectorRelease = (value) => value === 'unknown' || (typeof value === 'string' && /^(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}$/u.test(value))
+export const collectorRelease = (value) => value === 'unknown' || (typeof value === 'string' && /^(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}$/u.test(value))
 const keyed = (value) => typeof value === 'string' && /^k:[0-9a-f]{64}$/u.test(value)
 const oneOf = (...values) => (value) => values.includes(value)
 const nullable = (validate) => (value) => value === null || validate(value)
@@ -16,7 +16,10 @@ const countsOf = (...keys) => (value) => exact(value, Object.fromEntries(keys.ma
 
 const host = oneOf('claude', 'codex')
 const source = oneOf('personal', 'work')
-const pick = (fields, names) => Object.fromEntries(names.map((name) => [name, fields[name]]))
+export const pick = (fields, names) => Object.fromEntries(names.map((name) => [name, fields[name]]))
+
+export const reviewKinds = ['review-panel', 'review-loop']
+export const preventableThemes = ['docs-drift', 'pr-claims', 'viewport-a11y', 'tests-without-fix']
 
 /** The closed field list of each row kind. */
 const rowKinds = {
@@ -26,9 +29,9 @@ const rowKinds = {
     date: wireDate, session: keyed,
   },
   'review-round': {
-    kind: oneOf('review-round'), id: keyed, date: wireDate, host, session: keyed, reviewKind: oneOf('review-loop', 'review-panel'), run: keyed, round: count, pr: nullable(keyed),
+    kind: oneOf('review-round'), id: keyed, date: wireDate, host, session: keyed, reviewKind: oneOf(...reviewKinds), run: keyed, round: count, pr: nullable(keyed),
     findings: countsOf('blocker', 'should', 'nit'), newFindings: countsOf('blocker', 'should'),
-    preventable: countsOf('docs-drift', 'pr-claims', 'viewport-a11y', 'tests-without-fix'), verdict: nullable(oneOf('approve', 'changes')),
+    preventable: countsOf(...preventableThemes), verdict: nullable(oneOf('approve', 'changes')),
   },
   delegate: {
     kind: oneOf('delegate'), id: keyed, date: wireDate, host, session: keyed, task: keyed, role: oneOf('review', 'implementation', 'design', 'research', 'test', 'general'),

@@ -2,7 +2,77 @@
 // reads or writes files.
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { redactUnsafeText } from './field-guide.mjs'
+
+// Text that this version writes for the first time, such as a consolidation's replacement, an
+// operation's reason, or a proposal, also refuses a query string or user information in a URL of
+// any scheme, and a home directory without a trailing separator. A query is a `?` and more text
+// in a token that starts with a scheme and a colon, with or without `//`, as in `mailto:a?b`.
+// Windows ignores the case of Users, so a drive-rooted home, such as C:\users\<name>, WSL's
+// /mnt/c/USERS/<name>, or /mnt/c/home/<name>, matches in any case. Stored records keep the
+// patterns above, which released versions wrote, so their stores stay valid.
+export const additionalUnsafeTextPatterns = [
+  { pattern: /[a-z][a-z0-9+.-]*:[^\s?]*\?\S/iu, reason: 'URL query string' },
+  { pattern: /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*@/iu, reason: 'URL user information' },
+  { pattern: /(?<![\w.-])\/(?:Users|home)\/[^/\s]+/u, reason: 'absolute home-directory path' },
+  { pattern: /(?:\/mnt\/[a-z]\/(?:users|home)|[a-z]:[\\/]users)[\\/][^\\/\s]+/iu, reason: 'absolute home-directory path' },
+]
+
+// Output redaction stands alone in the reader kit. The hub keeps the patterns for released
+// stores in portable-schema.mjs. Callers shorten home paths before or after this step.
+const unsafeOutputTextPatterns = [
+  { pattern: /https:\/\/[^\s?]+\?[^\s]*/iu, reason: 'URL query string' },
+  { pattern: /%[0-9a-f]{2}/iu, reason: 'percent-encoded source text' },
+  { pattern: /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/u, reason: 'private key' },
+  { pattern: /\b(?:github_pat_|gh[pousr]_|AKIA)[A-Za-z0-9_]{12,}\b/u, reason: 'credential token' },
+  { pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/u, reason: 'credential token' },
+  { pattern: /\b(?:password|passwd|access[_-]?token|api[_-]?key|client[_-]?secret)\s*[:=]\s*[^\s,;]+/iu, reason: 'credential assignment' },
+  { pattern: /^(?:user|assistant|system):\s+/imu, reason: 'raw transcript marker' },
+  { pattern: /<(?:user|assistant|system)>|BEGIN (?:RAW )?PROMPT/iu, reason: 'raw prompt marker' },
+  ...additionalUnsafeTextPatterns.filter(({ reason }) => reason !== 'absolute home-directory path'),
+]
+
+// Every marker that opens a raw prompt block or closes a tag block.
+const rawBlockMarker = /<(\/?)(user|assistant|system)>|BEGIN (?:RAW )?PROMPT/giu
+const rawBlockEvent = ([, slash, tag]) => {
+  if (tag) return slash ? { closes: tag.toLowerCase() } : { opens: tag.toLowerCase() }
+  return { opens: 'prompt' }
+}
+// A prompt block closes only at a line of its own that holds END, in capitals.
+const promptBlockEnd = /^END(?: (?:RAW )?PROMPT)?$/u
+
+// Drops each line that starts inside a raw prompt block. The markers are read in order across
+// lines, and a block closes only at the closing marker of the innermost open block, so a block
+// that never closes runs to the end of the text. A line where a block opens stays, and the line
+// redaction replaces it.
+const withoutRawBlockBodies = (lines) => {
+  const open = []
+  return lines.filter((line) => {
+    const outside = open.length === 0
+    // The END line starts inside the block, so it is dropped too.
+    if (open.at(-1) === 'prompt' && promptBlockEnd.test(line.trim())) {
+      open.pop()
+      return false
+    }
+    for (const match of line.matchAll(rawBlockMarker)) {
+      const { opens, closes } = rawBlockEvent(match)
+      if (opens) open.push(opens)
+      else if (closes && open.at(-1) === closes) open.pop()
+    }
+    return outside
+  })
+}
+
+// Removes each private key block and each raw prompt block whole, and replaces each other line
+// that holds unsafe text, for output that reaches a model but is never stored.
+export const redactUnsafeText = (text) => withoutRawBlockBodies(text
+  .replace(/-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z ]+ )?PRIVATE KEY-----|$)/gu, '[redacted private key]')
+  .split('\n'))
+  .map((line) => {
+    const unsafe = unsafeOutputTextPatterns.find(({ pattern }) => pattern.test(line))
+    return unsafe ? `[redacted ${unsafe.reason}]` : line
+  })
+  .join('\n')
+
 
 export const sha256Hex = (text) => createHash('sha256').update(text).digest('hex')
 

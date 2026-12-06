@@ -1,13 +1,42 @@
 // Reads Claude and Codex transcripts for the nightly job and decides, per session, whether any of
 // its text may enter a model payload. Everything here is read-only and stays in memory; callers
 // persist only counts and scrubbed fields.
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { promptSource } from './field-guide.mjs'
 import { claudeUsage, codexUsage } from './dream-sessions.mjs'
 import { escapeRegExp, sha256Hex } from './dream-text.mjs'
 import { unwrapToolCall } from './dream-tool-calls.mjs'
+
+export const normalizeRemote = (remote) => {
+  if (!remote) return ''
+
+  const scpStyle = remote.match(/^[^@]+@([^:]+):(.+)$/)
+  if (scpStyle) {
+    return `${scpStyle[1].toLowerCase()}/${scpStyle[2]}`
+      .replace(/\/+$/, '')
+      .replace(/\.git$/i, '')
+  }
+
+  const withoutTransport = remote
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/^.*@/, '')
+  const firstSlash = withoutTransport.indexOf('/')
+  const normalized = firstSlash > 0
+    ? `${withoutTransport.slice(0, firstSlash).toLowerCase()}${withoutTransport.slice(firstSlash)}`
+    : withoutTransport
+
+  return normalized
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+}
+
+/** Returns the repository's normalized origin, such as github.com/owner/repo, or an empty string. */
+export const originOf = ({ repoRoot }) => {
+  const result = spawnSync('git', ['-C', repoRoot, 'remote', 'get-url', 'origin'], { encoding: 'utf8' })
+  return result.status === 0 ? normalizeRemote(result.stdout.trim()) : ''
+}
 
 export const claudeRoot = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 export const codexRoot = () => process.env.CODEX_HOME || join(homedir(), '.codex')
@@ -346,6 +375,37 @@ const hostOpenerPart = (text) => {
 
 /** Whether every part of a message is a listed host opener. */
 const hostOpening = (texts) => texts.length > 0 && texts.every(hostOpenerPart)
+
+// Prompts the user did not type. Each pattern matches the whole first line a host writes, so a
+// typed prompt that only starts with the same words stays typed. Keep these lists short and here.
+// A notice gets no prompt-matched guidance: T3 Code delegate completions, pull request watch
+// notices, scheduled-task prompts, and server notices, and Claude agent hand-backs and task
+// notifications.
+const noticePatterns = [
+  /^Delegated task node:\S+\n/u,
+  /^Update on pull request #\d+ \(https?:\/\/\S+\) which T3 Code is watching for you:(?:\n|$)/u,
+  /^Pull request #\d+ \(https?:\/\/\S+\) [^\n]*, so T3 Code stopped watching it\.(?:\n|$)/u,
+  /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\](?:\n|$)/u,
+  /^Note: the T3 server restarted, and this background work was cancelled before it finished\./u,
+  /^Your turn ended while [^\n.]* (?:was|were) still running\./u,
+  /^Another Claude session sent a message:\n<agent-message from="[^"\n]*">/u,
+  /^\[SYSTEM NOTIFICATION - NOT USER INPUT\]\n/u,
+  /^<task-notification>\n<task-id>/u,
+]
+// A message another agent sent through T3 Code, such as a delegate's brief, carries task content,
+// so it is matched, but it is not the user's.
+const agentPatterns = [
+  // A child on another machine adds the environment it runs in.
+  /^\[T3 Code: the agent in T3 thread "[^"\n]*"(?: on linked environment "[^"\n]*")? sent this message, not the user\.\](?:\n|$)/u,
+  /^\[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat\.\](?:\n|$)/u,
+]
+
+/** Classifies a prompt as `typed` by the user, sent by an `agent`, or a host `notice`. */
+export const promptSource = (prompt) => {
+  const text = prompt.trimStart()
+  if (noticePatterns.some((pattern) => pattern.test(text))) return 'notice'
+  return agentPatterns.some((pattern) => pattern.test(text)) ? 'agent' : 'typed'
+}
 
 /** Classifies a user-role message as `typed`, `agent`, `notice`, or `host`. */
 export const userSource = (text) => {

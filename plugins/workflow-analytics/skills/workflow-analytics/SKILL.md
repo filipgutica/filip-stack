@@ -14,13 +14,11 @@ relative to this skill. Use its `serve --dev` mode to preview the hub on
 loopback. For a configured hub, open `/overview`, `/log`, or `/reports` on
 the user's HTTPS origin.
 
-This version provides the hub. It has no client setup or collection command.
-If a user requests a setup command this version lacks, explain which step is
-unavailable and show the dev option.
-
-When client setup is available, show its `setup --dry-run` output and run
-`print --night <date>` to show the exact counts before enabling push. Read-only
-requests about an existing hub only need its pages.
+Use `../../scripts/workflow-analytics.mjs` for the client. Show the output
+of `setup --hub <origin> --source <dir> --dry-run`. Apply setup with push
+disabled and show `print --night <date>` before enabling push. Use `status`
+to check the local collector. For read-only requests about an existing hub,
+open its pages.
 
 Show the `sudo tailscale serve` command when setup calls for one. Ask the user
 to run that command on the hub host.

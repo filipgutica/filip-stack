@@ -6,12 +6,15 @@ import test from 'node:test'
 const fieldGuide = new URL('../../plugins/field-guide/', import.meta.url)
 const analytics = new URL('../../plugins/workflow-analytics/', import.meta.url)
 
-test('both hubs ship the same identity and socket gate', () => {
-  const original = readFileSync(new URL('skills/field-guide/scripts/hub-gate.mjs', fieldGuide))
-  assert.ok(original.equals(readFileSync(new URL('scripts/hub-gate.mjs', analytics))))
+test('both plugins ship identical reader and hub gate files', () => {
+  for (const name of ['dream-reader', 'dream-sessions', 'dream-text', 'dream-tool-calls', 'hub-gate']) {
+    const original = readFileSync(new URL(`skills/field-guide/scripts/${name}.mjs`, fieldGuide))
+    assert.ok(original.equals(readFileSync(new URL(`scripts/${name}.mjs`, analytics))), name)
+  }
 })
 
 // Match shell commands and literal argument arrays. The scan catches direct calls.
+const hostTranscriptPath = /archived_sessions|[.]claude[/\\]projects|[.]codex[/\\]sessions|(?:claudeRoot\(\)|CLAUDE_CONFIG_DIR|['"][.]claude['"])[^\n]*['"]projects['"]|(?:codexRoot\(\)|CODEX_HOME|['"][.]codex['"])[^\n]*['"]sessions['"]/iu
 const githubApi = /\bgh[ \t]+api\b[^\n]*|['"]gh['"]\s*,\s*\[\s*['"]api['"][^\]]*/gu
 const githubWriteFlag = /\b(?:POST|PUT|PATCH|DELETE)\b|--(?:raw-)?field\b|--input\b|(?:^|[\s'"])-(?:f|F)(?=[\s'"])/u
 
@@ -25,7 +28,7 @@ test('the public plugins have one transcript reader and no publishing code', () 
       const file = new URL(path, plugin)
       const source = readFileSync(file, 'utf8')
       if (path !== reader) {
-        assert.doesNotMatch(source, /archived_sessions|(?:claudeRoot|codexRoot)\(\)[^\n]*['"](?:projects|sessions)['"]|['"]\.claude['"][^\n]*['"]projects['"]|['"]\.codex['"][^\n]*['"]sessions['"]/iu, fileURLToPath(file))
+        assert.doesNotMatch(source, hostTranscriptPath, fileURLToPath(file))
       }
       assert.doesNotMatch(source, /\bgh\s+pr\s+create\b|\bgit\s+push\b|['"]gh['"]\s*,\s*\[\s*['"]pr['"]\s*,\s*['"]create['"]|['"]git['"]\s*,\s*\[\s*['"]push['"]/u, fileURLToPath(file))
       assert.doesNotMatch(source, /api\.github\.com|\bmutation\s*\{/u, fileURLToPath(file))
