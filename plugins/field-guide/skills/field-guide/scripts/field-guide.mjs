@@ -57,6 +57,7 @@ import {
   scopeIdentity,
   sortedUnion,
   supportedSchemaVersion,
+  syncBlockFingerprints,
   unsafePersistedTextPatterns,
   validateAnnotations,
   validateExamples,
@@ -69,6 +70,7 @@ import {
   cloneMemoryWithProjectRetirements,
   projectRetirementEntries,
   projectSetsFor,
+  readSyncDocument,
   recordCheckout,
   setProjectRetirements,
   stageProjectRetirements,
@@ -215,9 +217,16 @@ const resolveCommonDir = ({ repoRoot, commonDir }) => {
   return realpathSync(resolved)
 }
 
-const identityFor = ({ normalizedRemote, commonDir }) => (
-  normalizedRemote ? `remote:${normalizedRemote}` : `common-dir:${commonDir}`
-)
+const isNetworkRemote = (remote) => /^(?:https?|ssh|git):\/\/[^/]|^[^@/\\:\s]+@[^@/\\:\s]+:.+/iu.test(remote)
+
+const repositoryIdentityFor = ({ remote, commonDir }) => {
+  const network = isNetworkRemote(remote)
+  const normalizedRemote = normalizeRemote(remote)
+  const remoteIdentity = `remote:${normalizedRemote}`
+  // A relative path that resembles host/path is scoped to this Git directory.
+  const identity = normalizedRemote && (network || !isProjectIdentity(remoteIdentity)) ? remoteIdentity : `common-dir:${commonDir}`
+  return { identity, normalizedRemote }
+}
 
 const repositoryNameFor = ({ normalizedRemote, gitRoot }) => (
   normalizedRemote ? normalizedRemote.split('/').at(-1) : basename(gitRoot)
@@ -263,13 +272,11 @@ const repositoryFor = (inputRoot) => {
   const requestedRoot = resolve(inputRoot)
   const gitRoot = realpathSync(git({ repoRoot: requestedRoot, args: ['rev-parse', '--show-toplevel'] }))
   const remote = git({ repoRoot: gitRoot, args: ['remote', 'get-url', 'origin'], optional: true })
-  const normalizedRemote = normalizeRemote(remote)
   const commonDir = resolveCommonDir({
     repoRoot: gitRoot,
     commonDir: git({ repoRoot: gitRoot, args: ['rev-parse', '--git-common-dir'] }),
   })
-  const identity = identityFor({ normalizedRemote, commonDir })
-  return { gitRoot, remote, normalizedRemote, commonDir, identity }
+  return { gitRoot, remote, commonDir, ...repositoryIdentityFor({ remote, commonDir }) }
 }
 
 export const resolvePaths = ({ repoRoot: inputRoot, guideRoot: inputGuideRoot }) => {
@@ -299,8 +306,8 @@ export const resolvePaths = ({ repoRoot: inputRoot, guideRoot: inputGuideRoot })
 
 const identityAt = (commonDir) => {
   if (!statSync(commonDir, { throwIfNoEntry: false })?.isDirectory()) return null
-  const normalizedRemote = normalizeRemote(git({ repoRoot: commonDir, args: ['--git-dir', commonDir, 'remote', 'get-url', 'origin'], optional: true }))
-  return identityFor({ normalizedRemote, commonDir })
+  const remote = git({ repoRoot: commonDir, args: ['--git-dir', commonDir, 'remote', 'get-url', 'origin'], optional: true })
+  return repositoryIdentityFor({ remote, commonDir }).identity
 }
 
 /** Records the checkout for future sync runs without sending or importing guidance. */
@@ -1907,14 +1914,15 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath, sync
   requireInitialized(paths)
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
+  const ownership = projectFingerprintOwnership({ paths, memory })
   // Read and validate both outputs before either is written.
-  const annotations = annotationsPath ? portableAnnotations({ paths, memory, annotationsPath }) : null
+  const annotations = annotationsPath ? portableAnnotations({ paths, memory, annotationsPath, ownership }) : null
   const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
   // Union with the output file's sets. A machine that never had a record must not drop
   // another machine's retirements or acknowledgments of it.
   const entries = new Map()
   const addEntry = ({ fingerprint, retirements, acknowledged }) => {
-    if (retirements.length === 0) return
+    if (retirements.length === 0 || ownership.fingerprints.has(fingerprint)) return
     const current = entries.get(fingerprint) ?? { retirements: [], acknowledged: [] }
     entries.set(fingerprint, {
       fingerprint,
@@ -1939,34 +1947,41 @@ const exportSharedGuidanceUnlocked = ({ paths, outputPath, annotationsPath, sync
   return { active: active.length, retired: retired.length, ...(annotations ? { annotated: Object.keys(annotations.records).length } : {}) }
 }
 
-// The portable annotations file has the local format. It keeps every entry already in the file,
-// so a machine never drops another machine's entries, and adds the local entries for every
-// fingerprint that is not a local project record, as the shared guidance export does. A
-// journaled project operation names project fingerprints too, including a replacement that a
-// crash kept out of memory. A fingerprint hashes its scope, so none of them is shared.
-const portableAnnotations = ({ paths, memory, annotationsPath }) => {
+const withoutProjectAnnotations = ({ annotations, fingerprints }) => ({
+  ...annotations, records: Object.fromEntries(Object.entries(annotations.records).filter(([id]) => !fingerprints.has(id))),
+})
+
+const portableAnnotations = ({ paths, memory, annotationsPath, ownership }) => {
   const existing = existsSync(resolve(annotationsPath)) ? validateAnnotations(readJsonInput(annotationsPath)) : emptyAnnotations()
-  return mergeAnnotations(existing, localPortableAnnotations({ paths, memory }))
+  return mergeAnnotations(withoutProjectAnnotations({ annotations: existing, fingerprints: ownership.fingerprints }),
+    localPortableAnnotations({ paths, memory, ownership }))
 }
 
-const localPortableAnnotations = ({ paths, memory }) => {
-  const fingerprintsOf = (kind) => memory.guidance.filter(({ scope }) => scope.kind === kind).map(({ fingerprint }) => fingerprint)
+// Project ownership can precede the memory write or outlive the local record. The sync cache
+// and journal keep that ownership even if project sync has since been disabled.
+const projectFingerprintOwnership = ({ paths, memory, incomingProjects }) => {
   const { operations } = journalForDisplay(paths)
-  const projectFingerprints = new Set([
-    ...fingerprintsOf('project'),
-    ...Object.keys(projectRetirementEntries({ paths, memory })),
+  const file = readSyncDocument(join(dirname(paths.memoryFile), 'sync-state.json'))
+  const projectBlocks = [...Object.entries(file.state?.projects ?? {}), ...Object.entries(incomingProjects ?? {})]
+  const fingerprints = new Set([
+    ...memory.guidance.filter(({ scope }) => scope.kind === 'project').map(({ fingerprint }) => fingerprint),
+    ...Object.keys(projectRetirementEntries({ paths, memory, file })),
     ...[...(operations?.values() ?? [])].filter(({ scope }) => scope === 'project')
       .flatMap(({ fingerprints, replacementFingerprint }) => [...fingerprints, ...(replacementFingerprint ? [replacementFingerprint] : [])]),
+    ...projectBlocks.flatMap(([repositoryIdentity, input]) => syncBlockFingerprints({ input, scope: { kind: 'project', repositoryIdentity } })),
   ])
+  return { fingerprints, operations }
+}
+
+const localPortableAnnotations = ({ paths, memory, ownership }) => {
+  const local = readAnnotations(paths.annotationsFile)
+  if (ownership.operations) return withoutProjectAnnotations({ annotations: local, fingerprints: ownership.fingerprints })
   // Without the journal, a fingerprint that memory does not hold may be project data, so only
   // records that memory shows are shared are exported. The rest, such as a revocation of a deleted
   // shared record, wait for an export after the journal is repaired; retirements still travel in
   // the guidance export.
-  const sharedFingerprints = new Set(fingerprintsOf('shared'))
-  const exported = operations ? (fingerprint) => !projectFingerprints.has(fingerprint) : (fingerprint) => sharedFingerprints.has(fingerprint)
-  const local = readAnnotations(paths.annotationsFile)
-  const records = Object.entries(local.records).filter(([fingerprint]) => exported(fingerprint))
-  return mergeAnnotations({ records: Object.fromEntries(records) })
+  const sharedFingerprints = new Set(memory.guidance.filter(({ scope }) => scope.kind === 'shared').map(({ fingerprint }) => fingerprint))
+  return { ...local, records: Object.fromEntries(Object.entries(local.records).filter(([id]) => sharedFingerprints.has(id))) }
 }
 
 /**
@@ -1978,9 +1993,11 @@ const localSharedState = (paths, projects = false) => {
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
   const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
+  const ownership = projectFingerprintOwnership({ paths, memory })
   return {
-    ...localSyncBlock({ guidance: shared, annotations: localPortableAnnotations({ paths, memory }) }),
+    ...localSyncBlock({ guidance: shared, annotations: localPortableAnnotations({ paths, memory, ownership }) }),
     details: Object.fromEntries(shared.map((guidance) => [guidance.fingerprint, detailHash(guidance)])),
+    projectFingerprints: ownership.fingerprints,
     ...(projects ? { projects: localProjectBlocks({ paths, memory }) } : {}),
   }
 }
@@ -1994,11 +2011,13 @@ const localSyncBlock = ({ guidance, annotations }) => ({
 })
 
 const localProjectBlocks = ({ paths, memory }) => {
+  const localOrigins = localOriginIdentities(paths)
+  const portable = (identity) => isProjectIdentity(identity) && !localOrigins.has(identity)
   const { records } = readAnnotations(paths.annotationsFile)
-  const projectRecords = memory.guidance.filter(({ scope }) => isProjectIdentity(scope.repositoryIdentity))
+  const projectRecords = memory.guidance.filter(({ scope }) => portable(scope.repositoryIdentity))
   const byIdentity = Map.groupBy(projectRecords, ({ scope }) => scope.repositoryIdentity)
   const missing = Object.entries(projectRetirementEntries({ paths, memory }))
-    .filter(([fingerprint]) => !projectRecords.some((guidance) => guidance.fingerprint === fingerprint))
+    .filter(([fingerprint, { identity }]) => portable(identity) && !projectRecords.some((guidance) => guidance.fingerprint === fingerprint))
   const retiredByIdentity = Map.groupBy(missing, ([, { identity }]) => identity)
   return Object.fromEntries([...new Set([...byIdentity.keys(), ...retiredByIdentity.keys()])].map((identity) => {
     const guidance = byIdentity.get(identity) ?? []
@@ -2125,14 +2144,21 @@ const importSharedGuidanceUnlocked = ({ paths, inputPath, annotationsPath }) => 
 /**
  * Imports validated shared state: { active, retired } and, when given, annotations. An active
  * record may carry its createdAt, which a new local record keeps. The caller holds the memory lock.
+ * Sync saves the pending answer with beforeWrite after validation and before committing the store.
  */
-const importSharedState = ({ paths, input, incoming, syncing = false }) => {
+const importSharedState = ({ paths, input, incoming, syncing = false, beforeWrite }) => {
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
+  const { fingerprints } = projectFingerprintOwnership({ paths, memory, incomingProjects: input.projects })
+  const retired = input.retired.filter(({ fingerprint }) => !fingerprints.has(fingerprint))
+  const sharedAnnotations = withoutProjectAnnotations({ annotations: incoming ?? emptyAnnotations(), fingerprints })
+  if (syncing && (retired.length !== input.retired.length || Object.keys(sharedAnnotations.records).length !== Object.keys(incoming.records).length)) {
+    fail('shared sync state contains a project fingerprint')
+  }
   const now = new Date().toISOString()
   const result = { created: [], promoted: [], retired: [], restored: [] }
   let { annotations, setsChanged } = importSyncBlock({
-    memory, input, incoming, annotations: readAnnotations(paths.annotationsFile), scope: { kind: 'shared' }, now, result,
+    memory, input: { ...input, retired }, incoming: sharedAnnotations, annotations: readAnnotations(paths.annotationsFile), scope: { kind: 'shared' }, now, result,
   })
   for (const [repositoryIdentity, project] of Object.entries(input.projects ?? {})) {
     const imported = importSyncBlock({
@@ -2141,6 +2167,7 @@ const importSharedState = ({ paths, input, incoming, syncing = false }) => {
     annotations = imported.annotations
     setsChanged ||= imported.setsChanged
   }
+  beforeWrite?.()
   if (Object.keys(annotations.records).length > 0) writeAnnotations({ path: paths.annotationsFile, annotations })
   if (setsChanged || Object.values(result).some((ids) => ids.length > 0)) {
     writeMemoryViews({ paths, memory: { ...memory, revision: memory.revision + 1 }, syncing })
@@ -5044,6 +5071,15 @@ const projectIndexes = (projectsRoot) => {
     .sort()
 }
 
+// Older releases recorded the original origin in the project index even when a relative path
+// normalized to a portable-looking identity. Keep that existing guidance local too.
+const localOriginIdentities = (paths) => new Set(projectIndexes(join(dirname(paths.memoryFile), 'projects')).flatMap((index) => {
+  const content = readFileSync(index, 'utf8')
+  const identity = content.match(/^- Identity: `(.+)`$/m)?.[1]
+  const origin = content.match(/^- Origin: `(.+)`$/m)?.[1]
+  return isProjectIdentity(identity) && origin && !isNetworkRemote(origin) ? [identity] : []
+}))
+
 const requireInitialized = (paths) => {
   const required = [paths.rootIndex, paths.projectIndex, paths.patternsFile, paths.reviewsRoot]
   const missing = required.filter((path) => !existsSync(path))
@@ -5335,7 +5371,7 @@ const runNightlyReader = (argv) => {
 
 /** The store functions the sync client uses; it takes them as an argument instead of importing this CLI. */
 export const syncStore = {
-  acquireLock, releaseLock, guideFilesFor, guideRootFor, identityAt, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations,
+  acquireLock, releaseLock, guideFilesFor, guideRootFor, identityAt, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations, readAnnotations,
 }
 
 const main = async () => {

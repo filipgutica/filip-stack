@@ -215,9 +215,10 @@ const verifyBlock = ({ sent, received, scope }) => {
 
 export const verifyNothingLost = ({ sent, received }) => {
   verifyBlock({ sent, received, scope: sharedScope })
-  for (const [identity, block] of Object.entries(sent.projects ?? {})) {
+  const identities = new Set([...Object.keys(sent.projects ?? {}), ...Object.keys(received.projects ?? {})])
+  for (const identity of identities) {
     const incoming = received.projects?.[identity]
     if (!incoming) fail(`sync lost project guidance for ${identity}`)
-    verifyBlock({ sent: block, received: incoming, scope: projectScope(identity) })
+    verifyBlock({ sent: sent.projects?.[identity] ?? stateOf(), received: incoming, scope: projectScope(identity) })
   }
 }

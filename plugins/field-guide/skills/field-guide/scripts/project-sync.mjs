@@ -33,11 +33,36 @@ export const writeSyncDocument = ({ path, file, writeTextAtomically }) => writeT
   path, content: `${JSON.stringify(file, null, 2)}\n`, mode: 0o600,
 })
 
-const projectSyncEnabled = (paths) => {
-  const hubFile = join(dirname(paths.memoryFile), 'hub.json')
-  if (!lstatSync(hubFile, { throwIfNoEntry: false })?.isFile()) return false
+const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+// Plain HTTP is allowed only to this machine, for `field-guide-hub.mjs serve --dev`.
+export const readHubConfig = (hubFile) => {
+  if (!existsSync(hubFile)) return null
+  let config
   try {
-    return JSON.parse(readFileSync(hubFile, 'utf8'))?.projects === true
+    config = JSON.parse(readFileSync(hubFile, 'utf8'))
+  } catch (error) {
+    fail(`${hubFile} is not valid JSON: ${error.message}`)
+  }
+  assertObject({ value: config, label: 'hub.json' })
+  assertClosedFields({ value: config, fields: ['url', 'projects'], label: 'hub.json' })
+  if (config.projects !== undefined && typeof config.projects !== 'boolean') fail('hub.json projects must be boolean')
+  let url
+  try {
+    url = new URL(config.url)
+  } catch {
+    fail('hub.json url must be an absolute URL')
+  }
+  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && loopbackHosts.has(url.hostname))
+  if (!secure || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    fail('hub.json url must be https://<host> with no path, query, or user, or http on this machine')
+  }
+  return { origin: url.origin, projects: config.projects === true }
+}
+
+const projectSyncEnabled = (paths) => {
+  try {
+    return readHubConfig(join(dirname(paths.memoryFile), 'hub.json'))?.projects === true
   } catch {
     // Sync reports invalid hub settings. Local commands still work with the existing ID sets.
     return false
@@ -118,8 +143,8 @@ export const stageProjectRetirements = ({ paths, current, memory, writeTextAtomi
   }
 }
 
-export const projectRetirementEntries = ({ paths, memory }) =>
-  effectiveRetirements({ file: readSyncDocument(syncDocumentPath(paths)), memory })
+export const projectRetirementEntries = ({ paths, memory, file = readSyncDocument(syncDocumentPath(paths)) }) =>
+  effectiveRetirements({ file, memory })
 
 // Store one file per Git common directory. Starting sessions in two checkouts concurrently
 // cannot lose one of them. These paths stay local, including when a worktree is removed.

@@ -5,8 +5,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, requireSubscriptions, validateAnnotations, validateSyncState } from './portable-schema.mjs'
-import { currentSubscriptions, readSyncDocument, writeSyncDocument } from './project-sync.mjs'
+import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, requireSubscriptions, validateSyncState } from './portable-schema.mjs'
+import { currentSubscriptions, readHubConfig, readSyncDocument, writeSyncDocument } from './project-sync.mjs'
 import { mergeStates, projectState, selectProjects, stateDigest, stateOf, verifyNothingLost } from './sync-merge.mjs'
 
 const digestPattern = /^[0-9a-f]{64}$/u
@@ -45,46 +45,24 @@ const readJson = (path) => {
   }
 }
 
-const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
-
-// Plain HTTP is allowed only to this machine, for `field-guide-hub.mjs serve --dev`.
-const readHub = (hubFile) => {
-  const config = readJson(hubFile)
-  assertObject({ value: config, label: 'hub.json' })
-  assertClosedFields({ value: config, fields: ['url', 'projects'], label: 'hub.json' })
-  if (config.projects !== undefined && typeof config.projects !== 'boolean') fail('hub.json projects must be boolean')
-  let url
-  try {
-    url = new URL(config.url)
-  } catch {
-    fail('hub.json url must be an absolute URL')
-  }
-  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && loopbackHosts.has(url.hostname))
-  if (!secure || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
-    fail('hub.json url must be https://<host> with no path, query, or user, or http on this machine')
-  }
-  return { origin: url.origin, projects: config.projects === true }
-}
-
 // The seed manifest records what a machine's first sync must not change: the details of every
 // shared record, the annotation sets, and the bytes of retrieval.json and proposals.json. A sync
 // may add to the annotation sets but may change nothing else in it.
 const seedVersion = 1
 const fileHash = (path) => (existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'missing')
-const annotationSets = (annotationsFile) => {
-  const { records } = existsSync(annotationsFile) ? validateAnnotations(readJson(annotationsFile)) : emptyAnnotations()
-  return Object.fromEntries(Object.entries(records).map(([fingerprint, record]) => [fingerprint, {
+const annotationSets = ({ records }) => (
+  Object.fromEntries(Object.entries(records).map(([fingerprint, record]) => [fingerprint, {
     confirmations: record.confirmations.map(({ id }) => id).sort(),
     triggers: record.triggers.map(({ id }) => id).sort(),
     acknowledged: [...record.acknowledged].sort(),
     revocations: [...record.revocations].sort(),
   }]))
-}
+)
 
 // The caller holds the memory lock, so the store and its files are read as one.
-const seedManifestOf = ({ local, files }) => ({
+const seedManifestOf = ({ store, local, files }) => ({
   details: local.details,
-  annotations: annotationSets(files.annotationsFile),
+  annotations: annotationSets(store.readAnnotations(files.annotationsFile)),
   files: { retrieval: fileHash(files.retrievalFile), proposals: fileHash(files.proposalsFile) },
 })
 
@@ -104,7 +82,7 @@ const writeSeed = ({ store, seedFile, verified, manifest }) => store.writeTextAt
 })
 
 const currentSeedManifest = ({ store, files }) => store.withMemoryLock({
-  paths: files, action: () => seedManifestOf({ local: store.localSharedState(files), files }),
+  paths: files, action: () => seedManifestOf({ store, local: store.localSharedState(files), files }),
 })
 
 const pendingSeed = ({ store, files, previous }) => {
@@ -207,32 +185,37 @@ const writeArrivals = ({ store, arrivalsDir, arrivals, id }) => {
 // Snapshot confirmations already counting and local confirmations for the answer's active records.
 const arrivalBaseline = ({ store, files, state }) => {
   const projects = Object.keys(state.projects ?? {})
-  const local = store.localSharedState(files, projects.length > 0)
-  const localEntries = (block, known, scope) => block.active
+  const { records } = store.readAnnotations(files.annotationsFile)
+  const localEntries = (block, scope) => block.active
     .map(({ subjectKey, learning }) => fingerprintFor({ scope, subjectKey, learning }))
-    .flatMap((fingerprint) => known?.annotations.records[fingerprint]?.confirmations.map(({ id }) => id) ?? [])
+    .flatMap((fingerprint) => records[fingerprint]?.confirmations.map(({ id }) => id) ?? [])
   const parked = [
-    ...localEntries(state, local, { kind: 'shared' }),
-    ...projects.flatMap((repositoryIdentity) => localEntries(state.projects[repositoryIdentity], local.projects?.[repositoryIdentity], { kind: 'project', repositoryIdentity })),
+    ...localEntries(state, { kind: 'shared' }),
+    ...projects.flatMap((repositoryIdentity) => localEntries(state.projects[repositoryIdentity], { kind: 'project', repositoryIdentity })),
   ]
   return { id: randomUUID(), before: store.countedSharedConfirmations(files, projects).map(confirmationKey), parked }
 }
 
 // Only announce confirmations supplied by the answer or unparked by its import. The saved
 // baseline keeps newer local confirmations out of a replay.
-const importState = ({ store, files, answer }) => store.withMemoryLock({
+const importState = ({ store, files, answer, subscriptions = answer.subscriptions }) => store.withMemoryLock({
   paths: files,
   action: () => {
-    const state = selectProjects(answer.state, answer.subscriptions)
+    const state = selectProjects(answer.state, subscriptions)
     const { origins } = answer
     const arrival = answer.arrival ?? arrivalBaseline({ store, files, state })
-    if (!answer.arrival) writeSyncState({ store, ...files, ...answer, pending: true, arrival })
+    // A crash can commit a project's confirmation before the machine stops subscribing to it.
+    const noticeState = answer.arrival ? selectProjects(answer.state, answer.subscriptions) : state
     const before = new Set(arrival.before)
-    const received = [state, ...Object.values(state.projects ?? {})].flatMap(({ annotations }) =>
+    const received = [noticeState, ...Object.values(noticeState.projects ?? {})].flatMap(({ annotations }) =>
       Object.values(annotations.records).flatMap(({ confirmations }) => confirmations.map(({ id }) => id)))
     const eligible = new Set([...received, ...(arrival.parked ?? [])])
-    const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations, syncing: true })
-    const arrivals = store.countedSharedConfirmations(files, Object.keys(state.projects ?? {}))
+    const imported = store.importSharedState({ paths: files, input: state, incoming: state.annotations, syncing: true,
+      beforeWrite: () => {
+        if (!answer.arrival) writeSyncState({ store, ...files, ...answer, pending: true, arrival })
+      },
+    })
+    const arrivals = store.countedSharedConfirmations(files, Object.keys(noticeState.projects ?? {}))
       .filter((each) => eligible.has(each.entryId) && !before.has(confirmationKey(each)))
       .map(({ guidanceId, entryId }) => ({ guidanceId, entryId, ...(Object.hasOwn(origins, entryId) ? { origin: origins[entryId] } : {}) }))
     writeArrivals({ store, arrivalsDir: files.arrivalsDir, arrivals, id: arrival.id })
@@ -272,6 +255,12 @@ const wireState = (local) => ({
   ...(local.projects ? { projects: Object.fromEntries(Object.entries(local.projects).map(([identity, block]) => [identity, wireBlock(block)])) } : {}),
 })
 
+const withoutProjectHistory = ({ state, fingerprints }) => ({
+  ...state,
+  retired: state.retired.filter(({ fingerprint }) => !fingerprints.has(fingerprint)),
+  annotations: { ...state.annotations, records: Object.fromEntries(Object.entries(state.annotations.records).filter(([id]) => !fingerprints.has(id))) },
+})
+
 const parkedState = ({ local, received, project = false }) => {
   const known = new Set(local.fingerprints)
   const annotations = emptyAnnotations()
@@ -305,7 +294,7 @@ const saveAnswer = ({ store, files, answer }) => store.withMemoryLock({
 const replayPending = ({ previous, store, files, subscriptions = [] }) => {
   if (!previous?.pending) return
   const eligible = previous.subscriptions.filter((identity) => subscriptions.includes(identity))
-  importState({ store, files, answer: { ...previous, subscriptions: eligible } })
+  importState({ store, files, answer: previous, subscriptions: eligible })
   saveAnswer({ store, files, answer: previous })
 }
 
@@ -333,11 +322,12 @@ export const runSync = ({ guideRoot, post, store, projects = false }) => {
     const subscriptions = projects ? currentSubscriptions({ guideRoot, identityAt: store.identityAt }) : []
     replayPending({ previous, store, files, subscriptions })
     const local = localState()
-    const sent = projectState(mergeStates([
+    const inputs = [
       wireState(local),
       ...(previous ? [projects ? previous.state : selectProjects(previous.state, [])] : []),
       ...(manifest ? [dotfileState()] : []),
-    ]))
+    ]
+    const sent = projectState(mergeStates(inputs.map((state) => withoutProjectHistory({ state, fingerprints: local.projectFingerprints }))))
     const answer = validateAnswer(await post('/sync/v1/exchange', {
       subscriptions,
       ...(projects ? { projectRestore: true } : {}),
@@ -418,7 +408,7 @@ export const syncCommand = async ({ args, store }) => {
   if (unsupported) fail(`--${unsupported} is not supported for sync`)
   const guideRoot = store.guideRootFor(options['guide-root'])
   const { hubFile } = syncFilesFor({ guideRoot, store })
-  const hub = existsSync(hubFile) ? readHub(hubFile) : null
+  const hub = readHubConfig(hubFile)
   const result = hub
     ? await runSync({ guideRoot, store, post: hubTransport(hub.origin), projects: hub.projects })
     : { configured: false }

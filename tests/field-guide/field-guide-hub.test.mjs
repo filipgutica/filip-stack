@@ -23,12 +23,13 @@ const hubScript = fileURLToPath(new URL('scripts/field-guide-hub.mjs', fieldGuid
 const at = '2026-01-01T00:00:00.000Z'
 const fingerprint = `fingerprint:v1:${'f'.repeat(64)}`
 const confirmationId = `annotation:v1:${'1'.repeat(64)}`
+const confirmationRecord = { confirmations: [{ id: confirmationId, at, seen: [] }], triggers: [], acknowledged: [], revocations: [] }
 const annotations = (records = {}) => ({ schemaVersion: 1, records })
 const record = { subjectKey: 'tools', linkedSubjects: [], learning: 'Keep tools current.', confidence: 'high', examples: [] }
 const state = (fields = {}) => ({
   active: [record],
   retired: [],
-  annotations: annotations({ [fingerprint]: { confirmations: [{ id: confirmationId, at, seen: [] }], triggers: [], acknowledged: [], revocations: [] } }),
+  annotations: annotations({ [fingerprint]: confirmationRecord }),
   ...fields,
 })
 const exchange = (fields) => {
@@ -711,8 +712,10 @@ test('project sync follows live checkouts, and announces and revokes project con
   assert.ok(first.records().some(({ id }) => id === other))
   point(first, hub.url, false)
   const held = first.records()
+  const history = first.cache().state.projects
   await sync(first)
   assert.deepEqual(first.records(), held)
+  assert.deepEqual(first.cache().state.projects, history)
 })
 
 test('hub.json accepts only a boolean project switch', async (t) => {
@@ -738,6 +741,160 @@ test('the client refuses an unsolicited project before saving or importing it', 
     },
   }), /unsubscribed project/u)
   assert.equal(exchanges, 1)
+  assert.deepEqual(machine.records(), [])
+  assert.throws(() => machine.cache(), { code: 'ENOENT' })
+})
+
+test('shared answers refuse project annotations and retirements before changing annotations', async (t) => {
+  for (const [name, remote, projects] of [['common-dir', null, true], ['projects off', projectRemote, false]]) {
+    for (const field of ['annotations', 'retired']) {
+      await t.test(`${name}, shared ${field}`, async (t) => {
+        const machine = projectMachine(t, { remote })
+        machine.capture()
+        const [{ fingerprint }] = machine.records()
+        const file = join(machine.guideRoot, 'annotations.json')
+        const before = readFileSync(file)
+        const { state: answer, digest } = exchange({ active: [], annotations: annotations(),
+          ...(field === 'annotations'
+            ? { annotations: annotations({ [fingerprint]: confirmationRecord }) }
+            : { retired: [{ fingerprint, retirements: [baselineRetirementId(fingerprint)], acknowledged: [] }] }),
+        })
+        await assert.rejects(runSync({ guideRoot: machine.guideRoot, store: syncStore, projects,
+          post: async (path) => path === '/sync/v1/exchange' ? { revision: 1, state: answer, digest, origins: {} } : {},
+        }), /shared sync state contains a project fingerprint/u)
+        assert.deepEqual(readFileSync(file), before)
+        assert.throws(() => machine.cache(), { code: 'ENOENT' })
+      })
+    }
+  }
+})
+
+const crashProjectImport = async (t, file) => {
+  const hub = await startHubCli(t)
+  t.after(() => rmSync(hub.stateDir, { recursive: true, force: true }))
+  const [sender, receiver] = [projectMachine(t), projectMachine(t)]
+  for (const machine of [sender, receiver]) { point(machine, hub.url, true); machine.start() }
+  sender.capture()
+  const [{ id, fingerprint }] = sender.records()
+  assert.match(confirmFromPrompt({ guideRoot: sender.guideRoot, prompt: `confirm fg:${shortIdOf(id)}`, mainThread: true, host: 'claude' }).systemMessage, /^Field Guide confirmed/u)
+  await sync(sender)
+
+  const crashed = await runCli({ machine: { env: process.env }, script: fieldGuideScript,
+    args: ['sync', '--guide-root', receiver.guideRoot], preload: faultPreload,
+    env: { FG_FAULT_ROOT: receiver.guideRoot, FG_CRASH_AFTER_RENAME: file },
+  })
+  assert.equal(crashed.status, 86, crashed.stderr)
+  return { receiver, url: hub.url, id: shortIdOf(id), fingerprint }
+}
+
+const echoExchange = (body, revision = 1) => ({ revision, state: body.state, digest: body.digest, origins: {} })
+
+test('turning project sync off after a crash keeps its confirmation out of shared exports', async (t) => {
+  const { receiver, url, fingerprint } = await crashProjectImport(t, 'annotations.json')
+  assert.deepEqual(receiver.records(), [])
+  assert.equal(receiver.cache().pending, true)
+  const annotationFile = join(receiver.guideRoot, 'annotations.json')
+  assert.equal(JSON.parse(readFileSync(annotationFile)).records[fingerprint].confirmations.length, 1)
+  point(receiver, url, false)
+  await runSync({ guideRoot: receiver.guideRoot, store: syncStore, post: async (path, body) => {
+    if (path === '/sync/v1/receipt') return {}
+    assert.equal(body.state.annotations.records[fingerprint], undefined)
+    assert.equal(body.state.projects, undefined)
+    assert.deepEqual(body.subscriptions, [])
+    return echoExchange(body, 2)
+  } })
+  assert.deepEqual(receiver.records(), [])
+  assert.equal(receiver.cache().state.projects[projectIdentity].annotations.records[fingerprint].confirmations.length, 1)
+  const exported = join(receiver.root, 'exported-annotations.json')
+  receiver.cli('export', '--output', join(receiver.root, 'exported-guidance.json'), '--annotations', exported)
+  assert.equal(JSON.parse(readFileSync(exported)).records[fingerprint], undefined)
+})
+
+test('turning project sync off after memory was committed still announces the confirmation', async (t) => {
+  const { receiver, url, id } = await crashProjectImport(t, 'memory.md')
+  point(receiver, url, false)
+  await sync(receiver)
+  assert.match(receiver.start().systemMessage, new RegExp(`confirmed on dev: unconfirm --id ${id}`, 'u'))
+  assert.equal(receiver.start().systemMessage, undefined)
+})
+
+test('a parked local confirmation is announced when its project record arrives', async (t) => {
+  const machine = projectMachine(t)
+  machine.start()
+  const fingerprint = fingerprintFor({ scope: { kind: 'project', repositoryIdentity: projectIdentity }, ...record })
+  const project = state({ annotations: annotations() })
+  const answer = { schemaVersion: 3, ...state({ active: [], annotations: annotations() }), projects: { [projectIdentity]: project } }
+  const run = (post) => runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true, post })
+  await assert.rejects(run(async (path) => {
+    assert.equal(path, '/sync/v1/exchange')
+    // An older writer parks the confirmation while the request is in flight.
+    writeFileSync(join(machine.guideRoot, 'annotations.json'), JSON.stringify(annotations({ [fingerprint]: confirmationRecord })))
+    return { revision: 1, state: answer, digest: stateDigest(answer), origins: {} }
+  }), /the store changed during sync/u)
+  await run(async (path, body) => path === '/sync/v1/exchange' ? echoExchange(body, 2) : {})
+  const id = shortIdOf(machine.records()[0].id)
+  assert.match(machine.start().systemMessage, new RegExp(`confirmed on another machine: unconfirm --id ${id}`, 'u'))
+  assert.equal(machine.start().systemMessage, undefined)
+})
+
+test('a symlinked hub configuration enables project retirement tracking and exchange', async (t) => {
+  const machine = projectMachine(t)
+  const hub = await startHubCli(t)
+  t.after(() => rmSync(hub.stateDir, { recursive: true, force: true }))
+  const config = join(machine.root, 'hub-settings.json')
+  writeFileSync(config, JSON.stringify({ url: hub.url, projects: true }))
+  symlinkSync(config, join(machine.guideRoot, 'hub.json'))
+  machine.start()
+  const id = machine.capture()
+  await sync(machine)
+  machine.withdraw(id)
+  await sync(machine)
+  const block = machine.cache().state.projects[projectIdentity]
+  assert.deepEqual(block.active, [])
+  assert.equal(block.retired[0].retirements.length, 1)
+})
+
+test('a project with a relative Git origin stays local after the checkout is gone', async (t) => {
+  const relativeOrigin = 'example.com/acme/widgets'
+  const machine = projectMachine(t, { remote: relativeOrigin })
+  machine.git('init', '--bare', relativeOrigin)
+  machine.start()
+  const id = machine.capture()
+  const exchange = () => runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true, post: async (path, body) => {
+    if (path === '/sync/v1/receipt') return {}
+    assert.deepEqual(body.subscriptions, [])
+    assert.equal(body.state.projects, undefined)
+    return echoExchange(body)
+  } })
+  await exchange()
+  rmSync(join(machine.repoRoot, '.git'), { recursive: true })
+  await exchange()
+  assert.equal(machine.records()[0].id, id)
+})
+
+test('a legacy portable-looking identity with a local origin stays out of project uploads', async (t) => {
+  const machine = projectMachine(t)
+  const id = machine.capture()
+  const index = join(machine.guideRoot, 'projects', 'widgets', 'init.md')
+  writeFileSync(index, readFileSync(index, 'utf8').replace(projectRemote, 'example.com/acme/widgets'))
+  rmSync(join(machine.repoRoot, '.git'), { recursive: true })
+  await runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true, post: async (path, body) => {
+    if (path === '/sync/v1/receipt') return {}
+    assert.equal(body.state.projects, undefined)
+    return echoExchange(body)
+  } })
+  assert.equal(machine.records()[0].id, id)
+})
+
+test('a first project answer refuses to publish its retired guidance as active', async (t) => {
+  const machine = projectMachine(t)
+  machine.start()
+  const fingerprint = fingerprintFor({ scope: { kind: 'project', repositoryIdentity: projectIdentity }, ...record })
+  const project = state({ retired: [{ fingerprint, retirements: [baselineRetirementId(fingerprint)], acknowledged: [] }], annotations: annotations() })
+  const answer = { schemaVersion: 3, ...state({ active: [], annotations: annotations() }), projects: { [projectIdentity]: project } }
+  await assert.rejects(runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true,
+    post: async (path) => path === '/sync/v1/exchange' ? { revision: 1, state: answer, digest: stateDigest(answer), origins: {} } : {},
+  }), /sync resurrected/u)
   assert.deepEqual(machine.records(), [])
   assert.throws(() => machine.cache(), { code: 'ENOENT' })
 })

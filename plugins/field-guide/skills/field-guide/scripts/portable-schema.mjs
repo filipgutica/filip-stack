@@ -238,8 +238,8 @@ export const validatePortableFields = (guidance) => {
   validateExamples(guidance.examples)
 }
 
-// A local path used as a Git remote can also produce a remote: prefix. Only normalized network
-// origins with a host and repository path are portable.
+// Wire identities carry only the normalized host and path. Classify the original Git URL before
+// using this shape to decide whether a local checkout is portable.
 export const isProjectIdentity = (value) => typeof value === 'string' && byteLength(value) <= 1024
   && /^remote:(?:[a-z0-9-]+\.)+[a-z0-9-]+(?::[0-9]{1,5})?(?:\/(?!\.{1,2}(?:\/|$))[a-zA-Z0-9._~-]+)+$/u.test(value)
 
@@ -265,6 +265,12 @@ export const detailHash = ({ confidence, linkedSubjects, generic, examples }) =>
   examples: (examples ?? []).map(({ kind, language, code }) => ({ kind, language, code })),
 })).digest('hex')
 
+export const syncBlockFingerprints = ({ input, scope }) => [
+  ...input.active.map((record) => fingerprintFor({ scope, ...record })),
+  ...input.retired.map(({ fingerprint }) => fingerprint),
+  ...Object.keys(input.annotations.records),
+]
+
 /**
  * Validates one guidance block. Shared state and each project have the same closed fields.
  * The entire exchange shares one owner for each fingerprint and annotation entry ID.
@@ -281,11 +287,7 @@ const validateSyncBlock = ({ input, scope, ids, owners }) => {
   }
   const annotations = validateAnnotations(input.annotations)
   const retired = validatePortableRetired(input.retired)
-  const fingerprints = new Set([
-    ...input.active.map((record) => fingerprintFor({ scope, ...record })),
-    ...retired.map(({ fingerprint }) => fingerprint),
-    ...Object.keys(annotations.records),
-  ])
+  const fingerprints = new Set(syncBlockFingerprints({ input: { active: input.active, retired, annotations }, scope }))
   for (const fingerprint of fingerprints) {
     if (owners.has(fingerprint)) fail(`sync state repeats ${fingerprint} across guidance blocks`)
     owners.add(fingerprint)

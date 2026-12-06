@@ -583,8 +583,8 @@ Import does these steps:
    to `active` only if a user undo on another machine acknowledged its
    supersession and nothing else retires it.
 4. It restores a withdrawn record that the sets no longer retire, through
-   `withdrawn->active` with source `shared-sync`. Only shared sync uses that
-   transition.
+   `withdrawn->active`. Shared guidance uses source `shared-sync` and project
+   guidance uses `project-sync`.
 
 Export merges the output file's sets with the local sets first. It then leaves
 out of `active` any record whose fingerprint has an outstanding ID, so a
@@ -686,8 +686,10 @@ acknowledged, sync can restore a withdrawn project record with source
 `project-sync`.
 
 Set `"projects": false` to return to shared-only exchanges. Local project
-records and retirement history remain. Keep a plugin that can read project
-restores if any have already been written.
+records and retirement history remain. After a machine's first project
+exchange, the first plugin version with project sync is the oldest supported
+version on that machine. This minimum applies even after turning project sync
+off. The plugin still reads the project state and restores saved on disk.
 
 Sync state version 3 is the version 2 export with the annotations file inside:
 `{ schemaVersion: 3, active, retired, annotations }`. An active record may also
