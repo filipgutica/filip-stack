@@ -1,3 +1,10 @@
+# [6.67.0](https://github.com/filipgutica/filip-stack/compare/v6.66.0...v6.67.0) (2026-12-06)
+
+
+### Features
+
+* **workflow-analytics:** collect and send counts from clients ([#364](https://github.com/filipgutica/filip-stack/issues/364)) ([72b3b6f](https://github.com/filipgutica/filip-stack/commit/72b3b6ff6cdd62c5eadae4195b2810a0951e0450))
+
 # [6.66.0](https://github.com/filipgutica/filip-stack/compare/v6.65.0...v6.66.0) (2026-12-06)
 
 
