@@ -1,0 +1,10 @@
+{
+  "name": "workflow-analytics",
+  "version": "6.64.0",
+  "author": {
+    "name": "Filip Gutica"
+  },
+  "repository": "https://github.com/filipgutica/filip-stack",
+  "description": "View counts of coding sessions, reviews, and delegates in a separate hub.",
+  "displayName": "Workflow Analytics"
+}

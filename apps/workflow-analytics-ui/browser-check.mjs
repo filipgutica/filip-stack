@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import AxeBuilder from '@axe-core/playwright'
+import { chromium } from 'playwright'
+import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { serializeEnvelope } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
+
+const repo = fileURLToPath(new URL('../../', import.meta.url))
+const scripts = join(repo, 'plugins/workflow-analytics/scripts')
+const assets = fileURLToPath(new URL('dist/', import.meta.url))
+const { ANALYTICS_CAPTURE_DIR: capture } = process.env
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+const child = spawn(process.execPath, [
+  join(scripts, 'workflow-analytics-hub.mjs'), 'serve', '--dev', '--ui-dir', assets,
+], { stdio: ['ignore', 'pipe', 'inherit'] })
+const exit = once(child, 'exit')
+const ready = async () => {
+  const lines = createInterface({ input: child.stdout })
+  try {
+    const [line] = await Promise.race([
+      once(lines, 'line'),
+      exit.then(([status]) => { throw new Error(`dev hub stopped with status ${status}`) }),
+    ])
+    return JSON.parse(line)
+  } finally {
+    lines.close()
+  }
+}
+
+const recordPolicyViolations = () => {
+  const violations = []
+  window.addEventListener('securitypolicyviolation', (event) => violations.push(`${event.effectiveDirective} ${event.blockedURI}`))
+  window.policyViolations = violations
+}
+
+const key = (char) => `k:${char.repeat(64)}`
+
+const seedAnalytics = async (url) => {
+  for (const offset of [8, 3, 1]) {
+    const date = dateBefore({ date: localDate(Date.now()), days: offset })
+    const body = serializeEnvelope({ date, rows: [
+      { kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts: offset + 4, eligiblePrompts: offset + 2,
+        scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+        collectorRelease: '6.64.0' },
+      { kind: 'session', date, host: 'claude', session: key('a'), sessionKind: 'interactive', source: 'work',
+        typedPrompts: offset + 2, turns: 2, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
+        wallMinutes: 4, transcriptRows: 5, models: [{ model: 'claude-sonnet-5-5', input: 120000, output: 30000, cacheRead: 100000, cacheWrite: 0 }] },
+      { kind: 'review-round', date, host: 'claude', session: key('a'), id: key('b'), reviewKind: 'review-loop',
+        run: key('c'), round: offset === 1 ? 2 : 1, pr: key('d'),
+        findings: { blocker: 1, should: 1, nit: 0 }, newFindings: { blocker: 1, should: 1 },
+        preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes' },
+      { kind: 'delegate', date, host: 'claude', session: key('a'), id: key('e'), task: key('f'),
+        role: 'implementation', group: 'work', provider: 'codex', native: false, remote: false, restart: false },
+    ] })
+    const result = await fetch(`${url}/ingest/v1/push`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+    assert.equal(result.status, 200, await result.text())
+  }
+}
+
+const checkAnalytics = async ({ browser, url, width, scheme }) => {
+  const context = await browser.newContext({ viewport: { width, height: 850 }, colorScheme: scheme, permissions: ['clipboard-read', 'clipboard-write'] })
+  const page = await context.newPage()
+  page.setDefaultTimeout(5000)
+  const errors = []
+  const requests = []
+  page.on('console', (entry) => { if (entry.type() === 'error') errors.push(entry.text()) })
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('request', (request) => requests.push(request.resourceType()))
+  await page.addInitScript(recordPolicyViolations)
+  try {
+    for (const name of ['Overview', 'Log', 'Reports']) {
+      const response = await page.goto(`${url}/${name.toLowerCase()}`)
+      assert.equal(response.status(), 200)
+      assert.equal((await response.allHeaders())['content-security-policy'], csp)
+      await page.getByRole('heading', { name, level: 1, exact: true }).waitFor({ timeout: 5000 })
+      assert.equal(await page.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page')
+      const selector = page.getByLabel(name === 'Overview' ? 'Source' : name === 'Log' ? 'Show' : 'Week', { exact: true })
+      await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Skip to content')
+      await selector.focus()
+      assert.equal(await selector.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+      if (name === 'Overview') {
+        await page.locator('.recharts-line-curve').first().waitFor({ timeout: 5000 })
+        await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
+        await page.getByRole('columnheader', { name: 'Reviewed PRs' }).waitFor()
+        await selector.press('End')
+        await selector.press('Enter')
+        assert.equal(await selector.inputValue(), 'work')
+        await page.locator('summary').first().focus()
+        await page.keyboard.press('Enter')
+        assert.equal(await page.locator('details[open]').count(), 1)
+      }
+      if (name === 'Log') {
+        const activity = page.getByRole('region', { name: 'Recent activity' }).getByRole('table')
+        await activity.getByText('Counts only').first().waitFor()
+        await selector.selectOption('review-round')
+        await activity.getByRole('cell', { name: 'Review round', exact: true }).first().waitFor()
+        assert.equal(await activity.getByRole('cell', { name: 'Session', exact: true }).count(), 0)
+        await selector.selectOption('all')
+      }
+      if (name === 'Reports') {
+        await page.getByRole('article').getByText('dev', { exact: true }).waitFor()
+        await page.getByRole('button', { name: 'Copy report text' }).click()
+        await page.getByRole('status').getByText('Copied report text.').waitFor()
+        assert.match(await page.evaluate(() => navigator.clipboard.readText()), /dev\n.*typed prompts/u)
+        const download = page.waitForEvent('download')
+        await page.getByRole('button', { name: 'Download JSON' }).click()
+        assert.match((await download).suggestedFilename(), /^workflow-analytics-\d{4}-W\d{2}\.json$/u)
+      }
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      if (capture) await page.screenshot({ path: join(capture, `${name.toLowerCase()}-${width}-${scheme}.png`), fullPage: true })
+      const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      assert.deepEqual(axe.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [], name)
+      assert.deepEqual(await page.evaluate(() => window.policyViolations), [], name)
+    }
+    assert.deepEqual(errors, [])
+    assert.equal(requests.includes('fetch') || requests.includes('xhr'), false)
+    console.log(JSON.stringify({ width, scheme, pages: ['Overview', 'Log', 'Reports'], wcagViolations: 0, cspViolations: 0 }))
+  } finally {
+    await context.close()
+  }
+}
+
+let stateDir
+let browser
+try {
+  const hub = await ready()
+  stateDir = hub.stateDir
+  if (capture) mkdirSync(capture, { recursive: true })
+  await seedAnalytics(hub.url)
+  browser = await chromium.launch()
+  for (const [width, scheme] of [[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark']]) {
+    await checkAnalytics({ browser, url: hub.url, width, scheme })
+  }
+} finally {
+  await browser?.close()
+  child.kill()
+  await exit
+  if (stateDir) rmSync(stateDir, { recursive: true, force: true })
+}

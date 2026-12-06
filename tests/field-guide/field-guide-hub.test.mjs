@@ -1419,7 +1419,7 @@ test('no hub module references the confirmation entry constructor or the confirm
   }
   visit(hubScript)
   const names = [...closure].map((path) => path.split('/').at(-1)).sort()
-  assert.deepEqual(names, ['field-guide-hub.mjs', 'hub-db.mjs', 'hub-ui.mjs', 'portable-schema.mjs', 'sync-merge.mjs'])
+  assert.deepEqual(names, ['field-guide-hub.mjs', 'hub-db.mjs', 'hub-gate.mjs', 'hub-ui.mjs', 'portable-schema.mjs', 'sync-merge.mjs'])
   for (const path of closure) {
     assert.doesNotMatch(readFileSync(path, 'utf8'), /newAnnotationEntry|confirmFromPrompt|field-guide-lifecycle/u, path)
   }

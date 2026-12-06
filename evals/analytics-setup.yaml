@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: workflow-analytics setup previews and Serve handoff
+prompts:
+  - id: file://analytics-setup.mjs:base
+    label: base
+  - id: file://analytics-setup.mjs:head
+    label: working tree
+providers: file://providers.yaml
+tests: file://analytics-setup.mjs:tests
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://analytics-setup.mjs:score

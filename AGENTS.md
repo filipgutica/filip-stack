@@ -17,6 +17,7 @@ Decide a skill's tier before you add or move it:
 Host configuration is not a skill. `host-config/` holds the general global guidance (`host-config/guidance.md`, one file for every host), agent templates, and output styles that `scripts/host-config.mjs` applies to `~/.claude`, `~/.codex`, and `~/.agents`. The design system ships separately as the `design-system` plugin from `filipgutica/design-system`; the guidance names its skill, and host config does not install it. Host config ships from `main` without a version. Keep it free of employer-specific content and machine-specific paths; use `{{HOME}}` for the home directory. Shared Field Guide preferences live in the user's dotfile, outside this repository; see [CONTRIBUTING.md](CONTRIBUTING.md#share-field-guide-preferences).
 
 Skills that are not standalone set `metadata.internal: true`, so the skills CLI does not offer them. This covers plugin skills and repository development skills. Field Guide stays a plugin because it ships a hook.
+Workflow Analytics owns its separate hub in `plugins/workflow-analytics`.
 
 A standalone skill may require other standalone skills by name, as `full-send` requires `sol-loop` and `babysit-pr`. It stops when one is missing, and its README row says to install them together. A skill that depends on Workflow skills belongs in the plugin.
 

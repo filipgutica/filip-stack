@@ -12,7 +12,7 @@ import { parseReply } from './reply.mjs'
 import { evalOptions, readSkillScenarios } from './skill-scenarios.mjs'
 
 const repoRoot = new URL('../', import.meta.url).pathname
-const skillRoots = ['plugins/workflow/skills', 'skills', 'plugins/field-guide/skills']
+const skillRoots = ['plugins/workflow/skills', 'skills', 'plugins/field-guide/skills', 'plugins/workflow-analytics/skills']
 const git = (args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 
 // A root that does not exist at the base ref has no skills there.
