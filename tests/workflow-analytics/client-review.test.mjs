@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { readSmallJson } from '../../plugins/workflow-analytics/scripts/client-files.mjs'
+import { dateBefore } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { wireKey } from '../../plugins/workflow-analytics/scripts/dream-wire.mjs'
+import { ledgerDays } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
+import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
+import { date, night, plugin, scratch, session } from './client-fixture.mjs'
+
+const ago = (days) => dateBefore({ date, days })
+const write = (path, value) => writeFileSync(path, JSON.stringify(value))
+const manifest = fileURLToPath(new URL('scripts/workflow-analytics.mjs', plugin))
+const dbFor = (root) => new DatabaseSync(join(root, 'ledger.db'))
+
+test('permanent refusal skips that body, posts the next date, and leaves SQLite writable during POST', async (t) => {
+  const { root, setup, cli, run, machine } = scratch(t)
+  const posted = []
+  let whilePosting
+  let competingPush
+  let receiptBeforeNextPost
+  const server = createServer(async (req, res) => {
+    if (req.method === 'GET') return res.end('{}')
+    const parts = []
+    for await (const part of req) parts.push(part)
+    const body = JSON.parse(Buffer.concat(parts))
+    posted.push(body.date)
+    if (body.date === ago(1) && posted.length === 1) {
+      // The ledger write must finish while this POST is outstanding.
+      whilePosting = await run(['collect', '--night', night])
+      competingPush = await run(['push', '--dev'])
+    }
+    if (body.date === date) receiptBeforeNextPost = (await cli('status', '--dev')).rejected
+    res.statusCode = body.date === ago(1) ? 400 : 200
+    res.end(JSON.stringify({ recorded: true }))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const url = `http://127.0.0.1:${server.address().port}`
+  await setup(url, '--push', '--since', ago(2), '--dev')
+  assert.equal(existsSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service')), false)
+  assert.match((await run(['push'])).stderr, /hub URL/u)
+  session({ machine, text: 'Collect two synthetic days.' })
+  await cli('collect', '--night', date)
+  await cli('collect', '--night', night)
+  const sent = await run(['push', '--dev'])
+  assert.deepEqual(posted, [ago(1), date])
+  assert.equal(whilePosting.status, 0, whilePosting.stderr)
+  assert.equal(JSON.parse(competingPush.stdout).status, 'queued')
+  assert.deepEqual(receiptBeforeNextPost, [ago(1)])
+  assert.equal(sent.status, 0, sent.stderr)
+  assert.deepEqual((await cli('status', '--dev')).rejected, [ago(1)])
+  assert.equal(existsSync(join(root, 'outbox', `${date}.json`)), false)
+  await cli('push', '--dev')
+  assert.deepEqual(posted, [ago(1), date])
+  // A changed digest and a changed destination each make the rejected date eligible again.
+  const db = dbFor(root)
+  const body = JSON.parse(db.prepare('SELECT body FROM days WHERE date = ?').get(ago(1)).body)
+  body.rows[0].typedPrompts += 1
+  db.prepare('UPDATE days SET body = ? WHERE date = ?').run(JSON.stringify(body), ago(1))
+  db.close()
+  await cli('push', '--dev')
+  assert.deepEqual(posted, [ago(1), date, ago(1)])
+  write(join(root, 'hub.json'), { url: 'https://other.example.ts.net', push: true })
+  assert.deepEqual((await cli('outbox')).pending, [ago(1), date])
+})
+
+test('the key survives a restrictive umask and rejects replacement, loss, and hard links', async (t) => {
+  const { machine, root, setup, run, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  const preload = join(machine.root, 'umask.mjs')
+  writeFileSync(preload, 'process.umask(0o200)\n')
+  const result = await runCli({ machine, preload, script: manifest, args: ['collect', '--night', night, '--root', root] })
+  assert.equal(result.status, 0, result.stderr)
+  const key = join(root, 'wire.key')
+  assert.equal(statSync(key).mode & 0o777, 0o600)
+  const original = readFileSync(key)
+  writeFileSync(key, 'a'.repeat(64))
+  assert.match((await run(['collect', '--night', night])).stderr, /does not match/u)
+  rmSync(key)
+  assert.match((await run(['collect', '--night', night])).stderr, /missing/u)
+  assert.equal(existsSync(key), false)
+  const db = dbFor(root)
+  const fingerprint = db.prepare("SELECT value FROM client_state WHERE name = 'wireKeyFingerprint'").get().value
+  db.prepare("DELETE FROM client_state WHERE name = 'wireKeyFingerprint'").run()
+  assert.match((await run(['collect', '--night', night])).stderr, /missing/u)
+  db.prepare("INSERT INTO client_state VALUES ('wireKeyFingerprint', ?)").run(fingerprint)
+  db.close()
+  writeFileSync(key, original, { mode: 0o600 })
+  const link = join(root, 'other-key')
+  linkSync(key, link)
+  assert.match((await run(['collect', '--night', night])).stderr, /wire.key/u)
+  rmSync(link)
+  const ledger = dbFor(root)
+  const stat = fs.fstatSync
+  const mock = t.mock.method(fs, 'fstatSync', (fd) => Object.assign(stat(fd), { uid: process.getuid() + 1 }))
+  syncBuiltinESMExports()
+  try {
+    assert.throws(() => wireKey({ db: ledger, root }), /wire.key/u)
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+    ledger.close()
+  }
+  await cli('collect', '--night', night)
+  const emptyLedger = dbFor(root)
+  emptyLedger.exec('DELETE FROM days')
+  emptyLedger.close()
+  rmSync(key)
+  assert.match((await run(['collect', '--night', night])).stderr, /missing/u)
+  assert.equal(existsSync(key), false)
+})
+
+test('private root and ledger file are checked before opening state', async (t) => {
+  const { machine, root, setup, run } = scratch(t)
+  mkdirSync(root, { mode: 0o755 })
+  assert.match((await run(['setup', '--source', machine.personal, '--no-enable'])).stderr, /mode 0700/u)
+  chmodSync(root, 0o700)
+  await setup()
+  const target = join(machine.root, 'private-probe')
+  writeFileSync(target, 'untouched')
+  const ledger = join(root, 'ledger.db')
+  rmSync(ledger, { force: true })
+  symlinkSync(target, ledger)
+  assert.match((await run(['status'])).stderr, /ELOOP|symbolic link/u)
+  assert.equal(readFileSync(target, 'utf8'), 'untouched')
+  rmSync(root, { recursive: true })
+  symlinkSync(machine.root, root)
+  assert.match((await run(['status'])).stderr, /mode 0700/u)
+})
+
+test('catch-up fills the gap, ignores a transcript without cwd, and prunes expired days', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', ago(3))
+  writeClaudeSession({ machine, id: 'missing-cwd', cwd: machine.personal, rows: [claude.user({ text: 'Synthetic prompt', at: `${date}T12:00:00Z` })] })
+  const file = writeClaudeSession({ machine, id: 'no-cwd', cwd: machine.personal, rows: [claude.user({ text: 'Synthetic prompt', at: `${date}T12:00:00Z` })] })
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/,"cwd":"[^"]*"/gu, ''))
+  await cli('collect', '--night', date)
+  const db = dbFor(root)
+  const former = ago(1)
+  db.prepare("UPDATE days SET owner = 'migrated' WHERE date = ?").run(former)
+  const frozen = db.prepare('SELECT body FROM days WHERE date = ?').get(former).body
+  db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', '{}')").run(ago(ledgerDays))
+  await cli('collect', '--if-due')
+  assert.deepEqual(db.prepare('SELECT date FROM days ORDER BY date').all().map((row) => row.date), [ago(3), ago(2), former, date])
+  assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(former).body, frozen)
+  assert.equal((await cli('print', '--night', night)).rows.filter(({ kind }) => kind === 'session').length, 1)
+  db.close()
+})
+
+test('a day that becomes migrated between the read and the write is preserved', async (t) => {
+  const { root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  await cli('collect', '--night', night)
+  const db = dbFor(root)
+  // This trigger changes ownership at insertion, after the collector checked the date.
+  db.exec(`CREATE TRIGGER acquire_migrated BEFORE INSERT ON days WHEN NEW.date = '${date}'
+    BEGIN UPDATE days SET owner = 'migrated', body = 'migration won' WHERE date = NEW.date; END`)
+  await cli('collect', '--night', night)
+  assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(date).body, 'migration won')
+  db.close()
+})
+
+test('setup previews sources and since, swaps runners, and creates a safe timer environment', async (t) => {
+  const { machine, root, run } = scratch(t)
+  const preview = await run(['setup', '--source', machine.personal, '--dry-run', '--no-enable'])
+  assert.equal(preview.status, 0, preview.stderr)
+  const dry = JSON.parse(preview.stdout)
+  assert.deepEqual(dry.sources, [{ root: machine.personal, work: false }])
+  assert.equal(dry.since, night)
+  assert.equal(existsSync(root), false)
+  const withLiteral = { ...machine, env: { ...machine.env, CODEX_HOME: join(machine.root, '$model%name') } }
+  const apply = () => runCli({ machine: withLiteral, script: manifest, args: ['setup', '--source', machine.personal, '--root', root, '--no-enable'] })
+  assert.equal((await apply()).status, 0)
+  const target = readlinkSync(join(root, 'runner'))
+  assert.equal((await apply()).status, 0)
+  assert.notEqual(readlinkSync(join(root, 'runner')), target)
+  assert.equal(existsSync(join(root, target)), false)
+  const unit = readFileSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service'), 'utf8')
+  assert.match(unit, /^Environment="PATH=.+/mu)
+  assert.ok(unit.includes('Environment="CODEX_HOME=' + join(machine.root, '$model%%name') + '"'))
+  const bad = { ...withLiteral, env: { ...withLiteral.env, CODEX_HOME: '/synthetic/with\nnewline' } }
+  const rejected = await runCli({ machine: bad, script: manifest, args: ['setup', '--root', root, '--no-enable'] })
+  assert.match(rejected.stderr, /control character/u)
+  assert.match((await run(['setup', '--hub', 'https://[::1]', '--no-enable'])).stderr, /hub URL/u)
+  const runner = join(root, 'runner')
+  rmSync(runner)
+  mkdirSync(runner)
+  assert.match((await apply()).stderr, /runner must be a symbolic link/u)
+})
+
+test('status records a failed collection, and plain HTTP requires explicit manual dev mode', async (t) => {
+  const { root, cli, run, setup } = scratch(t)
+  await setup(undefined, '--since', date)
+  assert.match((await run(['setup', '--hub', 'http://127.0.0.1:1', '--no-enable'])).stderr, /hub URL/u)
+  assert.notEqual((await run(['setup', '--hub', 'http://127.0.0.1:1', '--dev'])).status, 0)
+  writeFileSync(join(root, 'classifiers.json'), '{')
+  assert.equal((await run(['collect', '--night', night])).status, 1)
+  const { lastCollect } = await cli('status')
+  assert.equal(lastCollect.status, 'failed')
+  assert.ok(Number.isFinite(Date.parse(lastCollect.at)))
+})
+
+test('the hook accepts a tilde root and rejects invalid, linked, or blocking status files', async (t) => {
+  const { root, setup, machine } = scratch(t)
+  const origin = 'https://hub.example.ts.net'
+  await setup(origin, '--push')
+  const paths = ['hub.json', 'status.json'].map((name) => join(root, name))
+  const [, cache] = paths
+  const valid = { origin, status: { night, failed: false } }
+  const hook = (rootPath = root) => {
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('hooks/status.mjs', plugin))], {
+      env: { ...machine.env, WORKFLOW_ANALYTICS_ROOT: rootPath }, encoding: 'utf8', timeout: 700,
+    })
+    assert.equal(result.error, undefined)
+    return result.stdout
+  }
+  const future = dateBefore({ date: night, days: -1 })
+  for (const bad of [{ ...valid, injected: true }, { ...valid, status: { night: future, failed: false } }]) {
+    write(cache, bad)
+    assert.equal(hook(), '')
+  }
+  write(cache, valid)
+  for (const path of paths) {
+    const saved = readFileSync(path)
+    const outside = join(machine.root, 'linked-json')
+    writeFileSync(outside, saved)
+    rmSync(path)
+    symlinkSync(outside, path)
+    assert.equal(hook(), '')
+    rmSync(path)
+    execFileSync('mkfifo', [path])
+    assert.equal(hook(), '')
+    assert.throws(() => readSmallJson(path), /expected a JSON file/u)
+    rmSync(path)
+    writeFileSync(path, Buffer.concat([saved, Buffer.alloc(4096, 32)]))
+    assert.equal(hook(), '')
+    writeFileSync(path, saved)
+  }
+  const expired = join(root, 'notice-2000-01-01')
+  writeFileSync(expired, '')
+  assert.match(hook('~/.workflow-analytics'), /report .* is ready/u)
+  assert.equal(existsSync(expired), false)
+})
+
+test('manual macOS setup keeps the plist in the client root and retries a failed bootstrap', async (t) => {
+  const { root, machine } = scratch(t)
+  const preload = join(machine.root, 'macos.mjs')
+  writeFileSync(preload, "Object.defineProperty(process, 'platform', { value: 'darwin' })\n")
+  writeFileSync(join(machine.bin, 'launchctl'), [
+    '#!/bin/sh', 'printf "%s\\n" "$1" >> "$TEST_LAUNCH_LOG"',
+    'if [ "$1" = bootstrap ] && [ ! -e "$TEST_LAUNCH_LOG.failed" ]; then touch "$TEST_LAUNCH_LOG.failed"; exit 1; fi',
+  ].join('\n') + '\n', { mode: 0o755 })
+  const log = join(machine.root, 'launchctl.log')
+  const setup = (...flags) => runCli({ machine, preload, script: manifest, args: [
+    'setup', '--source', machine.personal, '--root', root, ...flags,
+  ], env: { TEST_LAUNCH_LOG: log } })
+  const manual = await setup('--no-enable')
+  assert.equal(manual.status, 0, manual.stderr)
+  const agent = join(machine.home, 'Library/LaunchAgents/dev.workflow-analytics.plist')
+  assert.equal(existsSync(agent), false)
+  const plist = JSON.parse(manual.stdout).units[0]
+  assert.ok(plist.startsWith(root + '/'))
+  assert.match(readFileSync(plist, 'utf8'), /<key>PATH<\/key><string>[^<]+/u)
+  const activated = await setup()
+  assert.equal(activated.status, 0, activated.stderr)
+  assert.equal(readFileSync(log, 'utf8'), 'bootout\nbootstrap\nbootout\nbootstrap\n')
+  assert.ok(existsSync(agent))
+})

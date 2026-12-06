@@ -20,7 +20,7 @@ export const scratch = (t) => {
     assert.equal(result.status, 0, result.stderr)
     return JSON.parse(result.stdout)
   }
-  const setup = (url = 'https://hub.example.ts.net', ...flags) => cli('setup', '--hub', url, '--source', machine.personal, '--no-enable', ...flags)
+  const setup = (url = 'https://hub.example.ts.net', ...flags) => cli('setup', '--hub', url, '--source', machine.personal, '--no-enable', ...(flags.includes('--since') ? [] : ['--since', date]), ...flags)
   return { machine, root, run, cli, setup }
 }
 

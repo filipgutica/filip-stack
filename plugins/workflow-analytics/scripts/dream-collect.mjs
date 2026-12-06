@@ -5,7 +5,8 @@ import { childKinds, originOf, readSession, realSourceFor, transcriptFiles } fro
 import { reviewRows } from './dream-reviews.mjs'
 import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
-import { encodeDay } from './dream-wire.mjs'
+import { cutoffDate, pruneDays, writeLedger } from './client-ledger.mjs'
+import { encodeDay, wireKey } from './dream-wire.mjs'
 import { readJson } from './client-files.mjs'
 
 const catchUpDays = 3
@@ -56,7 +57,11 @@ const openReading = ({ root, config, date }) => {
   const from = config.since && config.since > oldest ? config.since : oldest
   const sessions = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
     .map((file) => readSession({ ...file, sources: config.sources }))
-  const sources = new Map(sessions.map((session) => [session, realSourceFor({ path: session.cwds[0], sources: config.sources })]))
+  const sourceOf = (session) => {
+    const [cwd] = session.cwds
+    return cwd ? realSourceFor({ path: cwd, sources: config.sources }) : null
+  }
+  const sources = new Map(sessions.map((session) => [session, sourceOf(session)]))
   const parents = sessions.filter((session) => sources.get(session) && parentKinds.has(session.kind))
   const classifiers = readClassifiers(root)
   const repos = new Map()
@@ -74,7 +79,7 @@ const sessionFacts = ({ session, date, source }) => sessionRow({
   session, date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
 })
 
-export const measure = ({ root, config, dates, collectorRelease }) => {
+export const measure = ({ root, key, config, dates, collectorRelease }) => {
   const reading = openReading({ root, config, date: dates[0] })
   return dates.map((date) => {
     const { sessions, reviews, sources, delegation } = reading
@@ -85,24 +90,31 @@ export const measure = ({ root, config, dates, collectorRelease }) => {
       ...delegateRows({ ...delegation, date, sourceOf: (session) => sources.get(session) }),
     ]
     const day = countDay({ sessions, date, collectorRelease })
-    return { date, text: encodeDay({ root, day, facts }) }
+    return { date, text: encodeDay({ key, day, facts }) }
   })
 }
 
-export const collectDays = ({ root, db, config, date, collectorRelease, ifDue }) => {
+const daysDue = ({ db, date, since, ifDue }) => {
   const owner = db.prepare('SELECT owner FROM days WHERE date = ?')
-  const previous = owner.get(date)
-  if (previous?.owner === 'migrated' || (ifDue && previous)) return { status: 'current', date }
+  const cutoff = cutoffDate()
+  const dates = Array.from({ length: ifDue ? catchUpDays + 1 : 1 }, (_, days) => dateBefore({ date, days }))
+    .filter((day) => day >= cutoff && (!since || day >= since))
+    .map((day) => ({ day, owner: owner.get(day)?.owner }))
+  if (ifDue && dates.every((entry) => entry.owner)) return []
+  return dates.filter((entry) => entry.owner !== 'migrated').map(({ day }) => day)
+}
+
+export const collectDays = ({ root, db, config, date, collectorRelease, ifDue }) => {
+  const dates = daysDue({ db, date, since: config.since, ifDue })
+  const key = wireKey({ db, root, create: dates.length > 0 })
+  pruneDays(db)
   if (config.since && date < config.since) return { status: 'before-since', date }
-  const dates = [date]
-  if (ifDue) {
-    for (let days = 1; days <= catchUpDays; days += 1) {
-      const earlier = dateBefore({ date, days })
-      if ((!config.since || earlier >= config.since) && owner.get(earlier)?.owner === 'native') dates.push(earlier)
-    }
-  }
+  if (!dates.length) return { status: 'current', date }
+  const readings = measure({ root, key, config, dates, collectorRelease })
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
     ON CONFLICT(date) DO UPDATE SET body = excluded.body WHERE days.owner = 'native'`)
-  for (const result of measure({ root, config, dates, collectorRelease })) save.run(result.date, result.text)
+  writeLedger({ db, action: () => {
+    for (const result of readings) save.run(result.date, result.text)
+  } })
   return { status: 'collected', date }
 }

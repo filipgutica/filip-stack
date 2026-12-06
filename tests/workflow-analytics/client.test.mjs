@@ -17,7 +17,7 @@ test('setup gates collection, stamps the runner, and installs collection before 
   const { machine, root, cli, setup } = scratch(t)
   assert.deepEqual(await cli('collect', '--if-due'), { status: 'not-configured' })
   assert.equal(existsSync(root), false)
-  mkdirSync(root)
+  mkdirSync(root, { mode: 0o700 })
   writeFileSync(join(root, 'config.json'), JSON.stringify({ sources: [{ root: machine.personal, work: false }] }))
   assert.deepEqual(await cli('collect', '--if-due'), { status: 'not-configured' })
   rmSync(join(root, 'config.json'))
@@ -90,20 +90,20 @@ test('push retries and the startup hook claims a validated local status once', a
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
-  await setup(`http://127.0.0.1:${server.address().port}`, '--push')
+  await setup(`http://127.0.0.1:${server.address().port}`, '--push', '--dev')
   session({ machine, text: privateStrings[5] })
   await cli('collect', '--night', night)
-  assert.equal((await run(['push'])).status, 1)
+  assert.equal((await run(['push', '--dev'])).status, 1)
   assert.ok(existsSync(join(root, 'outbox', `${date}.json`)))
-  await cli('push')
-  await cli('push')
+  await cli('push', '--dev')
+  await cli('push', '--dev')
   assert.equal(pushes, 2)
 
   const hookConfig = JSON.parse(readFileSync(new URL('hooks/hooks.json', plugin)))
   const [{ matcher, hooks: [{ command }] }] = hookConfig.hooks.SessionStart
   assert.equal(matcher, 'startup')
   const hook = () => spawnSync('/bin/sh', ['-c', command], {
-    env: { ...machine.env, PLUGIN_ROOT: fileURLToPath(plugin) },
+    env: { ...machine.env, PLUGIN_ROOT: fileURLToPath(plugin), WORKFLOW_ANALYTICS_DEV: '1' },
     encoding: 'utf8', input: '{"hook_event_name":"SessionStart","source":"startup"}',
   }).stdout
   const config = join(root, 'hub.json')

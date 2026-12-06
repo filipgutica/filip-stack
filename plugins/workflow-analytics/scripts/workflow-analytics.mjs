@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-import { chmodSync, existsSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { parseArgs } from 'node:util'
 import { defaultRoot, hubOrigin, readHub, readJson } from './client-files.mjs'
+import { getState, openLedger, setState } from './client-ledger.mjs'
 import { cachedStatus } from './client-status.mjs'
 import { setupTimer } from './client-timer.mjs'
 import { dateBefore, localDate } from './dream-calendar.mjs'
 import { collectDays, measure } from './dream-collect.mjs'
-import { pushDays, stageOutbox } from './dream-ingest.mjs'
+import { wireKey } from './dream-wire.mjs'
+import { requirePrivateDirectory } from './hub-gate.mjs'
+import { pushDays, rejectedDates, stageOutbox } from './dream-ingest.mjs'
 import { expandHome } from './dream-reader.mjs'
 import { collectorRelease, ledgerDays, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
 
@@ -16,11 +18,11 @@ const usage = 'Usage: workflow-analytics.mjs <setup | collect | outbox | push | 
 const flags = {
   root: { type: 'string' }, night: { type: 'string' }, 'if-due': { type: 'boolean' },
   hub: { type: 'string' }, push: { type: 'boolean' }, source: { type: 'string', multiple: true },
-  since: { type: 'string' }, 'dry-run': { type: 'boolean' }, 'no-enable': { type: 'boolean' },
+  since: { type: 'string' }, dev: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-enable': { type: 'boolean' },
 }
 const options = {
-  setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable'],
-  collect: ['night', 'if-due'], print: ['night'], push: [], outbox: [], status: [],
+  setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev'],
+  collect: ['night', 'if-due'], print: ['night'], push: ['dev'], outbox: ['dev'], status: ['dev'],
 }
 
 const readRelease = (path) => {
@@ -47,8 +49,8 @@ const readConfig = (root) => {
 }
 
 const setupHub = ({ root, values }) => {
-  const previousHub = readHub(root)
-  const url = values.hub === undefined ? previousHub?.url : hubOrigin(values.hub)
+  const previousHub = readHub({ root, dev: values.dev })
+  const url = values.hub === undefined ? previousHub?.url : hubOrigin({ value: values.hub, dev: values.dev })
   const push = values.push ?? (previousHub?.url === url && Boolean(previousHub?.push))
   if (push && !url) throw new Error('--push requires a hub origin')
   return url ? { url, push } : null
@@ -57,41 +59,15 @@ const setupHub = ({ root, values }) => {
 const setup = ({ root, values }) => {
   const previous = readConfig(root)
   const sources = values.source?.map(sourceOption) ?? previous?.sources
-  const since = values.since ?? previous?.since ?? null
+  const since = values.since ?? previous?.since ?? localDate(Date.now())
   if (!sources?.length) throw new Error('setup requires at least one --source <dir>[:work]')
-  if (since !== null && !wireDate(since)) throw new Error('--since must be YYYY-MM-DD')
+  if (!wireDate(since)) throw new Error('--since must be YYYY-MM-DD')
   const hub = setupHub({ root, values })
   const dryRun = Boolean(values['dry-run'])
-  return { ...setupTimer({ root, config: { sources, since }, hub, dryRun, enable: !values['no-enable'] }), hub }
-}
-
-const openLedger = (root) => {
-  const path = join(root, 'ledger.db')
-  const db = new DatabaseSync(path)
-  try {
-    chmodSync(path, 0o600)
-    db.exec(`PRAGMA busy_timeout = 2000;
-      CREATE TABLE IF NOT EXISTS days (
-        date TEXT PRIMARY KEY, owner TEXT NOT NULL CHECK (owner IN ('native', 'migrated')),
-        body TEXT NOT NULL, delivered TEXT
-      )`)
-    return db
-  } catch (error) {
-    db.close()
-    throw error
-  }
-}
-
-const writeLedger = async ({ db, action }) => {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const result = await action()
-    db.exec('COMMIT')
-    return result
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
+  const enable = !values['no-enable']
+  if (values.dev && enable) throw new Error('--dev requires --no-enable')
+  const config = { sources, since }
+  return { ...setupTimer({ root, config, hub, dryRun, enable, dev: values.dev }), hub, ...config }
 }
 
 const activityDate = (night) => {
@@ -107,30 +83,58 @@ const readDay = ({ root, db, config, night }) => {
   const date = activityDate(night)
   const saved = db.prepare('SELECT body FROM days WHERE date = ?').get(date)
   if (!saved && config.since && date < config.since) return { status: 'before-since', date }
-  const text = saved?.body ?? measure({ root, config, dates: [date], collectorRelease: runningRelease() })[0].text
+  const text = saved?.body ?? measure({ root, key: wireKey({ db, root }), config, dates: [date], collectorRelease: runningRelease() })[0].text
   return { night, ...JSON.parse(serializeEnvelope(JSON.parse(text))) }
 }
 
 const runningRelease = () => readRelease(new URL('../.claude-plugin/plugin.json', import.meta.url))
 
+const configuredSources = (root) => {
+  const config = readConfig(root)
+  if (!config) throw new Error('collector config.json is missing')
+  return config
+}
+
+const collect = ({ db, root, values }) => {
+  const at = new Date().toISOString()
+  const record = (status) => setState({ db, name: 'lastCollect', value: { at, status } })
+  try {
+    const result = collectDays({
+      root, db, config: configuredSources(root), date: activityDate(values.night ?? localDate(Date.now())),
+      collectorRelease: runningRelease(), ifDue: values['if-due'],
+    })
+    record(result.status)
+    return result
+  } catch (error) {
+    record('failed')
+    throw error
+  }
+}
+
 const commands = {
-  status: ({ db, root }) => ({
-    status: 'configured',
-    collectorRelease: readRelease(join(root, 'runner/.claude-plugin/plugin.json')),
-    days: db.prepare('SELECT COUNT(*) AS count FROM days').get().count,
-    report: cachedStatus(root),
-  }),
-  collect: ({ db, root, config, values }) => writeLedger({ db, action: () => collectDays({
-    root, db, config, date: activityDate(values.night ?? localDate(Date.now())), collectorRelease: runningRelease(), ifDue: values['if-due'],
-  }) }),
-  print: ({ db, root, config, values }) => readDay({ root, db, config, night: values.night }),
-  outbox: ({ db, root }) => writeLedger({ db, action: () => ({
-    pending: [...stageOutbox({ db, root, origin: readHub(root)?.url }).keys()],
-  }) }),
-  push: ({ db, root }) => {
-    const hub = readHub(root)
+  status: ({ db, root, values }) => {
+    const hub = readHub({ root, dev: values.dev })
+    return {
+      status: 'configured',
+      collectorRelease: readRelease(join(root, 'runner/.claude-plugin/plugin.json')),
+      days: db.prepare('SELECT COUNT(*) AS count FROM days').get().count,
+      lastCollect: getState(db, 'lastCollect'),
+      rejected: rejectedDates({ db, origin: hub?.url }),
+      report: cachedStatus({ root, dev: values.dev }),
+    }
+  },
+  collect,
+  print: ({ db, root, values }) => readDay({ root, db, config: configuredSources(root), night: values.night }),
+  outbox: ({ db, root, values }) => {
+    wireKey({ db, root, create: false })
+    const origin = readHub({ root, dev: values.dev })?.url
+    return { pending: [...stageOutbox({ db, root, origin }).keys()] }
+  },
+  push: ({ db, root, values }) => {
+    const hub = readHub({ root, dev: values.dev })
     if (!hub?.push) return { status: 'disabled' }
-    return writeLedger({ db, action: () => pushDays({ db, root, origin: hub.url }) })
+    wireKey({ db, root, create: false })
+    return pushDays({ db, root, origin: hub.url })
   },
 }
 
@@ -140,12 +144,12 @@ const main = async () => {
   const keys = ['root', ...options[command]]
   const { values } = parseArgs({ args, options: Object.fromEntries(keys.map((key) => [key, flags[key]])) })
   const root = resolve(expandHome(values.root ?? process.env.WORKFLOW_ANALYTICS_ROOT ?? defaultRoot()))
+  if (lstatSync(root, { throwIfNoEntry: false })) requirePrivateDirectory(root)
   if (command === 'setup') return setup({ root, values })
-  const config = existsSync(join(root, 'runner/scripts/workflow-analytics.mjs')) ? readConfig(root) : null
-  if (!config) return { status: 'not-configured' }
+  if (!existsSync(join(root, 'runner/scripts/workflow-analytics.mjs'))) return { status: 'not-configured' }
   const db = openLedger(root)
   try {
-    return await commands[command]({ root, db, config, values })
+    return await commands[command]({ root, db, values })
   } finally {
     db.close()
   }

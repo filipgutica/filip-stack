@@ -2,6 +2,7 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import { closeSync, constants, fstatSync, linkSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { getState, setState, writeLedger } from './client-ledger.mjs'
 import { writeAtomic } from './client-files.mjs'
 import { pick, serializeEnvelope } from './dream-wire-schema.mjs'
 
@@ -9,7 +10,7 @@ const keyAt = (path) => {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = fstatSync(fd)
-    if (!stat.isFile() || (stat.mode & 0o777) !== 0o600 || stat.size !== 64) throw new Error('wire.key must be a mode 0600 key file')
+    if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || stat.size !== 64) throw new Error('wire.key must be a mode 0600 key file')
     const key = readFileSync(fd, 'utf8')
     if (!/^[0-9a-f]{64}$/u.test(key)) throw new Error('invalid wire.key')
     return Buffer.from(key, 'hex')
@@ -18,20 +19,30 @@ const keyAt = (path) => {
   }
 }
 
-const wireKey = (root) => {
-  const path = join(root, 'wire.key')
+const loadOrCreateKey = ({ db, path, fingerprint, create }) => {
   try {
     return keyAt(path)
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
   }
-  try {
-    writeAtomic({ path, text: randomBytes(32).toString('hex'), publish: linkSync })
-  } catch (error) {
-    if (error.code !== 'EEXIST') throw error
+  if (fingerprint || db.prepare('SELECT 1 FROM days LIMIT 1').get()) {
+    throw new Error('wire.key is missing for this ledger')
   }
+  if (!create) return null
+  writeAtomic({ path, text: randomBytes(32).toString('hex'), publish: linkSync })
   return keyAt(path)
 }
+
+export const wireKey = ({ db, root, create = true }) => writeLedger({ db, action: () => {
+  const name = 'wireKeyFingerprint'
+  const fingerprint = getState(db, name)
+  const key = loadOrCreateKey({ db, path: join(root, 'wire.key'), fingerprint, create })
+  if (!key) return null
+  const actual = createHmac('sha256', key).update('wire-key-fingerprint\0v1').digest('hex')
+  if (fingerprint && fingerprint !== actual) throw new Error('wire.key does not match this ledger')
+  if (!fingerprint) setState({ db, name, value: actual })
+  return key
+} })
 
 const keyed = (key) => (kind, id) => `k:${createHmac('sha256', key).update(`${kind}\0${id}`).digest('hex')}`
 
@@ -59,7 +70,7 @@ const project = ({ row, keyOf }) => {
   }
 }
 
-export const encodeDay = ({ root, day, facts }) => {
-  const keyOf = keyed(wireKey(root))
+export const encodeDay = ({ key, day, facts }) => {
+  const keyOf = keyed(key)
   return serializeEnvelope({ date: day.date, rows: [day, ...facts.map((row) => project({ row, keyOf }))] })
 }

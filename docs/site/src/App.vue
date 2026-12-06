@@ -113,7 +113,7 @@ const contents = skill && content
         </section>
         <section aria-labelledby="collect-counts">
           <h2 id="collect-counts">Collect your counts</h2>
-          <p>Run client setup with the directories you want to measure. Preview a night’s rows before you enable push. <a :href="`${repository}#workflow-analytics`">Read the client setup steps</a>.</p>
+          <p>Choose the directories you want to measure and when to start collecting. Preview a night’s rows before you enable push. <a :href="`${repository}#workflow-analytics`">Read the client setup steps</a>.</p>
         </section>
       </template>
       <GuidesPage v-else-if="page === guidesHref" />

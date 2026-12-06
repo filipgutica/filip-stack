@@ -202,11 +202,17 @@ node "$client" setup --hub https://hub.example.ts.net --source "$PWD"
 node "$client" print --night "$(date +%F)"
 ```
 
-Setup installs an hourly user timer. Use `--source <dir>:work` for a work
+Setup installs an hourly user timer. Collection starts on the setup date
+unless you give `--since YYYY-MM-DD`. Use `--source <dir>:work` for a work
 source, and repeat `--source` for multiple roots. `print` shows the rows for
 the day before the specified night. Add `--push` to setup after you review the
 rows. Before you enable push, `outbox` stages the pending rows for inspection
-and `status` shows the installed collector's release.
+and `status` shows the release, last collection result, and rejected dates.
+Use `--dev --no-enable` for a loopback HTTP hub and pass `--dev` to manual
+pushes to it.
+
+Keep `wire.key` with its ledger when moving a client. If the key is lost,
+restore it from backup or set up a fresh client root.
 
 The client keeps its ledger, queue, and `hub.json` under
 `~/.workflow-analytics`. Use `--root <dir>` for a separate client root. The

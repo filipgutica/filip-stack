@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { isIP } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -18,7 +19,14 @@ export const writeAtomic = ({ path, text, publish = renameSync }) => {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const temp = `${path}.${randomUUID()}.tmp`
   try {
-    writeFileSync(temp, text, { flag: 'wx', mode: 0o600, flush: true })
+    const fd = openSync(temp, 'wx', 0o600)
+    try {
+      fchmodSync(fd, 0o600)
+      writeFileSync(fd, text)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
     publish(temp, path)
   } finally {
     rmSync(temp, { force: true })
@@ -27,7 +35,28 @@ export const writeAtomic = ({ path, text, publish = renameSync }) => {
 
 export const writeJson = (path, value) => writeAtomic({ path, text: JSON.stringify(value) + '\n' })
 
-export const hubOrigin = (value) => {
+// Hook inputs must be bounded regular files, even when a path has been replaced.
+export const readSmallJson = (path) => {
+  let fd
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile() || stat.size > 4096) throw new Error('expected a JSON file of at most 4096 bytes')
+    const bytes = Buffer.alloc(4097)
+    const count = readSync(fd, bytes)
+    if (count > 4096) throw new Error('JSON file exceeds 4096 bytes')
+    return JSON.parse(bytes.toString('utf8', 0, count))
+  } finally {
+    closeSync(fd)
+  }
+}
+
+export const hubOrigin = ({ value, dev }) => {
   const invalidOrigin = () => new Error('hub URL must be an HTTPS origin or a loopback dev origin')
   let url
   try {
@@ -35,16 +64,18 @@ export const hubOrigin = (value) => {
   } catch {
     throw invalidOrigin()
   }
-  const validScheme = url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1')
+  const hostname = url.hostname.replace(/^\[|\]$/gu, '')
+  const validScheme = (url.protocol === 'https:' && !isIP(hostname))
+    || (dev && url.protocol === 'http:' && hostname === '127.0.0.1')
   if (!validScheme || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw invalidOrigin()
   return url.origin
 }
 
-export const readHub = (root) => {
-  const config = readJson(join(root, 'hub.json'))
+export const readHub = ({ root, dev }) => {
+  const config = readSmallJson(join(root, 'hub.json'))
   if (!config) return null
   if (Object.keys(config).length !== 2 || typeof config.push !== 'boolean' || typeof config.url !== 'string') {
     throw new Error('hub.json must contain url and push')
   }
-  return { url: hubOrigin(config.url), push: config.push }
+  return { url: hubOrigin({ value: config.url, dev }), push: config.push }
 }
