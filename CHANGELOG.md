@@ -1,3 +1,10 @@
+# [6.62.0](https://github.com/filipgutica/filip-stack/compare/v6.61.0...v6.62.0) (2026-12-06)
+
+
+### Features
+
+* **field-guide:** retry a refused nightly classification and allow eight standing records ([#358](https://github.com/filipgutica/filip-stack/issues/358)) ([44155c3](https://github.com/filipgutica/filip-stack/commit/44155c30db5c0ea9d20ce7a08fc5fe6463669ced))
+
 # [6.61.0](https://github.com/filipgutica/filip-stack/compare/v6.60.0...v6.61.0) (2026-12-05)
 
 
