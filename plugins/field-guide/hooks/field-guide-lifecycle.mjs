@@ -342,7 +342,7 @@ const hubReportNotice = async ({ input, reusedSession }) => {
   if (!existsSync(join(guideRoot(), 'hub.json'))) return null
   try {
     const { claimHubReport } = await import('../skills/field-guide/scripts/hub-report-client.mjs')
-    return await claimHubReport({ guideRoot: guideRoot() })
+    return claimHubReport({ guideRoot: guideRoot() })
   } catch {
     return null
   }

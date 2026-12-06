@@ -438,6 +438,19 @@ const usage = [
   '       field-guide-hub.mjs drop --config <file> --machine <label>',
 ].join('\n')
 
+const scheduleHubDream = ({ server, db, reportHour }) => {
+  const run = () => {
+    try {
+      db.dream({ reportHour, ifDue: true })
+    } catch {
+      process.stderr.write('Field Guide hub: could not publish the report or prune expired data.\n')
+    }
+  }
+  run()
+  const timer = setInterval(run, 3600000).unref()
+  server.once('close', () => clearInterval(timer))
+}
+
 const serve = async (args) => {
   const { values } = parseArgs({
     args,
@@ -447,9 +460,9 @@ const serve = async (args) => {
   const port = values.port === undefined ? 0 : Number(values.port)
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port must be a port number')
   const uiDirectory = values['ui-dir']
-  const hub = values.dev
-    ? await startDevHub({ port, uiDirectory })
-    : await startHub({ config: readHubConfig(values.config), uiDirectory })
+  const config = values.dev ? null : readHubConfig(values.config)
+  const hub = config ? await startHub({ config, uiDirectory }) : await startDevHub({ port, uiDirectory })
+  if (config) scheduleHubDream({ ...hub, reportHour: config.reportHour })
   process.stdout.write(`${JSON.stringify(values.dev ? { url: hub.url, stateDir: hub.stateDir } : { socket: hub.server.address() })}\n`)
   const stop = () => hub.server.close(() => hub.db.close())
   process.once('SIGINT', stop)

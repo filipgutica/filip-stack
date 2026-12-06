@@ -21,6 +21,7 @@ import { renderDashboard } from './dream-dashboard.mjs'
 import { delegationBlock } from './dream-delegates.mjs'
 import { dreamPaths } from './dream-state.mjs'
 import { observeGuidance, sessionBlock } from './dream-sessions.mjs'
+import { measuredPrompts } from './dream-wire.mjs'
 
 const hosts = ['claude', 'codex']
 const runsKeptDays = 14
@@ -321,7 +322,10 @@ export const scoreNight = async ({ paths, config, state, reading, latest, skippe
   appendJsonl({ path: paths.ledger, rows: [...reading.reviews.filter(({ id }) => !ledgerIds.has(id)), ...added], root: paths.guideRoot })
   const updated = withReplaced({ rows: readJsonl(paths.ledger), replaced })
   const facts = measuredRows({ rows: reading.sessions, date, measured })
-  const ledger = retainedLedger({ rows: replaceSessions({ ledger: updated, updates: facts }), today: night })
+  const prompts = { kind: 'ingest-prompts', id: `ingest-prompts:${date}`, date,
+    guidance: state.guidanceObservations.at(-1)?.revision ?? 'unknown', prompts: measuredPrompts({ reading, hooks, snapshot }) }
+  const factsAndPrompts = [...replaceSessions({ ledger: updated, updates: facts }).filter(({ id }) => id !== prompts.id), prompts]
+  const ledger = retainedLedger({ rows: factsAndPrompts, today: night })
   rewriteJsonl({ path: paths.ledger, rows: ledger, root: paths.guideRoot })
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)

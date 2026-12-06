@@ -78,12 +78,23 @@ const promptReasons = ({ reading, prompt }) => {
 
 // A prompt row is counts only: the shared guidance IDs the session was shown before it and a count
 // of the project ones.
-const promptRow = ({ prompt, keyOf, hooks, sharedIds }) => {
+const promptCounts = ({ prompt, hooks, sharedIds }) => {
   const shown = shownIds({ prompt, hooks })
   return {
-    kind: 'prompt', date: prompt.date, session: keyOf('session', prompt.session),
-    sharedGuidance: shown && shown.filter((id) => sharedIds.has(id)), projectGuidance: shown && shown.filter((id) => !sharedIds.has(id)).length,
+    session: prompt.session,
+    sharedGuidance: shown && shown.filter((id) => sharedIds.has(id)),
+    projectGuidance: shown && shown.filter((id) => !sharedIds.has(id)).length,
   }
+}
+
+const wirePrompt = ({ prompt, date, keyOf }) => ({
+  kind: 'prompt', date, session: keyOf('session', prompt.session),
+  sharedGuidance: prompt.sharedGuidance, projectGuidance: prompt.projectGuidance,
+})
+
+export const measuredPrompts = ({ reading, hooks, snapshot }) => {
+  const sharedIds = new Set(snapshot.guidance.filter((record) => record.scope.kind === 'shared').map(({ id }) => id))
+  return reading.day.prompts.map((prompt) => promptCounts({ prompt, hooks, sharedIds }))
 }
 
 const sessionWireRow = ({ row, keyOf }) => ({
@@ -137,36 +148,37 @@ const wireFacts = ({ sessions, reviews, delegates, date, keyOf }) => {
 
 export const wireRows = ({ reading, key, hooks, snapshot, observations }) => {
   const keyOf = keyedIds(key)
-  const sharedIds = new Set(snapshot.guidance.filter((record) => record.scope.kind === 'shared').map(({ id }) => id))
   return [
     dayWireRow({ reading, snapshot, observations }),
     ...wireFacts({ ...reading, keyOf }),
-    ...reading.day.prompts.map((prompt) => promptRow({ prompt: { ...prompt, date: reading.date }, keyOf, hooks, sharedIds })),
+    ...measuredPrompts({ reading, hooks, snapshot }).map((prompt) => wirePrompt({ prompt, date: reading.date, keyOf })),
   ].map(serializeRow)
 }
 
 
 /** Serializes historical facts with the same field lists and HMAC namespace as a live reading. */
-export const wireLedger = ({ metric, ledger, key, escaped = [], liveRows = null }) => {
+export const wireLedger = ({ metric, ledger, key, escaped }) => {
   const { date } = metric
   const keyOf = keyedIds(key)
   const sessions = ledger.filter(({ kind }) => kind === 'session')
+  const measured = ledger.find(({ kind }) => kind === 'ingest-prompts')
+  if (measured && measured.prompts.length !== metric.eligible_prompts) throw new Error('prompt counts do not match the nightly measurement')
   const day = {
     kind: 'day', date, interactiveSessions: metric.interactive_sessions, eligibleSessions: metric.eligible_sessions,
     typedPrompts: metric.user_prompts, eligiblePrompts: metric.eligible_prompts, scheduledRuns: metric.scheduled_runs,
     excluded: { opening: metric.excluded.opening ?? 0, 'outside-sources': metric.excluded['outside-sources'] ?? 0 },
-    store: metric.store, guidance: liveRows?.find(({ kind }) => kind === 'day')?.guidance ?? sessions.at(-1)?.guidance ?? 'unknown',
+    store: metric.store, guidance: measured?.guidance ?? sessions.at(-1)?.guidance ?? 'unknown',
   }
   // Pre-ingest ledgers have detail rows only for scored prompts. Their aggregate still counts
-  // every eligible prompt. Hook-time guidance IDs are sent only when the live reading has them.
-  const prompts = liveRows?.filter(({ kind }) => kind === 'prompt') ?? ledger.filter(({ kind }) => kind === 'prompt').map((row) => ({
-    kind: 'prompt', date, session: keyOf('session', row.session), sharedGuidance: null, projectGuidance: null,
+  // every eligible prompt.
+  const prompts = measured?.prompts ?? ledger.filter(({ kind }) => kind === 'prompt').map(({ session }) => ({
+    session, sharedGuidance: null, projectGuidance: null,
   }))
   const facts = wireFacts({
     date, keyOf, sessions, reviews: ledger.filter(({ kind }) => kind === 'review-round'),
     delegates: ledger.filter(({ kind }) => ['delegate', 'follow-up', 'delegate-cancel', 'other-send'].includes(kind)),
   })
-  return serializeEnvelope({ date, rows: [day, ...facts, ...prompts, ...escaped.map(({ week, escapedFixes, reviewedPrs, pending }) => ({
+  return serializeEnvelope({ date, rows: [day, ...facts, ...prompts.map((prompt) => wirePrompt({ prompt, date, keyOf })), ...escaped.map(({ week, escapedFixes, reviewedPrs, pending }) => ({
     kind: 'escaped-fixes', date, week, fixes: escapedFixes, reviewed: reviewedPrs, pending,
   }))] })
 }
@@ -216,14 +228,17 @@ export const previewNight = (options) => {
   }
 }
 
-const preview = ({ guideRoot, night = null, now = Date.now() }) => {
+const preview = ({ guideRoot, night = null, now = Date.now(), savedEnvelope }) => {
   const paths = dreamPaths(guideRoot)
-  const config = readDreamConfig(paths)
-  if (!config) return { status: 'not-configured' }
-  const observations = observeGuidance({ observations: loadState(paths).guidanceObservations, commit: appliedGuidanceCommit(), now })
   const tonight = night ?? localDate(now)
-  const reading = readNight({ config, date: dateBefore({ date: tonight, days: 1 }), night: tonight, observations, keyFile: paths.wireKey })
-  const key = wireKey({ guideRoot })
-  const rows = wireRows({ reading, key, hooks: hookSessions(readHookLog(paths.hookLog)), snapshot: storeSnapshot({ guideRoot }), observations })
-  return { night: tonight, date: reading.date, rows: rows.map((row) => JSON.parse(row)), shareRules: shareRuleCounts({ reading }) }
+  const date = dateBefore({ date: tonight, days: 1 })
+  const saved = savedEnvelope?.({ paths, date, today: localDate(now) })
+  const config = readDreamConfig(paths)
+  if (!config) return saved ? { night: tonight, ...saved } : { status: 'not-configured' }
+  const observations = observeGuidance({ observations: loadState(paths).guidanceObservations, commit: appliedGuidanceCommit(), now })
+  const reading = readNight({ config, date, night: tonight, observations, keyFile: paths.wireKey })
+  const rows = saved?.rows ?? wireRows({
+    reading, key: wireKey({ guideRoot }), hooks: hookSessions(readHookLog(paths.hookLog)), snapshot: storeSnapshot({ guideRoot }), observations,
+  }).map((row) => JSON.parse(row))
+  return { night: tonight, date, rows, shareRules: shareRuleCounts({ reading }) }
 }

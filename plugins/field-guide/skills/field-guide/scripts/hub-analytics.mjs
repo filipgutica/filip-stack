@@ -4,16 +4,10 @@ import { dateBefore, isoWeek, localDate } from './dream-calendar.mjs'
 import { delegationBlock, delegationWeeks } from './dream-delegate-metrics.mjs'
 import { reviewSummary } from './dream-review-metrics.mjs'
 import { modelTokenTotals, sessionBlock } from './dream-sessions.mjs'
-import { envelopeDays, ledgerDays } from './dream-wire-schema.mjs'
+import { ledgerDays } from './dream-wire-schema.mjs'
 
 export const analyticsSchema = `
-CREATE TABLE IF NOT EXISTS ingest_envelopes (
-  machine TEXT NOT NULL,
-  date TEXT NOT NULL,
-  received_at TEXT NOT NULL,
-  envelope TEXT NOT NULL,
-  PRIMARY KEY (machine, date)
-);
+DROP TABLE IF EXISTS ingest_envelopes;
 CREATE TABLE IF NOT EXISTS ingest_ledger (
   machine TEXT NOT NULL,
   date TEXT NOT NULL,
@@ -61,8 +55,6 @@ export const storeIngest = ({ db, machine, text, now }) => {
   const { date, rows } = JSON.parse(text)
   const at = new Date(now).toISOString()
   // Equal dates are complete replacements, including when a retry follows a lost response.
-  db.prepare(`INSERT INTO ingest_envelopes VALUES (?, ?, ?, ?)
-    ON CONFLICT (machine, date) DO UPDATE SET received_at = excluded.received_at, envelope = excluded.envelope`).run(machine, date, at, text)
   db.prepare(`INSERT INTO ingest_ledger VALUES (?, ?, ?)
     ON CONFLICT (machine, date) DO UPDATE SET rows = excluded.rows`).run(machine, date, JSON.stringify(rows))
   db.prepare(`INSERT INTO ingest_metrics VALUES (?, ?, ?)
@@ -73,7 +65,7 @@ export const storeIngest = ({ db, machine, text, now }) => {
 }
 
 export const dropMachineIngest = ({ db, machine }) => {
-  for (const table of ['ingest_envelopes', 'ingest_ledger', 'ingest_metrics', 'ingest_machines']) {
+  for (const table of ['ingest_ledger', 'ingest_metrics', 'ingest_machines']) {
     db.prepare(`DELETE FROM ${table} WHERE machine = ?`).run(machine)
   }
   return { removed: machine }
@@ -82,7 +74,6 @@ export const dropMachineIngest = ({ db, machine }) => {
 export const dreamOnHub = ({ db, now, reportHour, ifDue }) => {
   const night = localDate(now)
   const at = new Date(now).toISOString()
-  db.prepare('DELETE FROM ingest_envelopes WHERE received_at < ?').run(new Date(now - envelopeDays * 86400000).toISOString())
   db.prepare('DELETE FROM ingest_ledger WHERE date < ?').run(dateBefore({ date: night, days: ledgerDays }))
   db.prepare('DELETE FROM hub_reports WHERE night < ?').run(dateBefore({ date: night, days: ledgerDays }))
   // Revisions are an audit log. Current state, annotation provenance and latest receipts remain.
@@ -163,16 +154,22 @@ const overview = (db) => {
 // Only the fields rendered for each row are selected. Counts remain meaningful when the recorded
 // source or shown guidance is unknown, such as a pre-ingest prompt in the local ledger.
 const activity = (db) => db.prepare(`
-  SELECT date, machine, json_extract(value, '$.kind') AS kind,
-    CASE json_extract(value, '$.kind')
+  WITH ranked AS (
+    SELECT date, machine, value, json_extract(value, '$.kind') AS kind, json_each.key AS position,
+      row_number() OVER (PARTITION BY machine, json_extract(value, '$.kind') ORDER BY date DESC, json_each.key DESC) AS rank
+    FROM ingest_ledger, json_each(rows)
+    WHERE kind IN ('session', 'review-round', 'delegate', 'prompt')
+  )
+  SELECT date, machine, kind,
+    CASE kind
       WHEN 'session' THEN json_object('prompts', json_extract(value, '$.typedPrompts'), 'turns', json_extract(value, '$.turns'))
       WHEN 'review-round' THEN json_object('round', json_extract(value, '$.round'), 'blockers', json_extract(value, '$.findings.blocker'), 'should', json_extract(value, '$.findings.should'))
       WHEN 'delegate' THEN json_object('restarts', json_extract(value, '$.restart'))
       WHEN 'prompt' THEN json_object('shared', json_array_length(json_extract(value, '$.sharedGuidance')), 'project', json_extract(value, '$.projectGuidance'))
     END AS counts
-  FROM (SELECT * FROM ingest_ledger ORDER BY date DESC, machine LIMIT 120), json_each(rows)
-  WHERE kind IN ('session', 'review-round', 'delegate', 'prompt')
-  ORDER BY date DESC, machine, json_each.key DESC LIMIT 100
+  FROM ranked
+  WHERE rank <= 100
+  ORDER BY date DESC, machine, position DESC
 `).all().map(({ counts, ...row }) => ({ ...row, counts: JSON.parse(counts) }))
 
 const reports = ({ db, limit }) => {

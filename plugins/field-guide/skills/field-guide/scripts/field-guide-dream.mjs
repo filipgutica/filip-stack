@@ -16,9 +16,8 @@ import { claudeRoot, codexRoot } from './dream-reader.mjs'
 import { installed, install, uninstall } from './dream-install.mjs'
 import { nightSpend } from './dream-model.mjs'
 import { importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
-import { previewNight } from './dream-wire.mjs'
 import { wireDate } from './dream-wire-schema.mjs'
-import { localParity, pushNightly, runHourlyHubTasks } from './dream-ingest.mjs'
+import { localParity, printNight, pushNightly, runHourlyHubTasks } from './dream-ingest.mjs'
 import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, writeDurably } from './dream-state.mjs'
 import { cutToJsonBytes, jsonBytes, scrubPaths } from './dream-text.mjs'
 import { appliesWith, applyDreamRun, audit, dreamState, installedPluginCopies, liveSources, redactUnsafeText, resolvePaths, reviewedRecord, runIfEntryPoint } from './field-guide.mjs'
@@ -329,7 +328,7 @@ const jobHandlers = {
   push: ({ guideRoot }) => pushNightly({ guideRoot }),
   backfill: ({ guideRoot }) => pushNightly({ guideRoot, backfill: true }),
   parity: ({ guideRoot, since }) => localParity({ guideRoot, since }),
-  read: ({ guideRoot, night }) => previewNight({ guideRoot, night: night ?? null }),
+  read: printNight,
   probe: ({ guideRoot }) => probeProviders({ guideRoot }),
   status: jobStatus,
   install: ({ guideRoot, noEnable, ifInstalled }) => install({ guideRoot, enable: !noEnable, ifInstalled }),

@@ -320,8 +320,9 @@ A run that fails publishes a report that says so and marks the night `failed`.
 ## Wire rows
 
 The wire serializer (`dream-wire.mjs`) makes every row that may leave this
-machine. `read --print` shows the rows from the transcript reader. Hourly push
-and backfill use the same schema. Each row kind has a
+machine. Hourly push, backfill, and `read --print` use the same envelope
+for a measured date. Before measurement, `read --print` previews the
+transcript reader's rows. Each row kind has a
 closed field list of numbers, booleans, listed enums, dates, record IDs, and
 keyed IDs, and a row with any other field or string fails to serialize:
 
@@ -333,9 +334,10 @@ keyed IDs, and a row with any other field or string fails to serialize:
   and row ID keyed.
 - `prompt`: one per eligible prompt: the date, the keyed session ID, the shared
   guidance IDs the hook log shows before it, and a count of the project ones
-  (both null for Codex or a session it cannot join). Historical ledgers have
-  detail only for scored prompts. Backfill sends those details with null
-  guidance counts, and uses the day's metrics for the full prompt count.
+  (both null for Codex or a session it cannot join). Nightly measurements
+  save these details for every eligible prompt. Ledgers from before ingest
+  have detail only for scored prompts. Backfill sends those legacy details
+  with null guidance counts and uses the day's metrics for the full count.
 - `escaped-fixes`: weekly escaped fixes, reviewed pull requests, and pending
   counts from the local review measurement.
 
@@ -349,18 +351,22 @@ rows stop joining new ones; counts stay right.
 
 ### Send counts to a hub
 
-Set `"push": true` in `<guide-root>/hub.json` to send counts. The hourly
+Enable pushes through fleet tooling, which writes `"push": true` to
+`<guide-root>/hub.json`. The hourly
 runner queues measured days in `dream/outbox/` and retries delivery when the
-hub is unavailable. It replaces the envelope when the local ledger updates
-that day. Queued envelopes expire after 14 days. `push` runs this step now.
+hub is unavailable. It checks the last seven days for changed envelopes to
+cover catch-up edits. An invalid or rejected date leaves the other dates
+eligible to send. Backfill can retry a rejected date. Queued envelopes expire
+after 14 days. `push` runs this step now.
 `backfill` sends the retained ledger and daily counts for up to 180 days.
 Remove the `push` key to turn it off, especially before running an older
 client that rejects the key.
 
 Local classification and reporting continue. The hub computes counts and
-publishes a morning report without a model. The first fresh main-thread
-session start to claim a hub night gets a short line built locally from that
-night's date, proposal count, and failure flag. Open `/reports` for details.
+publishes a morning report without a model. The hourly runner caches its
+status locally. The first fresh main-thread session to claim a successful hub
+night gets a short line with the date and proposal count. Open `/reports`
+for details.
 
 For cutover, compare a week of dates for each enrolled label. Save the output
 of these commands on the same machine and compare it with `diff -u`. Both
@@ -637,6 +643,7 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | `dream/run.lock` | The runner lock, while a run holds it | During a run |
 | `dream/runs/<night>/` | Request bodies, model responses, and `excluded.json` | 14 days |
 | `dream/outbox/` | Counts-only envelopes queued for the hub | 14 days |
+| `dream/hub-report-status.json` | Latest validated hub report status | Replaced on refresh |
 | `dream/ledger.jsonl` | Prompt, review, delegate, and session rows | 180 days |
 | `dream/metrics.jsonl` | Daily rows and imported audit rows | Kept |
 | `dream/queue.json` | Open and expired proposals | Current |

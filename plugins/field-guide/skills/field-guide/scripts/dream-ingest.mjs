@@ -1,15 +1,14 @@
 // The outbox owns one complete envelope per activity date. A failed request leaves the
 // exact bytes queued, and a successful response records which hub received them.
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { catchUpDays } from './dream-read.mjs'
 import { exact, modelTokenTotals } from './dream-sessions.mjs'
 import { dateBefore, dreamPaths, ensureDirInside, localDate, readJsonFile, readJsonl, withRunLock, writeJsonDurably } from './dream-state.mjs'
 import { envelopeDays, ledgerDays, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
 import { previewNight, wireKey, wireLedger } from './dream-wire.mjs'
 import { readHubAnswer } from './hub-http.mjs'
+import { refreshHubReport } from './hub-report-client.mjs'
 import { readHubConfig } from './project-sync.mjs'
 
 const latestMetrics = ({ paths, since }) => {
@@ -29,85 +28,130 @@ const ledgerByDay = (path) => {
   return days
 }
 
+const skippedDate = (date) => process.stderr.write(`Field Guide hub: skipped ingest for ${date}.\n`)
+
 const loadOutbox = ({ paths, now, today }) => {
   ensureDirInside({ dir: paths.outbox, root: paths.guideRoot })
   const items = new Map()
   const oldest = dateBefore({ date: today, days: ledgerDays })
   for (const name of readdirSync(paths.outbox)) {
-    if (!name.endsWith('.json') || !wireDate(name.slice(0, -5))) continue
-    const date = name.slice(0, -5)
     const path = join(paths.outbox, name)
-    const item = readJsonFile({ path, fallback: null })
-    if (!Number.isFinite(item?.queuedAt) || item.queuedAt < now - envelopeDays * 86400000 || date < oldest) {
+    if (/^\d{4}-\d{2}-\d{2}\.json\.\d+\.tmp$/u.test(name)) {
       unlinkSync(path)
-    } else {
-      items.set(date, item)
+      continue
+    }
+    const date = name.slice(0, -5)
+    if (!name.endsWith('.json') || !wireDate(date)) continue
+    try {
+      const item = readJsonFile({ path, fallback: null })
+      if (!Number.isFinite(item?.queuedAt) || item.queuedAt < now - envelopeDays * 86400000 || date < oldest) unlinkSync(path)
+      else items.set(date, item)
+    } catch {
+      skippedDate(date)
     }
   }
   return items
 }
 
-const savedPromptRows = ({ cached, metric, live }) => {
-  if (cached?.live) return JSON.parse(cached.text).rows
-  if (!live || metric.night === undefined) return null
-  const preview = previewNight({ guideRoot: live, night: metric.night })
-  const rows = preview.rows
-  return preview.date === metric.date && rows?.filter(({ kind }) => kind === 'prompt').length === metric.eligible_prompts ? rows : null
-}
+const retainedMetrics = ({ paths, today, days }) => latestMetrics({
+  paths, since: dateBefore({ date: today, days }),
+}).filter(({ date }) => date <= today)
 
-const queueDay = ({ metric, previous, key, ledger, escaped, live, now, backfill }) => {
-  const liveRows = savedPromptRows({ cached: previous, metric, live })
-  const text = wireLedger({ metric, ledger, key, escaped, liveRows })
-  if (!backfill && previous?.text === text) return null
-  const queuedAt = previous?.sentTo ? now : previous?.queuedAt ?? now
-  return { text, queuedAt, sentTo: null, live: Boolean(liveRows) }
-}
-
-const queueDays = ({ paths, items, today, now, backfill }) => {
-  const since = dateBefore({ date: today, days: backfill ? ledgerDays : catchUpDays + 1 })
-  const metrics = latestMetrics({ paths, since }).filter(({ date }) => date <= today)
-  if (metrics.length === 0) return
+const envelopesFor = ({ paths, newest }) => {
   const key = wireKey({ guideRoot: paths.guideRoot })
   const ledger = ledgerByDay(paths.ledger)
   const escaped = readJsonFile({ path: paths.reviewValue, fallback: null })?.escaped?.weeks ?? []
-  const newest = metrics.at(-1).date
+  return (metric) => wireLedger({
+    metric, ledger: ledger.get(metric.date) ?? [], key, escaped: metric.date === newest ? escaped : [],
+  })
+}
+
+export const printNight = ({ guideRoot, night }) => previewNight({
+  guideRoot, night,
+  savedEnvelope: ({ paths, date, today }) => {
+    const metrics = retainedMetrics({ paths, today, days: ledgerDays })
+    const metric = metrics.find((entry) => entry.date === date)
+    return metric ? JSON.parse(envelopesFor({ paths, newest: metrics.at(-1).date })(metric)) : null
+  },
+})
+
+const saveItem = ({ paths, date, item }) => writeJsonDurably({
+  path: join(paths.outbox, `${date}.json`), value: item, root: paths.guideRoot,
+})
+
+const queueDays = ({ paths, items, today, now, backfill }) => {
+  // A catch-up night can update facts another catch-up window back.
+  const metrics = retainedMetrics({ paths, today, days: backfill ? ledgerDays : 2 * catchUpDays + 1 })
+  if (metrics.length === 0) return
+  const envelope = envelopesFor({ paths, newest: metrics.at(-1).date })
   for (const metric of metrics) {
     const { date } = metric
-    const item = queueDay({
-      metric, previous: items.get(date), ledger: ledger.get(date) ?? [], key, now, backfill,
-      escaped: date === newest ? escaped : [], live: !backfill && date === newest ? paths.guideRoot : null,
-    })
-    if (!item) continue
-    writeJsonDurably({ path: join(paths.outbox, `${date}.json`), value: item, root: paths.guideRoot })
+    let text
+    try {
+      text = envelope(metric)
+    } catch {
+      skippedDate(date)
+      items.delete(date)
+      continue
+    }
+    const previous = items.get(date)
+    if (!backfill && previous?.text === text) continue
+    const queuedAt = previous?.sentTo || previous?.rejectedBy ? now : previous?.queuedAt ?? now
+    const item = { text, queuedAt, sentTo: null }
+    saveItem({ paths, date, item })
     items.set(date, item)
   }
 }
 
-const pushEnvelope = async ({ origin, date, item }) => {
+const queuedBody = ({ date, item }) => {
   // Outbox files survive process restarts. Validate before every send, even after local edits.
   const envelope = JSON.parse(item.text)
   if (envelope.date !== date) throw new Error('outbox filename does not match its envelope date')
-  const body = serializeEnvelope(envelope)
+  return serializeEnvelope(envelope)
+}
+
+const pushEnvelope = async ({ origin, body }) => {
   try {
     const response = await fetch(new URL('/ingest/v1/push', origin), {
       method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body,
       signal: AbortSignal.timeout(10000),
     })
-    return exact(await readHubAnswer(response), { recorded: (value) => value === true })
+    if (response.status >= 400 && response.status < 500) {
+      await response.body?.cancel().catch(() => {})
+      return 'rejected'
+    }
+    return exact(await readHubAnswer(response), { recorded: (value) => value === true }) ? 'sent' : 'retry'
   } catch {
-    return false
+    return 'retry'
   }
 }
 
 const sendQueued = async ({ paths, items, origin }) => {
-  const pending = [...items].filter(([, item]) => item.sentTo !== origin).sort(([a], [b]) => a.localeCompare(b))
+  const pending = [...items].filter(([, item]) => item.sentTo !== origin && item.rejectedBy !== origin)
+    .sort(([a], [b]) => a.localeCompare(b))
   let sent = 0
+  let remaining = pending.length
   for (const [date, item] of pending) {
-    if (!await pushEnvelope({ origin, date, item })) break
-    writeJsonDurably({ path: join(paths.outbox, `${date}.json`), value: { ...item, sentTo: origin }, root: paths.guideRoot })
-    sent += 1
+    let body
+    try {
+      body = queuedBody({ date, item })
+    } catch {
+      skippedDate(date)
+      remaining -= 1
+      continue
+    }
+    const result = await pushEnvelope({ origin, body })
+    if (result === 'retry') break
+    if (result === 'rejected') {
+      skippedDate(date)
+      saveItem({ paths, date, item: { ...item, rejectedBy: origin } })
+    } else {
+      saveItem({ paths, date, item: { ...item, sentTo: origin } })
+      sent += 1
+    }
+    remaining -= 1
   }
-  return { status: sent === pending.length ? 'up-to-date' : 'queued', sent, pending: pending.length - sent }
+  return { status: remaining === 0 ? 'up-to-date' : 'queued', sent, pending: remaining }
 }
 
 export const pushNightly = ({ guideRoot, backfill = false, now = Date.now() }) => {
@@ -130,14 +174,10 @@ export const runHourlyHubTasks = async ({ guideRoot }) => {
   } catch {
     process.stderr.write('Field Guide hub: could not prepare ingest. Check hub.json and the local dream files.\n')
   }
-  const config = join(guideRoot, 'hub-server.json')
-  if (!existsSync(config)) return
   try {
-    // Keep SQLite out of every machine's module graph, including the lifecycle hook.
-    const hub = fileURLToPath(new URL('field-guide-hub.mjs', import.meta.url))
-    execFileSync(process.execPath, [hub, 'dream', '--config', config, '--if-due'], { timeout: 15000, stdio: 'pipe' })
+    await refreshHubReport({ guideRoot })
   } catch {
-    process.stderr.write('Field Guide hub: could not publish the report. Check hub-server.json and run hub dream directly for details.\n')
+    process.stderr.write('Field Guide hub: could not refresh report status.\n')
   }
 }
 

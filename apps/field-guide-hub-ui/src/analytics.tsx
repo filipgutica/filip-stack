@@ -200,7 +200,13 @@ const activityDetail = ({ kind, counts }: Activity) => {
     case 'session': return `${countLabel(counts.prompts ?? 0, 'prompt')}, ${countLabel(counts.turns ?? 0, 'turn')}`
     case 'review-round': return `Round ${counts.round}, ${countLabel(counts.blockers ?? 0, 'blocker')}, ${counts.should} should-fix`
     case 'delegate': return countLabel(counts.restarts ?? 0, 'restart')
-    case 'prompt': return counts.shared === null ? 'Guidance counts unavailable' : `${counts.shared} shared, ${counts.project} project guidance records`
+    case 'prompt': {
+      const { shared, project } = counts
+      if (shared != null && project != null) return `${shared} shared, ${project} project guidance records`
+      if (shared != null) return countLabel(shared, 'shared guidance record')
+      if (project != null) return countLabel(project, 'project guidance record')
+      return 'Guidance counts unavailable'
+    }
   }
 }
 

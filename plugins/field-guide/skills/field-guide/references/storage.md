@@ -852,12 +852,11 @@ dates. `GET /report/v1/status` returns `{ night, proposals, failed }`, or 404
 before a report exists. The report has zero proposals in counts-only mode.
 `failed` indicates that the hub has no counts for the report's activity date.
 
-The hub runner calls `field-guide-hub.mjs dream --config <file> --if-due`
-hourly when its guide root contains `hub-server.json`. The job publishes one
-report for the previous activity date after `reportHour` in the hub's local
-time. Late pushes update that date's counts under the same report. The job
-prunes envelopes after 14 days, ledger rows and reports after 180 days, and
-sync revision logs after 90 days. Daily numeric metrics stay in the database.
+The hub service checks for a due report and prunes expired data at startup
+and hourly. It publishes one report for the previous activity date after
+`reportHour` in the hub's local time. Late pushes update that date's counts
+under the same report. The job prunes ledger rows and reports after 180 days,
+and sync revision logs after 90 days. Daily numeric metrics stay in the database.
 To remove a machine's analytics, disable its push or revoke its enrollment,
 then run `field-guide-hub.mjs drop --config <file> --machine <label>`.
 This clears that label's data from all analytics views and keeps shared memory.
@@ -934,15 +933,14 @@ To restore a snapshot, follow these steps.
 2. Run `field-guide-dream.mjs install --guide-root <guide-root>` on each
    machine. This installs the hourly runner. [Configure the nightly reader
    sources](nightly-report.md#configuration) on machines that will send counts.
-3. On the hub host, save the service config above as
-   `<guide-root>/hub-server.json`. Use a private directory with mode 0700
-   for the socket and database. Set `host` to the Serve DNS name, such as
+3. On the hub host, save the service config above at a private path of
+   your choice. Use a private directory with mode 0700 for the socket and database. Set `host` to the Serve DNS name, such as
    `hub.example.ts.net`, and map each client's stable node ID to a label.
 4. Start the hub as its unprivileged owner. Use a persistent service if it
    should start after a reboot.
 
    ```text
-   node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <guide-root>/hub-server.json --ui-dir <guide-root>/runner/hub-ui
+   node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <hub-server-config> --ui-dir <guide-root>/runner/hub-ui
    ```
 
 5. Add the private Serve route with `sudo tailscale serve --bg unix:<absolute-socket-path>`.
@@ -950,10 +948,12 @@ To restore a snapshot, follow these steps.
    [Tailscale Serve reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
 6. Schedule `field-guide-hub.mjs backup --config <file> --to <backup-dir> --keep 7`
    under the hub's user. Restore the first snapshot to a scratch path to verify it.
-7. On each client, set `<guide-root>/hub.json` to `{ "url": "https://hub.example.ts.net" }`.
-   Run `field-guide-dream.mjs read --print` and inspect its output. Add
-   `"push": true` to opt into counts, then run `field-guide-dream.mjs backfill`
-   once.
+7. On each client, configure the hub URL and run
+   `field-guide-dream.mjs read --print` to inspect the counts. Enable pushes
+   through fleet tooling so it writes `"push": true` to `<guide-root>/hub.json`,
+   then run `field-guide-dream.mjs backfill` once. Hand edits conflict with
+   a fleet-owned `hub.json`. Remove the `push` key before downgrading.
+   Older clients reject the key even when its value is `false`.
 8. Open `https://hub.example.ts.net/memory` to check the sync receipt.
    Open `/overview` after a push. Use `serve --dev --ui-dir <built-ui-dir>`
    and a scratch guide root to try the pages without Tailscale.

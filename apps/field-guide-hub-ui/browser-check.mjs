@@ -183,6 +183,8 @@ const seedAnalytics = async (url) => {
       { kind: 'session', date, host: 'claude', session: `k:${'a'.repeat(64)}`, sessionKind: 'interactive', source: 'work',
         guidance: 'unknown', typedPrompts: offset + 2, turns: 2, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
         wallMinutes: 4, transcriptRows: 5, models: [{ model: 'claude-sonnet-5-5', input: 120000, output: 30000, cacheRead: 100000, cacheWrite: 0 }] },
+      { kind: 'prompt', date, session: `k:${'a'.repeat(64)}`, sharedGuidance: [], projectGuidance: null },
+      { kind: 'prompt', date, session: `k:${'a'.repeat(64)}`, sharedGuidance: null, projectGuidance: 1 },
     ] })
     const result = await fetch(`${url}/ingest/v1/push`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
     assert.equal(result.status, 200, await result.text())
@@ -223,6 +225,11 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
       if (name === 'Log') {
         const activity = page.getByRole('region', { name: 'Recent activity' }).getByRole('table')
         await activity.getByText('Counts only').first().waitFor()
+        await selector.selectOption('prompt')
+        await activity.getByRole('cell', { name: 'Prompt', exact: true }).last().waitFor()
+        const details = await activity.getByRole('cell', { name: /guidance.*Counts only/u }).allTextContents()
+        assert.equal(details.filter((text) => text.startsWith('0 shared guidance records')).length, 3, details.join(', '))
+        assert.equal(details.filter((text) => text.startsWith('1 project guidance record')).length, 3, details.join(', '))
         await selector.selectOption('review-round')
         assert.equal(await activity.count(), 0)
       }

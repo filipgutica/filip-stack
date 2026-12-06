@@ -21,6 +21,7 @@ export const dreamPaths = (guideRoot) => {
     runs: join(dir, 'runs'),
     ledger: join(dir, 'ledger.jsonl'),
     outbox: join(dir, 'outbox'),
+    hubReportStatus: join(dir, 'hub-report-status.json'),
     metrics: join(dir, 'metrics.jsonl'),
     queue: join(dir, 'queue.json'),
     history: join(dir, 'history.md'),
