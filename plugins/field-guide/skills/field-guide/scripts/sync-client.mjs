@@ -268,12 +268,12 @@ const parkedState = ({ local, received, project = false }) => {
   return { active: [], retired: received.retired.filter(({ fingerprint }) => !known.has(fingerprint)), annotations }
 }
 
-const heldState = ({ local, received, subscriptions }) => {
+const heldState = ({ local, received }) => {
   const parked = Object.fromEntries(Object.entries(received.projects ?? {}).map(([identity, block]) => [identity,
     parkedState({ local: local.projects?.[identity] ?? { fingerprints: [] }, received: block, project: true }),
   ]))
   return projectState(mergeStates([
-    selectProjects(wireState(local), subscriptions),
+    wireState(local),
     { ...parkedState({ local, received }), projects: parked },
   ]))
 }
@@ -315,16 +315,16 @@ export const exportWithSyncState = ({ guideRoot, store, action }) => {
  */
 export const runSync = ({ guideRoot, post, store, projects = false }) => {
   const files = syncFilesFor({ guideRoot, store })
-  const localState = () => store.withMemoryLock({ paths: files, action: () => store.localSharedState(files, projects) })
   return withSyncLock({ files, store, action: async () => {
     const previous = readSyncState(files.syncStateFile)
     const manifest = pendingSeed({ store, files, previous })
     const subscriptions = projects ? currentSubscriptions({ guideRoot, identityAt: store.identityAt }) : []
+    const localState = () => store.withMemoryLock({ paths: files, action: () => store.localSharedState(files, subscriptions) })
     replayPending({ previous, store, files, subscriptions })
     const local = localState()
     const inputs = [
       wireState(local),
-      ...(previous ? [projects ? previous.state : selectProjects(previous.state, [])] : []),
+      ...(previous ? [selectProjects(previous.state, subscriptions)] : []),
       ...(manifest ? [dotfileState()] : []),
     ]
     const sent = projectState(mergeStates(inputs.map((state) => withoutProjectHistory({ state, fingerprints: local.projectFingerprints }))))
@@ -336,11 +336,11 @@ export const runSync = ({ guideRoot, post, store, projects = false }) => {
     }))
     if (Object.keys(answer.state.projects ?? {}).some((identity) => !subscriptions.includes(identity))) fail('hub answered with an unsubscribed project')
     if (stateDigest(answer.state) !== answer.digest) fail('hub answer digest does not match its state')
-    verifyNothingLost({ sent: selectProjects(sent, subscriptions), received: answer.state })
+    verifyNothingLost({ sent, received: answer.state })
     const state = { ...answer.state, projects: { ...previous?.state.projects, ...answer.state.projects } }
     const kept = { ...answer, state: validateSyncState({ schemaVersion: 3, ...state }), subscriptions, origins: { ...answer.origins, ...previous?.origins } }
     const imported = importState({ store, files, answer: kept })
-    const held = heldState({ local: localState(), received: answer.state, subscriptions })
+    const held = heldState({ local: localState(), received: answer.state })
     verifyNothingLost({ sent: answer.state, received: held })
     if (stateDigest(held) !== answer.digest) fail('the store changed during sync; run sync again')
     // The manifest compares the whole store, so it also catches a change made by a replayed import.

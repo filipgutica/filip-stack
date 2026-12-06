@@ -886,6 +886,64 @@ test('a legacy portable-looking identity with a local origin stays out of projec
   assert.equal(machine.records()[0].id, id)
 })
 
+test('a legacy project stays local when its live network origin becomes relative', async (t) => {
+  const machine = projectMachine(t)
+  machine.start()
+  const id = machine.capture()
+  machine.git('remote', 'set-url', 'origin', 'example.com/acme/widgets')
+  await runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true, post: async (path, body) => {
+    if (path === '/sync/v1/receipt') return {}
+    assert.deepEqual(body.subscriptions, [])
+    assert.equal(body.state.projects, undefined, 'the record under the old network identity stays local')
+    return echoExchange(body)
+  } })
+  assert.deepEqual(machine.records().map((record) => record.id), [id])
+})
+
+test('a live network origin can sync and receipt guidance despite a legacy relative origin in the index', async (t) => {
+  const machine = projectMachine(t)
+  const index = join(machine.guideRoot, 'projects', 'widgets', 'init.md')
+  writeFileSync(index, readFileSync(index, 'utf8').replace(projectRemote, 'example.com/acme/widgets'))
+  machine.start()
+  const { state: answer, digest } = projectExchange({ projects: { [projectIdentity]: state({ annotations: annotations() }) } })
+  const receipts = []
+  await runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true, post: async (path, body) => {
+    if (path === '/sync/v1/receipt') {
+      receipts.push(body)
+      return {}
+    }
+    assert.deepEqual(body.subscriptions, [projectIdentity])
+    return { revision: 1, state: answer, digest, origins: {} }
+  } })
+  assert.deepEqual(machine.records().map(({ learning }) => learning), [record.learning])
+  assert.equal(machine.cache().pending, false)
+  assert.deepEqual(receipts, [{ revision: 1, digest }])
+})
+
+test('a project without a live checkout stays out of uploads and verification', async (t) => {
+  const machine = projectMachine(t)
+  machine.start()
+  const id = machine.capture()
+  const run = (post) => runSync({ guideRoot: machine.guideRoot, store: syncStore, projects: true, post })
+  await run(async (path, body) => path === '/sync/v1/exchange' ? echoExchange(body) : {})
+  const cached = machine.cache().state.projects[projectIdentity]
+  assert.equal(cached.active.length, 1)
+  rmSync(join(machine.repoRoot, '.git'), { recursive: true })
+  const receipts = []
+  await run(async (path, body) => {
+    if (path === '/sync/v1/receipt') {
+      receipts.push(body.revision)
+      return {}
+    }
+    assert.deepEqual(body.subscriptions, [])
+    assert.equal(body.state.projects, undefined, 'neither the local record nor its cached block is uploaded')
+    return echoExchange(body, 2)
+  })
+  assert.deepEqual(machine.records().map((record) => record.id), [id])
+  assert.deepEqual(machine.cache().state.projects[projectIdentity], cached)
+  assert.deepEqual(receipts, [2])
+})
+
 test('a first project answer refuses to publish its retired guidance as active', async (t) => {
   const machine = projectMachine(t)
   machine.start()

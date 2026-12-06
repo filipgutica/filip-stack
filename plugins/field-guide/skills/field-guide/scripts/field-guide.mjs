@@ -307,7 +307,7 @@ export const resolvePaths = ({ repoRoot: inputRoot, guideRoot: inputGuideRoot })
 const identityAt = (commonDir) => {
   if (!statSync(commonDir, { throwIfNoEntry: false })?.isDirectory()) return null
   const remote = git({ repoRoot: commonDir, args: ['--git-dir', commonDir, 'remote', 'get-url', 'origin'], optional: true })
-  return repositoryIdentityFor({ remote, commonDir }).identity
+  return isNetworkRemote(remote) ? `remote:${normalizeRemote(remote)}` : null
 }
 
 /** Records the checkout for future sync runs without sending or importing guidance. */
@@ -1985,11 +1985,12 @@ const localPortableAnnotations = ({ paths, memory, ownership }) => {
 }
 
 /**
- * Returns this store's shared state for sync: each active shared record with its createdAt, the
+ * Returns the store's shared state and any subscribed project blocks for sync. The shared state
+ * includes each active shared record with its createdAt, the
  * retirement sets of every shared record, the annotations export would write, and the detail hash
  * of every shared record by fingerprint. The caller holds the memory lock.
  */
-const localSharedState = (paths, projects = false) => {
+const localSharedState = (paths, subscriptions = []) => {
   const memory = readMemory(paths)
   if (!memory) fail('Field-guide memory is not initialized; run init first')
   const shared = memory.guidance.filter(({ scope }) => scope.kind === 'shared')
@@ -1998,7 +1999,7 @@ const localSharedState = (paths, projects = false) => {
     ...localSyncBlock({ guidance: shared, annotations: localPortableAnnotations({ paths, memory, ownership }) }),
     details: Object.fromEntries(shared.map((guidance) => [guidance.fingerprint, detailHash(guidance)])),
     projectFingerprints: ownership.fingerprints,
-    ...(projects ? { projects: localProjectBlocks({ paths, memory }) } : {}),
+    ...(subscriptions.length > 0 ? { projects: localProjectBlocks({ paths, memory, subscriptions }) } : {}),
   }
 }
 
@@ -2010,14 +2011,13 @@ const localSyncBlock = ({ guidance, annotations }) => ({
   fingerprints: guidance.map(({ fingerprint }) => fingerprint),
 })
 
-const localProjectBlocks = ({ paths, memory }) => {
-  const localOrigins = localOriginIdentities(paths)
-  const portable = (identity) => isProjectIdentity(identity) && !localOrigins.has(identity)
+const localProjectBlocks = ({ paths, memory, subscriptions }) => {
+  const subscribed = new Set(subscriptions)
   const { records } = readAnnotations(paths.annotationsFile)
-  const projectRecords = memory.guidance.filter(({ scope }) => portable(scope.repositoryIdentity))
+  const projectRecords = memory.guidance.filter(({ scope }) => subscribed.has(scope.repositoryIdentity))
   const byIdentity = Map.groupBy(projectRecords, ({ scope }) => scope.repositoryIdentity)
   const missing = Object.entries(projectRetirementEntries({ paths, memory }))
-    .filter(([fingerprint, { identity }]) => portable(identity) && !projectRecords.some((guidance) => guidance.fingerprint === fingerprint))
+    .filter(([fingerprint, { identity }]) => subscribed.has(identity) && !projectRecords.some((guidance) => guidance.fingerprint === fingerprint))
   const retiredByIdentity = Map.groupBy(missing, ([, { identity }]) => identity)
   return Object.fromEntries([...new Set([...byIdentity.keys(), ...retiredByIdentity.keys()])].map((identity) => {
     const guidance = byIdentity.get(identity) ?? []
@@ -5070,15 +5070,6 @@ const projectIndexes = (projectsRoot) => {
     .filter(existsSync)
     .sort()
 }
-
-// Older releases recorded the original origin in the project index even when a relative path
-// normalized to a portable-looking identity. Keep that existing guidance local too.
-const localOriginIdentities = (paths) => new Set(projectIndexes(join(dirname(paths.memoryFile), 'projects')).flatMap((index) => {
-  const content = readFileSync(index, 'utf8')
-  const identity = content.match(/^- Identity: `(.+)`$/m)?.[1]
-  const origin = content.match(/^- Origin: `(.+)`$/m)?.[1]
-  return isProjectIdentity(identity) && origin && !isNetworkRemote(origin) ? [identity] : []
-}))
 
 const requireInitialized = (paths) => {
   const required = [paths.rootIndex, paths.projectIndex, paths.patternsFile, paths.reviewsRoot]

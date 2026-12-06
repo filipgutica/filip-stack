@@ -668,9 +668,8 @@ while the store is read or written, never across a request.
 restores, set `"projects": true` beside `"url"` in `hub.json`. The switch is off
 by default. A session start records the repository's identity and Git common
 directory in the local `sync-checkouts/` directory. Each sync subscribes to
-checkouts whose Git directory still exists and whose origin still matches.
-The machine sends every project it holds with a portable network origin.
-The hub sends back only the projects the machine subscribes to. Locally held
+checkouts whose Git common directory still exists and whose current network origin matches the recorded identity.
+The machine sends and receives guidance for those subscribed projects only. Locally held
 records remain after a checkout stops qualifying. Projects identified only by
 their Git directory stay local.
 

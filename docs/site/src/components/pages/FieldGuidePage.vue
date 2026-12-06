@@ -295,8 +295,8 @@ const management = [
         The hub shares global guidance by default. To also sync project guidance,
         update every Field Guide installation, then set <code>"projects": true</code>
         in each guide's <code>hub.json</code>. Open a session in a repository to
-        subscribe that machine. The hub sends its guidance and confirmations
-        while the checkout still points to that repository.
+        subscribe that machine. The machine sends and receives project guidance and
+        confirmations while the checkout still has a network origin for that repository.
       </p>
       <p>
         Sync <code>~/.config/filip-stack/field-guide.json</code> and
