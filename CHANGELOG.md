@@ -1,3 +1,10 @@
+# [6.63.0](https://github.com/filipgutica/filip-stack/compare/v6.62.0...v6.63.0) (2026-12-06)
+
+
+### Features
+
+* **field-guide:** serve the hub from the nightly runner on any port, sync hourly, and back it up ([#357](https://github.com/filipgutica/filip-stack/issues/357)) ([e55add4](https://github.com/filipgutica/filip-stack/commit/e55add4ff0cca14050d81d8dac1cb3b5b9aca63f))
+
 # [6.62.0](https://github.com/filipgutica/filip-stack/compare/v6.61.0...v6.62.0) (2026-12-06)
 
 
