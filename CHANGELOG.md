@@ -1,3 +1,10 @@
+# [6.65.0](https://github.com/filipgutica/filip-stack/compare/v6.64.0...v6.65.0) (2026-12-06)
+
+
+### Features
+
+* **sol-loop:** upstream sync, prove fixes without committing tests below the testing bar ([#363](https://github.com/filipgutica/filip-stack/issues/363)) ([0406f65](https://github.com/filipgutica/filip-stack/commit/0406f653a0142ad12dbc9a58a0af4c59e85db6af))
+
 # [6.64.0](https://github.com/filipgutica/filip-stack/compare/v6.63.0...v6.64.0) (2026-12-06)
 
 
