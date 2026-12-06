@@ -665,30 +665,36 @@ sync fails. `sync.lock` keeps two runs apart. The memory lock is held only
 while the store is read or written, never across a request.
 
 **Project sync.** After every plugin copy on every machine can read project
-restores, set `"projects": true` beside `"url"` in `hub.json`. The switch is off
-by default. A session start records the repository's identity and Git common
-directory in the local `sync-checkouts/` directory. Each sync subscribes to
-checkouts whose Git common directory still exists and whose current network origin matches the recorded identity.
-The machine sends and receives guidance for those subscribed projects only. Locally held
-records remain after a checkout stops qualifying. Projects identified only by
-their Git directory stay local.
+restores, set `"projects": true` beside `"url"` in `hub.json`. The client checks
+installed readers before a project exchange. The switch is off by default. A
+session start records the repository's identity and Git common directory in
+`sync-checkouts/`. The machine exchanges guidance for checkouts whose Git common
+directory still exists and whose current network origin matches the recorded
+identity. Locally held records remain after a checkout stops qualifying. Projects
+identified only by their Git directory stay local.
 
 Each project block carries its own active records, retirement IDs, and
 annotations. A record retired before project sync had an ID uses a
-deterministic baseline ID. Project sets live in `sync-state.json`, beside the
-canonical memory. The file stages ID changes against the new canonical memory
-so an interrupted local write can recover. Undo a project archive with a
+deterministic baseline ID. Once a project is tracked for sync, earlier nightly
+archives with empty journal `retirementIds` are final.
+
+Keep and back up `sync-state.json` beside canonical memory. It holds project
+retirement IDs, acknowledgments, and history for deleted records that may exist
+nowhere else. The file stages ID changes against the new canonical memory so
+an interrupted local write can recover. Undo a project archive with a
 journaled retirement ID on the machine that made it. Undo acknowledges that
 ID only.
 Another outstanding ID leaves the record withdrawn. When every ID has been
 acknowledged, sync can restore a withdrawn project record with source
 `project-sync`.
 
-Set `"projects": false` to return to shared-only exchanges. Local project
-records and retirement history remain. After a machine's first project
-exchange, the first plugin version with project sync is the oldest supported
-version on that machine. This minimum applies even after turning project sync
-off. The plugin still reads the project state and restores saved on disk.
+Remove the `projects` key from `hub.json` to return to shared-only exchanges.
+Older clients require the key to be absent. Local project records and
+retirement history remain, and withdrawals and deletions of previously synced
+projects still record retirements for a later exchange. After a machine's first
+project exchange, the first plugin version with project sync is the oldest
+supported version on that machine. This minimum applies even after turning
+project sync off because the plugin still reads the saved project history.
 
 Sync state version 3 is the version 2 export with the annotations file inside:
 `{ schemaVersion: 3, active, retired, annotations }`. An active record may also

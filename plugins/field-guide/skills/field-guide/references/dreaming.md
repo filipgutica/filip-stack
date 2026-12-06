@@ -129,15 +129,15 @@ subject that applies with it, holds a live record the user ever confirmed. In
 the table, a confirmed record is one the user ever confirmed, as in the plan.
 The script decides each action by these rules:
 
-| Action | Unconfirmed project records | Confirmed records | Shared records |
+| Action | Unconfirmed local project records | Confirmed local project records | Guidance tracked for sync |
 | --- | --- | --- | --- |
 | `consolidate` of overlapping records | Applied and journaled; `confirmed-overlap` flag beside confirmed guidance | Stored proposal | `shared-overlap` flag |
 | `archive` of a duplicate of live guidance or of another record | Applied and journaled; `confirmed-subject` flag beside confirmed guidance | `confirmed-duplicate` flag | `shared-proposal` flag |
 | `contradiction` between two records | `conflict` flag | Queued for the user | Queued when either is confirmed |
 | `flag` (`conflict`, `unused`, `live-edit`) | Flag | Flag | Flag |
 
-Shared records are flagged, not consolidated or archived, until a later release
-adds shared consolidation. A contradiction may pair a project record with a
+Shared guidance and project guidance tracked for sync get flags for proposed
+archives and consolidations. A contradiction may pair a project record with a
 shared record of the same subject key; the input then lists both subjects with
 their digests. Nothing changes either record, and both subjects are reviewed
 again. A proposal always holds a record that is confirmed now, so its

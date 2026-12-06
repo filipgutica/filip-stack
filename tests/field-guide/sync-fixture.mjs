@@ -22,11 +22,12 @@ export const scratchGuide = (t, { guideDir = 'guide', checkout } = {}) => {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const guideRoot = join(root, guideDir)
   const repoRoot = checkout ? checkout(root) : fileURLToPath(repositoryRoot)
+  const env = { ...process.env, HOME: root, CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined }
   const cli = (...args) => {
-    const result = spawnSync(process.execPath, [fieldGuideScript, ...args, '--repo-root', repoRoot, '--guide-root', guideRoot], { encoding: 'utf8' })
+    const result = spawnSync(process.execPath, [fieldGuideScript, ...args, '--repo-root', repoRoot, '--guide-root', guideRoot], { encoding: 'utf8', env })
     assert.equal(result.status, 0, result.stderr)
     return JSON.parse(result.stdout)
   }
   cli('init')
-  return { root, guideRoot, repoRoot, cli }
+  return { root, guideRoot, repoRoot, cli, env }
 }

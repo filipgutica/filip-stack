@@ -297,6 +297,8 @@ const management = [
         in each guide's <code>hub.json</code>. Open a session in a repository to
         subscribe that machine. The machine sends and receives project guidance and
         confirmations while the checkout still has a network origin for that repository.
+        The nightly job flags possible archives and merges of synced project guidance
+        for you to review.
       </p>
       <p>
         Sync <code>~/.config/filip-stack/field-guide.json</code> and

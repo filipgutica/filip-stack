@@ -217,7 +217,7 @@ const resolveCommonDir = ({ repoRoot, commonDir }) => {
   return realpathSync(resolved)
 }
 
-const isNetworkRemote = (remote) => /^(?:https?|ssh|git):\/\/[^/]|^[^@/\\:\s]+@[^@/\\:\s]+:.+/iu.test(remote)
+const isNetworkRemote = (remote) => /^(?:https?|ssh|git|git\+ssh|ssh\+git):\/\/[^/]|^[^@/\\:\s]+@[^@/\\:\s]+:.+/iu.test(remote)
 
 const repositoryIdentityFor = ({ remote, commonDir }) => {
   const network = isNetworkRemote(remote)
@@ -787,7 +787,15 @@ const readMemoryBlock = (paths) => {
 const readMarkdownMemory = (paths) => {
   const parsed = readMemoryBlock(paths)
   if (parsed === null) return null
-  if (Array.isArray(parsed?.guidance)) attachProjectRetirements({ paths, memory: parsed })
+  if (Array.isArray(parsed?.guidance)) {
+    let operations
+    attachProjectRetirements({ paths, memory: parsed, archiveRetirementId: ({ transitions, fingerprint }) => {
+      operations ??= journalForDisplay(paths).operations ?? new Map()
+      const operation = operations.get(transitions.at(-1).operationId)
+      if (journaledFor({ operation, action: 'archive', fingerprint })) return journaledArchiveRetirementId(operation)
+      return undefined
+    } })
+  }
   return validateMemory(parsed)
 }
 
@@ -3164,6 +3172,7 @@ const applyJournaledArchive = ({ paths, memory, targets, archive, operationIds, 
   requireCurrentReaders()
   // Its undo writes a restore, so every installed copy must also read that before it is offered.
   requireCurrentReaders({ readerFile: dreamRunReaderFile, reads: 'a restored archive' })
+  if (targets.some(tracksProjectRetirements)) requireProjectSyncReaders()
   recoverOperations({ paths, memory })
   const retirementIds = archive(memory)
   const annotations = readAnnotations(paths.annotationsFile)
@@ -3234,7 +3243,7 @@ const maintain = ({ paths, inputPath }) => (
 // operations.jsonl: a pending entry, then the store change, then a commit entry. Each transition
 // an operation makes carries its operation ID, so recovery tells a change that reached memory
 // from one that did not by that ID, whatever other writers did in between. The journal holds IDs, fingerprints, revisions, and a sanitized reason, never
-// guidance text. It stays local, never syncs, and no hook reads it.
+// guidance text. It stays local and never syncs.
 const maxConsolidationTargets = 8
 const undoWindowDays = 90
 const proposalLifetimeDays = 14
@@ -3403,6 +3412,7 @@ const v2ReaderFile = join('skills', 'field-guide', 'schemas', 'memory-v2.schema.
 // Likewise, nightly run entries are journaled only when every copy reads them: an older copy
 // rejects the whole journal. A copy that reads run entries also reads memory version 2.
 const dreamRunReaderFile = join('skills', 'field-guide', 'schemas', 'dream-apply-v1.schema.json')
+const projectSyncReaderFile = join('skills', 'field-guide', 'schemas', 'project-retirements.reader')
 const directoriesIn = (path) => (existsSync(path)
   ? readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name)
   : [])
@@ -3478,6 +3488,8 @@ const requireCurrentReaders = ({ readerFile = v2ReaderFile, reads = 'memory vers
     }
   }
 }
+
+const requireProjectSyncReaders = () => requireCurrentReaders({ readerFile: projectSyncReaderFile, reads: 'project retirements' })
 
 // Only the user's exact confirm prompt creates a confirmation or an approval, so automated input
 // that names one is refused, not ignored.
@@ -3959,6 +3971,12 @@ const undoConsolidation = ({ memory, operation, operationId, now }) => {
   }
 }
 
+const journaledArchiveRetirementId = ({ retirementIds }) => {
+  if (!Array.isArray(retirementIds) || retirementIds.length !== 1) return undefined
+  const [id] = retirementIds
+  return isString(id) && retirementIdPattern.test(id) ? id : undefined
+}
+
 // An archive of synced guidance stores the one retirement ID it minted, and the undo acknowledges
 // only that ID; a record's set can hold other retirements' IDs, so none is guessed. While another
 // retirement is outstanding, the record leaves archived through the same restore edge and is
@@ -3972,9 +3990,9 @@ const undoArchive = ({ memory, operation, operationId, now }) => {
   if (tracksRetirements(target)) {
     // validate links a restore only to an archive that names exactly one record.
     if (operation.fingerprints.length !== 1) fail(`operation ${shortId(operation.operationId)} names more than one record, so it stays final`)
-    const [own] = operation.retirementIds ?? []
+    const own = journaledArchiveRetirementId(operation)
     const stored = target.retirements ?? projectSetsFor(target)?.retirements
-    if (operation.retirementIds?.length !== 1 || !isString(own) || !stored?.includes(own)) {
+    if (!own || !stored?.includes(own)) {
       fail(`operation ${shortId(operation.operationId)} archived ${operation.scope} guidance but stored no retirement ID, so it stays final`)
     }
     const { retirements, acknowledged } = retirementSetsOf(target)
@@ -4511,7 +4529,7 @@ const besideConfirmed = ({ subject, run }) => [...run.subjects.values()].some((o
 // The flag that leaves an archive to the user, or undefined when the run may apply it.
 const archiveFlagKind = ({ target, subject, run }) => {
   if (target.confirmed) return 'confirmed-duplicate'
-  if (subject.scope.kind === 'shared') return 'shared-proposal'
+  if (tracksRetirements(target.guidance)) return 'shared-proposal'
   return besideConfirmed({ subject, run }) ? 'confirmed-subject' : undefined
 }
 
@@ -4537,8 +4555,8 @@ const decideArchive = ({ action, record, subject, run }) => {
 const decideConsolidation = ({ action, record, subject, run }) => {
   const targets = action.targetIds.map(record)
   requireNotHeld({ run, ids: action.targetIds })
-  // Shared guidance is not consolidated yet, so a shared overlap is left to the user.
-  if (subject.scope.kind === 'shared') {
+  // An overlap in guidance that syncs is left to the user.
+  if (targets.some(({ guidance }) => tracksRetirements(guidance))) {
     run.flags.push({ kind: 'shared-overlap', targetIds: action.targetIds, reason: action.reason })
     return
   }
@@ -5362,7 +5380,7 @@ const runNightlyReader = (argv) => {
 
 /** The store functions the sync client uses; it takes them as an argument instead of importing this CLI. */
 export const syncStore = {
-  acquireLock, releaseLock, guideFilesFor, guideRootFor, identityAt, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations, readAnnotations,
+  acquireLock, releaseLock, guideFilesFor, guideRootFor, identityAt, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations, readAnnotations, requireProjectSyncReaders,
 }
 
 const main = async () => {

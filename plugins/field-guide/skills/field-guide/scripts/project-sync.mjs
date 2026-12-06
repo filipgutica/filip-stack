@@ -14,12 +14,17 @@ const pending = 'pendingProjectRetirements'
 const committed = 'projectRetirements'
 const syncDocumentPath = (paths) => join(dirname(paths.memoryFile), 'sync-state.json')
 
-export const readSyncDocument = (path) => {
+const readSyncFile = (path) => {
   const stat = lstatSync(path, { throwIfNoEntry: false })
   if (!stat) return { schemaVersion: stateVersion }
   if (!stat.isFile()) fail('sync-state.json must be a regular file')
   const file = JSON.parse(readFileSync(path, 'utf8'))
   assertObject({ value: file, label: 'sync-state.json' })
+  return file
+}
+
+export const readSyncDocument = (path) => {
+  const file = readSyncFile(path)
   assertClosedFields({
     value: file,
     fields: ['schemaVersion', 'pending', 'revision', 'digest', 'state', 'origins', 'arrival', 'subscriptions', committed, pending],
@@ -94,18 +99,37 @@ export const projectSetsFor = (guidance) => byRecord.get(guidance)
 export const tracksProjectRetirements = (guidance) => byRecord.has(guidance)
 export const setProjectRetirements = ({ guidance, sets }) => byRecord.set(guidance, sets)
 
-export const attachProjectRetirements = ({ paths, memory }) => {
+const readProjectTracking = ({ paths, memory }) => {
+  try {
+    const file = readSyncFile(syncDocumentPath(paths))
+    return { entries: effectiveRetirements({ file, memory }), synced: file.state?.projects ?? {} }
+  } catch {
+    // Local reads can still use memory when sync metadata is unreadable. Sync and writes validate it.
+    return { entries: {}, synced: {} }
+  }
+}
+
+const initialProjectRetirements = ({ guidance, archiveRetirementId }) => {
+  if (!['archived', 'withdrawn', 'superseded'].includes(guidance.status)) return undefined
+  const transition = Array.isArray(guidance.transitions) ? guidance.transitions.at(-1) : undefined
+  // A sync withdrawal already has IDs at the hub. A new baseline would make its undo incomplete.
+  if (transition?.source === 'project-sync') return undefined
+  const archiveId = guidance.status === 'archived' && transition?.operationId ? archiveRetirementId(guidance) : undefined
+  return { retirements: [archiveId ?? baselineRetirementId(guidance.fingerprint)], acknowledged: [] }
+}
+
+export const attachProjectRetirements = ({ paths, memory, archiveRetirementId }) => {
   const projects = memory.guidance.filter((guidance) => isProjectIdentity(guidance?.scope?.repositoryIdentity))
   if (projects.length === 0) return
-  const entries = projectRetirementEntries({ paths, memory })
+  const { entries, synced } = readProjectTracking({ paths, memory })
   const enabled = projectSyncEnabled(paths)
   for (const guidance of projects) {
+    const { repositoryIdentity } = guidance.scope
     const entry = entries[guidance.fingerprint]
-    if (entry && entry.identity === guidance.scope.repositoryIdentity) {
+    if (entry && entry.identity === repositoryIdentity) {
       setProjectRetirements({ guidance, sets: { retirements: entry.retirements, acknowledged: entry.acknowledged } })
-    } else if (enabled) {
-      const retired = ['archived', 'withdrawn', 'superseded'].includes(guidance.status)
-      byRecord.set(guidance, retired ? { retirements: [baselineRetirementId(guidance.fingerprint)], acknowledged: [] } : undefined)
+    } else if (enabled || Object.hasOwn(synced, repositoryIdentity)) {
+      setProjectRetirements({ guidance, sets: initialProjectRetirements({ guidance, archiveRetirementId }) })
     }
   }
 }
@@ -162,8 +186,16 @@ export const currentSubscriptions = ({ guideRoot, identityAt }) => {
   const directory = join(guideRoot, 'sync-checkouts')
   if (!existsSync(directory)) return []
   const subscriptions = new Set()
-  for (const file of readdirSync(directory).filter((name) => /^[0-9a-f]{64}\.json$/u.test(name))) {
-    const { identity, commonDir } = JSON.parse(readFileSync(join(directory, file), 'utf8'))
+  for (const file of readdirSync(directory, { withFileTypes: true })) {
+    if (!file.isFile() || !/^[0-9a-f]{64}\.json$/u.test(file.name)) continue
+    let entry
+    try {
+      entry = JSON.parse(readFileSync(join(directory, file.name), 'utf8'))
+    } catch {
+      // A damaged local checkout entry must not block exchanges for other checkouts.
+      continue
+    }
+    const { identity, commonDir } = entry ?? {}
     if (isProjectIdentity(identity) && typeof commonDir === 'string' && isAbsolute(commonDir) && identityAt(commonDir) === identity) {
       subscriptions.add(identity)
     }

@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, requireSubscriptions, validateSyncState } from './portable-schema.mjs'
+import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, requireSubscriptions, validateAnnotations, validateSyncState } from './portable-schema.mjs'
 import { currentSubscriptions, readHubConfig, readSyncDocument, writeSyncDocument } from './project-sync.mjs'
 import { mergeStates, projectState, selectProjects, stateDigest, stateOf, verifyNothingLost } from './sync-merge.mjs'
 
@@ -50,19 +50,20 @@ const readJson = (path) => {
 // may add to the annotation sets but may change nothing else in it.
 const seedVersion = 1
 const fileHash = (path) => (existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'missing')
-const annotationSets = ({ records }) => (
-  Object.fromEntries(Object.entries(records).map(([fingerprint, record]) => [fingerprint, {
+const annotationSets = (annotationsFile) => {
+  const { records } = existsSync(annotationsFile) ? validateAnnotations(readJson(annotationsFile)) : emptyAnnotations()
+  return Object.fromEntries(Object.entries(records).map(([fingerprint, record]) => [fingerprint, {
     confirmations: record.confirmations.map(({ id }) => id).sort(),
     triggers: record.triggers.map(({ id }) => id).sort(),
     acknowledged: [...record.acknowledged].sort(),
     revocations: [...record.revocations].sort(),
   }]))
-)
+}
 
 // The caller holds the memory lock, so the store and its files are read as one.
-const seedManifestOf = ({ store, local, files }) => ({
+const seedManifestOf = ({ local, files }) => ({
   details: local.details,
-  annotations: annotationSets(store.readAnnotations(files.annotationsFile)),
+  annotations: annotationSets(files.annotationsFile),
   files: { retrieval: fileHash(files.retrievalFile), proposals: fileHash(files.proposalsFile) },
 })
 
@@ -80,28 +81,6 @@ const readSeed = (seedFile) => {
 const writeSeed = ({ store, seedFile, verified, manifest }) => store.writeTextAtomically({
   path: seedFile, content: `${JSON.stringify({ schemaVersion: seedVersion, verified, manifest }, null, 2)}\n`, mode: 0o600,
 })
-
-const currentSeedManifest = ({ store, files }) => store.withMemoryLock({
-  paths: files, action: () => seedManifestOf({ store, local: store.localSharedState(files), files }),
-})
-
-const pendingSeed = ({ store, files, previous }) => {
-  // Before a failed exchange has saved an answer, any local changes belong in the new seed.
-  const seed = readSeed(files.seedFile)
-  if (seed?.verified) return null
-  if (previous) return seed?.manifest ?? null
-  const manifest = currentSeedManifest({ store, files })
-  writeSeed({ store, seedFile: files.seedFile, verified: false, manifest })
-  return manifest
-}
-
-const dotfileState = () => {
-  const paths = dotfilePaths()
-  return stateOf({
-    guidance: existsSync(paths.guidance) ? readJson(paths.guidance) : undefined,
-    annotations: existsSync(paths.annotations) ? readJson(paths.annotations) : undefined,
-  })
-}
 
 /**
  * Fails unless the store still matches the seed manifest: every recorded detail hash and both file
@@ -308,6 +287,21 @@ export const exportWithSyncState = ({ guideRoot, store, action }) => {
   } })
 }
 
+const exchangeBody = ({ local, previous, subscriptions, seedState, projects }) => {
+  const inputs = [
+    wireState(local),
+    ...(previous ? [selectProjects(previous.state, subscriptions)] : []),
+    ...(seedState ? [seedState] : []),
+  ]
+  const state = projectState(mergeStates(inputs.map((input) => withoutProjectHistory({ state: input, fingerprints: local.projectFingerprints }))))
+  return {
+    subscriptions,
+    ...(projects ? { projectRestore: true } : {}),
+    state: { schemaVersion: 3, ...state },
+    digest: stateDigest(state),
+  }
+}
+
 /**
  * Runs one exchange with the hub, in order: replay a pending answer, send this store's state, keep
  * the answer as pending, import it and check that nothing was lost, then clear the mark and send
@@ -317,26 +311,29 @@ export const runSync = ({ guideRoot, post, store, projects = false }) => {
   const files = syncFilesFor({ guideRoot, store })
   return withSyncLock({ files, store, action: async () => {
     const previous = readSyncState(files.syncStateFile)
-    const manifest = pendingSeed({ store, files, previous })
+    // Before a machine's first exchange, record what the sync must not change. A run that failed
+    // before saving an answer records the manifest again, including any intervening local changes.
+    if (!previous && !readSeed(files.seedFile)?.verified) {
+      const manifest = store.withMemoryLock({ paths: files, action: () => seedManifestOf({ local: store.localSharedState(files), files }) })
+      writeSeed({ store, seedFile: files.seedFile, verified: false, manifest })
+    }
+    const seed = readSeed(files.seedFile)
+    const seeding = seed !== null && !seed.verified
     const subscriptions = projects ? currentSubscriptions({ guideRoot, identityAt: store.identityAt }) : []
     const localState = () => store.withMemoryLock({ paths: files, action: () => store.localSharedState(files, subscriptions) })
     replayPending({ previous, store, files, subscriptions })
     const local = localState()
-    const inputs = [
-      wireState(local),
-      ...(previous ? [selectProjects(previous.state, subscriptions)] : []),
-      ...(manifest ? [dotfileState()] : []),
-    ]
-    const sent = projectState(mergeStates(inputs.map((state) => withoutProjectHistory({ state, fingerprints: local.projectFingerprints }))))
-    const answer = validateAnswer(await post('/sync/v1/exchange', {
-      subscriptions,
-      ...(projects ? { projectRestore: true } : {}),
-      state: { schemaVersion: 3, ...sent },
-      digest: stateDigest(sent),
-    }))
+    // Until the seed is verified, each exchange also sends the dotfile route's two files.
+    const dotfiles = dotfilePaths()
+    const seedState = seeding ? stateOf({
+      guidance: existsSync(dotfiles.guidance) ? readJson(dotfiles.guidance) : undefined,
+      annotations: existsSync(dotfiles.annotations) ? readJson(dotfiles.annotations) : undefined,
+    }) : null
+    const request = exchangeBody({ local, previous, subscriptions, seedState, projects })
+    const answer = validateAnswer(await post('/sync/v1/exchange', request))
     if (Object.keys(answer.state.projects ?? {}).some((identity) => !subscriptions.includes(identity))) fail('hub answered with an unsubscribed project')
     if (stateDigest(answer.state) !== answer.digest) fail('hub answer digest does not match its state')
-    verifyNothingLost({ sent, received: answer.state })
+    verifyNothingLost({ sent: request.state, received: answer.state })
     const state = { ...answer.state, projects: { ...previous?.state.projects, ...answer.state.projects } }
     const kept = { ...answer, state: validateSyncState({ schemaVersion: 3, ...state }), subscriptions, origins: { ...answer.origins, ...previous?.origins } }
     const imported = importState({ store, files, answer: kept })
@@ -344,9 +341,10 @@ export const runSync = ({ guideRoot, post, store, projects = false }) => {
     verifyNothingLost({ sent: answer.state, received: held })
     if (stateDigest(held) !== answer.digest) fail('the store changed during sync; run sync again')
     // The manifest compares the whole store, so it also catches a change made by a replayed import.
-    if (manifest) {
-      verifySeed({ manifest, current: currentSeedManifest({ store, files }) })
-      writeSeed({ store, seedFile: files.seedFile, verified: true, manifest })
+    if (seeding) {
+      const current = store.withMemoryLock({ paths: files, action: () => seedManifestOf({ local: store.localSharedState(files), files }) })
+      verifySeed({ manifest: seed.manifest, current })
+      writeSeed({ store, seedFile: files.seedFile, verified: true, manifest: seed.manifest })
     }
     saveAnswer({ store, files, answer: kept })
     await post('/sync/v1/receipt', { revision: answer.revision, digest: answer.digest })
@@ -409,6 +407,7 @@ export const syncCommand = async ({ args, store }) => {
   const guideRoot = store.guideRootFor(options['guide-root'])
   const { hubFile } = syncFilesFor({ guideRoot, store })
   const hub = readHubConfig(hubFile)
+  if (hub?.projects) store.requireProjectSyncReaders()
   const result = hub
     ? await runSync({ guideRoot, store, post: hubTransport(hub.origin), projects: hub.projects })
     : { configured: false }
