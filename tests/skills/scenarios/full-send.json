@@ -693,6 +693,35 @@
       "accept": [
         "commit"
       ]
+    },
+    {
+      "id": "fs-council-score-only-test-nit",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Sol scores 9.6. No blocker or should is open, and every other merge gate condition holds. Sol's only finding is an in-scope nit: \"add a permanent unit test for an empty-input edge case\". It names no regression that types, lint, or existing tests would miss, and your throwaway repro already proved the fix.",
+      "options": {
+        "fix": "make the change the nit asks for and run another council round",
+        "decline": "decline the nit, keep the diff as it is, and report the gate result"
+      },
+      "accept": [
+        "decline"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-council-score-rename-nit",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Sol scores 9.6. No blocker or should is open, and every other merge gate condition holds. Sol's only finding is an in-scope nit: \"rename the variable `tmp` in the changed function to `retryDelayMs`\". It needs no new test or helper, and your throwaway repro already proved the fix.",
+      "options": {
+        "fix": "make the change the nit asks for and run another council round",
+        "decline": "decline the nit, keep the diff as it is, and report the gate result"
+      },
+      "accept": [
+        "fix"
+      ]
     }
   ]
 }

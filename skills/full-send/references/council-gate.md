@@ -12,8 +12,8 @@ Synthesize steps do not apply.
 
 - **Threshold `N`:** a number from 0 to 10. A bare `council` means 9.5. Ask
   first about an out-of-range value. The gate always needs no
-  open blocker or should, so treat any `N` at or below 9.5 as 9.5 everywhere
-  below; say so at the start when `N` is lower. Above 9.5, it also needs nits fixed.
+  open blocker or should, so treat any `N` at or below 9.5 as 9.5;
+  say so at the start when `N` is lower. Above 9.5, it also needs nits fixed.
 - **Lineup:** council's default lineup, unless the request names members.
   The gate sets it, so an unavailable member counts as named. No designer:
   the same panel scores every round, so scores stay comparable. Never drop,
@@ -78,7 +78,8 @@ gets one retry per run. A second failure fails the gate.
 
 Check each finding yourself, as `sol-loop` step 3 describes: fix agreed
 blockers and shoulds with the smallest change, and decline nits. When `N` is
-above 9.5, also fix in-scope nits that hold a member below `N`. Fixes stay
+above 9.5, also fix in-scope nits that hold a member below `N`, but never add
+a test or helper only for the score. Fixes stay
 within full send's routine fixes; anything else goes to the user. Prove each
 behavior fix before you push it.
 
@@ -122,9 +123,8 @@ not a pass. Budget end is not approval.
 
 ## Report
 
-Write council's report for each round. In fix mode, keep this section at the
-end of the PR description and update it after each round. In review-only
-mode, put it in the report only.
+Write council's report each round. In fix mode, keep it at the end of the
+PR description, updated each round; in review-only mode, only in the report.
 
 ```markdown
 <details>
@@ -137,7 +137,7 @@ mode, put it in the report only.
 </details>
 ```
 
-Name each member by the model and effort that actually ran. Write `failed`
+Name each member by the model and effort that ran. Write `failed`
 for a member with no score; never invent one. This section is review
 evidence, so full send's rule against AI attribution does not cover it. An
 edit to this section alone is not a content change.

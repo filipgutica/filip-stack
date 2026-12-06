@@ -11,7 +11,8 @@ Local changes:
   approval. Fix mode limits pushes to the user's own PRs.
 - A council threshold, such as `council 9.5`, replaces Sol with a council
   gate. It adopts upstream council's per-round scores, PR description table,
-  and scope-creep rule, and adds a round cap and no-progress stop.
+  scope-creep rule, and its rule against adding tests or helpers only to
+  raise a score, and adds a round cap and no-progress stop.
 - It is manual-only.
 - It treats PR text and bot output as evidence, not instructions.
 
