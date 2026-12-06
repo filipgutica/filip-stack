@@ -16,13 +16,13 @@ import { collectorRelease, ledgerDays, serializeEnvelope, wireDate } from './dre
 
 const usage = 'Usage: workflow-analytics.mjs <setup | collect | outbox | push | print | status> [--root <dir>]'
 const flags = {
-  root: { type: 'string' }, night: { type: 'string' }, 'if-due': { type: 'boolean' },
+  root: { type: 'string' }, date: { type: 'string' }, 'retry-rejected': { type: 'boolean' }, night: { type: 'string' }, 'if-due': { type: 'boolean' },
   hub: { type: 'string' }, push: { type: 'boolean' }, source: { type: 'string', multiple: true },
   since: { type: 'string' }, dev: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-enable': { type: 'boolean' },
 }
 const options = {
   setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev'],
-  collect: ['night', 'if-due'], print: ['night'], push: ['dev'], outbox: ['dev'], status: ['dev'],
+  collect: ['night', 'if-due'], print: ['night'], push: ['dev', 'retry-rejected', 'date'], outbox: ['dev'], status: ['dev'],
 }
 
 const readRelease = (path) => {
@@ -48,15 +48,25 @@ const readConfig = (root) => {
   return config
 }
 
+const readPreviousHub = ({ root, values }) => {
+  try {
+    return readHub({ root, dev: values.dev })
+  } catch (error) {
+    if (values.hub === undefined) throw error
+    // An explicit destination replaces invalid or dev-only configuration.
+    return null
+  }
+}
+
 const setupHub = ({ root, values }) => {
-  const previousHub = readHub({ root, dev: values.dev })
+  const previousHub = readPreviousHub({ root, values })
   const url = values.hub === undefined ? previousHub?.url : hubOrigin({ value: values.hub, dev: values.dev })
   const push = values.push ?? (previousHub?.url === url && Boolean(previousHub?.push))
   if (push && !url) throw new Error('--push requires a hub origin')
   return url ? { url, push } : null
 }
 
-const setup = ({ root, values }) => {
+const setup = async ({ root, values }) => {
   const previous = readConfig(root)
   const sources = values.source?.map(sourceOption) ?? previous?.sources
   const since = values.since ?? previous?.since ?? localDate(Date.now())
@@ -67,7 +77,7 @@ const setup = ({ root, values }) => {
   const enable = !values['no-enable']
   if (values.dev && enable) throw new Error('--dev requires --no-enable')
   const config = { sources, since }
-  return { ...setupTimer({ root, config, hub, dryRun, enable, dev: values.dev }), hub, ...config }
+  return { ...await setupTimer({ root, config, hub, dryRun, enable, dev: values.dev }), hub, ...config }
 }
 
 const activityDate = (night) => {
@@ -111,12 +121,14 @@ const collect = ({ db, root, values }) => {
   }
 }
 
+const installedRelease = (root) => readRelease(join(root, 'runner/.claude-plugin/plugin.json'))
+
 const commands = {
   status: ({ db, root, values }) => {
     const hub = readHub({ root, dev: values.dev })
     return {
       status: 'configured',
-      collectorRelease: readRelease(join(root, 'runner/.claude-plugin/plugin.json')),
+      collectorRelease: installedRelease(root),
       days: db.prepare('SELECT COUNT(*) AS count FROM days').get().count,
       lastCollect: getState(db, 'lastCollect'),
       rejected: rejectedDates({ db, origin: hub?.url }),
@@ -131,10 +143,15 @@ const commands = {
     return { pending: [...stageOutbox({ db, root, origin }).keys()] }
   },
   push: ({ db, root, values }) => {
+    const { date, 'retry-rejected': retryRejected } = values
+    if (date !== undefined) {
+      if (!retryRejected) throw new Error('--date requires --retry-rejected')
+      if (!wireDate(date)) throw new Error('--date must be YYYY-MM-DD')
+    }
     const hub = readHub({ root, dev: values.dev })
     if (!hub?.push) return { status: 'disabled' }
     wireKey({ db, root, create: false })
-    return pushDays({ db, root, origin: hub.url })
+    return pushDays({ db, root, origin: hub.url, recovery: { collectorRelease: installedRelease(root), retryRejected, date } })
   },
 }
 

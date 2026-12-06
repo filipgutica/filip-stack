@@ -194,11 +194,12 @@ An installed hub includes the compiled UI. Run
 `/overview` at the loopback URL it prints.
 
 Install the client with Node.js 22.13 or newer on Linux or macOS. Set
-`client` to the path of the plugin's `scripts/workflow-analytics.mjs`.
+`client` to the path of the plugin's `scripts/workflow-analytics.mjs`. Set
+`first_day` to yesterday's local date in YYYY-MM-DD format.
 
 ```sh
-node "$client" setup --hub https://hub.example.ts.net --source "$PWD" --dry-run
-node "$client" setup --hub https://hub.example.ts.net --source "$PWD"
+node "$client" setup --hub https://hub.example.ts.net --source "$PWD" --since "$first_day" --dry-run
+node "$client" setup --hub https://hub.example.ts.net --source "$PWD" --since "$first_day"
 node "$client" print --night "$(date +%F)"
 ```
 
@@ -208,6 +209,9 @@ source, and repeat `--source` for multiple roots. `print` shows the rows for
 the day before the specified night. Add `--push` to setup after you review the
 rows. Before you enable push, `outbox` stages the pending rows for inspection
 and `status` shows the release, last collection result, and rejected dates.
+Run `push --retry-rejected` to retry rejected dates. Add `--date YYYY-MM-DD`
+to clear only that date's rejection. The next push after a collector release
+change also clears the rejections.
 Use `--dev --no-enable` for a loopback HTTP hub and pass `--dev` to manual
 pushes to it.
 

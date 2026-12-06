@@ -1,6 +1,6 @@
 // The only projection from transcript-derived rows to the closed ingest envelope.
 import { createHmac, randomBytes } from 'node:crypto'
-import { closeSync, constants, fstatSync, linkSync, openSync, readFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, linkSync, openSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { getState, setState, writeLedger } from './client-ledger.mjs'
 import { writeAtomic } from './client-files.mjs'
@@ -10,7 +10,8 @@ const keyAt = (path) => {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = fstatSync(fd)
-    if (!stat.isFile() || stat.uid !== process.getuid() || stat.nlink !== 1 || (stat.mode & 0o777) !== 0o600 || stat.size !== 64) throw new Error('wire.key must be a mode 0600 key file')
+    if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600 || stat.size !== 64) throw new Error('wire.key must be a mode 0600 key file')
+    if (stat.nlink !== 1) throw new Error(`wire.key must have link count 1 (found link count ${stat.nlink})`)
     const key = readFileSync(fd, 'utf8')
     if (!/^[0-9a-f]{64}$/u.test(key)) throw new Error('invalid wire.key')
     return Buffer.from(key, 'hex')
@@ -34,6 +35,10 @@ const loadOrCreateKey = ({ db, path, fingerprint, create }) => {
 }
 
 export const wireKey = ({ db, root, create = true }) => writeLedger({ db, action: () => {
+  // A collector killed after linkSync can leave the temporary name for the same inode.
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (entry.isFile() && /^wire[.]key[.].+[.]tmp$/u.test(entry.name)) rmSync(join(root, entry.name), { force: true })
+  }
   const name = 'wireKeyFingerprint'
   const fingerprint = getState(db, name)
   const key = loadOrCreateKey({ db, path: join(root, 'wire.key'), fingerprint, create })

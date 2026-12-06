@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { requirePrivateDirectory } from './hub-gate.mjs'
 import { writeAtomic, writeJson } from './client-files.mjs'
@@ -82,20 +83,32 @@ const stageRunner = ({ root, config }) => {
   if (previous && /^\.runner-[a-zA-Z0-9]+$/u.test(previous)) rmSync(join(root, previous), { recursive: true, force: true })
 }
 
-const activateTimer = (timer) => {
-  if (timer.stop) spawnSync(...timer.stop)
+const stopAndWait = async ([program, args]) => {
+  spawnSync(program, args, { stdio: 'ignore' })
+  const deadline = performance.now() + 2000
+  // launchctl bootout can return before launchd removes the service.
+  while (performance.now() < deadline) {
+    const timeout = Math.max(1, Math.ceil(deadline - performance.now()))
+    const status = spawnSync(program, ['print', args[1]], { stdio: 'ignore', timeout }).status
+    if (status !== 0) return
+    await delay(Math.min(75, Math.max(0, deadline - performance.now())))
+  }
+}
+
+const activateTimer = async (timer) => {
+  if (timer.stop) await stopAndWait(timer.stop)
   for (const [program, args] of timer.enable) {
     const run = () => spawnSync(program, args, { stdio: ['ignore', 2, 2] }).status
     if (run() === 0) continue
     if (timer.stop) {
-      spawnSync(...timer.stop)
+      await stopAndWait(timer.stop)
       if (run() === 0) continue
     }
     throw new Error('could not enable the hourly timer')
   }
 }
 
-export const setupTimer = ({ root, config, hub, dryRun, enable, dev }) => {
+export const setupTimer = async ({ root, config, hub, dryRun, enable, dev }) => {
   const timer = dev ? { files: [] } : timerFor({ root, enable })
   const result = { status: dryRun ? 'dry-run' : 'configured', runner: join(root, 'runner'), units: timer.files.map(([path]) => path) }
   if (dryRun) return result
@@ -105,6 +118,6 @@ export const setupTimer = ({ root, config, hub, dryRun, enable, dev }) => {
     writeAtomic({ path, text })
   }
   if (hub) writeJson(join(root, 'hub.json'), hub)
-  if (enable && !dev) activateTimer(timer)
+  if (enable && !dev) await activateTimer(timer)
   return result
 }

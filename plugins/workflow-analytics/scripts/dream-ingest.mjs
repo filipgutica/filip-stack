@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { localDate } from './dream-calendar.mjs'
 import { exact } from './dream-sessions.mjs'
 import { serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
-import { cutoffDate, pruneDays, withPush, writeLedger } from './client-ledger.mjs'
+import { cutoffDate, getState, pruneDays, setState, withPush, writeLedger } from './client-ledger.mjs'
 import { writeAtomic, writeJson } from './client-files.mjs'
 import { validStatus } from './client-status.mjs'
 
@@ -17,8 +17,20 @@ const retained = (db) => db.prepare('SELECT date, body, delivered, rejected FROM
 export const rejectedDates = ({ db, origin }) => retained(db).filter(({ body, rejected }) =>
   rejected && rejected === digest({ origin, body })).map(({ date }) => date)
 
-export const stageOutbox = ({ db, root, origin }) => writeLedger({ db, action: () => {
+const refreshRejections = ({ db, collectorRelease, retryRejected, date }) => {
+  const name = 'rejectionCollectorRelease'
+  const changed = getState(db, name) !== collectorRelease
+  if (changed || (retryRejected && !date)) {
+    db.exec('UPDATE days SET rejected = NULL WHERE rejected IS NOT NULL')
+  } else if (retryRejected) {
+    db.prepare('UPDATE days SET rejected = NULL WHERE date = ? AND rejected IS NOT NULL').run(date)
+  }
+  if (changed) setState({ db, name, value: collectorRelease })
+}
+
+export const stageOutbox = ({ db, root, origin, recovery }) => writeLedger({ db, action: () => {
   pruneDays(db)
+  if (recovery) refreshRejections({ db, ...recovery })
   const dir = join(root, 'outbox')
   const pending = new Map()
   for (const { date, body, delivered, rejected } of retained(db)) {
@@ -94,8 +106,8 @@ const sendDay = async ({ db, origin, date, item }) => {
   return result
 }
 
-export const pushDays = ({ db, root, origin }) => withPush({ db, action: async () => {
-  const pending = stageOutbox({ db, root, origin })
+export const pushDays = ({ db, root, origin, recovery }) => withPush({ db, action: async () => {
+  const pending = stageOutbox({ db, root, origin, recovery })
   let sent = 0
   let completed = 0
   try {

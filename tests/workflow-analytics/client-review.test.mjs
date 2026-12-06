@@ -20,17 +20,31 @@ const write = (path, value) => writeFileSync(path, JSON.stringify(value))
 const manifest = fileURLToPath(new URL('scripts/workflow-analytics.mjs', plugin))
 const dbFor = (root) => new DatabaseSync(join(root, 'ledger.db'))
 
+const readPost = async (request) => {
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+const localHub = async (t, postStatus) => {
+  const server = createServer(async (req, res) => {
+    if (req.method === 'GET') return res.end('{}')
+    res.statusCode = await postStatus(await readPost(req))
+    res.end(JSON.stringify({ recorded: true }))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  return `http://127.0.0.1:${server.address().port}`
+}
+
 test('permanent refusal skips that body, posts the next date, and leaves SQLite writable during POST', async (t) => {
   const { root, setup, cli, run, machine } = scratch(t)
   const posted = []
   let whilePosting
   let competingPush
   let receiptBeforeNextPost
-  const server = createServer(async (req, res) => {
-    if (req.method === 'GET') return res.end('{}')
-    const parts = []
-    for await (const part of req) parts.push(part)
-    const body = JSON.parse(Buffer.concat(parts))
+  const url = await localHub(t, async (text) => {
+    const body = JSON.parse(text)
     posted.push(body.date)
     if (body.date === ago(1) && posted.length === 1) {
       // The ledger write must finish while this POST is outstanding.
@@ -38,12 +52,8 @@ test('permanent refusal skips that body, posts the next date, and leaves SQLite 
       competingPush = await run(['push', '--dev'])
     }
     if (body.date === date) receiptBeforeNextPost = (await cli('status', '--dev')).rejected
-    res.statusCode = body.date === ago(1) ? 400 : 200
-    res.end(JSON.stringify({ recorded: true }))
+    return body.date === ago(1) ? 400 : 200
   })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => server.close())
-  const url = `http://127.0.0.1:${server.address().port}`
   await setup(url, '--push', '--since', ago(2), '--dev')
   assert.equal(existsSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service')), false)
   assert.match((await run(['push'])).stderr, /hub URL/u)
@@ -256,7 +266,12 @@ test('manual macOS setup keeps the plist in the client root and retries a failed
   writeFileSync(preload, "Object.defineProperty(process, 'platform', { value: 'darwin' })\n")
   writeFileSync(join(machine.bin, 'launchctl'), [
     '#!/bin/sh', 'printf "%s\\n" "$1" >> "$TEST_LAUNCH_LOG"',
-    'if [ "$1" = bootstrap ] && [ ! -e "$TEST_LAUNCH_LOG.failed" ]; then touch "$TEST_LAUNCH_LOG.failed"; exit 1; fi',
+    'case "$1" in',
+    '  bootout) touch "$TEST_LAUNCH_LOG.stopping" ;;',
+    '  print) if [ -e "$TEST_LAUNCH_LOG.stopping" ]; then rm "$TEST_LAUNCH_LOG.stopping"; exit 0; fi; exit 1 ;;',
+    '  bootstrap) if [ -e "$TEST_LAUNCH_LOG.stopping" ]; then exit 1; fi',
+    '    if [ ! -e "$TEST_LAUNCH_LOG.failed" ]; then touch "$TEST_LAUNCH_LOG.failed"; exit 1; fi ;;',
+    'esac',
   ].join('\n') + '\n', { mode: 0o755 })
   const log = join(machine.root, 'launchctl.log')
   const setup = (...flags) => runCli({ machine, preload, script: manifest, args: [
@@ -271,6 +286,105 @@ test('manual macOS setup keeps the plist in the client root and retries a failed
   assert.match(readFileSync(plist, 'utf8'), /<key>PATH<\/key><string>[^<]+/u)
   const activated = await setup()
   assert.equal(activated.status, 0, activated.stderr)
-  assert.equal(readFileSync(log, 'utf8'), 'bootout\nbootstrap\nbootout\nbootstrap\n')
+  assert.equal(readFileSync(log, 'utf8'), 'bootout\nprint\nprint\nbootstrap\nbootout\nprint\nprint\nbootstrap\n')
   assert.ok(existsSync(agent))
+})
+
+const rejectingHub = async (t, responses) => {
+  const received = []
+  const bodies = []
+  const url = await localHub(t, (body) => {
+    bodies.push(body)
+    received.push(JSON.parse(body).date)
+    return responses.shift() ?? 200
+  })
+  return { received, bodies, url }
+}
+
+const collectTwoDays = async ({ setup, cli }, url) => {
+  await setup(url, '--push', '--since', ago(1), '--dev')
+  await cli('collect', '--night', date)
+  await cli('collect', '--night', night)
+}
+
+test('retry-rejected can recover one date or every rejected date', async (t) => {
+  const client = scratch(t)
+  const { received, url } = await rejectingHub(t, [400, 400, 400, 400])
+  await collectTwoDays(client, url)
+  const push = (...flags) => client.cli('push', '--dev', ...flags)
+  assert.deepEqual((await push()).rejected, [ago(1), date])
+  assert.deepEqual((await push('--retry-rejected', '--date', date)).rejected, [ago(1), date])
+  assert.deepEqual(received, [ago(1), date, date])
+  assert.deepEqual((await push('--retry-rejected')).rejected, [ago(1)])
+  assert.deepEqual(received, [ago(1), date, date, ago(1), date])
+  assert.match((await client.run(['push', '--dev', '--date', date])).stderr, /--date requires --retry-rejected/u)
+})
+
+test('an installed collector release change retries rejected rows with their original body', async (t) => {
+  const client = scratch(t)
+  const { received, bodies, url } = await rejectingHub(t, [400])
+  await collectTwoDays(client, url)
+  const push = () => client.cli('push', '--dev')
+  assert.deepEqual((await push()).rejected, [ago(1)])
+  await push()
+  assert.deepEqual(received, [ago(1), date])
+  // An installed runner upgrade can leave older collected rows byte-for-byte unchanged.
+  const path = join(client.root, 'runner/.claude-plugin/plugin.json')
+  const installed = JSON.parse(readFileSync(path, 'utf8'))
+  write(path, { ...installed, version: '99.0.1' })
+  assert.deepEqual((await push()).rejected, [])
+  assert.deepEqual(received, [ago(1), date, ago(1)])
+  assert.equal(bodies.at(-1), bodies[0])
+})
+
+test('a hard link left by interrupted key creation is removed on the next run', async (t) => {
+  const { root, setup, cli, run } = scratch(t)
+  await setup()
+  await cli('collect', '--night', night)
+  const key = join(root, 'wire.key')
+  const temporary = `${key}.608807bb-f896-4cc7-84b5-58279f04f87c.tmp`
+  linkSync(key, temporary)
+  await cli('collect', '--night', night)
+  assert.equal(existsSync(temporary), false)
+  assert.equal(statSync(key).nlink, 1)
+  linkSync(key, join(root, 'unrelated-key-link'))
+  assert.match((await run(['collect', '--night', night])).stderr, /link count 2/u)
+})
+
+test('explicit HTTPS setup replaces an existing loopback dev hub', async (t) => {
+  const { root, setup, cli } = scratch(t)
+  await setup('http://127.0.0.1:9000', '--dev', '--push')
+  const url = 'https://hub.example.ts.net'
+  await cli('setup', '--hub', url, '--no-enable')
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'hub.json'), 'utf8')), { url, push: false })
+  await cli('setup', '--hub', url, '--push', '--no-enable')
+  await cli('setup', '--hub', url, '--no-enable')
+  assert.deepEqual(JSON.parse(readFileSync(join(root, 'hub.json'), 'utf8')), { url, push: true })
+})
+
+test('the README quickstart previews the requested night on a fresh setup', async (t) => {
+  const { machine, cli } = scratch(t)
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+  const setup = readme.split('\n').find((line) => line.startsWith('node "$client" setup ') && !line.includes('--dry-run'))
+  assert.ok(setup)
+  const substitutions = { '"$PWD"': machine.personal, '"$first_day"': date }
+  await cli(...setup.split(' ').slice(2).map((word) => substitutions[word] ?? word), '--no-enable')
+  const preview = await cli('print', '--night', night)
+  assert.equal(preview.rows.find(({ kind }) => kind === 'day').date, date)
+})
+
+test('413 and 415 skip forward while 403 and 429 keep the queue intact', async (t) => {
+  for (const [code, permanent] of [[413, true], [415, true], [403, false], [429, false]]) {
+    await t.test(String(code), async (subtest) => {
+      const client = scratch(subtest)
+      const { received, url } = await rejectingHub(subtest, [code])
+      await collectTwoDays(client, url)
+      const first = await client.run(['push', '--dev'])
+      assert.equal(first.status, permanent ? 0 : 1, first.stderr)
+      assert.deepEqual(JSON.parse(first.stdout).rejected, permanent ? [ago(1)] : [])
+      assert.deepEqual(received, permanent ? [ago(1), date] : [ago(1)])
+      await client.cli('push', '--dev')
+      assert.deepEqual(received, permanent ? [ago(1), date] : [ago(1), ago(1), date])
+    })
+  }
 })
