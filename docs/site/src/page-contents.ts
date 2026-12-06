@@ -59,6 +59,7 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
       items: [
         { href: "#stored-data", label: "What the hub stores" },
         { href: "#try-the-demo", label: "Try the synthetic demo" },
+        { href: "#collect-counts", label: "Collect your counts" },
       ],
     },
   ],

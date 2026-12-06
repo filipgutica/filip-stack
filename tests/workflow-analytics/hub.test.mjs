@@ -12,6 +12,7 @@ import { analyticsSchema, dreamOnHub, reportStatus, storeIngest } from '../../pl
 import { reviewSummary } from '../../plugins/workflow-analytics/scripts/dream-review-metrics.mjs'
 import { startHub } from '../../plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
+import { plantPrivateStrings, scratch as scratchClient } from './client-fixture.mjs'
 
 const now = Date.now()
 const night = localDate(now)
@@ -138,6 +139,14 @@ test('the analytics hub gates exact routes and keeps private values out of stora
   }
   assert.equal((await push(config, envelope)).status, 200)
   assert.equal((await push(config, { date, rows: [{ ...day, typedPrompts: 7 }, review] })).status, 200)
+  const client = scratchClient(t)
+  await client.setup()
+  plantPrivateStrings(client)
+  await client.cli('collect', '--night', night)
+  await client.cli('outbox')
+  const staged = readFileSync(join(client.root, 'outbox', `${date}.json`), 'utf8')
+  for (const value of privateStrings) assert.ok(!staged.includes(value))
+  assert.equal((await push(config, JSON.parse(staged))).status, 200)
   dreamOnHub({ db, now, reportHour: 0, ifDue: false })
   assert.deepEqual(JSON.parse((await get('/report/v1/status')).text), { night, failed: false })
   assert.equal((await get('/report/v1/status', { 'sec-fetch-site': 'same-origin' })).status, 403)

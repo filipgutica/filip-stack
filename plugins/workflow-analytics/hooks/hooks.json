@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/scripts/run-node.sh\" --fail-open \"${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/hooks/status.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -109,7 +109,11 @@ const contents = skill && content
         </section>
         <section aria-labelledby="try-the-demo">
           <h2 id="try-the-demo">Try the synthetic demo</h2>
-          <p>This version ships the server and a demo that uses synthetic data. <a :href="`${repository}#workflow-analytics`">Read the demo instructions</a>.</p>
+          <p>Run the hub on loopback and open Overview, Log, or Reports. <a :href="`${repository}#workflow-analytics`">Read the demo instructions</a>.</p>
+        </section>
+        <section aria-labelledby="collect-counts">
+          <h2 id="collect-counts">Collect your counts</h2>
+          <p>Choose the directories you want to measure and when to start collecting. Preview a night’s rows before you enable push. <a :href="`${repository}#workflow-analytics`">Read the client setup steps</a>.</p>
         </section>
       </template>
       <GuidesPage v-else-if="page === guidesHref" />

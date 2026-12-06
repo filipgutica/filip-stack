@@ -1,0 +1,8 @@
+{
+  "review-panel": "\\bcouncil\\b",
+  "review-loop": "\\bsol[- ]loop\\b|\\bround \\d+\\b",
+  "docs-drift": "\\b(?:docs?|documentation|readme|site page|changelog|jsdoc|reference|spec|adr)\\b[^.]*\\b(?:stale|outdated|lag|contradict|still (?:says|describes)|not updated|out of date|missing|update)\\b|\\b(?:stale|outdated)\\b[^.]*\\b(?:docs?|readme)\\b",
+  "pr-claims": "\\b(?:pr (?:description|body)|description (?:claims?|says|states))\\b|\\bunsupported claim|\\bclaims? (?:is |are )?(?:not|un)(?:supported|backed|verified)",
+  "viewport-a11y": "\\b(?:a11y|accessib\\w*|contrast|focus(?: ring| order| state)?|keyboard|screen reader|aria-\\w+|viewport|phone width|mobile|responsive)\\b",
+  "tests-without-fix": "\\btests?\\b[^.]*\\b(?:pass(?:es)? without|without the fix|does(?: not|n't) fail|would (?:still )?pass|never fails?|vacuous)\\b"
+}

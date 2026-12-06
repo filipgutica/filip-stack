@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { claude, createMachine, nightDates, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
+import privateStrings from './private-strings.json' with { type: 'json' }
+
+export const plugin = new URL('../../plugins/workflow-analytics/', import.meta.url)
+const script = fileURLToPath(new URL('scripts/workflow-analytics.mjs', plugin))
+const { date, night, at } = nightDates()
+export { date, night }
+
+export const scratch = (t) => {
+  const machine = createMachine()
+  t.after(() => rmSync(machine.root, { recursive: true, force: true }))
+  const root = join(machine.home, '.workflow-analytics')
+  const run = (args) => runCli({ machine, script, args: [...args, '--root', root] })
+  const cli = async (...args) => {
+    const result = await run(args)
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const setup = (url = 'https://hub.example.ts.net', ...flags) => cli('setup', '--hub', url, '--source', machine.personal, '--no-enable', ...(flags.includes('--since') ? [] : ['--since', date]), ...flags)
+  return { machine, root, run, cli, setup }
+}
+
+export const session = ({ machine, text, rounds = true, role = 'review' }) => {
+  const use = claude.tool({
+    name: 'mcp__t3-code__delegate_task', at: at(1),
+    input: { role, title: `Round 1 for ${privateStrings[2]}#5`, task: text },
+  })
+  return writeClaudeSession({
+    machine, id: role === 'review' ? privateStrings[4] : 'synthetic-work', cwd: machine.personal,
+    rows: [
+      claude.user({ text, at: at() }),
+      ...(rounds ? [use, claude.result({
+        toolUseId: use.message.content[0].id, at: at(2),
+        text: `{"taskId":"${role === 'review' ? privateStrings[6] : 'synthetic-work'}","providerInstanceId":"codex"}\nShould: ${privateStrings[1]}\nVERDICT: APPROVE`,
+      })] : []),
+    ],
+  })
+}
+
+export const plantPrivateStrings = ({ machine, root }) => {
+  session({ machine, text: privateStrings.join(' ') })
+  writeFileSync(join(root, 'classifiers.json'), JSON.stringify({
+    'review-loop': privateStrings[4], 'docs-drift': privateStrings[1],
+  }))
+  const directory = join(machine.home, '.agents')
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, '.filip-stack-host-config.json'), JSON.stringify({ commit: privateStrings[6] }))
+}
