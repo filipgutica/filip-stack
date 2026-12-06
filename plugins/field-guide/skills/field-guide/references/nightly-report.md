@@ -355,9 +355,10 @@ Enable pushes through fleet tooling, which writes `"push": true` to
 `<guide-root>/hub.json`. The hourly
 runner queues measured days in `dream/outbox/` and retries delivery when the
 hub is unavailable. It checks the last 180 days for new or changed envelopes.
-An invalid or rejected date leaves the other dates eligible to send. Backfill
-can retry a rejected date. Queued envelopes expire after 14 days. Receipts keep
-unchanged dates from being sent again during the 180-day retention window.
+An invalid or rejected date leaves the other dates eligible to send. The runner
+retries a rejected date after 14 days, and `backfill` can retry it sooner.
+Receipts keep unchanged dates from being sent again during the 180-day retention
+window.
 `push` runs this step now.
 `backfill` sends the retained ledger and daily counts for up to 180 days.
 Remove the `push` key to turn it off, especially before running an older

@@ -36,9 +36,6 @@ const saveItem = ({ paths, date, item }) => writeJsonDurably({
 })
 
 const retainedItem = ({ item, now }) => {
-  if (typeof item?.sentTo === 'string' && typeof item.text === 'string') {
-    return { sent: { origin: item.sentTo, hash: envelopeHash(item.text) } }
-  }
   if (item?.sent && item.text === undefined) return item
   if (Number.isFinite(item?.queuedAt) && item.queuedAt >= now - envelopeDays * 86400000) return item
   return item?.sent ? { sent: item.sent } : null
@@ -163,7 +160,6 @@ const pushEnvelope = async ({ origin, body }) => {
 
 const sendQueued = async ({ paths, items, origin }) => {
   const envelopes = [...items].filter(([, item]) => item.text !== undefined)
-  // Older rejectedBy markers could come from a temporary 4xx. Let those files retry.
   const pending = envelopes.filter(([, item]) => item.rejected !== origin)
     .sort(([a], [b]) => a.localeCompare(b))
   let rejected = envelopes.length - pending.length
@@ -178,6 +174,12 @@ const sendQueued = async ({ paths, items, origin }) => {
       remaining -= 1
       continue
     }
+    const hash = envelopeHash(body)
+    if (item.sent?.origin === origin && item.sent.hash !== hash) {
+      // The hub can record this update even if its reply never arrives.
+      delete item.sent
+      saveItem({ paths, date, item })
+    }
     const result = await pushEnvelope({ origin, body })
     if (result === 'retry') break
     if (result === 'rejected') {
@@ -185,7 +187,7 @@ const sendQueued = async ({ paths, items, origin }) => {
       saveItem({ paths, date, item: { ...item, rejected: origin } })
       rejected += 1
     } else {
-      saveItem({ paths, date, item: { sent: { origin, hash: envelopeHash(body) } } })
+      saveItem({ paths, date, item: { sent: { origin, hash } } })
       sent += 1
     }
     remaining -= 1

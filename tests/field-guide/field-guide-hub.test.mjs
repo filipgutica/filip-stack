@@ -1854,7 +1854,9 @@ const ingestFixture = async (t, reply = () => 200) => {
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks))
     requests.push(body)
-    response.writeHead(reply(body), { 'content-type': 'application/json' }).end(JSON.stringify({ recorded: true }))
+    const status = await reply(body)
+    if (status === null) return response.destroy()
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ recorded: true }))
   })
   writeFileSync(join(machine.guideRoot, 'hub.json'), JSON.stringify({ url, push: true }))
   mkdirSync(dream)
@@ -1874,6 +1876,28 @@ test('hourly push replaces a changed ten-day-old envelope', async (t) => {
   writeMetrics([{ date, typedPrompts: 3 }])
   assert.equal((await run('push')).status, 0)
   assert.deepEqual(requests.map(({ rows }) => rows[0].typedPrompts), [2, 3])
+})
+
+test('hourly push sends a reverted envelope after the hub records an update and loses its reply', async (t) => {
+  const { config: { socket } } = await startTestHub(t, {})
+  const { writeMetrics, run } = await ingestFixture(t, async (body) => {
+    const { status } = await ingest({ socket, body })
+    return status === 200 && body.rows[0].typedPrompts === 3 ? null : status
+  })
+  const date = ingestDate()
+  const push = async (typedPrompts) => {
+    writeMetrics([{ date, typedPrompts }])
+    const result = await run('push')
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const hubPrompts = async () => documentData(await readPage({ socket, path: '/overview' })).weeks[0].prompts
+
+  assert.equal((await push(2)).sent, 1)
+  assert.equal((await push(3)).status, 'queued')
+  assert.equal(await hubPrompts(), 3)
+  assert.equal((await push(2)).sent, 1)
+  assert.equal(await hubPrompts(), 2)
 })
 
 test('hourly push skips an unchanged date after its outbox envelope expires', async (t) => {

@@ -926,6 +926,9 @@ To restore a snapshot, follow these steps.
 2. Copy the snapshot over the `hub.db` file named by the config.
 3. Remove `hub.db-wal` and `hub.db-shm` next to that file if they exist.
 4. Start the service. Open `/memory` to check the restored revision.
+5. If you restored or rebuilt the database at the same URL, run
+   `field-guide-dream.mjs backfill --guide-root <guide-root>` on each pushing
+   client. Hourly push resends only days whose envelopes changed locally.
 
 ### Set up a Field Guide hub
 
