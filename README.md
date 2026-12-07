@@ -221,8 +221,9 @@ backup timer that keeps seven verified snapshots in `backups/` beside the
 database. It restarts the service only when the runner, a unit, or the config
 changed. It refuses while Tailscale Funnel is on anywhere on the node, and
 when anything else uses the port under any name: another handler, a path other
-than `/`, or a TCP forward. It also refuses a database or socket path that it
-manages itself, such as `config.json` or `backups/`. When the Serve route is
+than `/`, a TCP forward, a foreground session, or a service. It also refuses a
+database or socket path that it manages itself, such as `config.json`,
+`backups/`, or a unit file, even when a link or a `.` segment spells it. When the Serve route is
 missing, setup reports `route: missing` and prints the command to run once on
 the hub host, for example
 `sudo tailscale serve --bg --https=8443 unix:<socket>`. Setup never runs it.
@@ -265,11 +266,14 @@ node "$client" import-field-guide --guide-root ~/.field-guide
 node "$client" backfill
 ```
 
-Setup copies each source root, its `work` flag, and `since`, but not deny
-terms. Without a Field Guide `since`, history reaches back to the 180-day
-retention limit. A client set up this way collects nothing, from its timer or
-by hand, until `import-field-guide` has run, so no day Field Guide measured is
-claimed first. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
+Setup copies each source root and its `work` flag, but not deny terms.
+History starts at Field Guide's `since` or, without one, at the 180-day
+retention limit; an earlier setup's `since` does not carry over. Give
+`--since YYYY-MM-DD` to start on another day. Setup records the Field Guide
+root, and `import-field-guide` reads only that root, so a mistyped
+`--guide-root` is refused. A client set up this way collects nothing, from its
+timer or by hand, until the import has run, so no day Field Guide measured is
+claimed first. A day with a malformed identifier is skipped and reported. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
 `dream/review-value.json`, and writes each measured day whole, with
 `collectorRelease: unknown`. It keeps counts and keyed identifiers only, never
 prompt rows or paraphrases, and it never replaces a day that exists. A day
@@ -287,7 +291,11 @@ Both refuse a migrated date. Add `--field-guide <guide-root>` on the client to
 print Field Guide's own numbers for the same dates. Compare the outputs with
 `diff -u`: an empty diff with the hub means the hub shows what the client
 collected, and an empty diff with Field Guide means the new collector counts
-what Field Guide counted.
+what Field Guide counted. The hub prints the summary it stored for its pages,
+so a stored figure that differs from the stored rows also fails the diff. The
+Field Guide reference includes escaped fixes from `review-value.json`, which
+the native collector does not collect yet, so the diff with Field Guide shows
+them on its latest measured date until native collection lands.
 
 Rerun `setup` after a plugin update. It keeps the previous runner. Use
 `setup --rollback` to return to it and hold the install: later `setup` runs
@@ -302,9 +310,10 @@ this hub's, it prints the `sudo tailscale serve --https=<port> off` command
 that retires it. `drop --config hub.json --machine <label>` deletes one
 machine's rows from the hub; running it again deletes nothing.
 
-The hub accepts a day up to one day older than its 180-day window, and the
-client accepts a report night up to one day after its own date, so a client
-and hub in different time zones agree at both edges.
+Two time zones can be up to two calendar dates apart. The hub accepts a day up
+to two days older than its 180-day window or ahead of its own date, and the
+client accepts a report night up to two days after its own date, so a client
+and hub in any two time zones agree at both edges.
 
 Keep `wire.key` with its ledger when moving a client. If the key is lost,
 restore it from backup or set up a fresh client root.

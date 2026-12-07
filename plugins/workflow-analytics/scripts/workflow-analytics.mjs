@@ -46,7 +46,7 @@ const readConfig = (root) => {
   if (!Array.isArray(config.sources) || config.sources.length === 0 || config.sources.some((source) =>
     typeof source?.root !== 'string' || !isAbsolute(source.root) || typeof source.work !== 'boolean'
   ) || (config.since !== null && config.since !== undefined && !wireDate(config.since))
-    || (config.importFirst !== undefined && typeof config.importFirst !== 'boolean')) {
+    || (config.fieldGuide !== undefined && (typeof config.fieldGuide !== 'string' || !isAbsolute(config.fieldGuide)))) {
     throw new Error('invalid collector config.json')
   }
   return config
@@ -74,12 +74,14 @@ const setupHub = ({ root, values }) => {
 const setupSources = ({ values, previous }) => {
   const guideRoot = values['sources-from-field-guide']
   if (guideRoot === undefined) {
-    return { sources: values.source?.map(sourceOption) ?? previous?.sources, since: previous?.since, importFirst: previous?.importFirst }
+    return { sources: values.source?.map(sourceOption) ?? previous?.sources, since: previous?.since, fieldGuide: previous?.fieldGuide }
   }
   if (values.source) throw new Error('use either --source or --sources-from-field-guide')
-  // Without a Field Guide since, the history reaches back to the retention limit, not to today.
-  const imported = fieldGuideSources(resolve(expandHome(guideRoot)))
-  return { sources: imported.sources, since: imported.since ?? previous?.since ?? null, importFirst: true }
+  // The history starts where Field Guide's does: at its since, or, without one, at the retention
+  // limit. An earlier setup's since does not carry over; only --since replaces it.
+  const fieldGuide = resolve(expandHome(guideRoot))
+  const imported = fieldGuideSources(fieldGuide)
+  return { sources: imported.sources, since: imported.since, fieldGuide }
 }
 
 const setup = async ({ root, values }) => {
@@ -90,12 +92,12 @@ const setup = async ({ root, values }) => {
   const enable = !values['no-enable']
   if (values.dev && enable) throw new Error('--dev requires --no-enable')
   if (mode === 'remove' || mode === 'rollback') return setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode })
-  const { sources, since: carried, importFirst } = setupSources({ values, previous: readConfig(root) })
+  const { sources, since: carried, fieldGuide } = setupSources({ values, previous: readConfig(root) })
   const since = values.since ?? (carried === undefined ? localDate(Date.now()) : carried)
   if (!sources?.length) throw new Error('setup requires at least one --source <dir>[:work]')
   if (since !== null && !wireDate(since)) throw new Error('--since must be YYYY-MM-DD')
   const hub = setupHub({ root, values })
-  const config = { sources, since, ...(importFirst ? { importFirst } : {}) }
+  const config = { sources, since, ...(fieldGuide ? { fieldGuide } : {}) }
   return { ...await setupTimer({ root, config, hub, dryRun, enable, dev: values.dev, mode }), hub, ...config }
 }
 
@@ -127,7 +129,17 @@ const configuredSources = (root) => {
 
 // A client set up from Field Guide collects nothing until its history is imported, so neither the
 // timer nor a run at load can claim a day that Field Guide measured.
-const awaitingImport = ({ db, config }) => config.importFirst && !getState(db, 'fieldGuideImport')
+const awaitingImport = ({ db, config }) => config.fieldGuide && !getState(db, 'fieldGuideImport')
+
+// The import that releases collection reads the Field Guide root setup recorded and validated, so
+// a mistyped root cannot import nothing and still count as done.
+const importFrom = ({ config, values }) => {
+  const guideRoot = values['guide-root'] === undefined ? config.fieldGuide : resolve(expandHome(values['guide-root']))
+  if (!guideRoot) throw new Error('import-field-guide requires --guide-root <dir>')
+  if (config.fieldGuide && guideRoot !== config.fieldGuide) throw new Error(`setup recorded the Field Guide root ${config.fieldGuide}; import from it`)
+  fieldGuideSources(guideRoot)
+  return guideRoot
+}
 
 const collect = ({ db, root, values }) => {
   const at = new Date().toISOString()
@@ -191,10 +203,10 @@ const commands = {
   },
   collect,
   'import-field-guide': ({ db, root, values }) => {
-    if (!values['guide-root']) throw new Error('import-field-guide requires --guide-root <dir>')
-    const guideRoot = resolve(expandHome(values['guide-root']))
-    const result = importFieldGuide({ db, key: wireKey({ db, root }), guideRoot, since: configuredSources(root).since })
-    setState({ db, name: 'fieldGuideImport', value: { at: new Date().toISOString(), migrated: result.migrated.length } })
+    const config = configuredSources(root)
+    const guideRoot = importFrom({ config, values })
+    const result = importFieldGuide({ db, key: wireKey({ db, root }), guideRoot, since: config.since })
+    setState({ db, name: 'fieldGuideImport', value: { at: new Date().toISOString(), guideRoot, migrated: result.migrated.length } })
     return result
   },
   backfill,

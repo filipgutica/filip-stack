@@ -54,10 +54,11 @@ const pagePaths = new Set(Object.keys(analyticsPages))
 
 const ingestText = ({ body, now }) => {
   const text = serializeEnvelope(body)
-  // A client may be a day either side of the hub's date. It may send one day older than the
-  // hub's retention window, which the next hourly run expires, but no older.
+  // Two time zones can be up to two calendar dates apart, so a client may be two days either side
+  // of the hub's date. It may send up to two days older than the hub's retention window, which the
+  // next hourly run expires, but no older.
   const today = localDate(now)
-  if (body.date < dateBefore({ date: today, days: ledgerDays + 1 }) || body.date > dateBefore({ date: today, days: -1 })) {
+  if (body.date < dateBefore({ date: today, days: ledgerDays + 2 }) || body.date > dateBefore({ date: today, days: -2 })) {
     fail('ingest date is outside the retention window')
   }
   return text
@@ -203,6 +204,14 @@ const listen = (server, target) => new Promise((resolveListen, rejectListen) => 
 })
 
 
+// The database sits in a private folder and, once created, is a regular file, never a link.
+const requireDatabaseFile = (path, { create = true } = {}) => {
+  requirePrivateDirectory(dirname(path))
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (stat ? !stat.isFile() : !create) fail('the hub database must exist as a regular file')
+  return path
+}
+
 const openDatabase = (path) => {
   const db = new DatabaseSync(path, { timeout: 5000 })
   try {
@@ -219,8 +228,7 @@ const openDatabase = (path) => {
 export const startHub = async ({ config, whois = tailscaleWhois(config.tailscaleSocket ?? defaultTailscaleSocket), uiDirectory }) => {
   const ui = loadAnalyticsUi(uiDirectory)
   prepareSocket(config.socket)
-  requirePrivateDirectory(dirname(config.database))
-  const db = openDatabase(config.database)
+  const db = openDatabase(requireDatabaseFile(config.database))
   const server = hubServer({ config, db, ui, whois })
   await listen(server, config.socket)
   chmodSync(config.socket, 0o600)
@@ -342,14 +350,16 @@ const parity = (args) => {
   const dates = datesBetween({ from: values.from, to: values.to })
   const db = new DatabaseSync(readHubConfig(values.config).database, { readOnly: true })
   try {
-    const stored = db.prepare('SELECT rows FROM ingest_ledger WHERE machine = ? AND date = ?')
+    // The Log reads the stored rows; Overview and Reports read the stored summary.
+    const stored = db.prepare(`SELECT rows, metrics FROM ingest_ledger JOIN ingest_metrics USING (machine, date)
+      WHERE machine = ? AND date = ?`)
     return parityLines(dates.map((date) => {
-      const text = stored.get(values.machine, date)?.rows
-      if (!text) fail(`${values.machine} has no stored rows for ${date}`)
-      const rows = JSON.parse(text)
+      const day = stored.get(values.machine, date)
+      if (!day) fail(`${values.machine} has no stored rows for ${date}`)
+      const rows = JSON.parse(day.rows)
       // Migrated days carry no collector release; parity compares native days only.
       if (rows.find(({ kind }) => kind === 'day').collectorRelease === 'unknown') fail(`${date} is not a native day`)
-      return { date, rows }
+      return { date, rows, summary: JSON.parse(day.metrics) }
     }))
   } finally {
     db.close()
@@ -369,9 +379,7 @@ const commands = {
   drop: (args) => {
     const { values } = parseArgs({ args, options: { config: { type: 'string' }, machine: { type: 'string' } } })
     if (!values.config || !machineLabelPattern.test(values.machine ?? '')) fail(usage)
-    const { database } = readHubConfig(values.config)
-    if (!lstatSync(database, { throwIfNoEntry: false })?.isFile()) fail('the hub database must exist as a regular file')
-    const db = openDatabase(database)
+    const db = openDatabase(requireDatabaseFile(readHubConfig(values.config).database, { create: false }))
     try {
       process.stdout.write(`${JSON.stringify(dropMachine({ db, machine: values.machine }))}\n`)
     } finally {

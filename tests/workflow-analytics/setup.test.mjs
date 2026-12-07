@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
-import { chmodSync, cpSync, rmSync, symlinkSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, cpSync, rmSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { faultPreload, runCli } from '../field-guide/nightly-fixture.mjs'
 import { plugin, scratch } from './client-fixture.mjs'
+import { treeHash } from '../../plugins/workflow-analytics/scripts/runner-install.mjs'
 
 // Two copies of the plugin, as two releases would install them.
 const releases = (machine, versions) => versions.map((version) => {
@@ -150,10 +153,14 @@ const hubJson = (hub) => async (...args) => {
 }
 
 test('hub setup refuses a config whose database or socket is a path setup manages, or holds a control character', async (t) => {
-  const { machine, data, socket, serve, hub, configure } = hubMachine(t)
+  const { machine, data, socket, units, serve, hub, configure } = hubMachine(t)
   const [copy] = releases(machine, ['6.67.0'])
   serve({})
-  for (const [field, value] of [['database', join(data, 'config.json')], ['socket', join(data, 'backups/hub.sock')], ['socket', join(data, 'setup.json')], ['socket', join(data, 'runner/hub.sock')], ['database', socket]]) {
+  // However a path spells it, through a link (even one whose target is not there yet) or a `.`.
+  symlinkSync(units, join(machine.root, 'units-link'))
+  symlinkSync(join(data, 'runner'), join(machine.root, 'runner-link'))
+  for (const [field, value] of [['database', `${units}/./workflow-analytics-hub.service`], ['database', join(machine.root, 'units-link/workflow-analytics-hub-backup.timer')],
+    ['socket', join(machine.root, 'runner-link/hub.sock')], ['database', join(data, 'config.json')], ['socket', join(data, 'backups/hub.sock')], ['socket', join(data, 'setup.json')], ['socket', join(data, 'runner/hub.sock')], ['database', socket]]) {
     configure({ [field]: value })
     assert.match((await hub(copy, 'setup')).stderr, /must not be a path that setup manages|must differ/u, `${field} ${value}`)
   }
@@ -183,6 +190,12 @@ test('hub Serve check reads foreground sessions, services, and every name on the
     { TCP: { 8443: { HTTPS: true } }, Web: { 'hub.example.ts.net:8443': { Handlers: { '/': { Proxy: target }, '/other': { Proxy: target } } } } },
     { TCP: { 8443: { HTTPS: true } }, Web: { 'hub.example.ts.net:8443': { Handlers: { '/': { Path: '/srv' } } } } },
     { Foreground: { session: route('unix:/synthetic/other.sock') } },
+    // Only the background config can be this hub's route; `serve --https=<port> off` retires no other.
+    { Foreground: { session: route(target) } },
+    { Services: { 'svc:hub': route(target) } },
+    { ...route(target), Foreground: { session: route('unix:/synthetic/other.sock') } },
+    { ...route(target), Services: { 'svc:web': route('unix:/synthetic/other.sock') } },
+    { ...route(target), Web: { ...route(target).Web, 'node.tailnet-example.ts.net:8443': {} } },
   ]
   for (const status of taken) {
     serve(status)
@@ -212,6 +225,9 @@ test('hub remove prints the route to retire only when it belongs to this hub; dr
   db.close()
   assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 1 })
   assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 0 })
+  chmodSync(data, 0o755)
+  assert.match((await hub(copy, 'drop', '--machine', 'machine-a')).stderr, /no one else can enter/u)
+  chmodSync(data, 0o700)
   await json(copy, 'backup')
   writeFileSync(join(data, 'backups', 'analytics-keep-me.db'), 'not a snapshot')
   for (let index = 0; index < 8; index += 1) await json(copy, 'backup')
@@ -240,6 +256,9 @@ test('a receipt is trusted only after its runners and paths check out, and remov
     [{ ...saved, current: { ...saved.current, runner: '../outside' } }, /invalid runner folder/u],
     [{ ...saved, current: { ...saved.current, units: { [outside]: 'x' } } }, /does not own/u],
     [{ ...saved, held: true, current: null }, /held but names no runner/u],
+    [{ ...saved, pending: {} }, /setup\.json is invalid/u],
+    [{ ...saved, pending: { next: saved.current, held: 'no' } }, /setup\.json is invalid/u],
+    [{ ...saved, current: { ...saved.current, enabled: 'yes' } }, /names an invalid runner/u],
   ]
   for (const [receipt, message] of tampered) {
     writeFileSync(path, JSON.stringify(receipt))
@@ -250,7 +269,7 @@ test('a receipt is trusted only after its runners and paths check out, and remov
   assert.match((await setup()).stderr, /no longer matches setup\.json/u)
   rmSync(join(root, saved.current.runner, 'scripts/extra.mjs'))
   symlinkSync(outside, join(root, saved.current.runner, 'scripts/link.mjs'))
-  assert.match((await setup()).stderr, /must not contain links/u)
+  assert.match((await setup()).stderr, /not links/u)
   writeFileSync(path, JSON.stringify({ ...saved, current: { ...saved.current, units: { [outside]: 'x' } } }))
   assert.equal((await run('setup', '--remove', '--no-enable')).status, 0)
   assert.equal(readFileSync(outside, 'utf8'), 'keep')
@@ -300,4 +319,45 @@ test('a second setup that enables a timer set up with --no-enable enables it', a
   assert.equal((await setup()).status, 'updated')
   assert.ok(readFileSync(machine.stubLog, 'utf8').includes('systemctl --user enable --now workflow-analytics.timer'))
   assert.equal((await setup()).status, 'current')
+})
+
+test('rollback restores the recorded state and its timer flag, even after an upgrade that failed to activate', async (t) => {
+  const { machine, root } = scratch(t)
+  const [older, newer] = releases(machine, ['6.66.0', '6.67.1'])
+  const client = (...args) => runCli({ machine, script: join(newer, 'scripts/workflow-analytics.mjs'), args: [...args, '--root', root] })
+  assert.equal((await runFrom(machine)({ copy: older, script: 'workflow-analytics.mjs', args: ['setup', '--source', machine.personal, '--no-enable', '--root', root] })).status, 'installed')
+  // Every activation fails, so the upgrade stays recorded as pending.
+  const systemctl = join(machine.bin, 'systemctl')
+  const working = readFileSync(systemctl, 'utf8')
+  writeFileSync(systemctl, '#!/bin/sh\nexit 1\n')
+  assert.match((await client('setup', '--source', machine.personal)).stderr, /could not enable the hourly timer/u)
+  const rolled = await client('setup', '--rollback')
+  assert.equal(rolled.status, 0, rolled.stderr)
+  assert.deepEqual(held(JSON.parse(rolled.stdout)), { status: 'held', release: '6.66.0', replaced: '6.67.1' })
+  assert.equal(runnerRelease(root), '6.66.0')
+
+  writeFileSync(systemctl, working)
+  assert.equal(JSON.parse((await client('setup', '--resume', '--source', machine.personal)).stdout).status, 'upgraded')
+  rmSync(machine.stubLog)
+  // The release rolled back to was set up with --no-enable, so its timer is turned off, whatever
+  // this run's flags say; remove stops it too, even with --no-enable.
+  const disable = 'systemctl --user disable --now workflow-analytics.timer'
+  assert.equal((await client('setup', '--rollback')).status, 0)
+  assert.deepEqual(readFileSync(machine.stubLog, 'utf8').trim().split('\n'), [disable])
+  rmSync(machine.stubLog)
+  assert.equal((await client('setup', '--remove', '--no-enable')).status, 0)
+  assert.ok(readFileSync(machine.stubLog, 'utf8').includes(disable))
+})
+
+test('a runner tree hash refuses a link in any segment of a part, a part that is a file, and special files', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-tree-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'real/ui'), { recursive: true })
+  symlinkSync(join(dir, 'real'), join(dir, 'hub'))
+  assert.throws(() => treeHash({ dir, parts: ['hub/ui'] }), /must be a folder/u)
+  writeFileSync(join(dir, 'scripts'), '')
+  assert.throws(() => treeHash({ dir, parts: ['scripts'] }), /must be a folder/u)
+  mkdirSync(join(dir, 'defaults'))
+  assert.equal(spawnSync('mkfifo', [join(dir, 'defaults/pipe')]).status, 0)
+  assert.throws(() => treeHash({ dir, parts: ['defaults'] }), /only files and folders/u)
 })

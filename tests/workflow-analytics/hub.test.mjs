@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -169,20 +169,29 @@ test('the analytics hub gates exact routes and keeps private values out of stora
 })
 
 
-test('HTTP ingest accepts the retention window with one day of clock skew at each end', async (t) => {
+test('HTTP ingest accepts the retention window with two days of time-zone skew at each end', async (t) => {
   const config = hubConfig(t)
   t.mock.method(Date, 'now', () => now)
   await startTestHub(t, { config, whois: () => ({ Node: { StableID: 'nodeA' } }) })
-  for (const [offset, expectedStatus] of [[182, 400], [-2, 400], [181, 200], [180, 200], [-1, 200]]) {
+  for (const [offset, expectedStatus] of [[183, 400], [-3, 400], [182, 200], [180, 200], [-2, 200]]) {
     const activity = dateBefore({ date: night, days: offset })
     const response = await push(config, { date: activity, rows: [{ ...day, date: activity }] })
     assert.equal(response.status, expectedStatus, activity)
   }
 })
 
-test('a client accepts a report night up to one day after its own date', () => {
+test('a client accepts a report night up to two days after its own date', () => {
   const ahead = (days) => validStatus({ night: dateBefore({ date: night, days: -days }), failed: false })
-  assert.deepEqual([ahead(0), ahead(1), ahead(2)], [true, true, false])
+  assert.deepEqual([ahead(0), ahead(2), ahead(3)], [true, true, false])
+})
+
+test('the hub opens only a regular database file in a private folder', async (t) => {
+  const config = hubConfig(t)
+  const target = join(dirname(config.database), 'elsewhere.db')
+  writeFileSync(target, '')
+  symlinkSync(target, config.database)
+  // A hub that starts anyway is closed, so the failure is reported instead of hanging the run.
+  await assert.rejects(startTestHub(t, { config, whois: () => ({}) }), /must exist as a regular file/u)
 })
 
 test('HTTP ingest caps each machine at 240 pushes an hour and keeps same-date rows separate', async (t) => {

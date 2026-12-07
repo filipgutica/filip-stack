@@ -50,15 +50,22 @@ const legacyReviewKinds = { 'sol-loop': 'review-loop', council: 'review-panel' }
 // validates the row, so `night`, `at`, `repo`, `guidance`, and `paraphrase` never reach a day.
 const legacyKinds = new Set(['session', 'review-round', 'delegate', 'follow-up', 'delegate-cancel', 'other-send'])
 
-// Field Guide rewrites a session row and can append a row again; per date, the last copy wins.
+// Field Guide rewrites a session row and can append a row again; per date, the last copy wins. A
+// row without a string date belongs to no day. A row whose identifier is not a non-empty string
+// marks its date invalid, before it can build a key, so only that day is skipped.
 const ledgerFacts = (rows) => {
   const latest = new Map()
+  const invalid = new Map()
   for (const row of rows) {
-    if (!legacyKinds.has(row?.kind)) continue
+    if (!legacyKinds.has(row?.kind) || typeof row.date !== 'string') continue
+    if (typeof row.id !== 'string' || row.id === '') {
+      invalid.set(row.date, `a legacy ${row.kind} row has an invalid identifier`)
+      continue
+    }
     const projected = row.kind === 'review-round' ? { ...row, reviewKind: Object.hasOwn(legacyReviewKinds, row.reviewKind) ? legacyReviewKinds[row.reviewKind] : row.reviewKind } : row
     latest.set(`${row.kind}\0${row.id}\0${row.date}`, projected)
   }
-  return Map.groupBy(latest.values(), ({ date }) => date)
+  return { facts: Map.groupBy(latest.values(), ({ date }) => date), invalid }
 }
 
 const dayRow = (metric) => ({
@@ -91,11 +98,14 @@ const readLegacy = (guideRoot) => {
   // A date is measured when it has a nightly metrics row; a rescored night appends a newer one.
   const metrics = new Map(readJsonl(join(dream, 'metrics.jsonl'))
     .filter((row) => row?.instrument === 'nightly' && wireDate(row.date)).map((row) => [row.date, row]))
-  const facts = ledgerFacts(readJsonl(join(dream, 'ledger.jsonl')))
+  const { facts, invalid } = ledgerFacts(readJsonl(join(dream, 'ledger.jsonl')))
   const latest = [...metrics.keys()].sort().at(-1)
-  const encode = ({ key, date }) => encodeDay({
-    key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...(date === latest ? escapedRows({ dream, date }) : [])],
-  })
+  const encode = ({ key, date }) => {
+    if (invalid.has(date)) throw new Error(invalid.get(date))
+    return encodeDay({
+      key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...(date === latest ? escapedRows({ dream, date }) : [])],
+    })
+  }
   return { metrics, encode }
 }
 

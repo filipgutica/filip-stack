@@ -2,9 +2,9 @@
 // route check. It prints the Serve command and never runs it, and it names only its own units.
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, relative, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { systemdArgument } from './client-timer.mjs'
 import { requirePrivateDirectory } from './hub-gate.mjs'
@@ -24,12 +24,6 @@ const hubPaths = (config) => {
 const shellWord = (value) => (/^[\w@%+=:,./-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`)
 const httpsPort = (config) => config.host.split(':')[1] ?? '443'
 
-/**
- * The state of the hub's port in `tailscale serve status --json`, across the node's own config,
- * each foreground session, and each service: `funnel` when Funnel is on anywhere, `missing` when
- * nothing uses the port, `ready` when the port is HTTPS-only with `/` as its sole handler, proxied
- * to this hub's socket, and `taken` for anything else on the port. `unknown` when it cannot be read.
- */
 const readServeStatus = () => {
   const answer = spawnSync('tailscale', ['serve', 'status', '--json'], { encoding: 'utf8' })
   try {
@@ -48,19 +42,37 @@ const portUse = ({ configs, port }) => {
   return { tcp, webs, handlers: webs.flatMap(([, web]) => Object.entries(web?.Handlers ?? {})) }
 }
 
+// The background config's use of the port: this hub's route only when the port is HTTPS-only with
+// one name and `/` as its sole handler, proxied to this hub's socket.
+const backgroundRoute = ({ config, port, use: { tcp, webs, handlers } }) => {
+  const httpsOnly = tcp.length === 1 && Object.keys(tcp[0]).length === 1 && tcp[0].HTTPS === true
+  const [path, handler] = handlers[0] ?? []
+  const ours = webs.length === 1 && handlers.length === 1 && path === '/' && Object.keys(handler ?? {}).length === 1 && handler.Proxy === `unix:${config.socket}`
+  if (!httpsOnly || !ours) return 'taken'
+  // Serve forwards the name a request used, and the gate accepts only the configured host.
+  return webs[0][0] === `${config.host.split(':')[0]}:${port}` ? 'ready' : 'other-name'
+}
+
+/**
+ * The state of the hub's port in `tailscale serve status --json`, across the node's own config,
+ * each foreground session, and each service: `funnel` when Funnel is on anywhere, `missing` when
+ * nothing uses the port, `ready` when the node's background config routes it to this hub under the
+ * configured name, `other-name` under another name, and `taken` for anything else on the port.
+ * `unknown` when it cannot be read.
+ */
 const routeState = (config) => {
   const status = readServeStatus()
   if (status === null) return 'unknown'
-  const configs = [status, ...Object.values(status.Foreground ?? {}), ...Object.values(status.Services ?? {})]
-  if (configs.some((entry) => Object.values(entry?.AllowFunnel ?? {}).includes(true))) return 'funnel'
-  const { tcp, webs, handlers } = portUse({ configs, port: httpsPort(config) })
-  if (!tcp.length && !webs.length) return 'missing'
-  const httpsOnly = tcp.length === 1 && Object.keys(tcp[0]).length === 1 && tcp[0].HTTPS === true
-  const [path, handler] = handlers[0] ?? []
-  const ours = handlers.length === 1 && path === '/' && Object.keys(handler ?? {}).length === 1 && handler.Proxy === `unix:${config.socket}`
-  if (!httpsOnly || !ours) return 'taken'
-  // Serve forwards the name a request used, and the gate accepts only the configured host.
-  return webs[0][0] === `${config.host.split(':')[0]}:${httpsPort(config)}` ? 'ready' : 'other-name'
+  const sessions = [...Object.values(status.Foreground ?? {}), ...Object.values(status.Services ?? {})]
+  if ([status, ...sessions].some((entry) => Object.values(entry?.AllowFunnel ?? {}).includes(true))) return 'funnel'
+  const port = httpsPort(config)
+  const use = portUse({ configs: [status], port })
+  const other = portUse({ configs: sessions, port })
+  if (!use.tcp.length && !use.webs.length && !other.tcp.length && !other.webs.length) return 'missing'
+  // Only the node's background config can be this hub's route; a foreground session or a service
+  // on the port is someone else's, and the background `off` command would not retire it.
+  if (other.tcp.length || other.webs.length) return 'taken'
+  return backgroundRoute({ config, port, use })
 }
 
 const requireRoute = (config) => {
@@ -73,14 +85,28 @@ const requireRoute = (config) => {
   return state === 'ready' ? { route: 'ready' } : { route: 'missing', command: `sudo tailscale serve --bg --https=${port} ${shellWord(`unix:${config.socket}`)}` }
 }
 
-// The database and socket must not be a path setup writes or removes.
+// A path as the file system will resolve it: every link in it followed, even one whose target
+// does not exist yet, and `.` and `..` segments removed.
+const canonical = (path, depth = 0) => {
+  const full = resolve(path)
+  if (dirname(full) === full) return full
+  if (depth > 40) throw new Error(`${path} has too many links`)
+  const base = join(canonical(dirname(full), depth + 1), basename(full))
+  return lstatSync(base, { throwIfNoEntry: false })?.isSymbolicLink() ? canonical(resolve(dirname(base), readlinkSync(base)), depth + 1) : base
+}
+
+// The database and socket must not be a path setup writes or removes, however a link or a `.`
+// segment spells it.
 const requireSeparatePaths = ({ config, paths, units }) => {
   const owned = new Set(['runner', 'backups', 'config.json', 'setup.json'])
-  for (const [label, path] of [['database', config.database], ['socket', config.socket]]) {
-    const [first] = relative(paths.data, path).split(sep)
-    if (owned.has(first) || first.startsWith('.runner-') || Object.hasOwn(units, path)) throw new Error(`hub config ${label} must not be a path that setup manages`)
+  const data = canonical(paths.data)
+  const managed = new Set([...Object.keys(units), paths.config].map(canonical))
+  const [database, socket] = [config.database, config.socket].map(canonical)
+  for (const [label, path] of [['database', database], ['socket', socket]]) {
+    const [first] = relative(data, path).split(sep)
+    if (owned.has(first) || first.startsWith('.runner-') || managed.has(path)) throw new Error(`hub config ${label} must not be a path that setup manages`)
   }
-  if (config.database === config.socket) throw new Error('hub config database and socket must differ')
+  if (database === socket) throw new Error('hub config database and socket must differ')
 }
 
 const hubUnits = (paths) => {

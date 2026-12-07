@@ -17,14 +17,26 @@ export const bundleRelease = (dir) => {
   return collectorRelease(version) ? version : 'unknown'
 }
 
+// Every segment of a part, such as hub/ui, must be a real folder, so no link leads the hash outside.
+const partStat = ({ dir, part }) => {
+  let path = dir
+  let stat
+  for (const segment of part.split('/')) {
+    path = join(path, segment)
+    stat = lstatSync(path, { throwIfNoEntry: false })
+    if (!stat) return null
+    if (!stat.isDirectory()) throw new Error(`${part} in a runner bundle must be a folder, not a link or file`)
+  }
+  return stat
+}
+
 /** A SHA-256 over the relative path and bytes of every file under the named parts of a folder. */
 export const treeHash = ({ dir, parts }) => {
   const hash = createHash('sha256')
   for (const part of parts) {
-    const top = lstatSync(join(dir, part), { throwIfNoEntry: false })
-    if (!top) continue
-    const entries = top.isDirectory() ? readdirSync(join(dir, part), { recursive: true, withFileTypes: true }) : [top]
-    if (top.isSymbolicLink() || entries.some((entry) => entry.isSymbolicLink())) throw new Error(`${part} in a runner bundle must not contain links`)
+    if (!partStat({ dir, part })) continue
+    const entries = readdirSync(join(dir, part), { recursive: true, withFileTypes: true })
+    if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) throw new Error(`${part} in a runner bundle must hold only files and folders, not links`)
     const files = entries.filter((entry) => entry.isFile()).map((entry) => relative(dir, join(entry.parentPath, entry.name))).sort()
     for (const file of files) hash.update(file).update('\0').update(readFileSync(join(dir, file))).update('\0')
   }
@@ -41,11 +53,15 @@ const requireRunnerFolder = ({ root, runner }) => {
   if (!lstatSync(join(root, runner), { throwIfNoEntry: false })?.isDirectory()) throw new Error(`runner folder ${runner} is missing; remove setup.json to set up again`)
 }
 
-// A recorded bundle names a runner folder in the root whose files still hash to its tree, and only
-// unit and file paths this setup passed in.
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// A recorded bundle names a runner folder in the root whose files still hash to its tree, whether
+// its timer was enabled, and only unit and file paths this setup passed in.
 const checkBundle = ({ root, bundle, parts, owned }) => {
-  if (bundle === null) return
-  requireRunnerFolder({ root, runner: bundle?.runner })
+  if (!isObject(bundle) || !isObject(bundle.units) || !isObject(bundle.files) || ![true, false, null].includes(bundle.enabled)) {
+    throw new Error('setup.json names an invalid runner')
+  }
+  requireRunnerFolder({ root, runner: bundle.runner })
   if (treeHash({ dir: join(root, bundle.runner), parts }) !== bundle.tree) throw new Error(`runner folder ${bundle.runner} no longer matches setup.json`)
   const texts = Object.entries({ ...bundle.units, ...bundle.files })
   if (texts.some(([path, text]) => !owned.has(path) || (text !== null && typeof text !== 'string'))) throw new Error('setup.json names paths this setup does not own')
@@ -55,11 +71,14 @@ const checkBundle = ({ root, bundle, parts, owned }) => {
 const readReceipt = ({ root, parts, owned }) => {
   const receipt = readSmallJson(receiptPath(root), 4 * textLimit)
   if (receipt === null) return null
-  if (receipt?.version !== 1 || typeof receipt.held !== 'boolean' || !(receipt.current || receipt.pending)) {
-    throw new Error(receipt?.held ? 'setup.json is held but names no runner' : 'setup.json is invalid; remove it to set up again')
-  }
-  for (const bundle of [receipt.current, receipt.previous, receipt.pending?.next, receipt.pending?.previous]) {
-    checkBundle({ root, bundle: bundle ?? null, parts, owned })
+  const { pending } = receipt ?? {}
+  // A pending transition names the runner it moves to; only its starting point may be no install.
+  const valid = receipt?.version === 1 && typeof receipt.held === 'boolean' && (pending === null || pending === undefined
+    ? receipt.current !== null && receipt.current !== undefined
+    : isObject(pending) && typeof pending.held === 'boolean' && isObject(pending.next))
+  if (!valid) throw new Error(receipt?.held && !receipt.current ? 'setup.json is held but names no runner' : 'setup.json is invalid; remove it to set up again')
+  for (const bundle of [receipt.current, receipt.previous, pending?.next, pending?.previous]) {
+    if (bundle !== null && bundle !== undefined) checkBundle({ root, bundle, parts, owned })
   }
   return receipt
 }
@@ -121,11 +140,13 @@ const writeFiles = (texts) => {
   }
 }
 
-const finish = async ({ root, receipt, activate }) => {
+// `live` is the state being replaced, whose timer may still run.
+const finish = async ({ root, receipt, live, activate }) => {
   const { current, previous } = receipt
   pointRunner({ root, runner: current.runner })
   writeFiles({ ...current.units, ...current.files })
-  await activate({ action: 'apply' })
+  // Activation follows the recorded states, never the flags of the run that finishes it.
+  await activate({ action: 'apply', enabled: current.enabled === true, wasEnabled: live?.enabled === true })
   writeJson(receiptPath(root), receipt)
   // Only now is no receipt left that names a folder outside the new pair.
   pruneRunners({ root, keep: [current.runner, previous?.runner].filter(Boolean) })
@@ -138,12 +159,22 @@ const finish = async ({ root, receipt, activate }) => {
 const transition = async ({ root, receipt, replaced, next, held, activate }) => {
   const previous = replaced && replaced.runner !== next.runner ? replaced : receipt?.previous ?? null
   writeJson(receiptPath(root), { version: 1, held: receipt?.held ?? false, current: replaced, previous: receipt?.previous ?? null, pending: { next, previous, held } })
-  await finish({ root, receipt: { version: 1, held, current: next, previous, pending: null }, activate })
+  await finish({ root, live: replaced, receipt: { version: 1, held, current: next, previous, pending: null }, activate })
 }
 
 const finishPending = ({ root, receipt, activate }) => finish({
-  root, activate, receipt: { version: 1, held: receipt.pending.held, current: receipt.pending.next, previous: receipt.pending.previous, pending: null },
+  root, activate, live: receipt.current, receipt: { version: 1, held: receipt.pending.held, current: receipt.pending.next, previous: receipt.pending.previous, pending: null },
 })
+
+// An upgrade that never finished, for example because activation failed, is rolled back by
+// restoring the state recorded before it, so a repeatable failure cannot block --rollback.
+const rollbackPending = async ({ root, receipt, dryRun, activate }) => {
+  const { current, previous } = receipt
+  if (!current) throw new Error('no previous runner to roll back to')
+  if (dryRun) return { status: 'dry-run', action: 'rollback', release: current.release }
+  await finish({ root, activate, live: receipt.pending.next, receipt: { version: 1, held: true, current, previous, pending: null } })
+  return { status: 'held', release: current.release, replaced: receipt.pending.next.release }
+}
 
 const rollback = async ({ root, receipt, dryRun, activate }) => {
   const { current, previous } = receipt ?? {}
@@ -187,7 +218,8 @@ const planApply = ({ root, receipt, parts, units, files, enabled }) => {
 
 /**
  * Installs the plugin's `parts` as the runner under `root`, with `units` and `files` (path to
- * text), and calls `activate({ action })` with `apply`, `stop`, or `reload`. `mode` is `apply`,
+ * text), and calls `activate({ action })` with `apply`, `stop`, or `reload`; `apply` also names
+ * whether the new state's timer is `enabled` and whether the replaced one's `wasEnabled`. `mode` is `apply`,
  * `rollback`, `resume`, or `remove`. A held install answers `held` to `apply` and changes nothing.
  */
 export const installRunner = async ({ root, parts, units, files, enabled = true, mode = 'apply', dryRun, activate }) => {
@@ -195,6 +227,8 @@ export const installRunner = async ({ root, parts, units, files, enabled = true,
   if (existsSync(root)) requirePrivateDirectory(root)
   const owned = new Set([...Object.keys(units), ...Object.keys(files)])
   let receipt = readReceipt({ root, parts, owned })
+  // A pending rollback is finished like any other transition; a pending upgrade is undone.
+  if (receipt?.pending && mode === 'rollback' && !receipt.pending.held) return rollbackPending({ root, receipt, dryRun, activate })
   if (receipt?.pending) {
     if (dryRun) return { status: 'dry-run', action: 'finish', release: receipt.pending.next.release }
     await finishPending({ root, receipt, activate })

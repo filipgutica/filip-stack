@@ -83,15 +83,20 @@ const activateTimer = async (timer) => {
   }
 }
 
-const timerActions = ({ timer, enable }) => async ({ action }) => {
-  if (!enable) return
-  if (action === 'apply') return activateTimer(timer)
+// The timer follows the recorded states, which a finishing or rollback run may not share with its
+// own flags. A state without the timer turns off the one the replaced state enabled, and remove
+// stops the timer whatever its flags say.
+const timerActions = (root) => async ({ action, enabled, wasEnabled }) => {
+  const timer = timerFor({ root, enable: Boolean(enabled) })
+  if (action === 'apply' && enabled) return activateTimer(timer)
+  if (action === 'apply' && !wasEnabled) return
+  const stop = action !== 'reload'
   if (process.platform === 'darwin') {
-    if (action === 'stop') await stopAndWait(timer.stop)
+    if (stop) await stopAndWait(timer.stop)
     return
   }
   const systemctl = (...args) => spawnSync('systemctl', ['--user', ...args], { stdio: 'ignore' })
-  if (action === 'stop') systemctl('disable', '--now', `${name}.timer`)
+  if (stop) systemctl('disable', '--now', `${name}.timer`)
   else systemctl('daemon-reload')
 }
 
@@ -104,7 +109,7 @@ export const setupTimer = async ({ root, config, hub, dryRun, enable, dev, mode 
   ].filter(([, text]) => text || mode === 'remove' || mode === 'rollback'))
   const result = await installRunner({
     root, parts: runnerParts, units: Object.fromEntries(timer.files), files, enabled: Boolean(enable && !dev), mode, dryRun,
-    activate: dev ? async () => {} : timerActions({ timer, enable }),
+    activate: dev ? async () => {} : timerActions(root),
   })
   return { ...result, runner: join(root, 'runner'), units: timer.files.filter(([, text]) => text !== null).map(([path]) => path) }
 }

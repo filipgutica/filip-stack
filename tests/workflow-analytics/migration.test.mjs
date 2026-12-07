@@ -88,6 +88,11 @@ test('client and hub parity print the same page projections, and a stored differ
   assert.equal(served.stdout, client)
   assert.match(client, new RegExp(`^${skipped} entry session \\{"prompts":1,"turns":\\d+\\}$`, 'mu'))
   assert.match((await hub('--from', last, '--to', last)).stderr, new RegExp(`${last} is not a native day`, 'u'))
+  // Overview and Reports read the stored summary, so a difference only there fails parity too.
+  const summary = db.prepare('SELECT metrics FROM ingest_metrics WHERE date = ?').get(skipped).metrics
+  db.prepare("UPDATE ingest_metrics SET metrics = json_set(metrics, '$.prompts', 7) WHERE date = ?").run(skipped)
+  assert.match((await hub('--from', skipped, '--to', skipped)).stdout, new RegExp(`^${skipped} summary .*"prompts":7`, 'mu'))
+  db.prepare('UPDATE ingest_metrics SET metrics = ? WHERE date = ?').run(summary, skipped)
 
   const stored = JSON.parse(db.prepare('SELECT rows FROM ingest_ledger WHERE date = ?').get(skipped).rows)
   stored.find(({ kind }) => kind === 'session').turns += 1
@@ -140,11 +145,20 @@ test('parity compares the Overview weeks: a follow-up moved to another task chan
   assert.notDeepEqual(lines(key('f')), lines(key('c')))
 })
 
-test('a client set up from Field Guide collects nothing until the import, and keeps since unset when Field Guide has none', async (t) => {
-  const { machine, cli } = scratch(t)
+test('a client set up from Field Guide collects nothing until it imports from that root, and takes since only from Field Guide', async (t) => {
+  const { machine, cli, run } = scratch(t)
   writeLegacyGuide({ machine, since: undefined, dates: [first, last], invalid })
+  assert.equal((await cli('setup', '--source', machine.personal, '--since', invalid, '--no-enable')).since, invalid)
   const setup = await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
   assert.equal(setup.since, null)
+  // A mistyped root neither imports nor releases collection.
+  assert.match((await run(['import-field-guide', '--guide-root', `${machine.guideRoot}-typo`])).stderr, /setup recorded the Field Guide root/u)
+  // The recorded root must still look like Field Guide's when the import runs.
+  const config = join(machine.guideRoot, 'config.json')
+  const saved = readFileSync(config)
+  rmSync(config)
+  assert.match((await run(['import-field-guide'])).stderr, /no dream sources/u)
+  writeFileSync(config, saved)
   assert.deepEqual(await cli('collect', '--if-due'), { status: 'awaiting-import' })
   assert.deepEqual(await cli('backfill'), { status: 'awaiting-import' })
   assert.equal((await cli('status')).days, 0)
@@ -157,12 +171,12 @@ test('a malformed review-value.json or identifier leaves only what it touches ou
   writeLegacyGuide({ machine, since: invalid, dates: [first, last], invalid })
   const dream = join(machine.guideRoot, 'dream')
   writeFileSync(join(dream, 'review-value.json'), `{"escaped": ${JSON.stringify(privateStrings[5])}`)
-  const ledger = readFileSync(join(dream, 'ledger.jsonl'), 'utf8').replace(`"id":"delegate:${first}"`, '"id":7')
+  const ledger = readFileSync(join(dream, 'ledger.jsonl'), 'utf8').replace(`"id":"delegate:${first}"`, '"id":{"toString":1}')
   writeFileSync(join(dream, 'ledger.jsonl'), ledger)
   await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
   const result = await cli('import-field-guide', '--guide-root', machine.guideRoot)
   assert.deepEqual(result.migrated, [last])
-  assert.deepEqual(result.skipped.map(({ date, reason }) => [date, reason]), [[invalid, 'wire row delegate fails at provider'], [first, 'wire row has an invalid delegate identifier']])
+  assert.deepEqual(result.skipped.map(({ date, reason }) => [date, reason]), [[invalid, 'wire row delegate fails at provider'], [first, 'a legacy delegate row has an invalid identifier']])
   assert.ok(!JSON.stringify(result).includes(privateStrings[5]))
   assert.equal((await cli('print', '--night', nightOf(last))).rows.some(({ kind }) => kind === 'escaped-fixes'), false)
 })

@@ -231,8 +231,8 @@ test('the hook accepts a tilde root and rejects invalid, linked, or blocking sta
     assert.equal(result.error, undefined)
     return result.stdout
   }
-  // The hub may be one day ahead of this machine; two days ahead is invalid.
-  const future = dateBefore({ date: night, days: -2 })
+  // The hub may be two days ahead of this machine; three days ahead is invalid.
+  const future = dateBefore({ date: night, days: -3 })
   for (const bad of [{ ...valid, injected: true }, { ...valid, status: { night: future, failed: false } }]) {
     write(cache, bad)
     assert.equal(hook(), '')

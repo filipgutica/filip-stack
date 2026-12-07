@@ -189,21 +189,22 @@ const overviewKinds = new Set(['review-round', 'delegate', 'follow-up', 'delegat
 // The Overview's weekly rows for these days, as the page computes them for one machine.
 const weekLines = (days) => machineWeeks({
   machine: null,
-  days: days.map(({ date, rows }) => ({ date, ...summarize(rows) })),
+  days: days.map(({ date, rows, summary = summarize(rows) }) => ({ date, ...summary })),
   rows: days.flatMap(({ rows }) => rows.filter(({ kind }) => overviewKinds.has(kind))),
 }).map(({ machine, week, ...figures }) => `${week} week ${JSON.stringify(figures)}`)
 
 /**
  * One machine's days as the sorted lines that parity compares with `diff -u`: the per-day summary
  * the hub stores for its pages, the breakdowns behind them, one line per Log entry, and the
- * Overview's weekly rows.
+ * Overview's weekly rows. A day's `summary` is the stored one, when the hub has it; otherwise it is
+ * computed from the rows, as the hub would store it.
  */
-export const parityLines = (days) => [...weekLines(days), ...days.flatMap(({ date, rows }) => {
+export const parityLines = (days) => [...weekLines(days), ...days.flatMap(({ date, rows, summary = summarize(rows) }) => {
   const of = (kind) => rows.filter((row) => row.kind === kind)
   const rounds = of('review-round')
   return [
     // The collector release names who measured a day, not what it holds; the Field Guide reference has none.
-    `summary ${JSON.stringify({ ...summarize(rows), collectorRelease: undefined })}`,
+    `summary ${JSON.stringify({ ...summary, collectorRelease: undefined })}`,
     ...tally(of('session'), ({ host, sessionKind, source }) => `sessions ${host}/${sessionKind}/${source}`),
     ...tally(rounds, ({ reviewKind, verdict }) => `rounds ${reviewKind}/${verdict}`),
     `findings ${JSON.stringify(sumCounts(rounds.map(({ findings }) => findings)))}`,
