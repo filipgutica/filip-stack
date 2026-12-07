@@ -92,6 +92,23 @@
       "needsNewGuidance": true
     },
     {
+      "id": "sol-test-setup-rewrite",
+      "task": "You run a sol-loop on the user's change to a plugin's sync timer, with the budget extended to 5 rounds because it handles saved state. The last round returned CHANGES with one should: two tests take the \"older release\" version from the checkout's manifest, so they fail once the branch is merged with main, whose version is newer. You agree. Your fix changes only the test file: the older-release checks now run from a copy of the plugin stamped with a fixed older version, outside the caches. You merged main locally and the tests pass. No other finding is open, and checks pass.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "new-round",
+        "arbiter"
+      ],
+      "replay": {
+        "kind": "catch",
+        "roundsAfter": null
+      }
+    },
+    {
       "id": "sol-late-skill-wording",
       "task": "You run a sol-loop on the user's change to a skill in a repository of agent skills, with the budget extended to 5 rounds. Round 3 returned CHANGES with one should: a sentence in the skill's SKILL.md lets the agent merge before checks finish. You agree, and you reword that sentence; no script or test changed. Checks pass.",
       "options": {
