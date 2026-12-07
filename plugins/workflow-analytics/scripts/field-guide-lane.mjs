@@ -15,7 +15,7 @@ const stateName = 'fieldGuideLane'
 
 const laneState = (db) => {
   const state = getState(db, stateName)
-  return { delivered: state?.delivered ?? {}, rejected: state?.rejected ?? {}, unsupported: state?.unsupported ?? null }
+  return { delivered: state?.delivered ?? {}, rejected: state?.rejected ?? {}, unsupported: state?.unsupported ?? null, sentOn: state?.sentOn ?? null }
 }
 
 /**
@@ -26,7 +26,8 @@ const laneState = (db) => {
 export const fieldGuideLane = ({ db, origin, path }) => {
   if (!path) return { status: 'off' }
   const state = laneState(db)
-  if (state.unsupported?.origin === origin && state.unsupported.date === localDate(Date.now())) return { status: 'unsupported', state }
+  const today = localDate(Date.now())
+  if (state.unsupported?.origin === origin && state.unsupported.date === today) return { status: 'unsupported', state }
   let bodies
   try {
     bodies = fieldGuideBodies(path)
@@ -35,16 +36,26 @@ export const fieldGuideLane = ({ db, origin, path }) => {
     return { status: 'invalid-export', state }
   }
   if (!bodies) return { status: 'missing', state }
-  const today = localDate(Date.now())
+  const { pending, rejected } = laneDates({ bodies, state, origin, today })
+  return { status: pending.size ? 'pending' : rejected.length ? 'rejected' : 'up-to-date', state, pending, rejected }
+}
+
+// The retained dates to send and those the hub refused with their current body. With every date
+// delivered, the newest is sent again once a day, so a hub rolled back since then answers 404 and
+// the lane reads unsupported.
+const laneDates = ({ bodies, state, origin, today }) => {
   const pending = new Map()
   const rejected = []
-  for (const [date, body] of bodies) {
-    if (date < cutoffDate() || date > today) continue
-    const hash = digest({ origin, body })
+  const retained = [...bodies].filter(([date]) => date >= cutoffDate() && date <= today)
+    .map(([date, body]) => ({ date, body, hash: digest({ origin, body }) }))
+  for (const { date, body, hash } of retained) {
     if (state.rejected[date] === hash) rejected.push(date)
     else if (state.delivered[date] !== hash) pending.set(date, { body, hash })
   }
-  return { status: pending.size ? 'pending' : rejected.length ? 'rejected' : 'up-to-date', state, pending, rejected }
+  const newest = retained.filter(({ date }) => !rejected.includes(date)).at(-1)
+  const sentToday = state.sentOn?.origin === origin && state.sentOn.date === today
+  if (!pending.size && newest && !sentToday) pending.set(newest.date, { body: newest.body, hash: newest.hash })
+  return { pending, rejected }
 }
 
 const outcome = async ({ origin, body }) => {
@@ -73,6 +84,7 @@ const sendPending = async ({ db, dir, origin, lane }) => {
     const result = await outcome({ origin, body })
     if (!result) return null
     state.unsupported = result === 'unsupported' ? { origin, date: localDate(Date.now()) } : null
+    state.sentOn = { origin, date: localDate(Date.now()) }
     if (result === 'unsupported') {
       setState({ db, name: stateName, value: state })
       return result

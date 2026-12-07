@@ -202,12 +202,18 @@ test('the hub opens only a regular database file in a private folder', async (t)
   await assert.rejects(startTestHub(t, { config, whois: () => ({}) }), /must exist as a regular file/u)
 })
 
-test('HTTP ingest caps each machine at 240 pushes an hour and keeps same-date rows separate', async (t) => {
+// A hub at a fixed time that sees two machines: the default peer and `machineBHeaders`.
+const twoMachineHub = async (t) => {
   const config = hubConfig(t)
   t.mock.method(Date, 'now', () => now)
   const { db } = await startTestHub(t, {
     config, whois: (address) => ({ Node: { StableID: address === '100.64.0.1' ? 'nodeA' : 'nodeB' } }),
   })
+  return { config, db }
+}
+
+test('HTTP ingest caps each machine at 240 pushes an hour and keeps same-date rows separate', async (t) => {
+  const { config, db } = await twoMachineHub(t)
   for (let attempt = 1; attempt <= 240; attempt += 1) {
     assert.equal((await push(config, envelope)).status, 200, `push ${attempt}`)
   }
@@ -218,6 +224,21 @@ test('HTTP ingest caps each machine at 240 pushes an hour and keeps same-date ro
   assert.deepEqual(ledger.map(({ machine, rows }) => [machine, JSON.parse(rows)]), [
     ['machine-a', envelope.rows], ['machine-b', second.rows],
   ])
+})
+
+test('the Field Guide route has its own hourly window and keeps each machine\'s rows for a date apart', async (t) => {
+  const { config, db } = await twoMachineHub(t)
+  const counts = { eligiblePrompts: 4, scoredPrompts: 3, corrections: 1, captures: 1, misses: { shown: 0, notShown: 1, unknown: 0 }, store: { active: 2, candidate: 0, standing: 0, suppressed: 0 } }
+  const section = (body, extra) => send({ socketPath: config.socket, method: 'POST', path: '/ingest/v1/integrations/field-guide', body, extra })
+  const first = { date, day: counts, sync: null }
+  for (let attempt = 1; attempt <= 240; attempt += 1) assert.equal((await push(config, envelope)).status, 200, `push ${attempt}`)
+  assert.equal((await push(config, envelope)).status, 429)
+  for (let attempt = 1; attempt <= 240; attempt += 1) assert.equal((await section(first)).status, 200, `section ${attempt}`)
+  assert.equal((await section(first)).status, 429)
+  const second = { date, day: { ...counts, captures: 7 }, sync: null }
+  assert.equal((await section(second, machineBHeaders)).status, 200)
+  const rows = db.prepare('SELECT machine, body FROM integration_field_guide WHERE date = ? ORDER BY machine').all(date)
+  assert.deepEqual(rows.map(({ machine, body }) => [machine, JSON.parse(body)]), [['machine-a', first], ['machine-b', second]])
 })
 
 test('HTTP ingest rejects a JSON __proto__ field and writes no ledger row', async (t) => {

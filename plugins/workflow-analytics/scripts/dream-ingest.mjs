@@ -106,8 +106,13 @@ const sendDay = async ({ db, origin, date, item }) => {
   return result
 }
 
-/** Pushes the core days, then runs `lane`, another outbox, under the same lease. */
-export const pushDays = ({ db, root, origin, recovery, lane }) => withPush({ db, action: async () => {
+/** Pushes the core days, then runs `lane`, another outbox, under its own lease. */
+export const pushDays = async ({ db, root, origin, recovery, lane }) => {
+  const result = await pushCore({ db, root, origin, recovery })
+  return lane ? { ...result, fieldGuide: await withPush({ db, name: 'fieldGuideLease', action: lane }) } : result
+}
+
+const pushCore = ({ db, root, origin, recovery }) => withPush({ db, action: async () => {
   const pending = stageOutbox({ db, root, origin, recovery })
   let sent = 0
   let completed = 0
@@ -125,5 +130,5 @@ export const pushDays = ({ db, root, origin, recovery, lane }) => withPush({ db,
   const rejected = rejectedDates({ db, origin })
   const remaining = pending.size - completed
   const status = remaining ? 'queued' : rejected.length ? 'rejected' : 'up-to-date'
-  return { status, sent, pending: remaining, rejected, ...(lane ? { fieldGuide: await lane() } : {}) }
+  return { status, sent, pending: remaining, rejected }
 } })

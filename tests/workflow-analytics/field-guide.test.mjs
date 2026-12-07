@@ -61,13 +61,16 @@ const stubHub = async (t, status) => {
     for await (const chunk of request) chunks.push(chunk)
     const body = Buffer.concat(chunks).toString('utf8')
     posts.push({ route: request.url, body })
+    await hub.onPost?.(request.url)
     response.statusCode = status(request.url, JSON.parse(body))
     response.end(JSON.stringify({ recorded: true }))
   })
-  return { url: await listenLocal(t, server), posts, of: (route) => posts.filter((post) => post.route.endsWith(route)) }
+  const hub = { url: await listenLocal(t, server), posts, of: (route) => posts.filter((post) => post.route.endsWith(route)) }
+  return hub
 }
 
 const fieldGuidePosts = (hub) => hub.of('/integrations/field-guide')
+const postedDates = (hub) => fieldGuidePosts(hub).map(({ body }) => JSON.parse(body).date)
 const exportPath = (machine) => join(machine.guideRoot, 'analytics-export.json')
 
 // A client whose sources come from a Field Guide root with migrated days, set up to push to `url`.
@@ -100,13 +103,19 @@ const setLane = (root, value) => {
   db.close()
 }
 
-test("Field Guide's export holds numbers only and passes the client's closed schema", (t) => {
+// A legacy guide whose first date was rescored: a newer copy of its row, changed by `change`.
+const rescoredGuide = (t, change) => {
   const { machine } = scratch(t)
   writeLegacyGuide({ machine, since: first, dates: [first, last] })
-  // A rescored row with private text in the fields the export must not copy.
   const metrics = join(machine.guideRoot, 'dream', 'metrics.jsonl')
   const latest = JSON.parse(readFileSync(metrics, 'utf8').trim().split('\n').at(-2))
-  appendFileSync(metrics, `${JSON.stringify({ ...latest, model: { name: privateStrings[5] }, by_source: { [privateStrings[1]]: {} }, night: privateStrings[0] })}\n`)
+  appendFileSync(metrics, `${JSON.stringify({ ...latest, ...change })}\n`)
+  return machine
+}
+
+test("Field Guide's export holds numbers only and passes the client's closed schema", (t) => {
+  // A rescored row with private text in the fields the export must not copy.
+  const machine = rescoredGuide(t, { model: { name: privateStrings[5] }, by_source: { [privateStrings[1]]: {} }, night: privateStrings[0] })
   assert.equal(refreshAnalyticsExport({ guideRoot: machine.guideRoot, sync }), 'written')
   // A nightly run keeps the last sync block.
   assert.equal(refreshAnalyticsExport({ guideRoot: machine.guideRoot }), 'written')
@@ -117,6 +126,36 @@ test("Field Guide's export holds numbers only and passes the client's closed sch
   // The rescored first date keeps its last row; the audit row is left out.
   assert.deepEqual(written.days.map(({ date, eligiblePrompts }) => [date, eligiblePrompts]), [[first, 2], [last, 2]])
   assert.deepEqual([...fieldGuideBodies(exportPath(machine)).keys()], [first, last])
+})
+
+test('the sync rides on a retained date, and a malformed sync time is refused without an exception', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wa-carrier-'))
+  try {
+    const path = join(dir, 'analytics-export.json')
+    writeFileSync(path, JSON.stringify(exportOf([dateBefore({ date: today, days: 200 })])))
+    const bodies = fieldGuideBodies(path)
+    assert.equal(JSON.parse(bodies.get(localDate(Date.parse(sync.at)))).sync.revision, marker)
+    assert.equal(JSON.parse(bodies.get(dateBefore({ date: today, days: 200 }))).sync, null)
+    writeFileSync(path, JSON.stringify(exportOf([last], { sync: { ...sync, at: '2026-13-01T00:00:00.000Z' } })))
+    assert.throws(() => fieldGuideBodies(path), /does not match version 1/u)
+    assert.throws(() => serializeFieldGuideDay({ date: last, day: null, sync: { ...sync, at: '2026-13-01T00:00:00.000Z' } }), /invalid Field Guide day/u)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a nightly run drops an invalid sync block and a date that is not on the calendar", (t) => {
+  const machine = rescoredGuide(t, { date: '2026-02-30' })
+  for (const invalid of [{ ...sync, at: privateStrings[0] }, { ...sync, extra: 1 }, { ...sync, revision: -1 }, 'text']) {
+    writeFileSync(exportPath(machine), JSON.stringify({ version: 1, days: [], sync: invalid }))
+    assert.equal(refreshAnalyticsExport({ guideRoot: machine.guideRoot }), 'written')
+    const written = JSON.parse(readFileSync(exportPath(machine), 'utf8'))
+    assert.equal(written.sync, null)
+    assert.deepEqual(written.days.map(({ date }) => date), [first, last])
+  }
+  writeFileSync(exportPath(machine), JSON.stringify({ version: 1, days: [], sync }))
+  refreshAnalyticsExport({ guideRoot: machine.guideRoot })
+  assert.deepEqual(JSON.parse(readFileSync(exportPath(machine), 'utf8')).sync, sync)
 })
 
 test('setup records the export only while sources come from a Field Guide root that holds one', async (t) => {
@@ -269,7 +308,34 @@ test('after the section is turned off and its hub rows dropped, push --retry-rej
   await cli('push', '--dev')
   assert.equal(fieldGuidePosts(hub).length, 2)
   assert.deepEqual((await cli('push', '--dev', '--retry-rejected')).fieldGuide, { status: 'up-to-date', pending: 0, rejected: [] })
-  assert.deepEqual(fieldGuidePosts(hub).slice(2).map(({ body }) => JSON.parse(body).date), [first, last])
+  assert.deepEqual(postedDates(hub).slice(2), [first, last])
+})
+
+test('a Field Guide POST held open does not hold back a core push', async (t) => {
+  let competing
+  const hub = await stubHub(t, () => 200)
+  const { cli, run } = await fieldGuideClient(t, { url: hub.url })
+  // The first Field Guide POST stays open while a second push runs.
+  hub.onPost = async (route) => {
+    if (route.endsWith('/field-guide') && !competing) competing = await run(['push', '--dev'])
+  }
+  await cli('push', '--dev')
+  const second = JSON.parse(competing.stdout)
+  assert.deepEqual([second.status, second.fieldGuide], ['up-to-date', { status: 'queued' }])
+})
+
+test('a lane with every date delivered still sends its newest date once a day, so a rolled-back hub reads unsupported', async (t) => {
+  let answer = 200
+  const hub = await stubHub(t, (route) => (route.endsWith('/field-guide') ? answer : 200))
+  const { cli, root } = await fieldGuideClient(t, { url: hub.url })
+  await cli('push', '--dev')
+  assert.equal(fieldGuidePosts(hub).length, 2)
+  answer = 404
+  assert.equal((await cli('push', '--dev')).fieldGuide.status, 'up-to-date')
+  assert.equal(fieldGuidePosts(hub).length, 2)
+  setLane(root, { ...lane(root), sentOn: { origin: hub.url, date: dateBefore({ date: today, days: 1 }) } })
+  assert.equal((await cli('push', '--dev')).fieldGuide.status, 'unsupported')
+  assert.deepEqual(postedDates(hub).slice(2), [last])
 })
 
 test('a 400 rejects only that lane date; the others and the core lane are sent', async (t) => {
@@ -277,14 +343,14 @@ test('a 400 rejects only that lane date; the others and the core lane are sent',
   const { cli, machine } = await fieldGuideClient(t, { url: hub.url })
   const pushed = await cli('push', '--dev')
   assert.deepEqual([pushed.status, pushed.fieldGuide], ['up-to-date', { status: 'rejected', pending: 0, rejected: [first] }])
-  assert.deepEqual(fieldGuidePosts(hub).map(({ body }) => JSON.parse(body).date), [first, last])
+  assert.deepEqual(postedDates(hub), [first, last])
   assert.deepEqual((await cli('status', '--dev')).fieldGuide, { status: 'rejected', rejected: [first] })
   await cli('push', '--dev')
   assert.equal(fieldGuidePosts(hub).length, 2)
   // An hourly sync changes only the newest date's body, so only that date is sent again.
   writeFileSync(exportPath(machine), JSON.stringify(exportOf([first, last], { sync: { ...sync, revision: marker + 1 } })))
   await cli('push', '--dev')
-  assert.deepEqual(fieldGuidePosts(hub).slice(2).map(({ body }) => JSON.parse(body).date), [last])
+  assert.deepEqual(postedDates(hub).slice(2), [last])
 })
 
 test('private strings planted in the export reach no outbox, hub database, or page', async (t) => {

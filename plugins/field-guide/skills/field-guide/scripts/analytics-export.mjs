@@ -9,6 +9,8 @@ import { readSmallJson, writeJson } from './runner-files.mjs'
 const analyticsExportFile = (guideRoot) => join(guideRoot, 'analytics-export.json')
 
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null)
+const calendarDate = (value) => /^\d{4}-\d{2}-\d{2}$/u.test(value) && Number.isFinite(Date.parse(`${value}T12:00:00Z`))
+  && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value
 const counts = (value, names) => {
   const picked = Object.fromEntries(names.map(([to, from]) => [to, count(value?.[from])]))
   return Object.values(picked).includes(null) ? null : picked
@@ -25,7 +27,7 @@ const exportDays = (guideRoot) => {
     throw error
   }
   // A rescored date appends a newer row, so the last one wins.
-  const rows = new Map(parseJsonLines(text).filter((row) => row?.instrument === 'nightly' && /^\d{4}-\d{2}-\d{2}$/u.test(row.date))
+  const rows = new Map(parseJsonLines(text).filter((row) => row?.instrument === 'nightly' && calendarDate(row.date))
     .map((row) => [row.date, row]))
   return [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-180).flatMap((row) => {
     const day = counts(row, [['eligiblePrompts', 'eligible_prompts'], ['scoredPrompts', 'scored_prompts'], ['corrections', 'corrections'], ['captures', 'captured']])
@@ -35,10 +37,15 @@ const exportDays = (guideRoot) => {
   })
 }
 
-// The sync block of the current file. A file that does not hold one is treated as no sync yet.
+// The sync block of the current file, when it holds exactly the four fields a sync writes. Any
+// other value, or a file that cannot be read, is treated as no sync yet.
+const validSync = (sync) => sync !== null && typeof sync === 'object' && Object.keys(sync).sort().join() === 'at,current,projects,revision'
+  && typeof sync.at === 'string' && Number.isFinite(Date.parse(sync.at)) && new Date(sync.at).toISOString() === sync.at
+  && count(sync.revision) !== null && [true, false, null].includes(sync.current) && typeof sync.projects === 'boolean'
 const previousSync = (guideRoot) => {
   try {
-    return readSmallJson(analyticsExportFile(guideRoot), 1024 * 1024)?.sync ?? null
+    const { sync } = readSmallJson(analyticsExportFile(guideRoot), 1024 * 1024) ?? {}
+    return validSync(sync) ? sync : null
   } catch {
     // An unreadable export is rewritten whole; the next successful sync restores the block.
     return null

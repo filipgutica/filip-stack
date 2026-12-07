@@ -2,9 +2,9 @@
 // and of the one-date body the client posts to the hub. Core envelopes never carry these rows.
 import { join } from 'node:path'
 import { readSmallJson } from './client-files.mjs'
-import { localDate } from './dream-calendar.mjs'
+import { dateBefore, localDate } from './dream-calendar.mjs'
 import { exact } from './dream-sessions.mjs'
-import { wireDate } from './dream-wire-schema.mjs'
+import { ledgerDays, wireDate } from './dream-wire-schema.mjs'
 
 /** The one file under a Field Guide root that workflow-analytics reads after the import. */
 export const fieldGuideExportIn = (guideRoot) => join(guideRoot, 'analytics-export.json')
@@ -13,7 +13,7 @@ const count = (value) => Number.isSafeInteger(value) && value >= 0
 const bool = (value) => typeof value === 'boolean'
 const counts = (...names) => (value) => exact(value, Object.fromEntries(names.map((name) => [name, count])))
 const timestamp = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)
-  && new Date(value).toISOString() === value
+  && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value
 
 const dayFields = {
   eligiblePrompts: count, scoredPrompts: count, corrections: count, captures: count,
@@ -56,7 +56,9 @@ export const fieldGuideBodies = (path) => {
   }
   const bodies = new Map(file.days.map(({ date, ...counted }) => [date, { date, day: counted, sync: null }]))
   if (file.sync) {
-    const date = file.days.map(({ date }) => date).sort().at(-1) ?? localDate(file.sync.at)
+    // A date the lane would not send cannot carry the sync, so only retained dates are candidates.
+    const cutoff = dateBefore({ date: localDate(Date.now()), days: ledgerDays })
+    const date = file.days.map(({ date }) => date).filter((date) => date >= cutoff).sort().at(-1) ?? localDate(file.sync.at)
     bodies.set(date, { date, day: bodies.get(date)?.day ?? null, sync: file.sync })
   }
   return new Map([...bodies].sort(([a], [b]) => a.localeCompare(b)).map(([date, body]) => [date, serializeFieldGuideDay(body)]))

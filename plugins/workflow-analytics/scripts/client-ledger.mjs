@@ -66,9 +66,9 @@ const activePush = (lease) => {
   }
 }
 
-// A push can wait on the network without holding SQLite's write lock. Serialize pushes only.
-export const withPush = async ({ db, action }) => {
-  const name = 'pushLease'
+// A push can wait on the network without holding SQLite's write lock. Serialize pushes only; each
+// lane passes its own lease name, so one lane's slow request never holds back the other.
+export const withPush = async ({ db, action, name = 'pushLease' }) => {
   const value = { pid: process.pid, at: Date.now() }
   const acquired = writeLedger({ db, action: () => {
     if (activePush(getState(db, name))) return false

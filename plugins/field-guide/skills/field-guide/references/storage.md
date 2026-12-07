@@ -1052,7 +1052,9 @@ from the version it knows. Version 1:
 - `sync` is the last successful exchange, or `null`: its time, the revision
   this machine holds, whether that is the hub's current revision (`null` when
   the hub has no status route), and whether project sync is on. A nightly run
-  keeps the block it finds.
+  keeps the block it finds when it holds exactly those four valid fields.
+- Version 1 leaves out proposals and prompts that had guidance shown; adding
+  them means `version: 2`.
 
 ## Obsidian compatibility
 
