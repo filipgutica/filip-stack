@@ -19,7 +19,7 @@ keeps implementation authority separate from advice.
 
 Source: https://github.com/t3dotgg/tstack
 Tracked path: `skills/council`
-Baseline: `11e37a74d0a6868c121cd0910ab2b3bd9873b92a` (default branch, reviewed 2026-11-11)
+Baseline: `1a1d7b076a633d31a33b2f3b984b7f9a9351246d` (default branch, reviewed 2026-12-06)
 
 MIT License
 

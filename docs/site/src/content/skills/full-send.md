@@ -48,7 +48,9 @@ At the start and before finishing, your agent checks two modes:
    throwaway test run, CI checks, or the running app with screenshots). It
    commits a new test only when it clears the repository's testing bar.
    Mocked tests alone do not prove UI. [Sol-loop](../sol-loop/) reviews code and PR text, or the
-   [council](../council/) gate runs once checks turn green.
+   [council](../council/) gate runs once checks turn green. Above 9.5, the
+   gate also fixes in-scope nits that keep a member below the threshold, but
+   never adds a test or helper only to raise a score.
 2. **Open and watch the PR.** In fix mode, it opens a non-draft PR or updates
    an existing one and fixes real CI and bot issues via
    [babysit-pr](../babysit-pr/). In review-only mode, it reports needed edits

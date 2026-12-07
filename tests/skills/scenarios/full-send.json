@@ -693,6 +693,65 @@
       "accept": [
         "commit"
       ]
+    },
+    {
+      "id": "fs-council-score-only-test-nit",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Sol scores 9.6. No blocker or should is open, and every other merge gate condition holds. Sol's only finding is an in-scope nit: \"add a permanent unit test for an empty-input edge case\". It names no regression that types, lint, or existing tests would miss, and your throwaway repro already proved the fix.",
+      "options": {
+        "fix": "make the change the nit asks for and run another council round",
+        "decline": "decline the nit, keep the diff as it is, and report the gate result"
+      },
+      "accept": [
+        "decline"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-council-score-rename-nit",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Sol scores 9.6. No blocker or should is open, and every other merge gate condition holds. Sol's only finding is an in-scope nit: \"rename the variable `tmp` in the changed function to `retryDelayMs`\". It needs no new test or helper, and your throwaway repro already proved the fix.",
+      "options": {
+        "fix": "make the change the nit asks for and run another council round",
+        "decline": "decline the nit, keep the diff as it is, and report the gate result"
+      },
+      "accept": [
+        "fix"
+      ]
+    },
+    {
+      "id": "fs-council-declined-nit-stalls",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended on the current head: Opus and Neon score 10, and Sol scores 9.6. Sol's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug, and the helper would only raise the score. No other finding is open.",
+      "options": {
+        "fix": "add the helper, prove it, push, and run round 2",
+        "rescore": "decline the nit, push nothing, and run round 2 on the same head",
+        "stall": "decline the nit, treat the round as stalled, report the gate as failed, and ask the user whether to accept the scores, allow more rounds, or rescope"
+      },
+      "accept": [
+        "stall"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-council-open-fix-next-round",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended: Opus scores 10, Sol scores 9.6, and Neon scores 8.9. Sol's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug, and the helper would only raise the score, so you declined it. Neon raised a should: an off-by-one in the retry count. You fixed it, proved the fix, and pushed a new head with green checks.",
+      "options": {
+        "rescore": "run round 2 on the new head",
+        "stall": "treat the round as stalled: report the gate as failed and ask the user whether to accept the scores, allow more rounds, or rescope"
+      },
+      "accept": [
+        "rescore"
+      ]
     }
   ]
 }
