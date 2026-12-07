@@ -138,10 +138,12 @@ const writeFiles = (texts) => {
 // `live` is the state being replaced, whose timer may still run.
 const finish = async ({ root, receipt, live, activate }) => {
   const { current, previous } = receipt
+  // A runner with no recorded state, as from before the receipt, may have its timer on.
+  const wasEnabled = live ? live.enabled : existsSync(join(root, 'runner'))
   pointRunner({ root, runner: current.runner })
   writeFiles({ ...current.units, ...current.files })
   // Activation follows the recorded states and files, never the flags of the run that finishes it.
-  await activate({ action: 'apply', enabled: current.enabled, wasEnabled: live?.enabled === true, held: receipt.held, files: current.files })
+  await activate({ action: 'apply', enabled: current.enabled, wasEnabled, held: receipt.held, files: current.files })
   writeJson(receiptPath(root), receipt)
   // Only now is no receipt left that names a folder outside the new pair.
   pruneRunners({ root, keep: [current.runner, previous?.runner].filter(Boolean) })

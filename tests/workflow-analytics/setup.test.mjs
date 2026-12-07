@@ -479,15 +479,29 @@ test('on macOS a stop that launchd cannot confirm fails remove before anything i
   assert.ok(existsSync(join(root, 'setup.json')) && existsSync(join(root, 'runner')))
 })
 
-test('on macOS --rollback cannot return to a runner from before the receipt', async (t) => {
+// A macOS runner set up as by a release from before the receipt, which wrote no setup.json.
+const preReceiptMacos = async (t, ...flags) => {
   const { machine, root } = scratch(t)
   const client = macos(machine)
   const [older, newer] = releases(machine, ['6.66.0', '6.67.1'])
-  assert.equal((await client(older, {}, 'setup', '--source', machine.personal, '--no-enable', '--root', root)).status, 0)
+  assert.equal((await client(older, {}, 'setup', '--source', machine.personal, ...flags, '--root', root)).status, 0)
   rmSync(join(root, 'setup.json'))
+  return { machine, root, client, newer }
+}
+
+test('on macOS --rollback cannot return to a runner from before the receipt', async (t) => {
+  const { machine, root, client, newer } = await preReceiptMacos(t, '--no-enable')
   assert.equal((await client(newer, {}, 'setup', '--source', machine.personal, '--root', root)).status, 0)
   const agent = join(machine.home, 'Library/LaunchAgents/dev.workflow-analytics.plist')
   assert.ok(existsSync(agent))
   assert.match((await client(newer, {}, 'setup', '--rollback', '--root', root)).stderr, /no earlier state to roll back to/u)
   assert.ok(existsSync(agent))
+})
+
+test('on macOS replacing an enabled runner from before the receipt with --no-enable stops its timer', async (t) => {
+  const { machine, root, client, newer } = await preReceiptMacos(t)
+  writeFileSync(machine.stubLog, '')
+  const replaced = await client(newer, {}, 'setup', '--source', machine.personal, '--no-enable', '--root', root)
+  assert.equal(replaced.status, 0, replaced.stderr)
+  assert.match(readFileSync(machine.stubLog, 'utf8'), /launchctl bootout /u)
 })
