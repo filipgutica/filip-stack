@@ -1,0 +1,2 @@
+patchedDependencies:
+  '@filipgutica/ui-react@0.1.1': patches/@filipgutica__ui-react@0.1.1.patch

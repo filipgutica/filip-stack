@@ -9,6 +9,8 @@ import AxeBuilder from '@axe-core/playwright'
 import { chromium } from 'playwright'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { serializeEnvelope } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
+import { storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
+import { DatabaseSync } from 'node:sqlite'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const scripts = join(repo, 'plugins/workflow-analytics/scripts')
@@ -61,6 +63,43 @@ const seedAnalytics = async (url) => {
     const result = await fetch(`${url}/ingest/v1/push`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
     assert.equal(result.status, 200, await result.text())
   }
+}
+
+// A second machine with one day of rows: its own token chart, and the trend charts filtered to it,
+// each have a single week. The dev hub labels every push `dev`, so it is written to the database.
+const seedOneWeekMachine = (stateDir) => {
+  const date = localDate(Date.now())
+  const db = new DatabaseSync(join(stateDir, 'hub.db'))
+  try {
+    storeIngest({ db, machine: 'solo', now: Date.now(), text: serializeEnvelope({ date, rows: [
+      { kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts: 3, eligiblePrompts: 2, scheduledRuns: 0,
+        excluded: { opening: 0, 'outside-sources': 0 }, collectorRelease: '6.64.0' },
+      { kind: 'session', date, host: 'codex', session: key('9'), sessionKind: 'interactive', source: 'personal',
+        typedPrompts: 2, turns: 2, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
+        wallMinutes: 3, transcriptRows: 4, models: [{ model: 'gpt-6.2-sol', input: 50000, output: 9000, cacheRead: 0, cacheWrite: 0 }] },
+    ] }) })
+  } finally {
+    db.close()
+  }
+}
+
+// Week labels drawn at more than one place in the same chart, such as W49W49 for a single week.
+const repeatedWeekLabels = (page) => page.evaluate(() => [...document.querySelectorAll('figure')].flatMap((figure) => {
+  const places = new Map()
+  for (const label of figure.querySelectorAll('.recharts-cartesian-axis-tick-label')) {
+    if (!/^W\d{2}$/u.test(label.textContent)) continue
+    places.set(label.textContent, new Set([...(places.get(label.textContent) ?? []), Math.round(label.getBoundingClientRect().x)]))
+  }
+  return [...places].filter(([, at]) => at.size > 1).map(([week]) => `${figure.querySelector('h2, h3')?.textContent}: ${week}`)
+}))
+
+// The machines table fits the viewport, and each Last push time stays on one line.
+const checkMachinesTable = async (page) => {
+  const table = page.getByRole('region', { name: /^Machines in W\d{2}$/u }).getByRole('table')
+  const fit = await table.evaluate((element) => ({ scroll: element.parentElement.scrollWidth, client: element.parentElement.clientWidth }))
+  assert.ok(fit.scroll <= fit.client, `the machines table is ${fit.scroll}px wide in ${fit.client}px`)
+  const lines = await table.locator('time').evaluateAll((times) => times.map((time) => time.getClientRects().length))
+  assert.ok(lines.length > 0 && lines.every((count) => count === 1), `Last push wraps: ${lines}`)
 }
 
 const seedFieldGuide = async (url) => {
@@ -121,6 +160,16 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
         await page.locator('.recharts-line-curve').first().waitFor({ timeout: 5000 })
         await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
         await page.getByRole('columnheader', { name: 'Reviewed PRs' }).waitFor()
+        assert.deepEqual(await repeatedWeekLabels(page), [])
+        // Positive control: a chart over several weeks names its first and last week.
+        assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
+          new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => /^W\d{2}$/u.test(text))).size === 2)))
+        await checkMachinesTable(page)
+        const machine = page.getByLabel('Machine', { exact: true })
+        await machine.selectOption('solo')
+        await page.locator('.recharts-line-curve, .recharts-line-dot, .ui-dot').first().waitFor()
+        assert.deepEqual(await repeatedWeekLabels(page), [])
+        await machine.selectOption('')
         await selector.press('End')
         await selector.press('Enter')
         assert.equal(await selector.inputValue(), 'work')
@@ -171,6 +220,7 @@ try {
   stateDir = hub.stateDir
   if (capture) mkdirSync(capture, { recursive: true })
   await seedAnalytics(hub.url)
+  seedOneWeekMachine(hub.stateDir)
   browser = await chromium.launch()
   await checkFieldGuideAbsent({ browser, url: hub.url })
   await seedFieldGuide(hub.url)
