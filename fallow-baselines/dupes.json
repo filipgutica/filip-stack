@@ -72,7 +72,10 @@
     "tests/field-guide/field-guide-lifecycle.test.mjs:115-122|tests/field-guide/field-guide-lifecycle.test.mjs:138-145",
     "plugins/field-guide/skills/field-guide/scripts/dream-wire.mjs:97-112|plugins/workflow-analytics/scripts/dream-wire-schema.mjs:50-62",
     "plugins/field-guide/skills/field-guide/scripts/field-guide.mjs:573-576|plugins/field-guide/skills/field-guide/scripts/field-guide.mjs:869-873",
-    "tests/field-guide/field-guide-lifecycle.test.mjs:203-206|tests/field-guide/field-guide-lifecycle.test.mjs:72-85"
+    "tests/field-guide/field-guide-lifecycle.test.mjs:203-206|tests/field-guide/field-guide-lifecycle.test.mjs:72-85",
+    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:181-217|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:161-204",
+    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:289-305|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:322-335",
+    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:283-289|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:316-320"
   ],
   "clone_fingerprints": [
     "dup:37d27558:2",
@@ -135,6 +138,10 @@
     "dup:6f1bf2a8:2",
     "dup:9d8f3b86:2",
     "dup:28a94bfc:2",
-    "dup:538de480:2"
+    "dup:538de480:2",
+    "dup:7d5f2a4b:2",
+    "dup:e0eaea79:2",
+    "dup:99c86560:2",
+    "dup:d4c0d3ac:2"
   ]
 }

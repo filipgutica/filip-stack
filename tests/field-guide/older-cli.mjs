@@ -12,24 +12,28 @@ const relativeImports = /(?:^(?:import|export|\})[^'"\n]*\bfrom\s*|^import\s*|\b
 const clis = new Map()
 
 /**
- * Returns the path of the Field Guide CLI at a commit, copied once from Git history into a
+ * Returns the path of a Field Guide script at a commit, copied once from Git history into a
  * temporary directory with every script it imports at that commit. CI checks out full history,
  * so released commits are present.
  */
-export const cliAt = (commit) => {
-  if (clis.has(commit)) return clis.get(commit)
+export const scriptAt = ({ commit, name = 'field-guide.mjs' }) => {
+  const key = `${commit}:${name}`
+  if (clis.has(key)) return clis.get(key)
   const directory = mkdtempSync(join(tmpdir(), 'field-guide-older-cli-'))
-  const pending = ['field-guide.mjs']
+  const pending = [name]
   const copied = new Set()
   while (pending.length > 0) {
-    const name = pending.pop()
-    if (copied.has(name)) continue
-    copied.add(name)
-    const shown = spawnSync('git', ['show', `${commit}:${scriptsPath}/${name}`], { cwd: fileURLToPath(repositoryRoot) })
-    assert.equal(shown.status, 0, `${name} at commit ${commit} is missing; run git fetch --unshallow`)
-    writeFileSync(join(directory, name), shown.stdout)
+    const next = pending.pop()
+    if (copied.has(next)) continue
+    copied.add(next)
+    const shown = spawnSync('git', ['show', `${commit}:${scriptsPath}/${next}`], { cwd: fileURLToPath(repositoryRoot) })
+    assert.equal(shown.status, 0, `${next} at commit ${commit} is missing; run git fetch --unshallow`)
+    writeFileSync(join(directory, next), shown.stdout)
     for (const [, specifier] of shown.stdout.toString('utf8').matchAll(relativeImports)) pending.push(posix.normalize(specifier))
   }
-  clis.set(commit, join(directory, 'field-guide.mjs'))
-  return clis.get(commit)
+  clis.set(key, join(directory, name))
+  return clis.get(key)
 }
+
+/** The Field Guide CLI at a commit. */
+export const cliAt = (commit) => scriptAt({ commit })

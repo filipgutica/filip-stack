@@ -14,10 +14,11 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { claudeRoot, codexRoot } from './dream-reader.mjs'
 import { installed, install, uninstall } from './dream-install.mjs'
+import { runningRunner } from './guide-runner.mjs'
 import { nightSpend } from './dream-model.mjs'
 import { importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
 import { previewNight } from './dream-wire.mjs'
-import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, writeDurably } from './dream-state.mjs'
+import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, readJsonFile, writeDurably, writeJsonDurably } from './dream-state.mjs'
 import { cutToJsonBytes, jsonBytes, scrubPaths } from './dream-text.mjs'
 import { appliesWith, applyDreamRun, audit, dreamState, installedPluginCopies, liveSources, redactUnsafeText, resolvePaths, reviewedRecord, runIfEntryPoint } from './field-guide.mjs'
 
@@ -279,6 +280,7 @@ const parseArgs = (argv) => {
 const jobFlags = new Map([['--if-due', 'ifDue'], ['--no-enable', 'noEnable'], ['--if-installed', 'ifInstalled'], ['--print', 'print']])
 const jobValues = new Map([['--guide-root', 'guideRoot'], ['--night', 'night']])
 const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | read --print [--night YYYY-MM-DD] | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
+const lastScheduled = (guideRoot) => join(dreamPaths(guideRoot).dir, 'last-scheduled.json')
 
 const parseJobArgs = (argv) => {
   const [command, ...rest] = argv
@@ -306,6 +308,7 @@ const jobStatus = ({ guideRoot }) => {
     configured: Boolean(config),
     sources: config ? config.sources.map(({ work }) => (work ? 'work' : 'personal')) : [],
     installed: installed(),
+    lastScheduled: readJsonFile({ path: lastScheduled(guideRoot), fallback: null }),
     providers: Object.fromEntries(['claude', 'codex'].map((host) => [host, config ? providerProblem({ config, state, host }) ?? 'ok' : 'not configured'])),
     tonight: nightSpend({ state, night }),
     nights: Object.fromEntries(Object.entries(state.days).sort(([a], [b]) => b.localeCompare(a)).slice(0, 7).map(([date, { status }]) => [date, status])),
@@ -313,7 +316,14 @@ const jobStatus = ({ guideRoot }) => {
 }
 
 const jobHandlers = {
-  run: ({ guideRoot, ifDue, night }) => runJob({ guideRoot, ifDue, night: night ?? null }),
+  run: ({ guideRoot, ifDue, night }) => {
+    // Each scheduled run records the runner it ran with before the due check, so every hour shows it.
+    if (ifDue) {
+      ensureDreamFolder(dreamPaths(guideRoot))
+      writeJsonDurably({ path: lastScheduled(guideRoot), value: { ...runningRunner(guideRoot), at: new Date().toISOString() }, root: guideRoot })
+    }
+    return runJob({ guideRoot, ifDue, night: night ?? null })
+  },
   read: ({ guideRoot, night }) => previewNight({ guideRoot, night: night ?? null }),
   probe: ({ guideRoot }) => probeProviders({ guideRoot }),
   status: jobStatus,

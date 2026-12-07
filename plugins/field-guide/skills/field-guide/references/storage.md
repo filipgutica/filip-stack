@@ -26,7 +26,9 @@ Use these terms:
 ├── operations.jsonl    # Local write-ahead journal of reversible operations
 ├── proposals.json      # Local proposals that wait for the user's approval
 ├── retrieval.json      # Standing guidance: the current list and the one it replaced
-├── runner/             # Installed scripts and the hub UI bundle
+├── runner              # Link to the installed runner: scripts and the hub UI bundle
+├── .runner-<id>/       # The current runner and, after an upgrade, the previous one
+├── setup.json          # The runner's install receipt
 ├── sessions/           # Hook session state; pruned after seven days
 ├── shared/
 ├── suppressed.json     # Records under review because they conflict with live guidance
@@ -688,6 +690,28 @@ Another outstanding ID leaves the record withdrawn. When every ID has been
 acknowledged, sync can restore a withdrawn project record with source
 `project-sync`.
 
+**Join, leave, and check.** `hub join --url https://<host>[:port] [--projects]`
+writes `hub.json`, installs or upgrades the hourly runner through its
+[receipt](#runner-install), and runs a first sync. A `hub.json` that already
+holds the same settings is kept; one with other settings blocks the join until
+`hub leave` removes it. `hub leave [--dry-run]` removes only `hub.json`; `sync-state.json`
+stays. `hub join --rollback` and `--resume` act on the runner as `setup` does on
+the hub.
+
+`hub status [--expect <label,...>] [--projects-on <label,...>] [--since <time>] [--max-age <n>(m|h|d)]`
+reads `GET /sync/v1/status` and prints one row for each machine in the hub's
+machine map: its latest exchange and receipt times, the receipt's revision,
+whether the receipt matched that exchange, and whether the exchange carried
+project subscriptions. It exits non-zero when an expected machine never
+exchanged, has no receipt, has a receipt that did not match or is behind the
+hub's revision, or has either time older than `--since` or `--max-age`.
+`--since` takes an ISO 8601 time with a time zone, such as `2026-01-31T09:00Z`.
+`--expect` narrows the machines checked. `--projects-on` names the machines
+with project sync on; each fails unless its latest exchange carried project
+subscriptions, since only you know which machines turned it on. Each sync also fetches this status
+after its receipt and prints it as `hubStatus`; a hub without the route still
+syncs.
+
 Remove the `projects` key from `hub.json` to return to shared-only exchanges.
 Older clients require the key to be absent. Local project records and
 retirement history remain, and withdrawals and deletions of previously synced
@@ -859,9 +883,10 @@ blocks network requests from the page. Documents use `Cache-Control: no-store`.
 Assets use `private, no-cache` and require the gate even on a cache hit.
 
 The release replaces `hub/ui/` with the tested UI bundle. An identical bundle
-from a deterministic build stages no UI changes. The nightly installer copies
+from a deterministic build stages no UI changes. The runner install copies
 the bundle into `<guide-root>/runner/hub-ui/` when the plugin has it.
-To run the service from the installed runner, pass the UI directory explicitly.
+To run the service from the installed runner, pass the UI directory explicitly;
+`setup` below writes a unit that does.
 
 ```text
 node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <file> --ui-dir <guide-root>/runner/hub-ui
@@ -872,12 +897,73 @@ only listed assets.
 `/memory` returns 503 when the bundle is missing or its data version differs.
 Machine routes still work in either case.
 
-`serve --dev [--port <n>]` is the only TCP mode, for trying sync on one
-machine. It binds 127.0.0.1, opens a scratch `hub.db` in a new temporary
-directory, prints `{ url, stateDir }`, and names every machine caller `dev`.
+`serve --dev [--port <n>] [--machines <label,...>]` is the only TCP mode, for
+trying sync on one machine. It binds 127.0.0.1, opens a scratch `hub.db` in a
+new temporary directory, prints `{ url, stateDir }`, and names every machine
+caller `dev`. With `--machines`, those labels form its machine map, and a
+client run with `FIELD_GUIDE_DEV_MACHINE=<label>` sends that label in an
+`X-Field-Guide-Dev-Machine` header, so one computer can try several machines.
+A configured hub refuses that header.
 It requires its own loopback address in `Host` and applies the same route
 rules. To use a local UI build, pass `--ui-dir <directory>` with the generated
 `manifest.json` and assets.
+
+**Set up the service.** On the hub host, Linux with systemd:
+
+```text
+node <field-guide-skill-directory>/scripts/field-guide-hub.mjs setup --config <file> [--guide-root <dir>] --dry-run
+node <field-guide-skill-directory>/scripts/field-guide-hub.mjs setup --config <file> [--guide-root <dir>]
+```
+
+`setup` writes the config to `~/.config/field-guide-hub/config.json` (mode
+0600), installs the [runner](#runner-install) in the guide root, and writes
+`field-guide-hub.service`, which runs `serve` from the runner with its
+`hub-ui`, and a daily `field-guide-hub-backup` timer that keeps seven
+snapshots in `backups/` beside `hub.db`. It creates the config, data, and
+socket folders private. It checks the Tailscale Serve route for the host's
+port and prints the `sudo tailscale serve --bg --https=<port> unix:<socket>`
+command while the route is missing; it never runs it, and it refuses a port
+that Funnel or another target uses. Rerun it until it reports `route: ready`.
+A hub already running from the same unit texts, config, and runner is adopted:
+`setup` reports `adopt`, records it, and restarts nothing. Afterwards an
+unchanged run reports `current`. `setup --remove` removes the units and config,
+keeps `hub.db` and its backups, keeps the runner while the nightly timer uses
+it, and prints the Serve command to retire the route.
+
+#### Runner install
+
+The nightly timer and the hub
+service run one runner, `<guide-root>/runner`, a link to a `.runner-<id>/`
+folder. One install function, used by `install`, `install --if-installed`,
+`hub join`, `setup`, and `host-config update`, owns it and its receipt,
+`setup.json`. The receipt records each runner's release and the tree hash of
+its scripts and UI bundle, with the unit texts. A run whose source tree differs
+stages a new runner, keeps the previous one, and switches the link. The hub
+restarts only when its runner or one of its texts changes, after a snapshot
+that passes SQLite's integrity check. `setup --rollback` or `hub join --rollback`
+returns to the previous runner and units and holds the install: every later
+install, refresh, join, and setup reports `held` and changes nothing until
+`--resume`. A runner whose files no longer match the receipt is refused; remove
+`setup.json` to install it again. A runner copied by an earlier release, a real
+folder with no receipt, is adopted when it matches the plugin, and otherwise
+replaced without a rollback target. The nightly timer starts or stops only when
+the recorded state turns it on or off or changes its unit, so `setup` leaves a
+timer installed with `--no-enable` off. Removing one role stops its units
+before it deletes their files, and is refused while the install is held.
+
+Known limitations:
+
+- `--rollback` acts on the shared receipt, so it rolls back both roles. If the
+  previous state had only the nightly units, the hub stays off until `--resume`.
+  `hub join --rollback` on the hub machine rolls the hub back without a snapshot.
+- Concurrent installs are not locked. If two collide, delete `setup.json` and
+  run the install again.
+- A crash during adoption before the receipt is written leaves no `runner`
+  link; rerun `setup`.
+- Adoption compares unit texts byte for byte, and they name `process.execPath`,
+  `PATH`, and the guide root. Pass `--guide-root` and check `--dry-run` first.
+- A prune that runs during an exchange can fail that exchange with HTTP 500;
+  the next hourly run retries it.
 
 **Back up and restore the hub.** Run `field-guide-hub.mjs backup --config <file>
 --to <dir> --keep <n>` while the service is running. The command uses SQLite's
@@ -888,8 +974,12 @@ The command creates the destination if needed. The directory must belong to
 the user running the command, have mode 0700, and be a real directory.
 Snapshots have mode 0600 and names of the form `hub-YYYY-MM-DDTHH-MM-SS.mmmZ.db`
 in UTC. After saving a snapshot, the command keeps the newest `<n>` snapshot
-files, where `<n>` is a positive integer. It prints one JSON line with the
-`snapshot` path and the `kept` and `removed` counts.
+files, where `<n>` is a positive integer. A snapshot must pass SQLite's
+integrity check before it is kept. It prints one JSON line with the
+`snapshot` path and the `kept` and `removed` counts. After the snapshot it
+deletes sync-log rows (`revisions`) older than 90 days, except the current
+revision's, and prints their count as `pruned`. It deletes rows only, so the
+previous release still opens the database.
 
 To restore a snapshot, follow these steps.
 

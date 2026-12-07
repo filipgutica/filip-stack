@@ -2,20 +2,21 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { METHODS, request as httpRequest } from 'node:http'
+import { createServer, METHODS, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { StatementSync } from 'node:sqlite'
+import { DatabaseSync, StatementSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { confirmFromPrompt, promptInjection, syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 import { startHub } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs'
-import { backupHubDb, readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
-import { baselineRetirementId, fingerprintFor, retirementRevocationId } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
+import { backupHubDb, openHubDb, readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
+import { baselineRetirementId, fingerprintFor, retirementRevocationId, validateSyncState } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
-import { runSync } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
+import { hubTransport, runSync, validateStatus } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
 import { createGitRepo, faultPreload, fieldGuideScript, runCli } from './nightly-fixture.mjs'
+import { scriptAt } from './older-cli.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
 import { scratchGuide } from './sync-fixture.mjs'
 
@@ -212,6 +213,17 @@ test('the hub answers only its exact routes and methods', async (t) => {
     const response = await send({ socket: config.socket, method, body: method === 'GET' || method === 'HEAD' ? undefined : exchange() })
     assert.equal(response.status, 405, method)
   }
+  // The status route takes a bodyless GET from an enrolled node only.
+  const status = { socket: config.socket, method: 'GET', path: '/sync/v1/status', headers: without('Content-Type'), framing: '\r\n' }
+  assert.equal((await send(status)).status, 200)
+  for (const [name, request] of Object.entries({
+    'unknown node': { headers: [...without('Content-Type').filter(([each]) => each !== 'X-Forwarded-For'), ['X-Forwarded-For', '100.64.0.7']] },
+    'browser Origin': { headers: [...without('Content-Type'), ['Origin', 'https://hub.example.com']] },
+    'browser Sec-Fetch-Site': { headers: [...without('Content-Type'), ['Sec-Fetch-Site', 'same-origin']] },
+  })) assert.equal((await send({ ...status, ...request })).status, 403, name)
+  for (const method of ['POST', 'PUT']) assert.equal((await send({ ...status, method, headers: gateHeaders, framing: undefined })).status, 405, method)
+  assert.equal((await send({ ...status, path: '/sync/v1/status?x=1' })).status, 404)
+  assert.equal((await send({ ...status, headers: gateHeaders, framing: undefined, body: {} })).status, 400, 'a GET with a body')
 })
 
 test('the hub refuses a body of the wrong type or size', async (t) => {
@@ -311,8 +323,8 @@ test('the hub binds a TCP port only with --dev', async () => {
 })
 
 // Starts the CLI and returns its address once it prints it.
-const startHubCli = (t, args = ['serve', '--dev']) => new Promise((resolveStart, rejectStart) => {
-  const child = spawn(process.execPath, [hubScript, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+const startHubCli = (t, args = ['serve', '--dev'], script = hubScript) => new Promise((resolveStart, rejectStart) => {
+  const child = spawn(process.execPath, [script, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
   t.after(() => child.kill())
   let output = ''
   let stderr = ''
@@ -379,7 +391,7 @@ test('the backup snapshots a live WAL database, prunes snapshots, and restores t
   assert.equal(first.body.revision, 1)
   assert.ok(statSync(`${database}-wal`).size > 0)
   const saved = await takeBackup()
-  assert.deepEqual(saved, { snapshot: saved.snapshot, kept: 1, removed: 0 })
+  assert.deepEqual(saved, { snapshot: saved.snapshot, kept: 1, removed: 0, pruned: 0 })
   assert.match(saved.snapshot.slice(to.length), /^\/hub-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.db$/u)
   assert.equal(statSync(to).mode & 0o777, 0o700)
   assert.equal(statSync(saved.snapshot).mode & 0o777, 0o600)
@@ -400,7 +412,7 @@ test('the backup snapshots a live WAL database, prunes snapshots, and restores t
   const second = await send({ socket, body: exchange({ active: [{ ...record, subjectKey: 'editor' }] }) })
   assert.equal(second.body.revision, 2)
   const next = await takeBackup()
-  assert.deepEqual(next, { snapshot: next.snapshot, kept: 1, removed: 1 })
+  assert.deepEqual(next, { snapshot: next.snapshot, kept: 1, removed: 1, pruned: 0 })
   assert.deepEqual(readdirSync(to).sort(), [unrelated, invalidName, matchingDirectory, matchingLink, next.snapshot.slice(to.length + 1)].sort())
   assert.equal(readMemoryPage(next.snapshot).revision, 2)
 
@@ -1419,7 +1431,7 @@ test('no hub module references the confirmation entry constructor or the confirm
   }
   visit(hubScript)
   const names = [...closure].map((path) => path.split('/').at(-1)).sort()
-  assert.deepEqual(names, ['field-guide-hub.mjs', 'hub-db.mjs', 'hub-gate.mjs', 'hub-ui.mjs', 'portable-schema.mjs', 'sync-merge.mjs'])
+  assert.deepEqual(names, ['field-guide-hub.mjs', 'guide-runner.mjs', 'hub-backup.mjs', 'hub-db.mjs', 'hub-gate.mjs', 'hub-setup.mjs', 'hub-ui.mjs', 'portable-schema.mjs', 'runner-files.mjs', 'runner-install.mjs', 'serve-route.mjs', 'sync-merge.mjs'])
   for (const path of closure) {
     assert.doesNotMatch(readFileSync(path, 'utf8'), /newAnnotationEntry|confirmFromPrompt|field-guide-lifecycle/u, path)
   }
@@ -1647,4 +1659,164 @@ test('Memory reads each displayed record’s acknowledgment and revocation array
   assert.deepEqual(page.confirmations.map(({ id, revoked }) => [id, revoked]),
     ids.slice(0, 12).map((id, index) => [id, index === 1 || index % 2 === 0]))
   assert.ok(arrayReads <= 2, `SQLite returned ${arrayReads} annotation arrays for one displayed record`)
+})
+
+// The release before the status route, for compatibility in both directions.
+const previousHub = () => scriptAt({ commit: '22a16adc6ac92c5ec1935a9708071697f827d7e3', name: 'field-guide-hub.mjs' })
+const hubStatusCli = (machine, args, env) => runCli({ machine: { env: { ...machine.env, ...env } }, script: fieldGuideScript, args: ['hub', 'status', '--guide-root', machine.guideRoot, ...args] })
+const asMachine = (label) => ({ FIELD_GUIDE_DEV_MACHINE: label })
+// A dev hub from `script` and one scratch guide pointed at it.
+const guideOnDevHub = async (t, args, script) => {
+  const hub = await startHubCli(t, ['serve', '--dev', ...args], script)
+  t.after(() => rmSync(hub.stateDir, { recursive: true, force: true }))
+  const machine = scratchGuide(t)
+  point(machine, hub.url)
+  return { hub, machine }
+}
+
+test('hub status lists every listed machine and fails for one that never exchanged or sent no receipt', async (t) => {
+  const { hub, machine } = await guideOnDevHub(t, ['--machines', 'machine-a,machine-b,machine-c'])
+  const synced = await runSyncCli(machine, { env: asMachine('machine-a') })
+  assert.equal(synced.status, 0, synced.stderr)
+  assert.deepEqual(JSON.parse(synced.stdout).result.hubStatus.machines.map(({ label }) => label), ['machine-a', 'machine-b', 'machine-c'])
+  // machine-b exchanges and stops before its receipt.
+  const post = (label) => fetch(new URL('/sync/v1/exchange', hub.url), { method: 'POST', headers: { 'content-type': 'application/json', 'x-field-guide-dev-machine': label }, body: JSON.stringify(exchange()) })
+  assert.equal((await post('machine-b')).status, 200)
+  assert.equal((await post('machine-d')).status, 403, 'a dev hub names only its listed machines')
+  // A caller without the header exchanges as `dev`, which is not in the machine map.
+  assert.equal((await fetch(new URL('/sync/v1/exchange', hub.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(exchange()) })).status, 200)
+
+  const failing = await hubStatusCli(machine, [], asMachine('machine-a'))
+  assert.equal(failing.status, 1)
+  const { result } = JSON.parse(failing.stdout)
+  assert.deepEqual(result.machines.map(({ label, exchangeAt, receiptAt }) => [label, Boolean(exchangeAt), Boolean(receiptAt)]), [
+    ['machine-a', true, true], ['machine-b', true, false], ['machine-c', false, false],
+  ])
+  assert.deepEqual(result.problems, { 'machine-a': ['receipt is behind revision 2'], 'machine-b': ['no receipt after its exchange'], 'machine-c': ['never exchanged'] })
+  assert.equal((await runSyncCli(machine, { env: asMachine('machine-a') })).status, 0)
+  assert.equal((await hubStatusCli(machine, ['--expect', 'machine-a'], asMachine('machine-a'))).status, 0)
+  const shared = await hubStatusCli(machine, ['--expect', 'machine-a', '--projects-on', 'machine-a'])
+  assert.deepEqual([shared.status, JSON.parse(shared.stdout).result.problems['machine-a']], [1, ['last exchange carried no project subscriptions']])
+  const stale = await hubStatusCli(machine, ['--expect', 'machine-a', '--since', new Date(Date.now() + 60000).toISOString()])
+  assert.deepEqual([stale.status, JSON.parse(stale.stdout).result.problems['machine-a']], [1, ['exchange is too old', 'receipt is too old']])
+  for (const [args, message] of [
+    [['--expect', ''], /--expect takes machine labels/u],
+    [['--projects-on', 'machine-a,'], /--projects-on takes machine labels/u],
+    [['--since', '2026-01-31T09:00'], /--since takes an ISO 8601 time with a time zone/u],
+    [['--since', '2026-01-31'], /--since takes an ISO 8601 time with a time zone/u],
+    [['--url', hub.url], /Unknown option '--url'/u],
+  ]) {
+    const refused = await hubStatusCli(machine, args)
+    assert.deepEqual([refused.status !== 0, message.test(refused.stderr)], [true, true], `${args.join(' ')}: ${refused.stderr}`)
+  }
+})
+
+test('the client refuses a status answer with loose times, a repeated machine, or an oversized body', async (t) => {
+  const row = { label: 'machine-a', exchangeAt: '2026-01-31T09:00:00.000Z', receiptAt: null, receiptRevision: null, matched: null, projects: false }
+  assert.equal(validateStatus({ revision: 1, machines: [row] }).machines.length, 1)
+  assert.throws(() => validateStatus({ revision: 1, machines: [{ ...row, exchangeAt: '2026-01-31' }] }), /ISO timestamp/u)
+  assert.throws(() => validateStatus({ revision: 1, machines: [row, row] }), /lists a machine twice/u)
+  const server = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ revision: 1, machines: [], padding: 'x'.repeat(300 * 1024) }))
+  })
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => server.close())
+  const origin = `http://127.0.0.1:${server.address().port}`
+  await assert.rejects(hubTransport(origin)('/sync/v1/status'), /more than 262144 bytes/u)
+  // The same answer fits the exchange limit, so only the status read refuses it.
+  assert.equal((await hubTransport(origin)('/sync/v1/exchange', {})).revision, 1)
+})
+
+test('a configured hub refuses the dev machine header', async (t) => {
+  const { config } = await startTestHub(t)
+  const answer = await send({ socket: config.socket, headers: [...gateHeaders, ['X-Field-Guide-Dev-Machine', 'machine-b']] })
+  assert.equal(answer.status, 403)
+  assert.equal((await send({ socket: config.socket, method: 'GET', path: '/sync/v1/status', headers: without('Content-Type'), framing: '\r\n' })).status, 200)
+})
+
+test('a new client syncs against a hub from before the status route', async (t) => {
+  const { machine } = await guideOnDevHub(t, [], previousHub())
+  const synced = await runSyncCli(machine)
+  assert.equal(synced.status, 0, synced.stderr)
+  assert.equal(JSON.parse(synced.stdout).result.hubStatus, undefined)
+  assert.match((await hubStatusCli(machine, [])).stderr, /HTTP 404/u)
+})
+
+// A stand-in for Tailscale Serve: it forwards one node's requests to the hub socket with the
+// headers Serve adds. The fake tailscaled below answers whois for the fixed addresses.
+const serveFor = async (t, { socket, address }) => {
+  const server = createServer((request, response) => {
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
+      const body = Buffer.concat(chunks)
+      const headers = { ...Object.fromEntries(gateHeaders.map(([name, value]) => [name.toLowerCase(), value])), 'x-forwarded-for': address, 'content-length': body.length }
+      if (request.method === 'GET') delete headers['content-type']
+      httpRequest({ socketPath: socket, method: request.method, path: request.url, headers }, (answer) => {
+        response.writeHead(answer.statusCode, { 'content-type': answer.headers['content-type'] ?? 'text/plain' })
+        answer.pipe(response)
+      }).end(body)
+    })
+  })
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => server.close())
+  return `http://127.0.0.1:${server.address().port}`
+}
+const fakeTailscaled = async (t, socketPath) => {
+  const server = createServer((request, response) => {
+    const node = nodes[new URL(request.url, 'http://localhost').searchParams.get('addr')]
+    response.writeHead(node ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(node ?? {}))
+  })
+  await new Promise((resolveListen) => server.listen(socketPath, resolveListen))
+  t.after(() => server.close())
+}
+
+test('the previous release opens a database this release wrote, and two clients exchange shared and project state through it', async (t) => {
+  const { directory, config, file } = hubConfigFile(t)
+  const written = openHubDb(config.database)
+  written.exchange({ machine: 'machine-a', state: validateSyncState(exchange().state), subscriptions: [] })
+  written.close()
+  const tailscaleSocket = join(directory, 'whois.sock')
+  await fakeTailscaled(t, tailscaleSocket)
+  writeFileSync(file, JSON.stringify({ ...config, tailscaleSocket }))
+  await startHubCli(t, ['serve', '--config', file], previousHub())
+
+  const [first, second] = [projectMachine(t), projectMachine(t)]
+  for (const [machine, address] of [[first, '100.64.0.1'], [second, '100.64.0.3']]) {
+    machine.start()
+    point(machine, await serveFor(t, { socket: config.socket, address }), true)
+  }
+  first.capture('Project guidance through the previous hub.')
+  await sync(first)
+  await sync(second)
+  assert.deepEqual(second.records().map(({ learning }) => learning).sort(), [record.learning, 'Project guidance through the previous hub.'].sort())
+  const db = new DatabaseSync(config.database, { readOnly: true })
+  t.after(() => db.close())
+  assert.deepEqual(db.prepare('SELECT machine, projects FROM exchanges ORDER BY machine').all().map((row) => ({ ...row })), [
+    { machine: 'machine-a', projects: 0 }, { machine: 'machine-b', projects: 0 },
+  ])
+})
+
+test('the daily backup prunes sync-log rows older than 90 days after its snapshot', async (t) => {
+  const { directory, config, file } = hubConfigFile(t)
+  const db = openHubDb(config.database)
+  db.exchange({ machine: 'machine-a', state: validateSyncState(exchange().state), subscriptions: [] })
+  db.exchange({ machine: 'machine-a', state: validateSyncState(exchange({ active: [record, { ...record, subjectKey: 'docs' }] }).state), subscriptions: [] })
+  db.close()
+  const raw = new DatabaseSync(config.database)
+  raw.prepare('UPDATE revisions SET at = ?').run('2020-01-01T00:00:00.000Z')
+  raw.close()
+  const backup = await hubCli(['backup', '--config', file, '--to', join(directory, 'backups'), '--keep', '7'])
+  assert.equal(backup.status, 0, backup.stderr)
+  const { snapshot, pruned } = JSON.parse(backup.stdout)
+  assert.equal(pruned, 1, 'the current revision row stays')
+  const revisions = (path) => {
+    const each = new DatabaseSync(path, { readOnly: true })
+    try {
+      return each.prepare('SELECT revision FROM revisions ORDER BY revision').all().map(({ revision }) => revision)
+    } finally {
+      each.close()
+    }
+  }
+  assert.deepEqual([revisions(snapshot), revisions(config.database)], [[1, 2], [2]])
 })

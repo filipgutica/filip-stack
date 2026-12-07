@@ -49,6 +49,11 @@ export const readHubConfig = (hubFile) => {
   } catch (error) {
     fail(`${hubFile} is not valid JSON: ${error.message}`)
   }
+  return parseHubConfig(config)
+}
+
+/** Validates hub.json's content and returns the hub origin and the project switch. */
+export const parseHubConfig = (config) => {
   assertObject({ value: config, label: 'hub.json' })
   assertClosedFields({ value: config, fields: ['url', 'projects'], label: 'hub.json' })
   if (config.projects !== undefined && typeof config.projects !== 'boolean') fail('hub.json projects must be boolean')

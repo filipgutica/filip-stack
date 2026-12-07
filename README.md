@@ -168,6 +168,10 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
   corrections, review loops, and delegate follow-ups, and offers a short report on your next prompt,
   with a local dashboard for token use and guidance revisions. See
   [nightly-report.md](plugins/field-guide/skills/field-guide/references/nightly-report.md).
+- To share guidance between machines, run `field-guide-hub.mjs setup` on one
+  always-on Linux host and `field-guide.mjs hub join --url <hub>` on each
+  machine; `hub status` checks that every machine exchanged and sent a receipt.
+  See [the hub service reference](plugins/field-guide/skills/field-guide/references/storage.md#hub-service).
 - Merges and archives applied by Field Guide or its nightly maintenance script
   are journaled and reversible for 90 days. While confirmation history is
   intact, maintenance never archives or merges guidance you ever confirmed. See

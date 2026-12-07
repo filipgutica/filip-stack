@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -483,7 +483,18 @@ test('update syncs the Field Guide dotfile only when it already exists', () => {
   writeFileSync(timer, '[Timer]\n')
   writeFileSync(join(dirname(timer), 'field-guide-nightly.service'), `[Service]\nExecStart="node" "script" "run" "--if-due" "--guide-root" "${join(home, '.field-guide')}"\n`)
   run({ ...options, home, command: 'update' })
-  if (process.platform === 'linux') assert.ok(existsSync(join(home, '.field-guide/runner/scripts/field-guide-dream.mjs')))
+  if (process.platform === 'linux') {
+    assert.ok(existsSync(join(home, '.field-guide/runner/scripts/field-guide-dream.mjs')))
+    // A held runner stays as it is when update pulls changed scripts.
+    const receipt = join(home, '.field-guide/setup.json')
+    writeFileSync(receipt, JSON.stringify({ ...JSON.parse(read(receipt)), held: true }))
+    const runner = readlinkSync(join(home, '.field-guide/runner'))
+    const gate = join(source, 'plugins/field-guide/skills/field-guide/scripts/hub-gate.mjs')
+    writeFileSync(gate, `${read(gate)}// changed\n`)
+    git(['commit', '-q', '-am', 'change the runner'])
+    run({ ...options, home, command: 'update' })
+    assert.equal(readlinkSync(join(home, '.field-guide/runner')), runner)
+  }
   assert.deepEqual(JSON.parse(read(path)).active.map(({ learning }) => learning), [
     'Keep tests focused.', 'Name tests after behavior.',
   ])
