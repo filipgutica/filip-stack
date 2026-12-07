@@ -63,7 +63,7 @@ export const writeLegacyGuide = ({ machine, since, dates, invalid }) => {
       ],
     },
   }))
-  const measured = [...dates, invalid]
+  const measured = invalid ? [...dates, invalid] : dates
   const ledger = measured.flatMap(dayRows).map((row) => (row.kind === 'delegate' && row.date === invalid ? { ...row, provider: 'unlisted' } : row))
   // A rescored night appends a second row for its date; the last one counts. A torn append ends the ledger.
   const metrics = [nightly({ date: dates[0], prompts: 9 }), ...measured.map((date) => nightly({ date, prompts: 2 })), { instrument: 'audit', week: '2026-W49', machine: hostname }]

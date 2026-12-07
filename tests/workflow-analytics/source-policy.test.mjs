@@ -39,10 +39,22 @@ test('the public plugins have one transcript reader and no publishing code', () 
   }
 })
 
-test('only the Field Guide import reads Field Guide legacy files', () => {
+// A guide-root path is read in two places only: the import of the legacy files, and the export
+// path setup records, which only the Field Guide lane reads.
+const guideRootReads = [
+  { pattern: /metrics\.jsonl|ledger\.jsonl|review-value\.json|['"]dream['"]|[.]field-guide\b/u, allowed: ['scripts/field-guide-import.mjs'] },
+  { pattern: /analytics-export\.json/u, allowed: ['scripts/field-guide-wire.mjs'] },
+  { pattern: /\bfieldGuideExportIn\(/u, allowed: ['scripts/field-guide-wire.mjs', 'scripts/workflow-analytics.mjs'] },
+  { pattern: /\bfieldGuideBodies\(/u, allowed: ['scripts/field-guide-wire.mjs', 'scripts/field-guide-lane.mjs'] },
+]
+
+test('workflow-analytics reads a Field Guide root only through the import and the configured export', () => {
   for (const path of readdirSync(analytics, { recursive: true })) {
-    if (!/\.(?:mjs|cjs|js|sh)$/u.test(path) || path.startsWith('hub/ui/') || path === 'scripts/field-guide-import.mjs') continue
+    if (!/\.(?:mjs|cjs|js|sh)$/u.test(path) || path.startsWith('hub/ui/')) continue
     const file = new URL(path, analytics)
-    assert.doesNotMatch(readFileSync(file, 'utf8'), /metrics\.jsonl|ledger\.jsonl|review-value\.json|['"]dream['"]/u, fileURLToPath(file))
+    const source = readFileSync(file, 'utf8')
+    for (const { pattern, allowed } of guideRootReads) {
+      if (!allowed.includes(path)) assert.doesNotMatch(source, pattern, fileURLToPath(file))
+    }
   }
 })

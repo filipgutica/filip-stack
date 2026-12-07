@@ -123,6 +123,10 @@ const contents = skill && content
           <h2 id="keep-history">Keep your Field Guide history</h2>
           <p>If Field Guide’s nightly report already runs, import its measured days and collect the days it skipped. <a :href="`${repository}#keep-field-guide-history`">Read the migration steps</a>.</p>
         </section>
+        <section aria-labelledby="field-guide-section">
+          <h2 id="field-guide-section">Show Field Guide counts</h2>
+          <p>A client set up from a Field Guide root that writes <code>analytics-export.json</code> also sends its captures, misses, and last sync on a separate route. The hub then adds a Field Guide page. <a :href="`${repository}#show-field-guide-counts`">Read how the section works</a>.</p>
+        </section>
       </template>
       <GuidesPage v-else-if="page === guidesHref" />
       <AgentReadyEnvironmentsPage

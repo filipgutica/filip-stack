@@ -62,6 +62,7 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
         { href: "#run-a-hub", label: "Run your own hub" },
         { href: "#collect-counts", label: "Collect your counts" },
         { href: "#keep-history", label: "Keep your Field Guide history" },
+        { href: "#field-guide-section", label: "Show Field Guide counts" },
       ],
     },
   ],

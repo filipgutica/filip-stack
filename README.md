@@ -181,7 +181,7 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
 ## Workflow Analytics
 
 Try the hub with synthetic data from a source checkout. The browser check
-starts the hub, sends the fixture, exercises the three pages, and exits.
+starts the hub, sends the fixture, exercises the four pages, and exits.
 
 ```sh
 pnpm --dir apps/field-guide-hub-ui install --frozen-lockfile
@@ -286,6 +286,32 @@ whose rows fail the wire schema stays missing. `backfill` collects each
 missing day from the transcripts that still exist, leaves migrated days as
 they are, and then pushes when push is on.
 
+### Show Field Guide counts
+
+Field Guide writes `analytics-export.json` in its guide root after each nightly
+run and each successful sync: counts of eligible and scored prompts,
+corrections, captures, misses, and the store, and its last sync, with no text.
+`setup --sources-from-field-guide <guide-root>` records that file when it
+exists; rerun setup after Field Guide first writes it. A plain `setup` keeps
+the setting, and `setup --source <dir>` turns it off. `--dry-run` shows
+`integrations` when it is on.
+
+Each push then sends the export on its own route,
+`/ingest/v1/integrations/field-guide`, one date per request, from
+`outbox-field-guide/` with its own receipts. The core days are never changed
+by it. An export that is missing or fails its closed schema sends nothing. A
+hub that answers 404 does not support the section: the lane reads
+`unsupported` in `status` and tries again the next day. A 400 rejects only that
+date. `push --retry-rejected` also clears the section's rejections.
+
+The hub keeps the rows in their own table and shows a Field Guide page, linked
+from the navigation only while a machine has sent rows inside the 180-day
+window: each machine's last sync, its revision, whether it is the highest any
+machine reported, and captures and misses by week. The page shows what each
+machine reports about itself; `field-guide.mjs hub status` is the receipt
+check. `drop --config hub.json --machine <label> --integration field-guide`
+deletes only that machine's Field Guide rows.
+
 ### Check parity, upgrade, and remove
 
 `parity --from <date> --to <date>` on a client and
@@ -322,7 +348,8 @@ and keeps `ledger.db` and `wire.key`. On the hub, `setup --remove --config
 hub.json` keeps the database and backups. When the route is confirmed to be
 this hub's, it prints the `sudo tailscale serve --https=<port> off` command
 that retires it. `drop --config hub.json --machine <label>` deletes one
-machine's rows from the hub; running it again deletes nothing.
+machine's rows from the hub, its Field Guide rows included; running it again
+deletes nothing.
 
 Two time zones can be up to two calendar dates apart. The hub accepts a day up
 to two days older than its 180-day window or ahead of its own date, and the

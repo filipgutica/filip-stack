@@ -172,8 +172,10 @@ test('private text in every excluded place reaches neither the request body nor 
       ],
     })
     const store = storeDigest(machine)
-    json(await dream(machine, ['run', '--night', night]))
+    assert.equal(json(await dream(machine, ['run', '--night', night])).analyticsExport, 'written')
     assert.deepEqual(storeDigest(machine), store, 'the job changed no store file')
+    const exported = join(machine.guideRoot, 'analytics-export.json')
+    assert.equal(JSON.parse(readFileSync(exported, 'utf8')).days.length, 1)
 
     const bodies = classifyRequests(endpoint)
     assert.ok(bodies.some((body) => body.includes('PLANTOK')), 'the eligible prompt was sent')
@@ -184,7 +186,7 @@ test('private text in every excluded place reaches neither the request body nor 
     // Theme names and record subjects are scrubbed too: no deny term in any case.
     assert.ok(!bodies.some((body) => /hooli/iu.test(body)), 'a theme or subject names a deny term')
     assert.ok(bodies.some((body) => body.includes('term-escalations')), 'the theme key comes from the scrubbed text')
-    const persisted = filesUnder(join(machine.guideRoot, 'dream')).map((path) => ({ path, content: readFileSync(path, 'utf8') }))
+    const persisted = [...filesUnder(join(machine.guideRoot, 'dream')), exported].map((path) => ({ path, content: readFileSync(path, 'utf8') }))
     const planted = ['PLANTATTACHMENT', 'PLANTMETA', 'PLANTTOOLRESULT', 'PLANTTHINKING', 'PLANTCODEBLOCK', 'PLANTREMINDER', 'PLANTLONG', 'PLANTPASTED',
       'PLANTOUTSIDE', 'PLANTCONNECTOR', 'PLANTREADOUT', 'PLANTAGENTLAUNCHED', 'PLANTSUBAGENT', 'PLANTCODEXSUB', 'PLANTPROJECTRECORD',
       machine.home, 'ana@corp.example', 'tracker.example', '123e4567', '10.1.2.3', '98765432', 'Globex', 'Hooli', '4400123',

@@ -9,8 +9,11 @@ import { createRoot } from 'react-dom/client'
 import { dataVersion } from '../app-data.json'
 import { Log, Overview, Reports } from './analytics'
 import type { LogData, OverviewData, ReportData } from './analytics'
+import { FieldGuide } from './field-guide'
+import type { FieldGuideData } from './field-guide'
 
-type Pages = { Overview: OverviewData; Log: LogData; Reports: ReportData }
+type Pages = { Overview: OverviewData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData }
+type Nav = { nav?: { fieldGuide?: boolean } }
 
 const readPageData = <Data,>(): Data | null => {
   try {
@@ -23,13 +26,15 @@ const readPageData = <Data,>(): Data | null => {
   }
 }
 
+// The Field Guide link appears only while a machine has sent rows inside the retention window.
 const links = [
   { href: '/overview', label: 'Overview' },
   { href: '/log', label: 'Log' },
   { href: '/reports', label: 'Reports' },
+  ...(readPageData<Nav>()?.nav?.fieldGuide ? [{ href: '/field-guide', label: 'Field Guide' }] : []),
 ] as const
 const path = window.location.pathname
-const title = links.find(({ href }) => href === path)?.label ?? 'Overview'
+const title = path === '/field-guide' ? 'Field Guide' : links.find(({ href }) => href === path)?.label ?? 'Overview'
 document.title = `${title} · Workflow Analytics`
 
 const Page = <Name extends keyof Pages>({ name, View }: { name: Name; View: (props: { data: Pages[Name] }) => ReactNode }) => {
@@ -48,5 +53,6 @@ if (root) createRoot(root).render(
     {title === 'Overview' && <Page name="Overview" View={Overview} />}
     {title === 'Log' && <Page name="Log" View={Log} />}
     {title === 'Reports' && <Page name="Reports" View={Reports} />}
+    {title === 'Field Guide' && <Page name="Field Guide" View={FieldGuide} />}
   </AppShell>,
 )

@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { assertClosedFields, assertObject, emptyAnnotations, fail, fingerprintFor, requireSubscriptions, requireTimestamp, validateAnnotations, validateSyncState } from './portable-schema.mjs'
 import { currentSubscriptions, readHubConfig, readSyncDocument, writeSyncDocument } from './project-sync.mjs'
+import { refreshAnalyticsExport } from './analytics-export.mjs'
 import { mergeStates, projectState, selectProjects, stateDigest, stateOf, verifyNothingLost } from './sync-merge.mjs'
 
 const digestPattern = /^[0-9a-f]{64}$/u
@@ -353,6 +354,12 @@ const exchangeBody = ({ local, previous, subscriptions, seedState, projects }) =
   }
 }
 
+// Records a successful exchange in the analytics export. `current` says whether this machine holds
+// the hub's latest revision; it is null without a status route.
+const exportSync = ({ guideRoot, revision, status, projects }) => refreshAnalyticsExport({
+  guideRoot, sync: { at: new Date().toISOString(), revision, current: status ? status.revision === revision : null, projects },
+})
+
 /**
  * Runs one exchange with the hub, in order: replay a pending answer, send this store's state, keep
  * the answer as pending, import it and check that nothing was lost, then clear the mark and send
@@ -401,7 +408,10 @@ export const runSync = ({ guideRoot, post, store, projects = false }) => {
     await post('/sync/v1/receipt', { revision: answer.revision, digest: answer.digest })
     // A hub from before the status route answers 404; the exchange has succeeded either way.
     const status = await Promise.resolve().then(async () => validateStatus(await post('/sync/v1/status'))).catch(() => null)
-    return { revision: answer.revision, digest: answer.digest, replayed: Boolean(previous?.pending), ...imported, ...(status ? { hubStatus: status } : {}) }
+    return {
+      revision: answer.revision, digest: answer.digest, replayed: Boolean(previous?.pending), ...imported, ...(status ? { hubStatus: status } : {}),
+      analyticsExport: exportSync({ guideRoot, revision: answer.revision, status, projects }),
+    }
   } })
 }
 

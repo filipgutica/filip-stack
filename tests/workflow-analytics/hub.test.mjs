@@ -113,10 +113,18 @@ test('the analytics hub gates exact routes and keeps private values out of stora
     whois: (address) => ({ Node: { StableID: address === '100.64.0.1' ? 'nodeA' : 'unknown' } }),
   })
   const get = (path, extra) => send({ socketPath: config.socket, path, extra })
-  for (const path of ['/memory', '/overview/', '/ingest/v1/push?x=1', '/ingest/v1/integrations/field-guide', '/sync/v1/exchange']) {
+  for (const path of ['/memory', '/overview/', '/ingest/v1/push?x=1', '/ingest/v1/integrations/field-guide?x=1', '/sync/v1/exchange']) {
     assert.equal((await get(path)).status, 404, path)
   }
-  assert.equal((await get('/ingest/v1/push')).status, 405)
+  for (const path of ['/ingest/v1/push', '/ingest/v1/integrations/field-guide']) assert.equal((await get(path)).status, 405, path)
+  // The Field Guide route sits behind the same gate as the core route.
+  const section = (extra) => send({
+    socketPath: config.socket, method: 'POST', path: '/ingest/v1/integrations/field-guide', extra,
+    body: { date, day: null, sync: { at: new Date(now).toISOString(), revision: 1, current: null, projects: false } },
+  })
+  assert.equal((await section({ 'x-forwarded-for': '100.64.0.2' })).status, 403)
+  assert.equal((await section({ origin: 'https://hub.example.ts.net' })).status, 403)
+  assert.equal((await section()).status, 200)
   assert.equal((await get('/report/v1/status')).status, 404)
   assert.equal((await get('/overview', { 'tailscale-user-login': 'other@example.invalid' })).status, 403)
   assert.equal((await get('/overview', { 'sec-fetch-site': 'cross-site' })).status, 403)

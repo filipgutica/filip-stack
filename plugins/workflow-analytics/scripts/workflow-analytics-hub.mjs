@@ -6,7 +6,8 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { analyticsPages, analyticsSchema, dreamOnHub, dropMachine, parityLines, reportStatus, storeIngest } from './hub-analytics.mjs'
+import { analyticsPages, analyticsSchema, dreamOnHub, dropMachine, hasFieldGuide, parityLines, reportStatus, storeFieldGuide, storeIngest } from './hub-analytics.mjs'
+import { serializeFieldGuideDay } from './field-guide-wire.mjs'
 import { backupHub, setupHub } from './hub-setup.mjs'
 import { loadAnalyticsUi, renderAnalyticsPage } from './hub-ui.mjs'
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
@@ -50,15 +51,16 @@ const readJsonBody = async ({ request, response, headers }) => {
 }
 
 const ingestPath = '/ingest/v1/push'
+const fieldGuidePath = '/ingest/v1/integrations/field-guide'
 const pagePaths = new Set(Object.keys(analyticsPages))
 
-const ingestText = ({ body, now }) => {
-  const text = serializeEnvelope(body)
-  // Two time zones can be up to two calendar dates apart, so a client may be two days either side
-  // of the hub's date. It may send up to two days older than the hub's retention window, which the
-  // next hourly run expires, but no older.
+// Two time zones can be up to two calendar dates apart, so a client may be two days either side
+// of the hub's date. It may send up to two days older than the hub's retention window, which the
+// next hourly run expires, but no older.
+const inWindow = ({ text, now }) => {
+  const { date } = JSON.parse(text)
   const today = localDate(now)
-  if (body.date < dateBefore({ date: today, days: ledgerDays + 2 }) || body.date > dateBefore({ date: today, days: -2 })) {
+  if (date < dateBefore({ date: today, days: ledgerDays + 2 }) || date > dateBefore({ date: today, days: -2 })) {
     fail('ingest date is outside the retention window')
   }
   return text
@@ -80,8 +82,11 @@ const routes = {
   [ingestPath]: {
     POST: ({ body, machine, db }) => {
       const now = Date.now()
-      return storeIngest({ db, machine, text: checkBody(() => ingestText({ body, now })), now })
+      return storeIngest({ db, machine, text: checkBody(() => inWindow({ text: serializeEnvelope(body), now })), now })
     },
+  },
+  [fieldGuidePath]: {
+    POST: ({ body, machine, db }) => storeFieldGuide({ db, machine, text: checkBody(() => inWindow({ text: serializeFieldGuideDay(body), now: Date.now() })) }),
   },
   '/report/v1/status': {
     GET: ({ db }) => reportStatus(db) ?? refuse(404, 'no hub report yet'),
@@ -121,7 +126,7 @@ const sendAsset = ({ response, headers, asset }) => {
 const sendDocument = ({ response, ui, db, path }) => {
   const compatible = ui?.manifest.dataVersion === hubDataVersion
   const text = compatible
-    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, ...analyticsPages[path](db) } })
+    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, nav: { fieldGuide: hasFieldGuide(db) }, ...analyticsPages[path](db) } })
     : '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page unavailable</title><p>This page is unavailable.</p></html>'
   response.writeHead(compatible ? 200 : 503, {
     ...pageHeaders,
@@ -172,8 +177,9 @@ const createHubHandler = ({ config = null, db, ui, whois = null, dev = null }) =
       const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
       if (!handle) refuse(405, 'method not allowed')
       const machine = await machineLabel({ headers, config, whois })
-      const ingest = request.url === ingestPath
-      if (ingest) checkRate({ machine, now: Date.now() })
+      // Each lane has its own hourly window, so a Field Guide backfill cannot hold back core days.
+      if (request.url === ingestPath) checkRate({ machine, now: Date.now() })
+      if (request.url === fieldGuidePath) checkRate({ machine: `${machine}/field-guide`, now: Date.now() })
       const body = request.method === 'POST'
         ? await readJsonBody({ request, response, headers })
         : checkBodyless(headers)
@@ -291,7 +297,7 @@ const usage = [
   'Usage: workflow-analytics-hub.mjs serve (--config <file> | --dev [--port <n>]) [--ui-dir <dir>]',
   '       workflow-analytics-hub.mjs setup --config <file> [--dry-run] [--remove | --rollback | --resume]',
   '       workflow-analytics-hub.mjs backup --config <file>',
-  '       workflow-analytics-hub.mjs drop --config <file> --machine <label>',
+  '       workflow-analytics-hub.mjs drop --config <file> --machine <label> [--integration field-guide]',
   '       workflow-analytics-hub.mjs parity --config <file> --machine <label> --from <date> --to <date>',
 ].join('\n')
 
@@ -377,13 +383,13 @@ const commands = {
     process.stdout.write(`${JSON.stringify(backupHub(readHubConfig(values.config)))}\n`)
   },
   parity: (args) => process.stdout.write(parity(args).map((line) => `${line}\n`).join('')),
-  // Deletes one machine's analytics rows. Running it again deletes nothing.
+  // Deletes one machine's analytics rows, or only its Field Guide rows. Running it again deletes nothing.
   drop: (args) => {
-    const { values } = parseArgs({ args, options: { config: { type: 'string' }, machine: { type: 'string' } } })
-    if (!values.config || !machineLabelPattern.test(values.machine ?? '')) fail(usage)
+    const { values } = parseArgs({ args, options: { config: { type: 'string' }, machine: { type: 'string' }, integration: { type: 'string' } } })
+    if (!values.config || !machineLabelPattern.test(values.machine ?? '') || ![undefined, 'field-guide'].includes(values.integration)) fail(usage)
     const db = openDatabase(requireDatabaseFile(readHubConfig(values.config).database, { create: false }))
     try {
-      process.stdout.write(`${JSON.stringify(dropMachine({ db, machine: values.machine }))}\n`)
+      process.stdout.write(`${JSON.stringify(dropMachine({ db, machine: values.machine, integration: values.integration }))}\n`)
     } finally {
       db.close()
     }

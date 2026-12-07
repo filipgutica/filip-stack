@@ -312,6 +312,11 @@ const management = [
         shared guidance back. See the
         <a href="/filip-stack/cli/#sync">CLI page</a> for setup.
       </p>
+      <p>
+        After each nightly run and each successful sync, Field Guide writes
+        <code>analytics-export.json</code>: counts of captures and misses, and
+        the last sync, with no text. Workflow Analytics can show it on its hub.
+      </p>
       <ul>
         <li>
           Removing a confirmation on one machine revokes it everywhere after

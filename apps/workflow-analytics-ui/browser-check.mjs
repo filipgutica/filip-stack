@@ -63,6 +63,36 @@ const seedAnalytics = async (url) => {
   }
 }
 
+const seedFieldGuide = async (url) => {
+  const counts = { eligiblePrompts: 6, scoredPrompts: 5, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
+  for (const offset of [8, 1]) {
+    const date = dateBefore({ date: localDate(Date.now()), days: offset })
+    const sync = offset === 1 ? { at: new Date().toISOString(), revision: 42, current: true, projects: true } : null
+    const result = await fetch(`${url}/ingest/v1/integrations/field-guide`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date, day: counts, sync }),
+    })
+    assert.equal(result.status, 200, await result.text())
+  }
+}
+
+// Before any machine sends Field Guide rows, no page links to the section and it answers one sentence.
+const checkFieldGuideAbsent = async ({ browser, url }) => {
+  const page = await browser.newPage()
+  try {
+    await page.goto(`${url}/overview`)
+    await page.getByRole('heading', { name: 'Overview', level: 1 }).waitFor({ timeout: 5000 })
+    assert.equal(await page.getByRole('link', { name: 'Field Guide' }).count(), 0)
+    await page.goto(`${url}/field-guide`)
+    await page.getByText('No machine has sent Field Guide counts.', { exact: true }).waitFor({ timeout: 5000 })
+    assert.equal(await page.getByRole('table').count(), 0)
+  } finally {
+    await page.close()
+  }
+}
+
+const pages = { Overview: '/overview', Log: '/log', Reports: '/reports', 'Field Guide': '/field-guide' }
+const selectors = { Overview: 'Source', Log: 'Show', Reports: 'Week' }
+
 const checkAnalytics = async ({ browser, url, width, scheme }) => {
   const context = await browser.newContext({ viewport: { width, height: 850 }, colorScheme: scheme, permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
@@ -74,17 +104,19 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
   page.on('request', (request) => requests.push(request.resourceType()))
   await page.addInitScript(recordPolicyViolations)
   try {
-    for (const name of ['Overview', 'Log', 'Reports']) {
-      const response = await page.goto(`${url}/${name.toLowerCase()}`)
+    for (const [name, path] of Object.entries(pages)) {
+      const response = await page.goto(`${url}${path}`)
       assert.equal(response.status(), 200)
       assert.equal((await response.allHeaders())['content-security-policy'], csp)
       await page.getByRole('heading', { name, level: 1, exact: true }).waitFor({ timeout: 5000 })
       assert.equal(await page.getByRole('link', { name, exact: true }).getAttribute('aria-current'), 'page')
-      const selector = page.getByLabel(name === 'Overview' ? 'Source' : name === 'Log' ? 'Show' : 'Week', { exact: true })
       await page.keyboard.press('Tab')
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Skip to content')
-      await selector.focus()
-      assert.equal(await selector.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+      const selector = selectors[name] && page.getByLabel(selectors[name], { exact: true })
+      if (selector) {
+        await selector.focus()
+        assert.equal(await selector.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+      }
       if (name === 'Overview') {
         await page.locator('.recharts-line-curve').first().waitFor({ timeout: 5000 })
         await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
@@ -113,16 +145,20 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
         await page.getByRole('button', { name: 'Download JSON' }).click()
         assert.match((await download).suggestedFilename(), /^workflow-analytics-\d{4}-W\d{2}\.json$/u)
       }
+      if (name === 'Field Guide') {
+        await page.getByRole('cell', { name: '42', exact: true }).waitFor()
+        await page.getByRole('region', { name: 'Captures and misses by week' }).getByRole('table').waitFor()
+      }
       await page.evaluate(() => document.fonts.ready.then(() => undefined))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
-      if (capture) await page.screenshot({ path: join(capture, `${name.toLowerCase()}-${width}-${scheme}.png`), fullPage: true })
+      if (capture) await page.screenshot({ path: join(capture, `${path.slice(1)}-${width}-${scheme}.png`), fullPage: true })
       const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
       assert.deepEqual(axe.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [], name)
       assert.deepEqual(await page.evaluate(() => window.policyViolations), [], name)
     }
     assert.deepEqual(errors, [])
     assert.equal(requests.includes('fetch') || requests.includes('xhr'), false)
-    console.log(JSON.stringify({ width, scheme, pages: ['Overview', 'Log', 'Reports'], wcagViolations: 0, cspViolations: 0 }))
+    console.log(JSON.stringify({ width, scheme, pages: Object.keys(pages), wcagViolations: 0, cspViolations: 0 }))
   } finally {
     await context.close()
   }
@@ -136,6 +172,8 @@ try {
   if (capture) mkdirSync(capture, { recursive: true })
   await seedAnalytics(hub.url)
   browser = await chromium.launch()
+  await checkFieldGuideAbsent({ browser, url: hub.url })
+  await seedFieldGuide(hub.url)
   for (const [width, scheme] of [[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark']]) {
     await checkAnalytics({ browser, url: hub.url, width, scheme })
   }

@@ -13,7 +13,7 @@ import { dateBefore } from '../../plugins/workflow-analytics/scripts/dream-calen
 import { wireKey } from '../../plugins/workflow-analytics/scripts/dream-wire.mjs'
 import { ledgerDays } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
-import { date, night, plugin, scratch, session } from './client-fixture.mjs'
+import { date, listenLocal, night, plugin, scratch, session } from './client-fixture.mjs'
 
 const ago = (days) => dateBefore({ date, days })
 const write = (path, value) => writeFileSync(path, JSON.stringify(value))
@@ -32,9 +32,7 @@ const localHub = async (t, postStatus) => {
     res.statusCode = await postStatus(await readPost(req))
     res.end(JSON.stringify({ recorded: true }))
   })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => server.close())
-  return `http://127.0.0.1:${server.address().port}`
+  return listenLocal(t, server)
 }
 
 test('permanent refusal skips that body, posts the next date, and leaves SQLite writable during POST', async (t) => {
