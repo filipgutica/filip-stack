@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -99,8 +99,13 @@ const stopTimer = async (timer) => {
   }
 }
 
+// Whether a timer from before the receipt may be on. On Linux, enabling it left a link in
+// timers.target.wants; launchd answers a stop of a job it never loaded as stopped.
+const mayRun = (timer) => process.platform === 'darwin'
+  || Boolean(lstatSync(join(dirname(timer.files[1][0]), 'timers.target.wants', `${name}.timer`), { throwIfNoEntry: false }))
+
 // The timer follows the recorded states, which a finishing or rollback run may not share with its
-// own flags: a state without the timer stops the one the replaced state enabled.
+// own flags: a state without the timer stops the one the replaced state enabled, or may have.
 const timerActions = (root) => async ({ action, enabled, wasEnabled }) => {
   if (action === 'reload') {
     if (process.platform !== 'darwin') spawnSync('systemctl', ['--user', 'daemon-reload'], { stdio: 'ignore' })
@@ -110,7 +115,7 @@ const timerActions = (root) => async ({ action, enabled, wasEnabled }) => {
   // Remove stops the timer unless the settled receipt says it was never on.
   if (action === 'stop') return enabled === false ? undefined : stopTimer(timer)
   if (enabled) return activateTimer(timer)
-  if (wasEnabled) return stopTimer(timer)
+  if (wasEnabled ?? mayRun(timer)) return stopTimer(timer)
 }
 
 /** Installs, upgrades, rolls back, or removes the client runner and its hourly timer. */

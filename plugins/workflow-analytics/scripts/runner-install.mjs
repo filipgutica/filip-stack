@@ -138,8 +138,8 @@ const writeFiles = (texts) => {
 // `live` is the state being replaced, whose timer may still run.
 const finish = async ({ root, receipt, live, activate }) => {
   const { current, previous } = receipt
-  // A runner with no recorded state, as from before the receipt, may have its timer on.
-  const wasEnabled = live ? live.enabled : existsSync(join(root, 'runner'))
+  // A runner with no recorded state, as from before the receipt, may have its timer on: null.
+  const wasEnabled = live ? live.enabled : existsSync(join(root, 'runner')) ? null : false
   pointRunner({ root, runner: current.runner })
   writeFiles({ ...current.units, ...current.files })
   // Activation follows the recorded states and files, never the flags of the run that finishes it.
@@ -231,7 +231,8 @@ const finishRecorded = async ({ root, receipt, dryRun, prepare, activate }) => {
 /**
  * Installs the plugin's `parts` as the runner under `root`, with `units` and `files` (path to
  * text), and calls `activate({ action })` with `apply`, `stop`, or `reload`. `apply` also passes
- * the new state's `enabled` flag, `files`, and `held`, and the replaced state's `wasEnabled`; `stop`
+ * the new state's `enabled` flag, `files`, and `held`, and the replaced state's `wasEnabled`, null
+ * when a runner from before the receipt is replaced; `stop`
  * passes the settled `enabled` flag, or null when no settled receipt records it. `prepare({ files,
  * held })` checks a state's files before anything switches and returns fields for the result.
  * `mode` is `apply`, `rollback`, `resume`, `remove`, or `finish`, which only finishes a pending
