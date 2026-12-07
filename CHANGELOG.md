@@ -1,3 +1,10 @@
+# [6.68.0](https://github.com/filipgutica/filip-stack/compare/v6.67.0...v6.68.0) (2026-12-07)
+
+
+### Features
+
+* **workflow-analytics:** add setup, Field Guide import, backfill, and parity ([#365](https://github.com/filipgutica/filip-stack/issues/365)) ([5cea447](https://github.com/filipgutica/filip-stack/commit/5cea447234cad8b12bd343823a3cdc262031918d))
+
 # [6.67.0](https://github.com/filipgutica/filip-stack/compare/v6.66.0...v6.67.0) (2026-12-06)
 
 
