@@ -397,7 +397,7 @@ symlink.
   Codex fallbacks), imported by a managed block in `~/.claude/CLAUDE.md` and
   copied into a managed block in `~/.codex/AGENTS.md`.
 - Claude agent templates (`critic`, `explorer`, `planner`, `reviewer`,
-  `worker-high`) and output styles.
+  `worker`) and output styles.
 - Codex agent profiles and `~/.codex/rules/filip-stack.rules` (1Password prompt
   and `model-usage.mjs` sandbox exception).
 - `~/.agents/roles.md`, `~/.agents/CODING_STANDARDS.md`, and model names

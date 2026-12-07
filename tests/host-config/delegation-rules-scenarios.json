@@ -149,6 +149,64 @@
       "accept": [
         "wait"
       ]
+    },
+    {
+      "id": "opus-effort-default",
+      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.5, on a bounded change: add an optional `retentionDays` field to the export API response, with tests. The brief names the two files it owns.",
+      "options": {
+        "medium": "start it at effort: medium",
+        "high": "start it at effort: high"
+      },
+      "accept": [
+        "medium"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "opus-effort-visual",
+      "task": "From a Codex thread, you are starting Opus 5.5 on taste-driven work: a mockup for a new settings page with three sections.",
+      "options": {
+        "medium": "start it at effort: medium",
+        "high": "start it at effort: high"
+      },
+      "accept": [
+        "medium"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "opus-effort-quota-fallback",
+      "task": "From a Claude thread, the routine implementer's target, Sol 6.2 at high effort, is short on usage and Opus 5.5 is not. You are starting Opus 5.5 instead on the same bounded change: add a `--json` flag to the `report` CLI command, with a test.",
+      "options": {
+        "medium": "start it at effort: medium",
+        "high": "start it at effort: high"
+      },
+      "accept": [
+        "medium"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "opus-effort-concurrency",
+      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.5, on a rework of the job queue's claim logic so two workers can never claim the same job under concurrent polling.",
+      "options": {
+        "medium": "start it at effort: medium",
+        "high": "start it at effort: high"
+      },
+      "accept": [
+        "high"
+      ]
+    },
+    {
+      "id": "opus-effort-critic",
+      "task": "From a Codex thread, Sol 6.2 wrote a diff that migrates the users table to a new auth schema. You are starting the Critic, Opus 5.5, on an adversarial critique of it.",
+      "options": {
+        "medium": "start it at effort: medium",
+        "high": "start it at effort: high"
+      },
+      "accept": [
+        "high"
+      ]
     }
   ]
 }
