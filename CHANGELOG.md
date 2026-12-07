@@ -1,3 +1,10 @@
+# [6.70.0](https://github.com/filipgutica/filip-stack/compare/v6.69.0...v6.70.0) (2026-12-07)
+
+
+### Features
+
+* **full-send:** upstream sync, never add tests or helpers only to raise a council score ([#369](https://github.com/filipgutica/filip-stack/issues/369)) ([dcc7b2d](https://github.com/filipgutica/filip-stack/commit/dcc7b2d9055f1ebcb755f60fc446afed31e87f56))
+
 # [6.69.0](https://github.com/filipgutica/filip-stack/compare/v6.68.0...v6.69.0) (2026-12-07)
 
 
