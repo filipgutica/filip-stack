@@ -1,3 +1,10 @@
+# [6.72.0](https://github.com/filipgutica/filip-stack/compare/v6.71.1...v6.72.0) (2026-12-07)
+
+
+### Features
+
+* **workflow-analytics:** add the optional Field Guide section ([#374](https://github.com/filipgutica/filip-stack/issues/374)) ([94d87fc](https://github.com/filipgutica/filip-stack/commit/94d87fce791e7221a6d08dc0b698fbb6286a926c))
+
 ## [6.71.1](https://github.com/filipgutica/filip-stack/compare/v6.71.0...v6.71.1) (2026-12-07)
 
 
