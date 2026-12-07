@@ -1,3 +1,10 @@
+# [6.71.0](https://github.com/filipgutica/filip-stack/compare/v6.70.0...v6.71.0) (2026-12-07)
+
+
+### Features
+
+* **host-config:** run Opus subagents at medium effort by default ([#371](https://github.com/filipgutica/filip-stack/issues/371)) ([3714f5f](https://github.com/filipgutica/filip-stack/commit/3714f5fedd8b1ce933f814ad75c438ae51c83233))
+
 # [6.70.0](https://github.com/filipgutica/filip-stack/compare/v6.69.0...v6.70.0) (2026-12-07)
 
 
