@@ -82,7 +82,7 @@ above 9.5, also fix in-scope nits that hold a member below `N`, but never add
 a test or helper only for the score. Fixes stay
 within full send's routine fixes; anything else goes to the user. Prove each
 behavior fix before you push it. When only declined nits keep the
-current head below `N`, the round stalls.
+head below `N`, the round stalls.
 
 You may also decline a blocker or should, with evidence. When you do, or
 the panel cannot settle a finding, read [arbiter](council-arbiter.md).
@@ -124,8 +124,9 @@ not a pass. Budget end is not approval.
 
 ## Report
 
-Write council's report each round. In fix mode, keep it at the end of the
-PR description, updated each round; in review-only mode, only in the report.
+Write council's report each round. In fix mode, keep this section at the end
+of the PR description, updated each round; in review-only mode, only in
+the report.
 
 ```markdown
 <details>
