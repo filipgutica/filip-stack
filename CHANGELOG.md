@@ -1,3 +1,10 @@
+## [6.71.1](https://github.com/filipgutica/filip-stack/compare/v6.71.0...v6.71.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **full-send:** say which section the council report keeps in the PR ([#370](https://github.com/filipgutica/filip-stack/issues/370)) ([c4d144b](https://github.com/filipgutica/filip-stack/commit/c4d144bfa6f5cc7839e1003db5a1ae70deee37ad))
+
 # [6.71.0](https://github.com/filipgutica/filip-stack/compare/v6.70.0...v6.71.0) (2026-12-07)
 
 
