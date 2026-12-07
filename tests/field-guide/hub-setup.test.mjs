@@ -166,6 +166,10 @@ test('setup and join upgrade from a newer plugin copy, keep the previous runner,
   assert.equal((await joinHub(newer, '--resume')).result.runner.status, 'upgraded')
   assert.equal(release(), '6.69.0')
   assert.equal((await setup(newer)).status, 'current')
+
+  // A scheduled run from the installed runner records the release it ran with, and status prints it.
+  await runCli({ machine, script: join(machine.guideRoot, 'runner/scripts/field-guide-dream.mjs'), args: ['run', '--if-due', '--guide-root', machine.guideRoot] })
+  assert.equal((await dream(newer, 'status')).lastScheduled.release, '6.69.0')
 })
 
 test('removing the hub keeps the runner the nightly timer uses; uninstall then removes it', { skip: process.platform !== 'linux' }, async (t) => {
