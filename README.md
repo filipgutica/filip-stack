@@ -302,7 +302,9 @@ Each push then sends the export on its own route,
 by it. An export that is missing or fails its closed schema sends nothing. A
 hub that answers 404 does not support the section: the lane reads
 `unsupported` in `status` and tries again the next day. A 400 rejects only that
-date. `push --retry-rejected` also clears the section's rejections.
+date. `push --retry-rejected` also forgets the section's receipts and sends
+every date in the export again, for example after `drop --integration
+field-guide` on the hub.
 
 The hub keeps the rows in their own table and shows a Field Guide page, linked
 from the navigation only while a machine has sent rows inside the 180-day

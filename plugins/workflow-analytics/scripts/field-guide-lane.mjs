@@ -87,9 +87,13 @@ const sendPending = async ({ db, dir, origin, lane }) => {
   return null
 }
 
-/** Sends the lane's pending dates under the caller's push lease. A 404 pauses the lane for the day. */
+/**
+ * Sends the lane's pending dates under the caller's push lease. A 404 pauses the lane for the day.
+ * `retryRejected` forgets every receipt, so each date in the export is sent again, as after the
+ * hub's rows were dropped; the hub replaces equal dates.
+ */
 export const pushFieldGuide = async ({ db, root, origin, path, retryRejected }) => {
-  if (retryRejected) setState({ db, name: stateName, value: { ...laneState(db), rejected: {} } })
+  if (retryRejected) setState({ db, name: stateName, value: { delivered: {}, rejected: {}, unsupported: null } })
   const lane = fieldGuideLane({ db, origin, path })
   if (!lane.pending) return { status: lane.status, rejected: lane.rejected ?? [] }
   const dir = stageFiles({ root, pending: lane.pending })

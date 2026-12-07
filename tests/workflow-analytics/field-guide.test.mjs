@@ -257,6 +257,21 @@ test('a core day resent leaves that day\'s Field Guide row unchanged, and the re
   assert.equal(JSON.parse(section()).day.captures, 7)
 })
 
+test('after the section is turned off and its hub rows dropped, push --retry-rejected sends every date again', async (t) => {
+  const hub = await stubHub(t, () => 200)
+  const { cli, machine } = await fieldGuideClient(t, { url: hub.url })
+  await cli('push', '--dev')
+  assert.equal(fieldGuidePosts(hub).length, 2)
+  await cli('setup', '--no-enable', '--dev', '--source', machine.personal)
+  assert.equal((await cli('push', '--dev')).fieldGuide, undefined)
+  // The hub's rows are dropped here; turning the section on again sends nothing by itself.
+  await cli('setup', '--no-enable', '--dev', '--sources-from-field-guide', machine.guideRoot)
+  await cli('push', '--dev')
+  assert.equal(fieldGuidePosts(hub).length, 2)
+  assert.deepEqual((await cli('push', '--dev', '--retry-rejected')).fieldGuide, { status: 'up-to-date', pending: 0, rejected: [] })
+  assert.deepEqual(fieldGuidePosts(hub).slice(2).map(({ body }) => JSON.parse(body).date), [first, last])
+})
+
 test('a 400 rejects only that lane date; the others and the core lane are sent', async (t) => {
   const hub = await stubHub(t, (route, body) => (route.endsWith('/field-guide') && body.date === first ? 400 : 200))
   const { cli, machine } = await fieldGuideClient(t, { url: hub.url })
