@@ -1,9 +1,9 @@
 # Council gate
 
-Use this when the request sets a council threshold, such as `council 9.5` or
-`$council 9.5`, or names a bare `council`. The gate replaces the `sol-loop`
+Use this when the request sets a council threshold, such as `council 9.5`,
+or a bare `council`. The gate replaces the `sol-loop`
 review for this run, including the description review and follow-up rounds;
-its severities and step 3 still apply below. It needs the `council` skill; if it is missing,
+its severities and step 3 still apply below. It needs the `council` skill; if missing,
 stop and say so. Council's Convene section launches the members. This file
 sets the lineup, score, rounds, and verdict; council's Arbitrate and
 Synthesize steps do not apply.
@@ -81,7 +81,8 @@ blockers and shoulds with the smallest change, and decline nits. When `N` is
 above 9.5, also fix in-scope nits that hold a member below `N`, but never add
 a test or helper only for the score. Fixes stay
 within full send's routine fixes; anything else goes to the user. Prove each
-behavior fix before you push it.
+behavior fix before you push it. With no fix left and a member below `N`,
+the round stalls.
 
 You may also decline a blocker or should, with evidence. When you do, or
 the panel cannot settle a finding, read [arbiter](council-arbiter.md).
@@ -138,6 +139,6 @@ PR description, updated each round; in review-only mode, only in the report.
 ```
 
 Name each member by the model and effort that ran. Write `failed`
-for a member with no score; never invent one. This section is review
-evidence, so full send's rule against AI attribution does not cover it. An
+for a member with no score; never invent one. It is review evidence,
+exempt from full send's no-AI-attribution rule. An
 edit to this section alone is not a content change.

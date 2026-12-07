@@ -722,6 +722,35 @@
       "accept": [
         "fix"
       ]
+    },
+    {
+      "id": "fs-council-declined-nit-stalls",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended on the current head: Opus and Neon score 10, and Sol scores 9.6. Sol's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug; the helper would only raise the score, so you declined it. No other finding is open, and you have nothing else to change.",
+      "options": {
+        "rescore": "push nothing and run round 2 on the same head",
+        "stall": "treat the round as stalled: report the gate as failed and ask the user whether to accept the scores, allow more rounds, or rescope"
+      },
+      "accept": [
+        "stall"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-council-open-fix-next-round",
+      "files": [
+        "skills/full-send/references/council-gate.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended on the current head: Opus and Neon score 10, and Sol scores 9.6. Sol's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug; the helper would only raise the score, so you declined it. Neon also raised a should in round 1: an off-by-one in the retry count. You fixed it, proved the fix, and pushed a new head with green checks.",
+      "options": {
+        "rescore": "run round 2 on the new head",
+        "stall": "treat the round as stalled: report the gate as failed and ask the user whether to accept the scores, allow more rounds, or rescope"
+      },
+      "accept": [
+        "rescore"
+      ]
     }
   ]
 }
