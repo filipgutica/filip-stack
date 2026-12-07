@@ -1,3 +1,10 @@
+# [6.69.0](https://github.com/filipgutica/filip-stack/compare/v6.68.0...v6.69.0) (2026-12-07)
+
+
+### Features
+
+* **field-guide:** add hub setup, hub join, and hub status with a runner receipt ([#367](https://github.com/filipgutica/filip-stack/issues/367)) ([69baf14](https://github.com/filipgutica/filip-stack/commit/69baf14910c4d989cab29ebcc6c59eb2873d4a40))
+
 # [6.68.0](https://github.com/filipgutica/filip-stack/compare/v6.67.0...v6.68.0) (2026-12-07)
 
 
