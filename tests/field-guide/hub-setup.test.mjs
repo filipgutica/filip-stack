@@ -157,6 +157,9 @@ test('setup and join upgrade from a newer plugin copy, keep the previous runner,
   assert.deepEqual([rolled.status, rolled.release, rolled.replaced], ['held', '6.68.0', '6.69.0'])
   assert.equal(release(), '6.68.0')
   assert.equal((await setup(newer)).status, 'held')
+  const removeHeld = await runCli({ machine, script: join(scripts(newer), 'field-guide-hub.mjs'), args: ['setup', '--remove', '--config', join(machine.root, 'hub-config.json'), '--guide-root', machine.guideRoot] })
+  assert.match(removeHeld.stderr, /the runner install is held; run --resume before removing one of its roles/u)
+  assert.ok(existsSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/field-guide-hub.service')), 'a refused remove keeps the hub')
   assert.equal((await joinHub(newer, '--url', url)).result.runner.status, 'held')
   // install --if-installed is also what filip-stack update runs (scripts/host-config.mjs).
   assert.equal((await dream(newer, 'install', '--if-installed', '--no-enable')).status, 'held')
@@ -182,13 +185,17 @@ test('hub leave --dry-run keeps hub.json, and hub leave removes only hub.json', 
   assert.deepEqual([existsSync(join(machine.guideRoot, 'hub.json')), existsSync(join(machine.guideRoot, 'sync-state.json'))], [false, true])
 })
 
-test('removing the hub keeps the runner the nightly timer uses; uninstall then removes it', { skip: process.platform !== 'linux' }, async (t) => {
-  const { machine, units, managed, init, setup, dream } = scratch(t)
+test('removing the hub stops it before its files go and keeps the runner the nightly timer uses; uninstall then removes it', { skip: process.platform !== 'linux' }, async (t) => {
+  const { machine, units, managed, init, setup, dream, systemctl } = scratch(t)
   await init()
   await dream(current, 'install', '--no-enable')
   await setup(current)
+  // Each systemctl call logs whether the hub unit file still exists.
+  writeFileSync(join(machine.bin, 'systemctl'), `#!/bin/sh\nif [ -e "${join(units, 'field-guide-hub.service')}" ]; then f=present; else f=absent; fi\necho "systemctl $* ($f)" >> "${machine.stubLog}"\n`)
   const removed = await setup(current, '--remove')
   assert.deepEqual([removed.status, removed.retire], ['removed', 'sudo tailscale serve --https=8443 off'])
+  assert.ok(systemctl().includes('systemctl --user disable --now field-guide-hub.service field-guide-hub-backup.timer (present)'), systemctl().join('\n'))
+  assert.deepEqual(systemctl().filter((line) => line.includes('nightly')), [], 'the nightly timer the user turned off stays off')
   assert.deepEqual([existsSync(join(units, 'field-guide-hub.service')), existsSync(managed)], [false, false])
   assert.ok(existsSync(join(machine.guideRoot, 'runner/scripts/field-guide-dream.mjs')))
   await dream(current, 'uninstall')

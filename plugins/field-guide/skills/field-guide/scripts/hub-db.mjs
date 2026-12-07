@@ -262,8 +262,8 @@ export const openHubDb = (path) => {
       return { recorded: true }
     },
     /**
-     * One row for each label, and for any other machine that exchanged: its latest exchange and
-     * receipt times, the receipt's revision, whether the receipt matched that exchange, and
+     * One row for each label in the machine map, so a machine removed from it drops out: its latest
+     * exchange and receipt times, the receipt's revision, whether the receipt matched that exchange, and
      * whether the exchange carried project subscriptions. Unknown values are null.
      */
     status: (labels) => {
@@ -275,7 +275,7 @@ export const openHubDb = (path) => {
         FROM exchanges LEFT JOIN receipts USING (machine)
       `).all()
       const byLabel = new Map(rows.map((row) => [row.label, row]))
-      const machines = [...new Set([...labels, ...byLabel.keys()])].sort().map((label) => {
+      const machines = [...new Set(labels)].sort().map((label) => {
         const row = byLabel.get(label)
         return {
           label, exchangeAt: row?.exchangeAt ?? null, receiptAt: row?.receiptAt ?? null, receiptRevision: row?.receiptRevision ?? null,

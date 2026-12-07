@@ -191,7 +191,7 @@ const createHubHandler = ({ config = null, db, database, ui, whois = null, dev =
     if (!handle) refuse(405, 'method not allowed')
     const machine = await callerLabel({ headers, config, whois, dev })
     const body = request.method === 'GET' ? checkBodyless({ headers }) : await readJsonBody({ request, response, headers })
-    send({ response, status: 200, body: handle({ body, machine, db, labels: dev ? dev.machines ?? [] : Object.values(config.machines) }) })
+    send({ response, status: 200, body: handle({ body, machine, db, labels: dev ? dev.machines ?? ['dev'] : Object.values(config.machines) }) })
   } catch (error) {
     if (!(error instanceof Refusal)) {
       send({ response, status: 500, body: { error: 'internal error' } })

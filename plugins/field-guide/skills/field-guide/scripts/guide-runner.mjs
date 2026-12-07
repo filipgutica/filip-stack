@@ -49,7 +49,7 @@ const rolePaths = ({ role, platform }) => new Set(role === 'hub' ? [...hubUnitPa
 
 const recordedState = (guideRoot) => {
   const receipt = readSmallJson(join(guideRoot, 'setup.json'), 256 * 1024)
-  return receipt?.pending?.next ?? receipt?.current ?? null
+  return receipt && { ...(receipt.pending?.next ?? receipt.current), held: receipt.held }
 }
 
 /** The release of the runner a script runs from, by its tree, as the receipt recorded it. */
@@ -103,7 +103,8 @@ const applyHub = async ({ live, next, held }) => {
   const [service] = hubUnitPaths()
   if (!has(next, service)) {
     if (!has(live, service)) return
-    spawnSync('systemctl', ['--user', 'disable', '--now', hubService, `${hubBackup}.timer`], { encoding: 'utf8' })
+    // The unit files are gone by now; stop still reaches the loaded units.
+    spawnSync('systemctl', ['--user', 'stop', hubService, `${hubBackup}.timer`], { encoding: 'utf8' })
     spawnSync('systemctl', ['--user', 'daemon-reload'], { encoding: 'utf8' })
     return
   }
@@ -121,9 +122,13 @@ const applyHub = async ({ live, next, held }) => {
   systemctl('enable', '--now', `${hubBackup}.timer`)
 }
 
-// `timer: false` leaves the nightly timer as it is, for a caller that reloads it itself.
+// The nightly timer follows the recorded states: it starts when a state turns it on or changes
+// its unit, and stops when a state turns it off. `timer: false` leaves it as it is, for a caller
+// that reloads it itself.
 const activation = ({ platform, timer }) => async ({ action, live, next, held }) => {
   const [nightly] = nightlyUnitPaths(platform)
+  const on = (state) => has(state, nightly) && state.enabled
+  const texts = (state) => nightlyUnitPaths(platform).map((path) => state?.units?.[path])
   if (action === 'reload') {
     if (platform === 'linux') spawnSync('systemctl', ['--user', 'daemon-reload'], { encoding: 'utf8' })
     return
@@ -133,9 +138,20 @@ const activation = ({ platform, timer }) => async ({ action, live, next, held })
     if (existsSync(hubUnitPaths()[0])) spawnSync('systemctl', ['--user', 'disable', '--now', hubService, `${hubBackup}.timer`], { encoding: 'utf8' })
     return
   }
-  if (timer && has(next, nightly)) startTimer({ platform, plist: nightly })
-  else if (timer && has(live, nightly)) stopTimer(platform)
+  if (timer && on(next) && (!on(live) || texts(live).some((text, index) => text !== texts(next)[index]))) startTimer({ platform, plist: nightly })
+  else if (timer && on(live) && !on(next)) stopTimer(platform)
   await applyHub({ live, next, held })
+}
+
+// The other role still runs from the runner, so only this role's paths become absent. Its units
+// stop first, while their files still exist.
+const removeRole = async ({ install, state, kept, mine, role, platform }) => {
+  if (state.held) throw new Error('the runner install is held; run --resume before removing one of its roles')
+  if (!install.dryRun && role === 'hub' && has(state, hubUnitPaths()[0])) systemctl('disable', '--now', hubService, `${hubBackup}.timer`)
+  if (!install.dryRun && role === 'nightly' && has(state, nightlyUnitPaths(platform)[0])) stopTimer(platform)
+  const absent = (paths) => Object.fromEntries(paths.filter((path) => mine.has(path)).map((path) => [path, null]))
+  const result = await installRunner({ ...install, units: { ...kept.units, ...absent([...nightlyUnitPaths(platform), ...hubUnitPaths()]) }, files: { ...kept.files, ...absent([hubConfigPath()]) } })
+  return ['updated', 'current'].includes(result.status) ? { ...result, status: 'removed' } : result
 }
 
 /**
@@ -155,11 +171,6 @@ export const setupRunner = async ({ guideRoot, role, units, files = {}, mode = '
     owned: [...nightlyUnitPaths(platform), ...hubUnitPaths(), hubConfigPath()],
     dryRun, adopt: true, checkRoot: checkGuideRoot, prepare, activate: activation({ platform, timer }),
   }
-  if (mode === 'remove' && Object.keys(kept.units).length > 0) {
-    // The other role still runs from the runner, so only this role's paths become absent.
-    const absent = (paths) => Object.fromEntries(paths.filter((path) => mine.has(path)).map((path) => [path, null]))
-    const result = await installRunner({ ...install, units: { ...kept.units, ...absent([...nightlyUnitPaths(platform), ...hubUnitPaths()]) }, files: { ...kept.files, ...absent([hubConfigPath()]) } })
-    return ['updated', 'current'].includes(result.status) ? { ...result, status: 'removed' } : result
-  }
+  if (mode === 'remove' && Object.keys(kept.units).length > 0) return removeRole({ install, state, kept, mine, role, platform })
   return installRunner({ ...install, mode, units: { ...kept.units, ...units }, files: { ...kept.files, ...files } })
 }

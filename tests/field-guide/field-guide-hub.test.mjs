@@ -14,7 +14,7 @@ import { startHub } from '../../plugins/field-guide/skills/field-guide/scripts/f
 import { backupHubDb, openHubDb, readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
 import { baselineRetirementId, fingerprintFor, retirementRevocationId, validateSyncState } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
-import { runSync } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
+import { hubTransport, runSync, validateStatus } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
 import { createGitRepo, faultPreload, fieldGuideScript, runCli } from './nightly-fixture.mjs'
 import { scriptAt } from './older-cli.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
@@ -213,6 +213,17 @@ test('the hub answers only its exact routes and methods', async (t) => {
     const response = await send({ socket: config.socket, method, body: method === 'GET' || method === 'HEAD' ? undefined : exchange() })
     assert.equal(response.status, 405, method)
   }
+  // The status route takes a bodyless GET from an enrolled node only.
+  const status = { socket: config.socket, method: 'GET', path: '/sync/v1/status', headers: without('Content-Type'), framing: '\r\n' }
+  assert.equal((await send(status)).status, 200)
+  for (const [name, request] of Object.entries({
+    'unknown node': { headers: [...without('Content-Type').filter(([each]) => each !== 'X-Forwarded-For'), ['X-Forwarded-For', '100.64.0.7']] },
+    'browser Origin': { headers: [...without('Content-Type'), ['Origin', 'https://hub.example.com']] },
+    'browser Sec-Fetch-Site': { headers: [...without('Content-Type'), ['Sec-Fetch-Site', 'same-origin']] },
+  })) assert.equal((await send({ ...status, ...request })).status, 403, name)
+  for (const method of ['POST', 'PUT']) assert.equal((await send({ ...status, method, headers: gateHeaders, framing: undefined })).status, 405, method)
+  assert.equal((await send({ ...status, path: '/sync/v1/status?x=1' })).status, 404)
+  assert.equal((await send({ ...status, headers: gateHeaders, framing: undefined, body: {} })).status, 400, 'a GET with a body')
 })
 
 test('the hub refuses a body of the wrong type or size', async (t) => {
@@ -1672,6 +1683,8 @@ test('hub status lists every listed machine and fails for one that never exchang
   const post = (label) => fetch(new URL('/sync/v1/exchange', hub.url), { method: 'POST', headers: { 'content-type': 'application/json', 'x-field-guide-dev-machine': label }, body: JSON.stringify(exchange()) })
   assert.equal((await post('machine-b')).status, 200)
   assert.equal((await post('machine-d')).status, 403, 'a dev hub names only its listed machines')
+  // A caller without the header exchanges as `dev`, which is not in the machine map.
+  assert.equal((await fetch(new URL('/sync/v1/exchange', hub.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(exchange()) })).status, 200)
 
   const failing = await hubStatusCli(machine, [], asMachine('machine-a'))
   assert.equal(failing.status, 1)
@@ -1686,6 +1699,33 @@ test('hub status lists every listed machine and fails for one that never exchang
   assert.deepEqual([shared.status, JSON.parse(shared.stdout).result.problems['machine-a']], [1, ['last exchange carried no project subscriptions']])
   const stale = await hubStatusCli(machine, ['--expect', 'machine-a', '--since', new Date(Date.now() + 60000).toISOString()])
   assert.deepEqual([stale.status, JSON.parse(stale.stdout).result.problems['machine-a']], [1, ['exchange is too old', 'receipt is too old']])
+  for (const [args, message] of [
+    [['--expect', ''], /--expect takes machine labels/u],
+    [['--projects-on', 'machine-a,'], /--projects-on takes machine labels/u],
+    [['--since', '2026-01-31T09:00'], /--since takes an ISO 8601 time with a time zone/u],
+    [['--since', '2026-01-31'], /--since takes an ISO 8601 time with a time zone/u],
+    [['--url', hub.url], /Unknown option '--url'/u],
+  ]) {
+    const refused = await hubStatusCli(machine, args)
+    assert.deepEqual([refused.status !== 0, message.test(refused.stderr)], [true, true], `${args.join(' ')}: ${refused.stderr}`)
+  }
+})
+
+test('the client refuses a status answer with loose times, a repeated machine, or an oversized body', async (t) => {
+  const row = { label: 'machine-a', exchangeAt: '2026-01-31T09:00:00.000Z', receiptAt: null, receiptRevision: null, matched: null, projects: false }
+  assert.equal(validateStatus({ revision: 1, machines: [row] }).machines.length, 1)
+  assert.throws(() => validateStatus({ revision: 1, machines: [{ ...row, exchangeAt: '2026-01-31' }] }), /ISO timestamp/u)
+  assert.throws(() => validateStatus({ revision: 1, machines: [row, row] }), /lists a machine twice/u)
+  const server = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ revision: 1, machines: [], padding: 'x'.repeat(300 * 1024) }))
+  })
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => server.close())
+  const origin = `http://127.0.0.1:${server.address().port}`
+  await assert.rejects(hubTransport(origin)('/sync/v1/status'), /more than 262144 bytes/u)
+  // The same answer fits the exchange limit, so only the status read refuses it.
+  assert.equal((await hubTransport(origin)('/sync/v1/exchange', {})).revision, 1)
 })
 
 test('a configured hub refuses the dev machine header', async (t) => {

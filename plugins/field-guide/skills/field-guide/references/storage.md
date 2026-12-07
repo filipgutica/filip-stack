@@ -705,6 +705,7 @@ whether the receipt matched that exchange, and whether the exchange carried
 project subscriptions. It exits non-zero when an expected machine never
 exchanged, has no receipt, has a receipt that did not match or is behind the
 hub's revision, or has either time older than `--since` or `--max-age`.
+`--since` takes an ISO 8601 time with a time zone, such as `2026-01-31T09:00Z`.
 `--expect` narrows the machines checked. `--projects-on` names the machines
 with project sync on; each fails unless its latest exchange carried project
 subscriptions, since only you know which machines turned it on. Each sync also fetches this status
@@ -945,7 +946,24 @@ install, refresh, join, and setup reports `held` and changes nothing until
 `--resume`. A runner whose files no longer match the receipt is refused; remove
 `setup.json` to install it again. A runner copied by an earlier release, a real
 folder with no receipt, is adopted when it matches the plugin, and otherwise
-replaced without a rollback target.
+replaced without a rollback target. The nightly timer starts or stops only when
+the recorded state turns it on or off or changes its unit, so `setup` leaves a
+timer installed with `--no-enable` off. Removing one role stops its units
+before it deletes their files, and is refused while the install is held.
+
+Known limitations:
+
+- `--rollback` acts on the shared receipt, so it rolls back both roles. If the
+  previous state had only the nightly units, the hub stays off until `--resume`.
+  `hub join --rollback` on the hub machine rolls the hub back without a snapshot.
+- Concurrent installs are not locked. If two collide, delete `setup.json` and
+  run the install again.
+- A crash during adoption before the receipt is written leaves no `runner`
+  link; rerun `setup`.
+- Adoption compares unit texts byte for byte, and they name `process.execPath`,
+  `PATH`, and the guide root. Pass `--guide-root` and check `--dry-run` first.
+- A prune that runs during an exchange can fail that exchange with HTTP 500;
+  the next hourly run retries it.
 
 **Back up and restore the hub.** Run `field-guide-hub.mjs backup --config <file>
 --to <dir> --keep <n>` while the service is running. The command uses SQLite's
