@@ -111,9 +111,17 @@ const contents = skill && content
           <h2 id="try-the-demo">Try the synthetic demo</h2>
           <p>Run the hub on loopback and open Overview, Log, or Reports. <a :href="`${repository}#workflow-analytics`">Read the demo instructions</a>.</p>
         </section>
+        <section aria-labelledby="run-a-hub">
+          <h2 id="run-a-hub">Run your own hub</h2>
+          <p>Set up the hub on one always-on Linux machine. Setup prints the Tailscale Serve command for you to run, and refuses while Funnel is on. <a :href="`${repository}#set-up-the-hub`">Read the hub setup steps</a>.</p>
+        </section>
         <section aria-labelledby="collect-counts">
           <h2 id="collect-counts">Collect your counts</h2>
-          <p>Choose the directories you want to measure and when to start collecting. Preview a night’s rows before you enable push. <a :href="`${repository}#workflow-analytics`">Read the client setup steps</a>.</p>
+          <p>Choose the directories you want to measure and when to start collecting. Preview a night’s rows before you enable push. <a :href="`${repository}#set-up-a-client`">Read the client setup steps</a>.</p>
+        </section>
+        <section aria-labelledby="keep-history">
+          <h2 id="keep-history">Keep your Field Guide history</h2>
+          <p>If Field Guide’s nightly report already runs, import its measured days and collect the days it skipped. <a :href="`${repository}#keep-field-guide-history`">Read the migration steps</a>.</p>
         </section>
       </template>
       <GuidesPage v-else-if="page === guidesHref" />

@@ -193,6 +193,41 @@ An installed hub includes the compiled UI. Run
 `node <plugin>/scripts/workflow-analytics-hub.mjs serve --dev` and open
 `/overview` at the loopback URL it prints.
 
+### Set up the hub
+
+The hub runs on one always-on Linux machine with systemd and Tailscale. Set
+`server` to the path of the plugin's `scripts/workflow-analytics-hub.mjs`.
+Write a config file with the hub host and its own HTTPS port, the logins
+allowed to read the pages, a map of Tailscale node IDs to machine labels, and
+a socket and database in a folder that only the analytics hub uses:
+
+```json
+{
+  "host": "hub.example.ts.net:8443",
+  "logins": ["user@example.com"],
+  "machines": { "nodeid-a": "machine-a", "nodeid-b": "machine-b" },
+  "socket": "/home/user/.local/state/workflow-analytics-hub/hub.sock",
+  "database": "/home/user/.local/state/workflow-analytics-hub/hub.db"
+}
+```
+
+```sh
+node "$server" setup --config hub.json --dry-run
+node "$server" setup --config hub.json
+```
+
+Setup installs the runner, the `workflow-analytics-hub` service, and a daily
+backup timer that keeps seven verified snapshots in `backups/` beside the
+database. It restarts the service only when the runner, a unit, or the config
+changed. It refuses while Tailscale Funnel is on, and when the port already
+serves another target, such as a Field Guide hub. When the Serve route is
+missing, setup reports `route: missing` and prints the command to run once on
+the hub host, for example
+`sudo tailscale serve --bg --https=8443 unix:<socket>`. Setup never runs it.
+Rerun setup until it reports `route: ready`.
+
+### Set up a client
+
 Install the client with Node.js 22.13 or newer on Linux or macOS. Set
 `client` to the path of the plugin's `scripts/workflow-analytics.mjs`. Set
 `first_day` to yesterday's local date in YYYY-MM-DD format.
@@ -214,6 +249,47 @@ to clear only that date's rejection. The next push after a collector release
 change also clears the rejections.
 Use `--dev --no-enable` for a loopback HTTP hub and pass `--dev` to manual
 pushes to it.
+
+### Keep Field Guide history
+
+On a machine where Field Guide's nightly report runs, take the sources and
+first day from its config, import its measured days, then collect the days it
+skipped:
+
+```sh
+node "$client" setup --hub https://hub.example.ts.net:8443 --sources-from-field-guide ~/.field-guide --dry-run
+node "$client" setup --hub https://hub.example.ts.net:8443 --sources-from-field-guide ~/.field-guide
+node "$client" import-field-guide --guide-root ~/.field-guide
+node "$client" backfill
+```
+
+Setup copies each source root, its `work` flag, and `since`, but not deny
+terms. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
+`dream/review-value.json`, and writes each measured day whole, with
+`collectorRelease: unknown`. It keeps counts and keyed identifiers only, never
+prompt rows or paraphrases, and it never replaces a day that exists. A day
+whose rows fail the wire schema stays missing. `backfill` collects each
+missing day from the transcripts that still exist, leaves migrated days as
+they are, and then pushes when push is on.
+
+### Check parity, upgrade, and remove
+
+`parity --from <date> --to <date>` on a client and
+`parity --config hub.json --machine <label> --from <date> --to <date>` on the
+hub print the page figures and Log entries for those dates as sorted lines.
+Both refuse a migrated date. Compare them with `diff -u`; an empty diff means
+the hub shows what the client collected.
+
+Rerun `setup` after a plugin update. It keeps the previous runner. Use
+`setup --rollback` to return to it and hold the install: later `setup` runs
+report `held` and change nothing until `setup --resume`. `status` shows the
+hold, the previous release, and the release of the last collection. The hub
+`setup` takes the same flags.
+
+`setup --remove` on a client removes its timer, runners, config, and receipt,
+and keeps `ledger.db` and `wire.key`. On the hub, `setup --remove --config
+hub.json` keeps the database and backups and prints the
+`sudo tailscale serve --https=<port> off` command that retires the route.
 
 Keep `wire.key` with its ledger when moving a client. If the key is lost,
 restore it from backup or set up a fresh client root.
