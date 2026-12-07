@@ -110,6 +110,13 @@ test('Field Guide\'s own nightly rows and the native collector print the same pa
   const client = await parity()
   assert.match(client, / entry review-round /u)
   assert.equal(await parity('--field-guide', machine.guideRoot), client)
+  // Field Guide measures escaped fixes through gh; the native collector does not, so a measured
+  // review-value.json makes the reference differ. The parity gate needs a decision on this.
+  const reviewValue = join(machine.guideRoot, 'dream/review-value.json')
+  const unmeasured = readFileSync(reviewValue, 'utf8')
+  writeFileSync(reviewValue, JSON.stringify({ escaped: { status: 'measured', weeks: [{ week: '2026-W48', reviewedPrs: 1, escapedFixes: 1, pending: 0 }] } }))
+  assert.notEqual(await parity('--field-guide', machine.guideRoot), client)
+  writeFileSync(reviewValue, unmeasured)
   assert.match((await run(['parity', '--from', last, '--to', today, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${today}`, 'u'))
   const metrics = join(machine.guideRoot, 'dream/metrics.jsonl')
   const [latest] = readFileSync(metrics, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === last).slice(-1)

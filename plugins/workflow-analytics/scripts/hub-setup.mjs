@@ -58,7 +58,9 @@ const routeState = (config) => {
   const httpsOnly = tcp.length === 1 && Object.keys(tcp[0]).length === 1 && tcp[0].HTTPS === true
   const [path, handler] = handlers[0] ?? []
   const ours = handlers.length === 1 && path === '/' && Object.keys(handler ?? {}).length === 1 && handler.Proxy === `unix:${config.socket}`
-  return httpsOnly && ours ? 'ready' : 'taken'
+  if (!httpsOnly || !ours) return 'taken'
+  // Serve forwards the name a request used, and the gate accepts only the configured host.
+  return webs[0][0] === `${config.host.split(':')[0]}:${httpsPort(config)}` ? 'ready' : 'other-name'
 }
 
 const requireRoute = (config) => {
@@ -67,6 +69,7 @@ const requireRoute = (config) => {
   if (state === 'unknown') throw new Error('could not read the Tailscale Serve status; check that Tailscale runs on this host, then rerun setup')
   if (state === 'funnel') throw new Error('Tailscale Funnel is on. Turn it off on the hub host, then rerun setup')
   if (state === 'taken') throw new Error(`port ${port} already serves another target; give the analytics hub its own port in the config host`)
+  if (state === 'other-name') throw new Error(`port ${port} serves this hub under another name; set the config host to the name the route uses`)
   return state === 'ready' ? { route: 'ready' } : { route: 'missing', command: `sudo tailscale serve --bg --https=${port} ${shellWord(`unix:${config.socket}`)}` }
 }
 

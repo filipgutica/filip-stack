@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { runCli } from '../field-guide/nightly-fixture.mjs'
+import { faultPreload, runCli } from '../field-guide/nightly-fixture.mjs'
 import { plugin, scratch } from './client-fixture.mjs'
 
 // Two copies of the plugin, as two releases would install them.
@@ -190,7 +190,10 @@ test('hub Serve check reads foreground sessions, services, and every name on the
   }
   serve({ Services: { 'svc:web': { AllowFunnel: { 'web.tailnet-example.ts.net:443': true } } } })
   assert.match((await hub(copy, 'setup', '--dry-run')).stderr, /Funnel is on/u)
+  // The gate accepts only the configured host, so this hub's route under another name is not ready.
   serve({ Web: { 'node.tailnet-example.ts.net:8443': { Handlers: { '/': { Proxy: target } } } }, TCP: { 8443: { HTTPS: true } } })
+  assert.match((await hub(copy, 'setup', '--dry-run')).stderr, /serves this hub under another name/u)
+  serve(route(target))
   assert.equal((await hubJson(hub)(copy, 'setup', '--dry-run')).route, 'ready')
 })
 
@@ -201,6 +204,7 @@ test('hub remove prints the route to retire only when it belongs to this hub; dr
   serve({})
   await json(copy, 'setup')
   assert.match((await hub(copy, 'backup')).stderr, /must exist as a regular file/u)
+  assert.match((await hub(copy, 'drop', '--machine', 'machine-a')).stderr, /must exist as a regular file/u)
   assert.equal(existsSync(join(data, 'hub.db')), false)
   const db = new DatabaseSync(join(data, 'hub.db'))
   db.exec(`CREATE TABLE ingest_ledger (machine TEXT, date TEXT, rows TEXT); CREATE TABLE ingest_metrics (machine TEXT, date TEXT, metrics TEXT);
@@ -252,9 +256,9 @@ test('a receipt is trusted only after its runners and paths check out, and remov
   assert.equal(readFileSync(outside, 'utf8'), 'keep')
 })
 
-test('an adopted runner keeps its unit text for rollback, and an upgrade killed after it was recorded is finished next run', async (t) => {
+test('an adopted runner keeps its unit text for rollback, and an upgrade killed after it was recorded is finished by the next run', async (t) => {
   const { machine, root } = scratch(t)
-  const [older, newer, newest] = releases(machine, ['6.66.0', '6.67.1', '6.68.0'])
+  const [older, newer, newest, latest] = releases(machine, ['6.66.0', '6.67.1', '6.68.0', '6.69.0'])
   const run = runFrom(machine)
   const client = (copy, ...args) => run({ copy, script: 'workflow-analytics.mjs', args: [...args, '--root', root] })
   const setup = (copy, ...args) => client(copy, 'setup', '--source', machine.personal, ...args)
@@ -271,15 +275,19 @@ test('an adopted runner keeps its unit text for rollback, and an upgrade killed 
   assert.equal(readFileSync(unit, 'utf8'), legacy)
   assert.equal((await setup(newer, '--resume', '--no-enable')).status, 'upgraded')
 
-  writeFileSync(join(machine.bin, 'systemctl'), '#!/bin/sh\n[ "$2" = enable ] && exit 1\nexit 0\n', { mode: 0o755 })
-  const killed = await runCli({ machine, script: join(newest, 'scripts/workflow-analytics.mjs'), args: ['setup', '--source', machine.personal, '--root', root] })
-  assert.notEqual(killed.status, 0)
+  // Killed right after the transition is recorded: the link has not moved and no unit is written.
+  const before = { runner: readlinkSync(join(root, 'runner')), unit: readFileSync(unit, 'utf8') }
+  const killed = await runCli({
+    machine, preload: faultPreload, env: { FG_FAULT_ROOT: root, FG_CRASH_AFTER_RENAME: 'setup.json' },
+    script: join(newest, 'scripts/workflow-analytics.mjs'), args: ['setup', '--source', machine.personal, '--root', root],
+  })
+  assert.equal(killed.status, 86)
   const recorded = receipt().pending
   assert.deepEqual([recorded.next.release, recorded.previous.release], ['6.68.0', '6.67.1'])
-  writeFileSync(join(machine.bin, 'systemctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-  assert.equal((await setup(newest)).status, 'current')
-  assert.equal(readlinkSync(join(root, 'runner')), recorded.next.runner)
-  assert.deepEqual([receipt().pending, receipt().current.release, receipt().previous.release], [null, '6.68.0', '6.67.1'])
+  assert.deepEqual({ runner: readlinkSync(join(root, 'runner')), unit: readFileSync(unit, 'utf8') }, before)
+  // The next run, from a newer copy still, finishes the recorded transition before it upgrades.
+  assert.equal((await setup(latest)).status, 'upgraded')
+  assert.deepEqual([receipt().pending, receipt().current.release, receipt().previous.runner], [null, '6.69.0', recorded.next.runner])
 })
 
 test('a second setup that enables a timer set up with --no-enable enables it', async (t) => {

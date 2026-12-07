@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -369,7 +369,9 @@ const commands = {
   drop: (args) => {
     const { values } = parseArgs({ args, options: { config: { type: 'string' }, machine: { type: 'string' } } })
     if (!values.config || !machineLabelPattern.test(values.machine ?? '')) fail(usage)
-    const db = openDatabase(readHubConfig(values.config).database)
+    const { database } = readHubConfig(values.config)
+    if (!lstatSync(database, { throwIfNoEntry: false })?.isFile()) fail('the hub database must exist as a regular file')
+    const db = openDatabase(database)
     try {
       process.stdout.write(`${JSON.stringify(dropMachine({ db, machine: values.machine }))}\n`)
     } finally {
