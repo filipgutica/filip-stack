@@ -24,8 +24,8 @@
     "plugins/field-guide/skills/field-guide/scripts/dream-state.mjs:253-271|plugins/workflow-analytics/scripts/dream-calendar.mjs:2-28",
     "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:277-294|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:271-293",
     "plugins/field-guide/skills/field-guide/scripts/dream-wire.mjs:67-78|plugins/workflow-analytics/scripts/dream-wire-schema.mjs:14-25",
-    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:234-241|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:256-263",
-    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:214-226|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:236-248",
+    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:234-238|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:269-273",
+    "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:214-243|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:238-257",
     "apps/field-guide-hub-ui/browser-check.mjs:23-41|apps/workflow-analytics-ui/browser-check.mjs:20-40",
     "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:228-233|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:250-255",
     "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs:163-169|plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs:166-172",
@@ -75,6 +75,8 @@
     "tests/field-guide/field-guide-lifecycle.test.mjs:203-206|tests/field-guide/field-guide-lifecycle.test.mjs:72-85"
   ],
   "clone_fingerprints": [
+    "dup:37d27558:2",
+    "dup:48aab188:2",
     "dup:26cde565:2",
     "dup:c4db8f0d:2",
     "dup:a493b641:2",

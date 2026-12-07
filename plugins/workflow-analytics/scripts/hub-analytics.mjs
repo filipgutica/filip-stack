@@ -72,6 +72,13 @@ export const storeIngest = ({ db, machine, text, now }) => transaction(db, () =>
   return { recorded: true }
 })
 
+export const dropMachine = ({ db, machine }) => transaction(db, () => {
+  const { changes } = db.prepare('DELETE FROM ingest_ledger WHERE machine = ?').run(machine)
+  db.prepare('DELETE FROM ingest_metrics WHERE machine = ?').run(machine)
+  db.prepare('DELETE FROM ingest_machines WHERE machine = ?').run(machine)
+  return { status: 'dropped', machine, days: changes }
+})
+
 export const dreamOnHub = ({ db, now, reportHour, ifDue }) => transaction(db, () => {
   const night = localDate(now)
   const at = new Date(now).toISOString()
@@ -177,11 +184,21 @@ const activity = (db) => db.prepare(`
 const tally = (rows, keyOf) => Object.entries(Object.groupBy(rows, keyOf)).map(([key, group]) => `${key} ${group.length}`)
 const sumCounts = (objects) => objects.reduce((sum, value) => Object.fromEntries(Object.entries(value).map(([key, n]) => [key, (sum[key] ?? 0) + n])), {})
 
+const overviewKinds = new Set(['review-round', 'delegate', 'follow-up', 'delegate-cancel'])
+
+// The Overview's weekly rows for these days, as the page computes them for one machine.
+const weekLines = (days) => machineWeeks({
+  machine: null,
+  days: days.map(({ date, rows }) => ({ date, ...summarize(rows) })),
+  rows: days.flatMap(({ rows }) => rows.filter(({ kind }) => overviewKinds.has(kind))),
+}).map(({ machine, week, ...figures }) => `${week} week ${JSON.stringify(figures)}`)
+
 /**
  * One machine's days as the sorted lines that parity compares with `diff -u`: the per-day summary
- * the hub stores for its pages, the breakdowns behind them, and one line per Log entry.
+ * the hub stores for its pages, the breakdowns behind them, one line per Log entry, and the
+ * Overview's weekly rows.
  */
-export const parityLines = (days) => days.flatMap(({ date, rows }) => {
+export const parityLines = (days) => [...weekLines(days), ...days.flatMap(({ date, rows }) => {
   const of = (kind) => rows.filter((row) => row.kind === kind)
   const rounds = of('review-round')
   return [
@@ -194,7 +211,7 @@ export const parityLines = (days) => days.flatMap(({ date, rows }) => {
     ...tally(of('delegate'), ({ group, role, provider }) => `delegates ${group}/${role}/${provider}`),
     ...rows.filter(({ kind }) => logKinds.has(kind)).map((row) => `entry ${row.kind} ${JSON.stringify(logCounts(row))}`),
   ].map((line) => `${date} ${line}`)
-}).sort()
+})].sort()
 
 const reports = ({ db, limit }) => {
   const nights = db.prepare('SELECT * FROM hub_reports ORDER BY night DESC LIMIT ?').all(limit)

@@ -9,7 +9,8 @@ import { readHub, readSmallJson } from './client-files.mjs'
 const recentNight = () => dateBefore({ date: localDate(Date.now()), days: 2 })
 
 export const validStatus = (status) => exact(status, {
-  night: (value) => wireDate(value) && value >= recentNight() && value <= localDate(Date.now()),
+  // The hub's date can be a day ahead of this machine's.
+  night: (value) => wireDate(value) && value >= recentNight() && value <= dateBefore({ date: localDate(Date.now()), days: -1 }),
   failed: (value) => typeof value === 'boolean',
 })
 

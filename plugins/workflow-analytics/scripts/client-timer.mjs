@@ -24,12 +24,12 @@ const timerFor = ({ root, enable }) => {
   const env = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'].filter((key) => process.env[key]).map((key) => [key, process.env[key]])
   env.push(['PATH', timerPath()])
   const systemdRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
-  if ([root, node, systemdRoot, homedir(), ...env.map(([, value]) => value)].some((value) => /[\x00-\x1f]/u.test(value))) {
+  if ([root, node, systemdRoot, homedir(), ...env.map(([, value]) => value)].some((value) => /[\x00-\x1f\x7f]/u.test(value))) {
     throw new Error('timer paths and environment values must not contain control characters')
   }
   if (process.platform === 'darwin') {
     const target = `gui/${process.getuid()}`
-    const file = join(enable ? join(homedir(), 'Library/LaunchAgents') : join(root, 'timer'), `${label}.plist`)
+    const [file, other] = [enable, !enable].map((active) => join(active ? join(homedir(), 'Library/LaunchAgents') : join(root, 'timer'), `${label}.plist`))
     const args = ['/bin/sh', '-c', launchCommand, label, node, script, root]
     return {
       files: [[file, [
@@ -38,7 +38,7 @@ const timerFor = ({ root, enable }) => {
         `<key>ProgramArguments</key><array>${args.map((arg) => `<string>${xml(arg)}</string>`).join('')}</array>`,
         `<key>EnvironmentVariables</key><dict>${env.map(([key, value]) => `<key>${key}</key><string>${xml(value)}</string>`).join('')}</dict>`,
         '<key>StartInterval</key><integer>3600</integer>', '<key>RunAtLoad</key><true/>', '</dict></plist>', '',
-      ].join('\n')]],
+      ].join('\n')], [other, null]],
       enable: [['launchctl', ['bootstrap', target, file]]],
       stop: ['launchctl', ['bootout', `${target}/${label}`]],
     }
@@ -101,10 +101,10 @@ export const setupTimer = async ({ root, config, hub, dryRun, enable, dev, mode 
   const files = Object.fromEntries([
     [join(root, 'config.json'), config && JSON.stringify(config) + '\n'],
     [join(root, 'hub.json'), hub && JSON.stringify(hub) + '\n'],
-  ].filter(([, text]) => text || mode === 'remove'))
+  ].filter(([, text]) => text || mode === 'remove' || mode === 'rollback'))
   const result = await installRunner({
-    root, parts: runnerParts, units: Object.fromEntries(timer.files), files, mode, dryRun,
+    root, parts: runnerParts, units: Object.fromEntries(timer.files), files, enabled: Boolean(enable && !dev), mode, dryRun,
     activate: dev ? async () => {} : timerActions({ timer, enable }),
   })
-  return { ...result, runner: join(root, 'runner'), units: timer.files.map(([path]) => path) }
+  return { ...result, runner: join(root, 'runner'), units: timer.files.filter(([, text]) => text !== null).map(([path]) => path) }
 }

@@ -8,6 +8,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fieldGuideSkillRoot } from './plugin-paths.mjs'
 
+// The CLIs these tests start run with TZ=UTC, so every date the tests compute must use it too.
+process.env.TZ = 'UTC'
+
 const dreamScript = fileURLToPath(new URL('scripts/field-guide-dream.mjs', fieldGuideSkillRoot))
 export const fieldGuideScript = fileURLToPath(new URL('scripts/field-guide.mjs', fieldGuideSkillRoot))
 export const faultPreload = fileURLToPath(new URL('./dream-fault-preload.mjs', import.meta.url))

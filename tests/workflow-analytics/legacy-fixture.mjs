@@ -56,7 +56,7 @@ export const writeLegacyGuide = ({ machine, since, dates, invalid }) => {
   mkdirSync(dream, { recursive: true })
   writeFileSync(join(machine.guideRoot, 'config.json'), JSON.stringify({
     dream: {
-      since, endpoint: 'http://127.0.0.1:1', reportHour: 3,
+      ...(since ? { since } : {}), endpoint: 'http://127.0.0.1:1', reportHour: 3,
       sources: [
         { root: '~/code/app', denyTerms: [hostname, login], shareText: false },
         { root: machine.work, work: true, denyTerms: [repository] },

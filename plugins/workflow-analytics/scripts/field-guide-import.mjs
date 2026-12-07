@@ -55,7 +55,7 @@ const ledgerFacts = (rows) => {
   const latest = new Map()
   for (const row of rows) {
     if (!legacyKinds.has(row?.kind)) continue
-    const projected = row.kind === 'review-round' ? { ...row, reviewKind: legacyReviewKinds[row.reviewKind] ?? row.reviewKind } : row
+    const projected = row.kind === 'review-round' ? { ...row, reviewKind: Object.hasOwn(legacyReviewKinds, row.reviewKind) ? legacyReviewKinds[row.reviewKind] : row.reviewKind } : row
     latest.set(`${row.kind}\0${row.id}\0${row.date}`, projected)
   }
   return Map.groupBy(latest.values(), ({ date }) => date)
@@ -68,9 +68,22 @@ const dayRow = (metric) => ({
   excluded: { opening: metric.excluded?.opening ?? 0, 'outside-sources': metric.excluded?.['outside-sources'] ?? 0 },
 })
 
-// Escaped fixes per week, without the reviewed pull requests, carried on the last migrated day.
-const escapedRows = ({ reviewValue, date }) => (reviewValue?.escaped?.status === 'measured' ? reviewValue.escaped.weeks : [])
-  .map((week) => ({ kind: 'escaped-fixes', date, week: week.week, fixes: week.escapedFixes, reviewed: week.reviewedPrs, pending: week.pending }))
+const count = (value) => Number.isSafeInteger(value) && value >= 0
+const validWeek = (entry) => typeof entry?.week === 'string' && /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/u.test(entry.week)
+  && count(entry.escapedFixes) && count(entry.reviewedPrs) && count(entry.pending)
+
+// Escaped fixes per week, without the reviewed pull requests, carried on the last measured day.
+// A malformed file or week is left out; nothing from it is echoed.
+const escapedRows = ({ dream, date }) => {
+  let reviewValue
+  try {
+    reviewValue = readJson(join(dream, 'review-value.json'))
+  } catch {
+    return []
+  }
+  const weeks = reviewValue?.escaped?.status === 'measured' && Array.isArray(reviewValue.escaped.weeks) ? reviewValue.escaped.weeks : []
+  return weeks.filter(validWeek).map((week) => ({ kind: 'escaped-fixes', date, week: week.week, fixes: week.escapedFixes, reviewed: week.reviewedPrs, pending: week.pending }))
+}
 
 // The measured dates of a guide root and a function that encodes one of them as a wire day.
 const readLegacy = (guideRoot) => {
@@ -79,8 +92,11 @@ const readLegacy = (guideRoot) => {
   const metrics = new Map(readJsonl(join(dream, 'metrics.jsonl'))
     .filter((row) => row?.instrument === 'nightly' && wireDate(row.date)).map((row) => [row.date, row]))
   const facts = ledgerFacts(readJsonl(join(dream, 'ledger.jsonl')))
-  const encode = ({ key, date, extra = [] }) => encodeDay({ key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...extra] })
-  return { dream, metrics, encode }
+  const latest = [...metrics.keys()].sort().at(-1)
+  const encode = ({ key, date }) => encodeDay({
+    key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...(date === latest ? escapedRows({ dream, date }) : [])],
+  })
+  return { metrics, encode }
 }
 
 /**
@@ -88,14 +104,13 @@ const readLegacy = (guideRoot) => {
  * over a day that exists. A date whose rows fail the wire schema stays missing for `backfill`.
  */
 export const importFieldGuide = ({ db, key, guideRoot, since }) => {
-  const { dream, metrics, encode } = readLegacy(guideRoot)
+  const { metrics, encode } = readLegacy(guideRoot)
   const today = localDate(Date.now())
   const dates = [...metrics.keys()].filter((date) => date >= cutoffDate() && date < today && (!since || date >= since)).sort()
-  const reviewValue = readJson(join(dream, 'review-value.json'))
   const skipped = []
   const days = dates.flatMap((date) => {
     try {
-      return [{ date, text: encode({ key, date, extra: date === dates.at(-1) ? escapedRows({ reviewValue, date }) : [] }) }]
+      return [{ date, text: encode({ key, date }) }]
     } catch (error) {
       skipped.push({ date, reason: error.message })
       return []

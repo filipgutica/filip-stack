@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { claude, createMachine, nightDates, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
+import { claude, createMachine, nightDates, runCli, startEndpoint, writeClaudeSession, writeConfig } from '../field-guide/nightly-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
 export const plugin = new URL('../../plugins/workflow-analytics/', import.meta.url)
@@ -49,4 +49,16 @@ export const plantPrivateStrings = ({ machine, root }) => {
   const directory = join(machine.home, '.agents')
   mkdirSync(directory, { recursive: true })
   writeFileSync(join(directory, '.filip-stack-host-config.json'), JSON.stringify({ commit: privateStrings[6] }))
+}
+
+/** A scratch client whose machine also runs Field Guide's nightly job, with a review and a work delegate. */
+export const scratchWithFieldGuide = async (t) => {
+  const client = scratch(t)
+  const { machine } = client
+  const endpoint = await startEndpoint()
+  t.after(endpoint.close)
+  writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  session({ machine, text: 'Implement the workflow change.', role: 'implementation' })
+  return client
 }

@@ -219,8 +219,10 @@ node "$server" setup --config hub.json
 Setup installs the runner, the `workflow-analytics-hub` service, and a daily
 backup timer that keeps seven verified snapshots in `backups/` beside the
 database. It restarts the service only when the runner, a unit, or the config
-changed. It refuses while Tailscale Funnel is on, and when the port already
-serves another target, such as a Field Guide hub. When the Serve route is
+changed. It refuses while Tailscale Funnel is on anywhere on the node, and
+when anything else uses the port under any name: another handler, a path other
+than `/`, or a TCP forward. It also refuses a database or socket path that it
+manages itself, such as `config.json` or `backups/`. When the Serve route is
 missing, setup reports `route: missing` and prints the command to run once on
 the hub host, for example
 `sudo tailscale serve --bg --https=8443 unix:<socket>`. Setup never runs it.
@@ -264,7 +266,10 @@ node "$client" backfill
 ```
 
 Setup copies each source root, its `work` flag, and `since`, but not deny
-terms. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
+terms. Without a Field Guide `since`, history reaches back to the 180-day
+retention limit. A client set up this way collects nothing, from its timer or
+by hand, until `import-field-guide` has run, so no day Field Guide measured is
+claimed first. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
 `dream/review-value.json`, and writes each measured day whole, with
 `collectorRelease: unknown`. It keeps counts and keyed identifiers only, never
 prompt rows or paraphrases, and it never replaces a day that exists. A day
@@ -276,7 +281,8 @@ they are, and then pushes when push is on.
 
 `parity --from <date> --to <date>` on a client and
 `parity --config hub.json --machine <label> --from <date> --to <date>` on the
-hub print the page figures and Log entries for those dates as sorted lines.
+hub print the page figures, the Log entries, and the Overview's weekly rows for
+those dates as sorted lines.
 Both refuse a migrated date. Add `--field-guide <guide-root>` on the client to
 print Field Guide's own numbers for the same dates. Compare the outputs with
 `diff -u`: an empty diff with the hub means the hub shows what the client
@@ -291,8 +297,14 @@ hold, the previous release, and the release of the last collection. The hub
 
 `setup --remove` on a client removes its timer, runners, config, and receipt,
 and keeps `ledger.db` and `wire.key`. On the hub, `setup --remove --config
-hub.json` keeps the database and backups and prints the
-`sudo tailscale serve --https=<port> off` command that retires the route.
+hub.json` keeps the database and backups. When the route is confirmed to be
+this hub's, it prints the `sudo tailscale serve --https=<port> off` command
+that retires it. `drop --config hub.json --machine <label>` deletes one
+machine's rows from the hub; running it again deletes nothing.
+
+The hub accepts a day up to one day older than its 180-day window, and the
+client accepts a report night up to one day after its own date, so a client
+and hub in different time zones agree at both edges.
 
 Keep `wire.key` with its ledger when moving a client. If the key is lost,
 restore it from backup or set up a fresh client root.

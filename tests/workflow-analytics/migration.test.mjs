@@ -7,14 +7,12 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
-import { analyticsSchema, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
+import { analyticsSchema, parityLines, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
-import { plugin, scratch } from './client-fixture.mjs'
+import { plugin, scratch, scratchWithFieldGuide } from './client-fixture.mjs'
 import { writeLegacyGuide } from './legacy-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
-// The CLIs run with TZ=UTC; the dates computed here must agree with theirs.
-process.env.TZ = 'UTC'
 const today = localDate(Date.now())
 const [invalid, first, skipped, last] = [4, 3, 2, 1].map((days) => dateBefore({ date: today, days }))
 const nightOf = (date) => dateBefore({ date, days: -1 })
@@ -102,27 +100,62 @@ test('client and hub parity print the same page projections, and a stored differ
   assert.match(diff.stdout, /^\+.* entry session /mu)
 })
 
-test('the Field Guide reference prints the client lines for a day both measured, and a changed count fails the diff', async (t) => {
-  const { machine, root, run } = await migrated(t)
-  const json = async (...args) => JSON.parse((await run(args)).stdout)
-  await json('backfill')
-  const [day, ...facts] = (await json('print', '--night', nightOf(skipped))).rows
-  // The same day as Field Guide v6.64.0 would record it, after its torn last ledger line.
-  const dream = join(machine.guideRoot, 'dream')
-  appendFileSync(join(dream, 'ledger.jsonl'), `\n${facts.map((row) => JSON.stringify({ ...row, id: `legacy:${row.kind}`, night: skipped, repo: null, guidance: 'unknown' })).join('\n')}\n`)
-  const nightly = (extra) => appendFileSync(join(dream, 'metrics.jsonl'), `${JSON.stringify({
-    instrument: 'nightly', date: skipped, interactive_sessions: day.interactiveSessions, eligible_sessions: day.eligibleSessions,
-    user_prompts: day.typedPrompts, eligible_prompts: day.eligiblePrompts + extra, scheduled_runs: day.scheduledRuns, excluded: day.excluded,
-  })}\n`)
-  nightly(0)
-  const parity = async (...args) => (await run(['parity', '--from', skipped, '--to', skipped, ...args])).stdout
+test('Field Guide\'s own nightly rows and the native collector print the same parity lines, and a changed count fails the diff', async (t) => {
+  const { machine, root, run, setup } = await scratchWithFieldGuide(t)
+  const nightly = await runCli({ machine, args: ['run', '--night', nightOf(last), '--guide-root', machine.guideRoot] })
+  assert.equal(nightly.status, 0, nightly.stderr)
+  await setup()
+  assert.equal((await run(['collect', '--night', nightOf(last)])).status, 0)
+  const parity = async (...args) => (await run(['parity', '--from', last, '--to', last, ...args])).stdout
   const client = await parity()
+  assert.match(client, / entry review-round /u)
   assert.equal(await parity('--field-guide', machine.guideRoot), client)
   assert.match((await run(['parity', '--from', last, '--to', today, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${today}`, 'u'))
-  nightly(1)
+  const metrics = join(machine.guideRoot, 'dream/metrics.jsonl')
+  const [latest] = readFileSync(metrics, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === last).slice(-1)
+  appendFileSync(metrics, `\n${JSON.stringify({ ...latest, eligible_prompts: latest.eligible_prompts + 1 })}\n`)
   writeFileSync(join(root, 'client.txt'), client)
-  writeFileSync(join(root, 'reference.txt'), await parity('--field-guide', machine.guideRoot))
+  const changed = await run(['parity', '--from', last, '--to', last, '--field-guide', machine.guideRoot])
+  assert.equal(changed.status, 0, changed.stderr)
+  writeFileSync(join(root, 'reference.txt'), changed.stdout)
   const diff = spawnSync('diff', ['-u', join(root, 'client.txt'), join(root, 'reference.txt')], { encoding: 'utf8' })
   assert.equal(diff.status, 1)
-  assert.match(diff.stdout, /^\+.* summary .*"eligiblePrompts":2/mu)
+  assert.match(diff.stdout, /^\+.* summary .*"eligiblePrompts":/mu)
+})
+
+test('parity compares the Overview weeks: a follow-up moved to another task changes them', () => {
+  const key = (char) => `k:${char.repeat(64)}`
+  const day = (date) => ({ kind: 'day', date, collectorRelease: '6.67.0', interactiveSessions: 0, eligibleSessions: 0, typedPrompts: 0, eligiblePrompts: 0, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 } })
+  const delegate = { kind: 'delegate', id: key('a'), date: first, host: 'claude', session: key('b'), task: key('c'), role: 'implementation', group: 'work', provider: 'codex', native: false, remote: false, restart: false }
+  const followUp = (task) => ({ kind: 'follow-up', id: key('d'), date: skipped, host: 'claude', task, role: 'implementation', n: 1, mode: 'queue', afterHandback: false, chars: 10, source: 'personal', send: key('e') })
+  const lines = (task) => parityLines([{ date: first, rows: [day(first), delegate] }, { date: skipped, rows: [day(skipped), followUp(task)] }])
+  assert.match(lines(key('c')).join('\n'), /week .*"followUpsPerWork":1/u)
+  assert.notDeepEqual(lines(key('f')), lines(key('c')))
+})
+
+test('a client set up from Field Guide collects nothing until the import, and keeps since unset when Field Guide has none', async (t) => {
+  const { machine, cli } = scratch(t)
+  writeLegacyGuide({ machine, since: undefined, dates: [first, last], invalid })
+  const setup = await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  assert.equal(setup.since, null)
+  assert.deepEqual(await cli('collect', '--if-due'), { status: 'awaiting-import' })
+  assert.deepEqual(await cli('backfill'), { status: 'awaiting-import' })
+  assert.equal((await cli('status')).days, 0)
+  assert.deepEqual((await cli('import-field-guide', '--guide-root', machine.guideRoot)).migrated, [first, last])
+  assert.equal((await cli('collect', '--if-due')).status, 'collected')
+})
+
+test('a malformed review-value.json or identifier leaves only what it touches out, and echoes nothing', async (t) => {
+  const { machine, cli } = scratch(t)
+  writeLegacyGuide({ machine, since: invalid, dates: [first, last], invalid })
+  const dream = join(machine.guideRoot, 'dream')
+  writeFileSync(join(dream, 'review-value.json'), `{"escaped": ${JSON.stringify(privateStrings[5])}`)
+  const ledger = readFileSync(join(dream, 'ledger.jsonl'), 'utf8').replace(`"id":"delegate:${first}"`, '"id":7')
+  writeFileSync(join(dream, 'ledger.jsonl'), ledger)
+  await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  const result = await cli('import-field-guide', '--guide-root', machine.guideRoot)
+  assert.deepEqual(result.migrated, [last])
+  assert.deepEqual(result.skipped.map(({ date, reason }) => [date, reason]), [[invalid, 'wire row delegate fails at provider'], [first, 'wire row has an invalid delegate identifier']])
+  assert.ok(!JSON.stringify(result).includes(privateStrings[5]))
+  assert.equal((await cli('print', '--night', nightOf(last))).rows.some(({ kind }) => kind === 'escaped-fixes'), false)
 })

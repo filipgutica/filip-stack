@@ -35,8 +35,8 @@ export const writeAtomic = ({ path, text, publish = renameSync }) => {
 
 export const writeJson = (path, value) => writeAtomic({ path, text: JSON.stringify(value) + '\n' })
 
-// Hook inputs must be bounded regular files, even when a path has been replaced.
-export const readSmallJson = (path) => {
+// Inputs must be bounded regular files, even when a path has been replaced by a link.
+export const readBoundedText = ({ path, limit, label = 'regular file' }) => {
   let fd
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -46,14 +46,19 @@ export const readSmallJson = (path) => {
   }
   try {
     const stat = fstatSync(fd)
-    if (!stat.isFile() || stat.size > 4096) throw new Error('expected a JSON file of at most 4096 bytes')
-    const bytes = Buffer.alloc(4097)
+    if (!stat.isFile() || stat.size > limit) throw new Error(`expected a ${label} of at most ${limit} bytes`)
+    const bytes = Buffer.alloc(limit + 1)
     const count = readSync(fd, bytes)
-    if (count > 4096) throw new Error('JSON file exceeds 4096 bytes')
-    return JSON.parse(bytes.toString('utf8', 0, count))
+    if (count > limit) throw new Error(`file exceeds ${limit} bytes`)
+    return bytes.toString('utf8', 0, count)
   } finally {
     closeSync(fd)
   }
+}
+
+export const readSmallJson = (path, limit = 4096) => {
+  const text = readBoundedText({ path, limit, label: 'JSON file' })
+  return text === null ? null : JSON.parse(text)
 }
 
 export const hubOrigin = ({ value, dev }) => {

@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
-import { chmodSync, cpSync, rmSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, rmSync, symlinkSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runCli } from '../field-guide/nightly-fixture.mjs'
 import { plugin, scratch } from './client-fixture.mjs'
-
-process.env.TZ = 'UTC'
 
 // Two copies of the plugin, as two releases would install them.
 const releases = (machine, versions) => versions.map((version) => {
@@ -70,7 +68,10 @@ const hubMachine = (t) => {
   const data = join(machine.root, 'analytics-hub')
   const config = join(machine.root, 'hub-config.json')
   const socket = join(data, 'hub.sock')
-  writeFileSync(config, JSON.stringify({ host: 'hub.example.ts.net:8443', logins: ['user@example.com'], machines: { n1: 'machine-a' }, socket, database: join(data, 'hub.db') }))
+  const configure = (overrides = {}) => writeFileSync(config, JSON.stringify({
+    host: 'hub.example.ts.net:8443', logins: ['user@example.com'], machines: { n1: 'machine-a' }, socket, database: join(data, 'hub.db'), ...overrides,
+  }))
+  configure()
   const status = join(machine.root, 'serve-status.json')
   const tailscale = join(machine.bin, 'tailscale')
   writeFileSync(tailscale, `#!/bin/sh\necho "tailscale $*" >> "${machine.stubLog}"\ncat "${status}"\n`)
@@ -83,7 +84,7 @@ const hubMachine = (t) => {
   const serve = (value) => writeFileSync(status, JSON.stringify(value))
   const hub = (copy, ...args) => runCli({ machine, script: join(copy, 'scripts/workflow-analytics-hub.mjs'), args: [...args, '--config', config] })
   const fieldGuideIntact = () => Object.entries(fieldGuide).every(([name, text]) => readFileSync(join(units, name), 'utf8') === text)
-  return { machine, data, socket, units, status, log, serve, hub, fieldGuideIntact }
+  return { machine, data, socket, units, status, log, serve, hub, configure, fieldGuideIntact }
 }
 
 const route = (target) => ({ TCP: { 8443: { HTTPS: true } }, Web: { 'hub.example.ts.net:8443': { Handlers: { '/': { Proxy: target } } } } })
@@ -140,4 +141,155 @@ test('hub setup prints the Serve command, restarts only on change, keeps the pre
   assert.deepEqual([removed.status, removed.retire, removed.kept], ['removed', 'sudo tailscale serve --https=8443 off', ['backups', 'hub.db']])
   assert.deepEqual(readdirSync(units).sort(), ['field-guide-hub-backup.timer', 'field-guide-hub.service'])
   assert.ok(fieldGuideIntact())
+})
+
+const hubJson = (hub) => async (...args) => {
+  const result = await hub(...args)
+  assert.equal(result.status, 0, result.stderr)
+  return JSON.parse(result.stdout)
+}
+
+test('hub setup refuses a config whose database or socket is a path setup manages, or holds a control character', async (t) => {
+  const { machine, data, socket, serve, hub, configure } = hubMachine(t)
+  const [copy] = releases(machine, ['6.67.0'])
+  serve({})
+  for (const [field, value] of [['database', join(data, 'config.json')], ['socket', join(data, 'backups/hub.sock')], ['socket', join(data, 'setup.json')], ['socket', join(data, 'runner/hub.sock')], ['database', socket]]) {
+    configure({ [field]: value })
+    assert.match((await hub(copy, 'setup')).stderr, /must not be a path that setup manages|must differ/u, `${field} ${value}`)
+  }
+  for (const overrides of [{ database: join(data, 'hub\x7f.db') }, { socket: join(data, 'x'.repeat(120)) }]) {
+    configure(overrides)
+    assert.match((await hub(copy, 'setup')).stderr, /control characters|at most 107 bytes/u)
+  }
+  assert.equal(existsSync(data), false)
+  configure()
+  for (const dir of [data, join(machine.root, 'sockets')]) {
+    mkdirSync(dir, { mode: 0o755 })
+    chmodSync(dir, 0o755)
+    configure(dir === data ? {} : { socket: join(dir, 'hub.sock') })
+    assert.match((await hub(copy, 'setup', '--dry-run')).stderr, /no one else can enter/u)
+    chmodSync(dir, 0o700)
+  }
+})
+
+test('hub Serve check reads foreground sessions, services, and every name on the port', async (t) => {
+  const { machine, socket, serve, hub } = hubMachine(t)
+  const [copy] = releases(machine, ['6.67.0'])
+  const target = `unix:${socket}`
+  const taken = [
+    { Web: { 'node.tailnet-example.ts.net:8443': { Handlers: { '/': { Proxy: 'unix:/synthetic/other.sock' } } } } },
+    { TCP: { 8443: { TCPForward: '127.0.0.1:9000' } } },
+    { ...route(target), TCP: { 8443: { HTTPS: true, TerminateTLS: 'x' } } },
+    { TCP: { 8443: { HTTPS: true } }, Web: { 'hub.example.ts.net:8443': { Handlers: { '/': { Proxy: target }, '/other': { Proxy: target } } } } },
+    { TCP: { 8443: { HTTPS: true } }, Web: { 'hub.example.ts.net:8443': { Handlers: { '/': { Path: '/srv' } } } } },
+    { Foreground: { session: route('unix:/synthetic/other.sock') } },
+  ]
+  for (const status of taken) {
+    serve(status)
+    assert.match((await hub(copy, 'setup', '--dry-run')).stderr, /already serves another target/u, JSON.stringify(status))
+  }
+  serve({ Services: { 'svc:web': { AllowFunnel: { 'web.tailnet-example.ts.net:443': true } } } })
+  assert.match((await hub(copy, 'setup', '--dry-run')).stderr, /Funnel is on/u)
+  serve({ Web: { 'node.tailnet-example.ts.net:8443': { Handlers: { '/': { Proxy: target } } } }, TCP: { 8443: { HTTPS: true } } })
+  assert.equal((await hubJson(hub)(copy, 'setup', '--dry-run')).route, 'ready')
+})
+
+test('hub remove prints the route to retire only when it belongs to this hub; drop and backup refuse what they do not own', async (t) => {
+  const { machine, data, socket, serve, hub } = hubMachine(t)
+  const [copy] = releases(machine, ['6.67.0'])
+  const json = hubJson(hub)
+  serve({})
+  await json(copy, 'setup')
+  assert.match((await hub(copy, 'backup')).stderr, /must exist as a regular file/u)
+  assert.equal(existsSync(join(data, 'hub.db')), false)
+  const db = new DatabaseSync(join(data, 'hub.db'))
+  db.exec(`CREATE TABLE ingest_ledger (machine TEXT, date TEXT, rows TEXT); CREATE TABLE ingest_metrics (machine TEXT, date TEXT, metrics TEXT);
+    CREATE TABLE ingest_machines (machine TEXT, pushed_at TEXT); INSERT INTO ingest_ledger VALUES ('machine-a', '2026-12-01', '[]'), ('machine-b', '2026-12-01', '[]')`)
+  db.close()
+  assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 1 })
+  assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 0 })
+  await json(copy, 'backup')
+  writeFileSync(join(data, 'backups', 'analytics-keep-me.db'), 'not a snapshot')
+  for (let index = 0; index < 8; index += 1) await json(copy, 'backup')
+  assert.equal(readdirSync(join(data, 'backups')).length, 8)
+  assert.ok(existsSync(join(data, 'backups', 'analytics-keep-me.db')))
+  serve(route('unix:/synthetic/other.sock'))
+  const kept = await json(copy, 'setup', '--remove')
+  assert.deepEqual([kept.retire, kept.route], [undefined, 'taken'])
+  serve({})
+  await json(copy, 'setup')
+  serve(route(`unix:${socket}`))
+  assert.equal((await json(copy, 'setup', '--remove')).retire, 'sudo tailscale serve --https=8443 off')
+})
+
+test('a receipt is trusted only after its runners and paths check out, and remove deletes only the caller paths', async (t) => {
+  const { machine, root } = scratch(t)
+  const [copy] = releases(machine, ['6.67.0'])
+  const run = (...args) => runCli({ machine, script: join(copy, 'scripts/workflow-analytics.mjs'), args: [...args, '--root', root] })
+  const setup = () => run('setup', '--source', machine.personal, '--no-enable')
+  assert.equal((await setup()).status, 0)
+  const path = join(root, 'setup.json')
+  const saved = JSON.parse(readFileSync(path, 'utf8'))
+  const outside = join(machine.root, 'outside.txt')
+  writeFileSync(outside, 'keep')
+  const tampered = [
+    [{ ...saved, current: { ...saved.current, runner: '../outside' } }, /invalid runner folder/u],
+    [{ ...saved, current: { ...saved.current, units: { [outside]: 'x' } } }, /does not own/u],
+    [{ ...saved, held: true, current: null }, /held but names no runner/u],
+  ]
+  for (const [receipt, message] of tampered) {
+    writeFileSync(path, JSON.stringify(receipt))
+    assert.match((await setup()).stderr, message)
+  }
+  writeFileSync(path, JSON.stringify(saved))
+  writeFileSync(join(root, saved.current.runner, 'scripts/extra.mjs'), '')
+  assert.match((await setup()).stderr, /no longer matches setup\.json/u)
+  rmSync(join(root, saved.current.runner, 'scripts/extra.mjs'))
+  symlinkSync(outside, join(root, saved.current.runner, 'scripts/link.mjs'))
+  assert.match((await setup()).stderr, /must not contain links/u)
+  writeFileSync(path, JSON.stringify({ ...saved, current: { ...saved.current, units: { [outside]: 'x' } } }))
+  assert.equal((await run('setup', '--remove', '--no-enable')).status, 0)
+  assert.equal(readFileSync(outside, 'utf8'), 'keep')
+})
+
+test('an adopted runner keeps its unit text for rollback, and an upgrade killed after it was recorded is finished next run', async (t) => {
+  const { machine, root } = scratch(t)
+  const [older, newer, newest] = releases(machine, ['6.66.0', '6.67.1', '6.68.0'])
+  const run = runFrom(machine)
+  const client = (copy, ...args) => run({ copy, script: 'workflow-analytics.mjs', args: [...args, '--root', root] })
+  const setup = (copy, ...args) => client(copy, 'setup', '--source', machine.personal, ...args)
+  const receipt = () => JSON.parse(readFileSync(join(root, 'setup.json'), 'utf8'))
+  const unit = join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service')
+  await setup(older, '--no-enable')
+  // An install from before the receipt: no setup.json, and a unit text no current release writes.
+  rmSync(join(root, 'setup.json'))
+  const legacy = '[Service]\nExecStart=/synthetic/legacy\n'
+  writeFileSync(unit, legacy)
+  assert.equal((await setup(newer, '--no-enable')).status, 'upgraded')
+  assert.notEqual(readFileSync(unit, 'utf8'), legacy)
+  assert.equal((await client(newer, 'setup', '--rollback', '--no-enable')).release, '6.66.0')
+  assert.equal(readFileSync(unit, 'utf8'), legacy)
+  assert.equal((await setup(newer, '--resume', '--no-enable')).status, 'upgraded')
+
+  writeFileSync(join(machine.bin, 'systemctl'), '#!/bin/sh\n[ "$2" = enable ] && exit 1\nexit 0\n', { mode: 0o755 })
+  const killed = await runCli({ machine, script: join(newest, 'scripts/workflow-analytics.mjs'), args: ['setup', '--source', machine.personal, '--root', root] })
+  assert.notEqual(killed.status, 0)
+  const recorded = receipt().pending
+  assert.deepEqual([recorded.next.release, recorded.previous.release], ['6.68.0', '6.67.1'])
+  writeFileSync(join(machine.bin, 'systemctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  assert.equal((await setup(newest)).status, 'current')
+  assert.equal(readlinkSync(join(root, 'runner')), recorded.next.runner)
+  assert.deepEqual([receipt().pending, receipt().current.release, receipt().previous.release], [null, '6.68.0', '6.67.1'])
+})
+
+test('a second setup that enables a timer set up with --no-enable enables it', async (t) => {
+  const { machine, root } = scratch(t)
+  const [copy] = releases(machine, ['6.67.0'])
+  const run = runFrom(machine)
+  const setup = (...args) => run({ copy, script: 'workflow-analytics.mjs', args: ['setup', '--source', machine.personal, '--root', root, ...args] })
+  await setup('--no-enable')
+  assert.equal(existsSync(machine.stubLog), false)
+  assert.equal((await setup()).status, 'updated')
+  assert.ok(readFileSync(machine.stubLog, 'utf8').includes('systemctl --user enable --now workflow-analytics.timer'))
+  assert.equal((await setup()).status, 'current')
 })
