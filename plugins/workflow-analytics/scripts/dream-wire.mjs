@@ -49,7 +49,11 @@ export const wireKey = ({ db, root, create = true }) => writeLedger({ db, action
   return key
 } })
 
-const keyed = (key) => (kind, id) => `k:${createHmac('sha256', key).update(`${kind}\0${id}`).digest('hex')}`
+// Only a non-empty string is an identifier; anything else would key to a shared, wrong value.
+const keyed = (key) => (kind, id) => {
+  if (typeof id !== 'string' || id === '') throw new Error(`wire row has an invalid ${kind} identifier`)
+  return `k:${createHmac('sha256', key).update(`${kind}\0${id}`).digest('hex')}`
+}
 
 const project = ({ row, keyOf }) => {
   const { kind, date } = row
@@ -70,6 +74,8 @@ const project = ({ row, keyOf }) => {
       return { ...base, id: keyOf('delegate', row.id), task: keyOf('task', row.task) }
     case 'other-send':
       return { ...base, id: keyOf('delegate', row.id), send: keyOf('send', row.send) }
+    case 'escaped-fixes':
+      return { ...base, ...pick(row, ['week', 'fixes', 'reviewed', 'pending']) }
     default:
       throw new Error('unknown collector row')
   }

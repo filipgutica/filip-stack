@@ -59,7 +59,9 @@ export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = 
       items: [
         { href: "#stored-data", label: "What the hub stores" },
         { href: "#try-the-demo", label: "Try the synthetic demo" },
+        { href: "#run-a-hub", label: "Run your own hub" },
         { href: "#collect-counts", label: "Collect your counts" },
+        { href: "#keep-history", label: "Keep your Field Guide history" },
       ],
     },
   ],

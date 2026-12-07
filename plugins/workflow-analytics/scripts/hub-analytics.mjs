@@ -72,6 +72,13 @@ export const storeIngest = ({ db, machine, text, now }) => transaction(db, () =>
   return { recorded: true }
 })
 
+export const dropMachine = ({ db, machine }) => transaction(db, () => {
+  const { changes } = db.prepare('DELETE FROM ingest_ledger WHERE machine = ?').run(machine)
+  db.prepare('DELETE FROM ingest_metrics WHERE machine = ?').run(machine)
+  db.prepare('DELETE FROM ingest_machines WHERE machine = ?').run(machine)
+  return { status: 'dropped', machine, days: changes }
+})
+
 export const dreamOnHub = ({ db, now, reportHour, ifDue }) => transaction(db, () => {
   const night = localDate(now)
   const at = new Date(now).toISOString()
@@ -153,7 +160,15 @@ const overview = (db) => {
   }
 }
 
-// Select only counts rendered in the log.
+/** The counts the Log page shows for one session, review round, or delegate row. */
+const logCounts = (row) => {
+  if (row.kind === 'session') return { prompts: row.typedPrompts, turns: row.turns }
+  if (row.kind === 'review-round') return { round: row.round, blockers: row.findings.blocker, should: row.findings.should }
+  return { restarts: Number(row.restart) }
+}
+const logKinds = new Set(['session', 'review-round', 'delegate'])
+
+// Project only the counts rendered in the log.
 const activity = (db) => db.prepare(`
   WITH ranked AS (
     SELECT date, machine, value, json_extract(value, '$.kind') AS kind, json_each.key AS position,
@@ -161,16 +176,43 @@ const activity = (db) => db.prepare(`
     FROM ingest_ledger, json_each(rows)
     WHERE kind IN ('session', 'review-round', 'delegate')
   )
-  SELECT date, machine, kind,
-    CASE kind
-      WHEN 'session' THEN json_object('prompts', json_extract(value, '$.typedPrompts'), 'turns', json_extract(value, '$.turns'))
-      WHEN 'review-round' THEN json_object('round', json_extract(value, '$.round'), 'blockers', json_extract(value, '$.findings.blocker'), 'should', json_extract(value, '$.findings.should'))
-      WHEN 'delegate' THEN json_object('restarts', json_extract(value, '$.restart'))
-    END AS counts
-  FROM ranked
+  SELECT date, machine, kind, value FROM ranked
   WHERE rank <= 100
   ORDER BY date DESC, machine, position DESC
-`).all().map(({ counts, ...row }) => ({ ...row, counts: JSON.parse(counts) }))
+`).all().map(({ value, ...row }) => ({ ...row, counts: logCounts(JSON.parse(value)) }))
+
+const tally = (rows, keyOf) => Object.entries(Object.groupBy(rows, keyOf)).map(([key, group]) => `${key} ${group.length}`)
+const sumCounts = (objects) => objects.reduce((sum, value) => Object.fromEntries(Object.entries(value).map(([key, n]) => [key, (sum[key] ?? 0) + n])), {})
+
+const overviewKinds = new Set(['review-round', 'delegate', 'follow-up', 'delegate-cancel'])
+
+// The Overview's weekly rows for these days, as the page computes them for one machine.
+const weekLines = (days) => machineWeeks({
+  machine: null,
+  days: days.map(({ date, rows, summary = summarize(rows) }) => ({ date, ...summary })),
+  rows: days.flatMap(({ rows }) => rows.filter(({ kind }) => overviewKinds.has(kind))),
+}).map(({ machine, week, ...figures }) => `${week} week ${JSON.stringify(figures)}`)
+
+/**
+ * One machine's days as the sorted lines that parity compares with `diff -u`: the per-day summary
+ * the hub stores for its pages, the breakdowns behind them, one line per Log entry, and the
+ * Overview's weekly rows. A day's `summary` is the stored one, when the hub has it; otherwise it is
+ * computed from the rows, as the hub would store it.
+ */
+export const parityLines = (days) => [...weekLines(days), ...days.flatMap(({ date, rows, summary = summarize(rows) }) => {
+  const of = (kind) => rows.filter((row) => row.kind === kind)
+  const rounds = of('review-round')
+  return [
+    // The collector release names who measured a day, not what it holds; the Field Guide reference has none.
+    `summary ${JSON.stringify({ ...summary, collectorRelease: undefined })}`,
+    ...tally(of('session'), ({ host, sessionKind, source }) => `sessions ${host}/${sessionKind}/${source}`),
+    ...tally(rounds, ({ reviewKind, verdict }) => `rounds ${reviewKind}/${verdict}`),
+    `findings ${JSON.stringify(sumCounts(rounds.map(({ findings }) => findings)))}`,
+    `preventable ${JSON.stringify(sumCounts(rounds.map(({ preventable }) => preventable)))}`,
+    ...tally(of('delegate'), ({ group, role, provider }) => `delegates ${group}/${role}/${provider}`),
+    ...rows.filter(({ kind }) => logKinds.has(kind)).map((row) => `entry ${row.kind} ${JSON.stringify(logCounts(row))}`),
+  ].map((line) => `${date} ${line}`)
+})].sort()
 
 const reports = ({ db, limit }) => {
   const nights = db.prepare('SELECT * FROM hub_reports ORDER BY night DESC LIMIT ?').all(limit)

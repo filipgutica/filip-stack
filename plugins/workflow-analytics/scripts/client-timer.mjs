@@ -1,16 +1,15 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, lstatSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { requirePrivateDirectory } from './hub-gate.mjs'
-import { writeAtomic, writeJson } from './client-files.mjs'
+import { installRunner } from './runner-install.mjs'
 
 const name = 'workflow-analytics'
+export const runnerParts = ['scripts', 'defaults', '.claude-plugin']
 const label = 'dev.workflow-analytics'
 const systemdQuote = (value) => JSON.stringify(value.replace(/%/gu, '%%'))
-const systemdArgument = (value) => systemdQuote(value.replace(/\$/gu, '$$$$'))
+export const systemdArgument = (value) => systemdQuote(value.replace(/\$/gu, '$$$$'))
 const xml = (value) => value.replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char])
 const launchCommand = '"$1" "$2" collect --if-due --root "$3"; exec "$1" "$2" push --root "$3"'
 
@@ -25,12 +24,12 @@ const timerFor = ({ root, enable }) => {
   const env = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'].filter((key) => process.env[key]).map((key) => [key, process.env[key]])
   env.push(['PATH', timerPath()])
   const systemdRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
-  if ([root, node, systemdRoot, homedir(), ...env.map(([, value]) => value)].some((value) => /[\x00-\x1f]/u.test(value))) {
+  if ([root, node, systemdRoot, homedir(), ...env.map(([, value]) => value)].some((value) => /[\x00-\x1f\x7f]/u.test(value))) {
     throw new Error('timer paths and environment values must not contain control characters')
   }
   if (process.platform === 'darwin') {
     const target = `gui/${process.getuid()}`
-    const file = join(enable ? join(homedir(), 'Library/LaunchAgents') : join(root, 'timer'), `${label}.plist`)
+    const [file, other] = [enable, !enable].map((active) => join(active ? join(homedir(), 'Library/LaunchAgents') : join(root, 'timer'), `${label}.plist`))
     const args = ['/bin/sh', '-c', launchCommand, label, node, script, root]
     return {
       files: [[file, [
@@ -39,7 +38,7 @@ const timerFor = ({ root, enable }) => {
         `<key>ProgramArguments</key><array>${args.map((arg) => `<string>${xml(arg)}</string>`).join('')}</array>`,
         `<key>EnvironmentVariables</key><dict>${env.map(([key, value]) => `<key>${key}</key><string>${xml(value)}</string>`).join('')}</dict>`,
         '<key>StartInterval</key><integer>3600</integer>', '<key>RunAtLoad</key><true/>', '</dict></plist>', '',
-      ].join('\n')]],
+      ].join('\n')], [other, null]],
       enable: [['launchctl', ['bootstrap', target, file]]],
       stop: ['launchctl', ['bootout', `${target}/${label}`]],
     }
@@ -59,40 +58,19 @@ const timerFor = ({ root, enable }) => {
   }
 }
 
-const stageRunner = ({ root, config }) => {
-  mkdirSync(root, { recursive: true, mode: 0o700 })
-  requirePrivateDirectory(root)
-  const runner = join(root, 'runner')
-  const existing = lstatSync(runner, { throwIfNoEntry: false })
-  if (existing && !existing.isSymbolicLink()) throw new Error('runner must be a symbolic link')
-  const previous = existing?.isSymbolicLink() ? readlinkSync(runner) : null
-  const staging = mkdtempSync(join(root, '.runner-'))
-  const next = join(staging, 'current')
-  try {
-    for (const name of ['scripts', 'defaults', '.claude-plugin']) {
-      const source = fileURLToPath(new URL(`../${name}`, import.meta.url))
-      if (name !== '.claude-plugin' || existsSync(source)) cpSync(source, join(staging, name), { recursive: true })
-    }
-    writeJson(join(root, 'config.json'), config)
-    symlinkSync(basename(staging), next)
-    renameSync(next, runner)
-  } catch (error) {
-    rmSync(staging, { recursive: true, force: true })
-    throw error
-  }
-  if (previous && /^\.runner-[a-zA-Z0-9]+$/u.test(previous)) rmSync(join(root, previous), { recursive: true, force: true })
-}
-
+// True once launchd no longer has the service.
 const stopAndWait = async ([program, args]) => {
   spawnSync(program, args, { stdio: 'ignore' })
   const deadline = performance.now() + 2000
   // launchctl bootout can return before launchd removes the service.
   while (performance.now() < deadline) {
     const timeout = Math.max(1, Math.ceil(deadline - performance.now()))
-    const status = spawnSync(program, ['print', args[1]], { stdio: 'ignore', timeout }).status
-    if (status !== 0) return
+    const { status, error } = spawnSync(program, ['print', args[1]], { stdio: 'ignore', timeout })
+    // Only a real non-zero exit means launchd has no such service; a timeout or spawn error is unknown.
+    if (!error && status !== null && status !== 0) return true
     await delay(Math.min(75, Math.max(0, deadline - performance.now())))
   }
+  return false
 }
 
 const activateTimer = async (timer) => {
@@ -108,16 +86,49 @@ const activateTimer = async (timer) => {
   }
 }
 
-export const setupTimer = async ({ root, config, hub, dryRun, enable, dev }) => {
-  const timer = dev ? { files: [] } : timerFor({ root, enable })
-  const result = { status: dryRun ? 'dry-run' : 'configured', runner: join(root, 'runner'), units: timer.files.map(([path]) => path) }
-  if (dryRun) return result
-  stageRunner({ root, config })
-  for (const [path, text] of timer.files) {
-    mkdirSync(dirname(path), { recursive: true })
-    writeAtomic({ path, text })
+// A stop that does not take fails the setup run, so no receipt records a timer as off while it runs.
+const stopTimer = async (timer) => {
+  if (process.platform === 'darwin') {
+    if (!await stopAndWait(timer.stop)) throw new Error('could not stop the hourly timer')
+    return
   }
-  if (hub) writeJson(join(root, 'hub.json'), hub)
-  if (enable && !dev) await activateTimer(timer)
-  return result
+  // Without its unit file the timer cannot be enabled, so there is nothing to stop.
+  if (!existsSync(timer.files[1][0])) return
+  if (spawnSync('systemctl', ['--user', 'disable', '--now', `${name}.timer`], { stdio: 'ignore' }).status !== 0) {
+    throw new Error('could not stop the hourly timer')
+  }
+}
+
+// Whether a timer from before the receipt may be on. On Linux, enabling it left a link in
+// timers.target.wants; launchd answers a stop of a job it never loaded as stopped.
+const mayRun = (timer) => process.platform === 'darwin'
+  || Boolean(lstatSync(join(dirname(timer.files[1][0]), 'timers.target.wants', `${name}.timer`), { throwIfNoEntry: false }))
+
+// The timer follows the recorded states, which a finishing or rollback run may not share with its
+// own flags: a state without the timer stops the one the replaced state enabled, or may have.
+const timerActions = (root) => async ({ action, enabled, wasEnabled }) => {
+  if (action === 'reload') {
+    if (process.platform !== 'darwin') spawnSync('systemctl', ['--user', 'daemon-reload'], { stdio: 'ignore' })
+    return
+  }
+  const timer = timerFor({ root, enable: enabled === true })
+  // Remove stops the timer unless the settled receipt says it was never on.
+  if (action === 'stop') return enabled === false ? undefined : stopTimer(timer)
+  if (enabled) return activateTimer(timer)
+  if (wasEnabled ?? mayRun(timer)) return stopTimer(timer)
+}
+
+/** Installs, upgrades, rolls back, or removes the client runner and its hourly timer. */
+export const setupTimer = async ({ root, config, hub, dryRun, enable, dev, mode }) => {
+  const timer = dev ? { files: [] } : timerFor({ root, enable })
+  // Both files are always owned, so a retry that writes one of them still owns the other.
+  const files = {
+    [join(root, 'config.json')]: config && JSON.stringify(config) + '\n',
+    [join(root, 'hub.json')]: hub && JSON.stringify(hub) + '\n',
+  }
+  const result = await installRunner({
+    root, parts: runnerParts, units: Object.fromEntries(timer.files), files, enabled: Boolean(enable && !dev), mode, dryRun,
+    activate: dev ? async () => {} : timerActions(root),
+  })
+  return result && { ...result, runner: join(root, 'runner'), units: timer.files.filter(([, text]) => text !== null).map(([path]) => path) }
 }

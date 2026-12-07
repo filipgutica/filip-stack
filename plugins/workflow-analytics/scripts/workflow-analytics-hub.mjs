@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-import { chmodSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { analyticsPages, analyticsSchema, dreamOnHub, reportStatus, storeIngest } from './hub-analytics.mjs'
+import { analyticsPages, analyticsSchema, dreamOnHub, dropMachine, parityLines, reportStatus, storeIngest } from './hub-analytics.mjs'
+import { backupHub, setupHub } from './hub-setup.mjs'
 import { loadAnalyticsUi, renderAnalyticsPage } from './hub-ui.mjs'
-import { dateBefore, localDate } from './dream-calendar.mjs'
+import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { ledgerDays, maxIngestBytes, serializeEnvelope } from './dream-wire-schema.mjs'
 import { checkDevRequest, checkServedRequest, defaultTailscaleSocket, machineLabel, prepareSocket, receivedHeaders, Refusal, refuse, requirePrivateDirectory, single, tailscaleWhois } from './hub-gate.mjs'
 
@@ -53,9 +54,11 @@ const pagePaths = new Set(Object.keys(analyticsPages))
 
 const ingestText = ({ body, now }) => {
   const text = serializeEnvelope(body)
-  // A client may be on the other side of midnight. It cannot extend the retention window.
+  // Two time zones can be up to two calendar dates apart, so a client may be two days either side
+  // of the hub's date. It may send up to two days older than the hub's retention window, which the
+  // next hourly run expires, but no older.
   const today = localDate(now)
-  if (body.date < dateBefore({ date: today, days: ledgerDays }) || body.date > dateBefore({ date: today, days: -1 })) {
+  if (body.date < dateBefore({ date: today, days: ledgerDays + 2 }) || body.date > dateBefore({ date: today, days: -2 })) {
     fail('ingest date is outside the retention window')
   }
   return text
@@ -201,6 +204,14 @@ const listen = (server, target) => new Promise((resolveListen, rejectListen) => 
 })
 
 
+// The database sits in a private folder and, once created, is a regular file, never a link.
+const requireDatabaseFile = (path, { create = true } = {}) => {
+  requirePrivateDirectory(dirname(path))
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (stat ? !stat.isFile() : !create) fail('the hub database must exist as a regular file')
+  return path
+}
+
 const openDatabase = (path) => {
   const db = new DatabaseSync(path, { timeout: 5000 })
   try {
@@ -217,8 +228,7 @@ const openDatabase = (path) => {
 export const startHub = async ({ config, whois = tailscaleWhois(config.tailscaleSocket ?? defaultTailscaleSocket), uiDirectory }) => {
   const ui = loadAnalyticsUi(uiDirectory)
   prepareSocket(config.socket)
-  requirePrivateDirectory(dirname(config.database))
-  const db = openDatabase(config.database)
+  const db = openDatabase(requireDatabaseFile(config.database))
   const server = hubServer({ config, db, ui, whois })
   await listen(server, config.socket)
   chmodSync(config.socket, 0o600)
@@ -243,6 +253,19 @@ const requireAbsolute = ({ value, label }) => {
   if (typeof value !== 'string' || !isAbsolute(value)) fail(`hub config ${label} must be an absolute path`)
 }
 
+// Paths go into systemd units and onto a unix socket, so they hold no control characters and the
+// socket fits the platform limit.
+const requireConfigPaths = (config) => {
+  for (const label of ['socket', 'database', 'tailscaleSocket']) {
+    if (config[label] === undefined && label === 'tailscaleSocket') continue
+    requireAbsolute({ value: config[label], label })
+    if (/[\x00-\x1f\x7f]/u.test(config[label])) fail(`hub config ${label} must not contain control characters`)
+    // A `..` after a link resolves through the link's target, not lexically, so none is allowed.
+    if (config[label].split('/').includes('..')) fail(`hub config ${label} must not contain a .. segment`)
+  }
+  if (Buffer.byteLength(config.socket) > 107) fail('hub config socket must be at most 107 bytes')
+}
+
 /** Reads the hub config: the hub host, the allowed logins, the machine map, and its two paths. */
 const readHubConfig = (path) => {
   const config = JSON.parse(readFileSync(path, 'utf8'))
@@ -258,15 +281,19 @@ const readHubConfig = (path) => {
   if (labels.some((label) => typeof label !== 'string' || !machineLabelPattern.test(label)) || new Set(labels).size !== labels.length) {
     fail('hub config machines must map node IDs to unique labels of lowercase letters, digits, and hyphens')
   }
-  requireAbsolute({ value: config.socket, label: 'socket' })
-  requireAbsolute({ value: config.database, label: 'database' })
-  if (config.tailscaleSocket !== undefined) requireAbsolute({ value: config.tailscaleSocket, label: 'tailscaleSocket' })
+  requireConfigPaths(config)
   const reportHour = config.reportHour === undefined ? 7 : config.reportHour
   if (!Number.isInteger(reportHour) || reportHour < 0 || reportHour > 23) fail('hub config reportHour must be an hour from 0 to 23')
   return { ...config, reportHour }
 }
 
-const usage = 'Usage: workflow-analytics-hub.mjs serve (--config <file> | --dev [--port <n>]) [--ui-dir <dir>]'
+const usage = [
+  'Usage: workflow-analytics-hub.mjs serve (--config <file> | --dev [--port <n>]) [--ui-dir <dir>]',
+  '       workflow-analytics-hub.mjs setup --config <file> [--dry-run] [--remove | --rollback | --resume]',
+  '       workflow-analytics-hub.mjs backup --config <file>',
+  '       workflow-analytics-hub.mjs drop --config <file> --machine <label>',
+  '       workflow-analytics-hub.mjs parity --config <file> --machine <label> --from <date> --to <date>',
+].join('\n')
 
 const scheduleHubDream = ({ server, db, reportHour }) => {
   const run = () => {
@@ -307,10 +334,66 @@ const isEntryPoint = () => {
   }
 }
 
-const main = () => {
+const setupModes = ['remove', 'rollback', 'resume']
+
+const setup = async (args) => {
+  const { values } = parseArgs({ args, options: {
+    config: { type: 'string' }, 'dry-run': { type: 'boolean' }, ...Object.fromEntries(setupModes.map((mode) => [mode, { type: 'boolean' }])),
+  } })
+  const modes = setupModes.filter((mode) => values[mode])
+  if (values.config === undefined || modes.length > 1) fail(usage)
+  return setupHub({ config: readHubConfig(values.config), mode: modes[0] ?? 'apply', dryRun: Boolean(values['dry-run']) })
+}
+
+/** The page projections of one machine's dates, from the rows the hub stored. */
+const parity = (args) => {
+  const { values } = parseArgs({ args, options: { config: { type: 'string' }, machine: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } } })
+  if (!values.config || !values.machine) fail(usage)
+  const dates = datesBetween({ from: values.from, to: values.to })
+  const db = new DatabaseSync(readHubConfig(values.config).database, { readOnly: true })
+  try {
+    // The Log reads the stored rows; Overview and Reports read the stored summary.
+    const stored = db.prepare(`SELECT rows, metrics FROM ingest_ledger JOIN ingest_metrics USING (machine, date)
+      WHERE machine = ? AND date = ?`)
+    return parityLines(dates.map((date) => {
+      const day = stored.get(values.machine, date)
+      if (!day) fail(`${values.machine} has no stored rows for ${date}`)
+      const rows = JSON.parse(day.rows)
+      // Migrated days carry no collector release; parity compares native days only.
+      if (rows.find(({ kind }) => kind === 'day').collectorRelease === 'unknown') fail(`${date} is not a native day`)
+      return { date, rows, summary: JSON.parse(day.metrics) }
+    }))
+  } finally {
+    db.close()
+  }
+}
+
+const commands = {
+  serve,
+  setup: async (args) => process.stdout.write(`${JSON.stringify(await setup(args), null, 2)}\n`),
+  backup: (args) => {
+    const { values } = parseArgs({ args, options: { config: { type: 'string' } } })
+    if (!values.config) fail(usage)
+    process.stdout.write(`${JSON.stringify(backupHub(readHubConfig(values.config)))}\n`)
+  },
+  parity: (args) => process.stdout.write(parity(args).map((line) => `${line}\n`).join('')),
+  // Deletes one machine's analytics rows. Running it again deletes nothing.
+  drop: (args) => {
+    const { values } = parseArgs({ args, options: { config: { type: 'string' }, machine: { type: 'string' } } })
+    if (!values.config || !machineLabelPattern.test(values.machine ?? '')) fail(usage)
+    const db = openDatabase(requireDatabaseFile(readHubConfig(values.config).database, { create: false }))
+    try {
+      process.stdout.write(`${JSON.stringify(dropMachine({ db, machine: values.machine }))}\n`)
+    } finally {
+      db.close()
+    }
+  },
+}
+
+const main = async () => {
   const [command, ...args] = process.argv.slice(2)
-  if (command !== 'serve') fail(usage)
-  return serve(args)
+  if (!Object.hasOwn(commands, command)) fail(usage)
+  return commands[command](args)
 }
 
 if (isEntryPoint()) {

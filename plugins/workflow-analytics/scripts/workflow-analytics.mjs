@@ -1,34 +1,37 @@
 #!/usr/bin/env node
 import { existsSync, lstatSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { defaultRoot, hubOrigin, readHub, readJson } from './client-files.mjs'
 import { getState, openLedger, setState } from './client-ledger.mjs'
 import { cachedStatus } from './client-status.mjs'
-import { setupTimer } from './client-timer.mjs'
-import { dateBefore, localDate } from './dream-calendar.mjs'
-import { collectDays, measure } from './dream-collect.mjs'
+import { runnerParts, setupTimer } from './client-timer.mjs'
+import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
+import { backfillDays, collectDays, measure } from './dream-collect.mjs'
+import { fieldGuideDays, fieldGuideSources, importFieldGuide } from './field-guide-import.mjs'
+import { parityLines } from './hub-analytics.mjs'
+import { bundleRelease, treeHash } from './runner-install.mjs'
 import { wireKey } from './dream-wire.mjs'
 import { requirePrivateDirectory } from './hub-gate.mjs'
 import { pushDays, rejectedDates, stageOutbox } from './dream-ingest.mjs'
 import { expandHome } from './dream-reader.mjs'
-import { collectorRelease, ledgerDays, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
+import { ledgerDays, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
 
-const usage = 'Usage: workflow-analytics.mjs <setup | collect | outbox | push | print | status> [--root <dir>]'
+const usage = 'Usage: workflow-analytics.mjs <setup | collect | outbox | push | print | status | import-field-guide | backfill | parity> [--root <dir>]'
 const flags = {
   root: { type: 'string' }, date: { type: 'string' }, 'retry-rejected': { type: 'boolean' }, night: { type: 'string' }, 'if-due': { type: 'boolean' },
   hub: { type: 'string' }, push: { type: 'boolean' }, source: { type: 'string', multiple: true },
   since: { type: 'string' }, dev: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-enable': { type: 'boolean' },
+  remove: { type: 'boolean' }, rollback: { type: 'boolean' }, resume: { type: 'boolean' }, 'sources-from-field-guide': { type: 'string' },
+  'guide-root': { type: 'string' }, 'field-guide': { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
 }
 const options = {
-  setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev'],
+  setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev', 'remove', 'rollback', 'resume', 'sources-from-field-guide'],
   collect: ['night', 'if-due'], print: ['night'], push: ['dev', 'retry-rejected', 'date'], outbox: ['dev'], status: ['dev'],
+  'import-field-guide': ['guide-root'], backfill: ['dev'], parity: ['from', 'to', 'field-guide'],
 }
-
-const readRelease = (path) => {
-  const version = readJson(path)?.version
-  return collectorRelease(version) ? version : 'unknown'
-}
+const setupModes = ['remove', 'rollback', 'resume']
 
 const sourceOption = (value) => {
   const work = value.endsWith(':work')
@@ -42,7 +45,8 @@ const readConfig = (root) => {
   if (config === null) return null
   if (!Array.isArray(config.sources) || config.sources.length === 0 || config.sources.some((source) =>
     typeof source?.root !== 'string' || !isAbsolute(source.root) || typeof source.work !== 'boolean'
-  ) || (config.since !== null && config.since !== undefined && !wireDate(config.since))) {
+  ) || (config.since !== null && config.since !== undefined && !wireDate(config.since))
+    || (config.fieldGuide !== undefined && (typeof config.fieldGuide !== 'string' || !isAbsolute(config.fieldGuide)))) {
     throw new Error('invalid collector config.json')
   }
   return config
@@ -66,18 +70,38 @@ const setupHub = ({ root, values }) => {
   return url ? { url, push } : null
 }
 
+// Sources come from --source or, without deny terms, from a Field Guide dream config.
+const setupSources = ({ values, previous }) => {
+  const guideRoot = values['sources-from-field-guide']
+  if (guideRoot === undefined) {
+    return { sources: values.source?.map(sourceOption) ?? previous?.sources, since: previous?.since, fieldGuide: previous?.fieldGuide }
+  }
+  if (values.source) throw new Error('use either --source or --sources-from-field-guide')
+  // The history starts where Field Guide's does: at its since, or, without one, at the retention
+  // limit. An earlier setup's since does not carry over; only --since replaces it.
+  const fieldGuide = resolve(expandHome(guideRoot))
+  const imported = fieldGuideSources(fieldGuide)
+  return { sources: imported.sources, since: imported.since, fieldGuide }
+}
+
 const setup = async ({ root, values }) => {
-  const previous = readConfig(root)
-  const sources = values.source?.map(sourceOption) ?? previous?.sources
-  const since = values.since ?? previous?.since ?? localDate(Date.now())
-  if (!sources?.length) throw new Error('setup requires at least one --source <dir>[:work]')
-  if (!wireDate(since)) throw new Error('--since must be YYYY-MM-DD')
-  const hub = setupHub({ root, values })
+  const modes = setupModes.filter((mode) => values[mode])
+  if (modes.length > 1) throw new Error('use at most one of --remove, --rollback, and --resume')
+  const mode = modes[0] ?? 'apply'
   const dryRun = Boolean(values['dry-run'])
   const enable = !values['no-enable']
   if (values.dev && enable) throw new Error('--dev requires --no-enable')
-  const config = { sources, since }
-  return { ...await setupTimer({ root, config, hub, dryRun, enable, dev: values.dev }), hub, ...config }
+  if (mode === 'remove' || mode === 'rollback') return setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode })
+  // A transition an earlier run recorded is finished on its own; this run's arguments wait for a rerun.
+  const recorded = await setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode: 'finish' })
+  if (recorded) return recorded
+  const { sources, since: carried, fieldGuide } = setupSources({ values, previous: readConfig(root) })
+  const since = values.since ?? (carried === undefined ? localDate(Date.now()) : carried)
+  if (!sources?.length) throw new Error('setup requires at least one --source <dir>[:work]')
+  if (since !== null && !wireDate(since)) throw new Error('--since must be YYYY-MM-DD')
+  const hub = setupHub({ root, values })
+  const config = { sources, since, ...(fieldGuide ? { fieldGuide } : {}) }
+  return { ...await setupTimer({ root, config, hub, dryRun, enable, dev: values.dev, mode }), hub, ...config }
 }
 
 const activityDate = (night) => {
@@ -93,11 +117,12 @@ const readDay = ({ root, db, config, night }) => {
   const date = activityDate(night)
   const saved = db.prepare('SELECT body FROM days WHERE date = ?').get(date)
   if (!saved && config.since && date < config.since) return { status: 'before-since', date }
-  const text = saved?.body ?? measure({ root, key: wireKey({ db, root }), config, dates: [date], collectorRelease: runningRelease() })[0].text
+  const text = saved?.body ?? measure({ root, key: wireKey({ db, root }), config, dates: [date], collectorRelease: runningRelease })[0].text
   return { night, ...JSON.parse(serializeEnvelope(JSON.parse(text))) }
 }
 
-const runningRelease = () => readRelease(new URL('../.claude-plugin/plugin.json', import.meta.url))
+const runningRunner = fileURLToPath(new URL('..', import.meta.url))
+const runningRelease = bundleRelease(runningRunner)
 
 const configuredSources = (root) => {
   const config = readConfig(root)
@@ -105,13 +130,33 @@ const configuredSources = (root) => {
   return config
 }
 
+// A client set up from Field Guide collects nothing until its history is imported, so neither the
+// timer nor a run at load can claim a day that Field Guide measured.
+const awaitingImport = ({ db, config }) => config.fieldGuide && getState(db, 'fieldGuideImport')?.guideRoot !== config.fieldGuide
+
+// The import that releases collection reads the Field Guide root setup recorded and validated, so
+// a mistyped root cannot import nothing and still count as done.
+const importFrom = ({ config, values }) => {
+  const guideRoot = values['guide-root'] === undefined ? config.fieldGuide : resolve(expandHome(values['guide-root']))
+  if (!guideRoot) throw new Error('import-field-guide requires --guide-root <dir>')
+  if (config.fieldGuide && guideRoot !== config.fieldGuide) throw new Error(`setup recorded the Field Guide root ${config.fieldGuide}; import from it`)
+  fieldGuideSources(guideRoot)
+  return guideRoot
+}
+
 const collect = ({ db, root, values }) => {
   const at = new Date().toISOString()
-  const record = (status) => setState({ db, name: 'lastCollect', value: { at, status } })
+  // A scheduled run records the runner it ran with, so an upgrade can be checked on each machine.
+  const record = (status) => setState({ db, name: 'lastCollect', value: { at, status, release: runningRelease, tree: treeHash({ dir: runningRunner, parts: runnerParts }) } })
   try {
+    const config = configuredSources(root)
+    if (awaitingImport({ db, config })) {
+      record('awaiting-import')
+      return { status: 'awaiting-import' }
+    }
     const result = collectDays({
-      root, db, config: configuredSources(root), date: activityDate(values.night ?? localDate(Date.now())),
-      collectorRelease: runningRelease(), ifDue: values['if-due'],
+      root, db, config, date: activityDate(values.night ?? localDate(Date.now())),
+      collectorRelease: runningRelease, ifDue: values['if-due'],
     })
     record(result.status)
     return result
@@ -121,14 +166,38 @@ const collect = ({ db, root, values }) => {
   }
 }
 
-const installedRelease = (root) => readRelease(join(root, 'runner/.claude-plugin/plugin.json'))
+const installedRelease = (root) => bundleRelease(join(root, 'runner'))
+
+// Each date must be a native day: parity never compares migrated history. With --field-guide it
+// prints Field Guide's numbers for the same dates, the reference the native collector must match.
+const parity = ({ db, values }) => {
+  const dates = datesBetween({ from: values.from, to: values.to })
+  const guideRoot = values['field-guide']
+  const days = guideRoot ? fieldGuideDays({ guideRoot: resolve(expandHome(guideRoot)), dates }) : dates.map((date) => {
+    const day = db.prepare('SELECT owner, body FROM days WHERE date = ?').get(date)
+    if (day?.owner !== 'native') throw new Error(`${date} is not a native day (${day?.owner ?? 'missing'})`)
+    return { date, rows: JSON.parse(day.body).rows }
+  })
+  return parityLines(days).map((line) => `${line}\n`).join('')
+}
+
+const backfill = async ({ db, root, values }) => {
+  const config = configuredSources(root)
+  if (awaitingImport({ db, config })) return { status: 'awaiting-import' }
+  const result = backfillDays({ root, db, config, collectorRelease: runningRelease })
+  const hub = readHub({ root, dev: values.dev })
+  if (!hub?.push) return { ...result, push: 'disabled' }
+  return { ...result, push: await pushDays({ db, root, origin: hub.url, recovery: { collectorRelease: installedRelease(root) } }) }
+}
 
 const commands = {
   status: ({ db, root, values }) => {
     const hub = readHub({ root, dev: values.dev })
+    const receipt = readJson(join(root, 'setup.json'))
     return {
-      status: 'configured',
+      status: receipt?.held ? 'held' : 'configured',
       collectorRelease: installedRelease(root),
+      previousRelease: receipt?.previous?.release ?? null,
       days: db.prepare('SELECT COUNT(*) AS count FROM days').get().count,
       lastCollect: getState(db, 'lastCollect'),
       rejected: rejectedDates({ db, origin: hub?.url }),
@@ -136,6 +205,15 @@ const commands = {
     }
   },
   collect,
+  'import-field-guide': ({ db, root, values }) => {
+    const config = configuredSources(root)
+    const guideRoot = importFrom({ config, values })
+    const result = importFieldGuide({ db, key: wireKey({ db, root }), guideRoot, since: config.since })
+    setState({ db, name: 'fieldGuideImport', value: { at: new Date().toISOString(), guideRoot, migrated: result.migrated.length } })
+    return result
+  },
+  backfill,
+  parity,
   print: ({ db, root, values }) => readDay({ root, db, config: configuredSources(root), night: values.night }),
   outbox: ({ db, root, values }) => {
     wireKey({ db, root, create: false })
@@ -173,7 +251,7 @@ const main = async () => {
 }
 
 main().then((result) => {
-  process.stdout.write(JSON.stringify(result, null, 2) + '\n')
+  process.stdout.write(typeof result === 'string' ? result : JSON.stringify(result, null, 2) + '\n')
   if (result.status === 'queued') process.exitCode = 1
 }).catch((error) => {
   process.stderr.write(`Workflow analytics: ${error.message}\n`)

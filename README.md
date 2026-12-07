@@ -193,6 +193,45 @@ An installed hub includes the compiled UI. Run
 `node <plugin>/scripts/workflow-analytics-hub.mjs serve --dev` and open
 `/overview` at the loopback URL it prints.
 
+### Set up the hub
+
+The hub runs on one always-on Linux machine with systemd and Tailscale. Set
+`server` to the path of the plugin's `scripts/workflow-analytics-hub.mjs`.
+Write a config file with the hub host and its own HTTPS port, the logins
+allowed to read the pages, a map of Tailscale node IDs to machine labels, and
+a socket and database in a folder that only the analytics hub uses:
+
+```json
+{
+  "host": "hub.example.ts.net:8443",
+  "logins": ["user@example.com"],
+  "machines": { "nodeid-a": "machine-a", "nodeid-b": "machine-b" },
+  "socket": "/home/user/.local/state/workflow-analytics-hub/hub.sock",
+  "database": "/home/user/.local/state/workflow-analytics-hub/hub.db"
+}
+```
+
+```sh
+node "$server" setup --config hub.json --dry-run
+node "$server" setup --config hub.json
+```
+
+Setup installs the runner, the `workflow-analytics-hub` service, and a daily
+backup timer that keeps seven verified snapshots in `backups/` beside the
+database. It restarts the service only when the runner, a unit, or the config
+changed. It refuses while Tailscale Funnel is on anywhere on the node, and
+when anything else uses the port under any name: another handler, a path other
+than `/`, a TCP forward, a foreground session, or a service. It also refuses a
+database or socket path that it manages itself, such as `config.json`,
+`backups/`, or a unit file, even when a link or a `.` segment spells it, and
+any configured path with a `..` segment. When the Serve route is
+missing, setup reports `route: missing` and prints the command to run once on
+the hub host, for example
+`sudo tailscale serve --bg --https=8443 unix:<socket>`. Setup never runs it.
+Rerun setup until it reports `route: ready`.
+
+### Set up a client
+
 Install the client with Node.js 22.13 or newer on Linux or macOS. Set
 `client` to the path of the plugin's `scripts/workflow-analytics.mjs`. Set
 `first_day` to yesterday's local date in YYYY-MM-DD format.
@@ -214,6 +253,77 @@ to clear only that date's rejection. The next push after a collector release
 change also clears the rejections.
 Use `--dev --no-enable` for a loopback HTTP hub and pass `--dev` to manual
 pushes to it.
+
+### Keep Field Guide history
+
+On a machine where Field Guide's nightly report runs, take the sources and
+first day from its config, import its measured days, then collect the days it
+skipped:
+
+```sh
+node "$client" setup --hub https://hub.example.ts.net:8443 --sources-from-field-guide ~/.field-guide --dry-run
+node "$client" setup --hub https://hub.example.ts.net:8443 --sources-from-field-guide ~/.field-guide
+node "$client" import-field-guide --guide-root ~/.field-guide
+node "$client" backfill
+```
+
+Setup copies each source root and its `work` flag, but not deny terms.
+History starts at Field Guide's `since` or, without one, at the 180-day
+retention limit; an earlier setup's `since` does not carry over. Give
+`--since YYYY-MM-DD` to start on another day. Setup records the Field Guide
+root, and `import-field-guide` reads only that root, so a mistyped
+`--guide-root` is refused. A client set up this way collects nothing, from its
+timer or by hand, until the import has run, so no day Field Guide measured is
+claimed first. A day with a malformed identifier is skipped and reported. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
+`dream/review-value.json`, and writes each measured day whole, with
+`collectorRelease: unknown`. It keeps counts and keyed identifiers only, never
+prompt rows or paraphrases, and it never replaces a day that exists. A day
+whose rows fail the wire schema stays missing. `backfill` collects each
+missing day from the transcripts that still exist, leaves migrated days as
+they are, and then pushes when push is on.
+
+### Check parity, upgrade, and remove
+
+`parity --from <date> --to <date>` on a client and
+`parity --config hub.json --machine <label> --from <date> --to <date>` on the
+hub print the page figures, the Log entries, and the Overview's weekly rows for
+those dates as sorted lines.
+Both refuse a migrated date. Add `--field-guide <guide-root>` on the client to
+print Field Guide's own numbers for the same dates. Compare the outputs with
+`diff -u`: an empty diff with the hub means the hub shows what the client
+collected, and an empty diff with Field Guide means the new collector counts
+what Field Guide counted. The hub prints the summary it stored for its pages,
+so a stored figure that differs from the stored rows also fails the diff. The
+Field Guide reference includes escaped fixes from `review-value.json`, which
+the native collector does not collect yet, so the diff with Field Guide shows
+them on its latest measured date until native collection lands.
+
+Rerun `setup` after a plugin update. It keeps the previous runner. Use
+`setup --rollback` to return to it and hold the install: later `setup` runs
+report `held` and change nothing until `setup --resume`. After an update that
+failed part way, `setup --rollback` returns to the state before it. A runner
+set up before `setup.json` existed is replaced, not kept, so the first setup
+on this release has no earlier state to roll back to. If a setup run stopped
+part way, the next `setup` finishes it with the config that run recorded,
+checks the hub route against that config, and reports `finished` without
+applying its own options; rerun it to apply them. A remove that cannot
+confirm the timer stopped fails before it changes anything; a rollback that
+cannot confirm it stays pending, and the next `setup` or `setup --rollback`
+finishes it. `status`
+shows the hold, the previous release, and the release of the last
+collection. The hub `setup` takes the same flags.
+
+`setup --remove` on a client removes its timer, runners, config, and receipt,
+and keeps `ledger.db` and `wire.key`. On the hub, `setup --remove --config
+hub.json` keeps the database and backups. When the route is confirmed to be
+this hub's, it prints the `sudo tailscale serve --https=<port> off` command
+that retires it. `drop --config hub.json --machine <label>` deletes one
+machine's rows from the hub; running it again deletes nothing.
+
+Two time zones can be up to two calendar dates apart. The hub accepts a day up
+to two days older than its 180-day window or ahead of its own date, and the
+client accepts a report night up to two days after its own date, so a client
+and hub in any two time zones agree at both edges.
 
 Keep `wire.key` with its ledger when moving a client. If the key is lost,
 restore it from backup or set up a fresh client root.

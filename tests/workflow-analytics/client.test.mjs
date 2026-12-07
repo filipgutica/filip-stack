@@ -6,10 +6,10 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { runCli, startEndpoint, writeConfig } from '../field-guide/nightly-fixture.mjs'
+import { runCli } from '../field-guide/nightly-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
-import { date, night, plantPrivateStrings, plugin, scratch, session } from './client-fixture.mjs'
+import { date, night, plantPrivateStrings, plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
 
 const expectedLine = `Workflow analytics: the report for ${night} is ready.`
 
@@ -125,12 +125,7 @@ test('push retries and the startup hook claims a validated local status once', a
 
 
 test('Try-it comparison with the Field Guide report for the same night', async (t) => {
-  const { machine, cli, setup } = scratch(t)
-  const endpoint = await startEndpoint()
-  t.after(endpoint.close)
-  writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
-  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
-  session({ machine, text: 'Implement the workflow change.', role: 'implementation' })
+  const { machine, cli, setup } = await scratchWithFieldGuide(t)
   await setup()
   const printed = await cli('print', '--night', night)
   const probe = await runCli({ machine, args: ['probe', '--guide-root', machine.guideRoot] })

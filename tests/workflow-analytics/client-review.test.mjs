@@ -191,8 +191,7 @@ test('setup previews sources and since, swaps runners, and creates a safe timer 
   assert.equal((await apply()).status, 0)
   const target = readlinkSync(join(root, 'runner'))
   assert.equal((await apply()).status, 0)
-  assert.notEqual(readlinkSync(join(root, 'runner')), target)
-  assert.equal(existsSync(join(root, target)), false)
+  assert.equal(readlinkSync(join(root, 'runner')), target)
   const unit = readFileSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service'), 'utf8')
   assert.match(unit, /^Environment="PATH=.+/mu)
   assert.ok(unit.includes('Environment="CODEX_HOME=' + join(machine.root, '$model%%name') + '"'))
@@ -232,7 +231,8 @@ test('the hook accepts a tilde root and rejects invalid, linked, or blocking sta
     assert.equal(result.error, undefined)
     return result.stdout
   }
-  const future = dateBefore({ date: night, days: -1 })
+  // The hub may be two days ahead of this machine; three days ahead is invalid.
+  const future = dateBefore({ date: night, days: -3 })
   for (const bad of [{ ...valid, injected: true }, { ...valid, status: { night: future, failed: false } }]) {
     write(cache, bad)
     assert.equal(hook(), '')
