@@ -159,7 +159,8 @@
       },
       "accept": [
         "medium"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "opus-effort-visual",
@@ -170,7 +171,20 @@
       },
       "accept": [
         "medium"
-      ]
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "opus-effort-quota-fallback",
+      "task": "From a Claude thread, the routine implementer's target, Sol 6.2 at high effort, is short on usage and Opus 5.5 is not. You are starting Opus 5.5 instead on the same bounded change: add a `--json` flag to the `report` CLI command, with a test.",
+      "options": {
+        "medium": "start it at effort: medium",
+        "high": "start it at effort: high"
+      },
+      "accept": [
+        "medium"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "opus-effort-concurrency",
