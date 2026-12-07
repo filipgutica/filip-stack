@@ -62,7 +62,7 @@ const ledgerFacts = (rows) => {
       invalid.set(row.date, `a legacy ${row.kind} row has an invalid identifier`)
       continue
     }
-    const projected = row.kind === 'review-round' ? { ...row, reviewKind: Object.hasOwn(legacyReviewKinds, row.reviewKind) ? legacyReviewKinds[row.reviewKind] : row.reviewKind } : row
+    const projected = row.kind === 'review-round' ? { ...row, reviewKind: typeof row.reviewKind === 'string' && Object.hasOwn(legacyReviewKinds, row.reviewKind) ? legacyReviewKinds[row.reviewKind] : row.reviewKind } : row
     latest.set(`${row.kind}\0${row.id}\0${row.date}`, projected)
   }
   return { facts: Map.groupBy(latest.values(), ({ date }) => date), invalid }

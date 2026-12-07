@@ -223,7 +223,8 @@ changed. It refuses while Tailscale Funnel is on anywhere on the node, and
 when anything else uses the port under any name: another handler, a path other
 than `/`, a TCP forward, a foreground session, or a service. It also refuses a
 database or socket path that it manages itself, such as `config.json`,
-`backups/`, or a unit file, even when a link or a `.` segment spells it. When the Serve route is
+`backups/`, or a unit file, even when a link or a `.` segment spells it, and
+any configured path with a `..` segment. When the Serve route is
 missing, setup reports `route: missing` and prints the command to run once on
 the hub host, for example
 `sudo tailscale serve --bg --https=8443 unix:<socket>`. Setup never runs it.
@@ -299,7 +300,9 @@ them on its latest measured date until native collection lands.
 
 Rerun `setup` after a plugin update. It keeps the previous runner. Use
 `setup --rollback` to return to it and hold the install: later `setup` runs
-report `held` and change nothing until `setup --resume`. `status` shows the
+report `held` and change nothing until `setup --resume`. After an update that
+failed part way, `setup --rollback` returns to the state before it. A rollback
+that cannot stop the timer fails and changes nothing it has not recorded. `status` shows the
 hold, the previous release, and the release of the last collection. The hub
 `setup` takes the same flags.
 

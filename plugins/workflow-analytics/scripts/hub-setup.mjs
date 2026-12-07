@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { systemdArgument } from './client-timer.mjs'
 import { requirePrivateDirectory } from './hub-gate.mjs'
@@ -85,14 +85,27 @@ const requireRoute = (config) => {
   return state === 'ready' ? { route: 'ready' } : { route: 'missing', command: `sudo tailscale serve --bg --https=${port} ${shellWord(`unix:${config.socket}`)}` }
 }
 
-// A path as the file system will resolve it: every link in it followed, even one whose target
-// does not exist yet, and `.` and `..` segments removed.
-const canonical = (path, depth = 0) => {
-  const full = resolve(path)
-  if (dirname(full) === full) return full
-  if (depth > 40) throw new Error(`${path} has too many links`)
-  const base = join(canonical(dirname(full), depth + 1), basename(full))
-  return lstatSync(base, { throwIfNoEntry: false })?.isSymbolicLink() ? canonical(resolve(dirname(base), readlinkSync(base)), depth + 1) : base
+// A path as the file system will resolve it, one segment at a time: a link is replaced by its
+// target, even one that does not exist yet, before any `..` that follows it is applied.
+const canonical = (path) => {
+  const segments = path.split('/')
+  let real = '/'
+  let links = 0
+  while (segments.length) {
+    const segment = segments.shift()
+    if (segment === '..') real = dirname(real)
+    if (segment === '' || segment === '.' || segment === '..') continue
+    const next = join(real, segment)
+    if (!lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      real = next
+      continue
+    }
+    if (++links > 40) throw new Error(`${path} has too many links`)
+    const target = readlinkSync(next)
+    segments.unshift(...target.split('/'))
+    if (target.startsWith('/')) real = '/'
+  }
+  return real
 }
 
 // The database and socket must not be a path setup writes or removes, however a link or a `.`
@@ -166,17 +179,19 @@ const systemctl = (...args) => {
   if (spawnSync('systemctl', ['--user', ...args], { stdio: ['ignore', 2, 2] }).status !== 0) throw new Error(`systemctl ${args.join(' ')} failed`)
 }
 
-const activate = (config) => async ({ action }) => {
+const activate = ({ paths, service }) => async ({ action, held, files }) => {
   if (action === 'apply') {
-    // Every restart setup causes starts from a verified snapshot.
-    if (existsSync(config.database)) backupHub(config)
+    // Every upgrade or update starts from a verified snapshot of the database the target state's
+    // recorded config names. A rollback skips it, so a failing backup cannot block the way back.
+    const config = !held && files?.[paths.config] ? JSON.parse(files[paths.config]) : null
+    if (config && existsSync(config.database)) backupHub(config)
     systemctl('daemon-reload')
     systemctl('enable', serviceName)
     systemctl('restart', serviceName)
     systemctl('enable', '--now', `${backupName}.timer`)
   } else if (action === 'stop') {
-    // A unit that is not loaded has nothing to stop.
-    spawnSync('systemctl', ['--user', 'disable', '--now', serviceName, `${backupName}.timer`], { stdio: 'ignore' })
+    // A service whose unit was never written has nothing to stop; any other stop must take.
+    if (existsSync(service)) systemctl('disable', '--now', serviceName, `${backupName}.timer`)
   } else {
     systemctl('daemon-reload')
   }
@@ -191,7 +206,7 @@ export const setupHub = async ({ config, mode, dryRun }) => {
   for (const dir of new Set([paths.data, dirname(config.socket)])) {
     if (lstatSync(dir, { throwIfNoEntry: false })) requirePrivateDirectory(dir)
   }
-  const install = { root: paths.data, parts: hubParts, units, files: { [paths.config]: JSON.stringify(config, null, 2) + '\n' }, mode, dryRun, activate: activate(config) }
+  const install = { root: paths.data, parts: hubParts, units, files: { [paths.config]: JSON.stringify(config, null, 2) + '\n' }, mode, dryRun, activate: activate({ paths, service: Object.keys(units)[0] }) }
   if (mode === 'remove') {
     // Retire the route only when it is confirmed to be this hub's.
     const route = routeState(config)

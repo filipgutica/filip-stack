@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -164,6 +164,11 @@ test('a client set up from Field Guide collects nothing until it imports from th
   assert.equal((await cli('status')).days, 0)
   assert.deepEqual((await cli('import-field-guide', '--guide-root', machine.guideRoot)).migrated, [first, last])
   assert.equal((await cli('collect', '--if-due')).status, 'collected')
+  // An import from one Field Guide root does not release collection set up from another.
+  const other = `${machine.guideRoot}-other`
+  cpSync(machine.guideRoot, other, { recursive: true })
+  await cli('setup', '--sources-from-field-guide', other, '--no-enable')
+  assert.deepEqual(await cli('collect', '--if-due'), { status: 'awaiting-import' })
 })
 
 test('a malformed review-value.json or identifier leaves only what it touches out, and echoes nothing', async (t) => {
@@ -172,6 +177,7 @@ test('a malformed review-value.json or identifier leaves only what it touches ou
   const dream = join(machine.guideRoot, 'dream')
   writeFileSync(join(dream, 'review-value.json'), `{"escaped": ${JSON.stringify(privateStrings[5])}`)
   const ledger = readFileSync(join(dream, 'ledger.jsonl'), 'utf8').replace(`"id":"delegate:${first}"`, '"id":{"toString":1}')
+    .replace(new RegExp(`("id":"review:${first}"[^\\n]*?)"reviewKind":"sol-loop"`, 'u'), '$1"reviewKind":{"toString":1}')
   writeFileSync(join(dream, 'ledger.jsonl'), ledger)
   await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
   const result = await cli('import-field-guide', '--guide-root', machine.guideRoot)

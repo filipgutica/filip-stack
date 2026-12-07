@@ -260,6 +260,8 @@ const requireConfigPaths = (config) => {
     if (config[label] === undefined && label === 'tailscaleSocket') continue
     requireAbsolute({ value: config[label], label })
     if (/[\x00-\x1f\x7f]/u.test(config[label])) fail(`hub config ${label} must not contain control characters`)
+    // A `..` after a link resolves through the link's target, not lexically, so none is allowed.
+    if (config[label].split('/').includes('..')) fail(`hub config ${label} must not contain a .. segment`)
   }
   if (Buffer.byteLength(config.socket) > 107) fail('hub config socket must be at most 107 bytes')
 }
