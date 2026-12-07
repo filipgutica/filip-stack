@@ -9,7 +9,7 @@ import { writeAtomic, writeJson } from './client-files.mjs'
 import { validStatus } from './client-status.mjs'
 
 // The file contains the same bytes that will be POSTed. Receipts apply to one origin and body.
-const digest = ({ origin, body }) => createHash('sha256').update(origin ?? '').update('\0').update(body).digest('hex')
+export const digest = ({ origin, body }) => createHash('sha256').update(origin ?? '').update('\0').update(body).digest('hex')
 
 const retained = (db) => db.prepare('SELECT date, body, delivered, rejected FROM days WHERE date >= ? AND date < ? ORDER BY date')
   .all(cutoffDate(), localDate(Date.now()))
@@ -52,7 +52,7 @@ export const stageOutbox = ({ db, root, origin, recovery }) => writeLedger({ db,
   return pending
 } })
 
-const answer = async (response) => {
+export const answer = async (response) => {
   if (response.status !== 200 || !response.body) {
     await response.body?.cancel()
     return null
@@ -67,7 +67,7 @@ const answer = async (response) => {
   return JSON.parse(Buffer.concat(chunks))
 }
 
-const request = ({ origin, route, body }) => fetch(new URL(route, origin), {
+export const request = ({ origin, route, body }) => fetch(new URL(route, origin), {
   redirect: 'error', signal: AbortSignal.timeout(body ? 10000 : 1500),
   ...(body ? { method: 'POST', body, headers: { 'content-type': 'application/json' } } : {}),
 })
@@ -81,7 +81,7 @@ const updateStatus = async ({ root, origin }) => {
   }
 }
 
-const permanent = new Set([400, 413, 415])
+export const permanent = new Set([400, 413, 415])
 
 const outcome = async ({ origin, body }) => {
   const response = await request({ origin, route: '/ingest/v1/push', body })
@@ -106,7 +106,13 @@ const sendDay = async ({ db, origin, date, item }) => {
   return result
 }
 
-export const pushDays = ({ db, root, origin, recovery }) => withPush({ db, action: async () => {
+/** Pushes the core days, then runs `lane`, another outbox, under its own lease. */
+export const pushDays = async ({ db, root, origin, recovery, lane }) => {
+  const result = await pushCore({ db, root, origin, recovery })
+  return lane ? { ...result, fieldGuide: await withPush({ db, name: 'fieldGuideLease', action: lane }) } : result
+}
+
+const pushCore = ({ db, root, origin, recovery }) => withPush({ db, action: async () => {
   const pending = stageOutbox({ db, root, origin, recovery })
   let sent = 0
   let completed = 0

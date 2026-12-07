@@ -18,6 +18,7 @@ import { escapedBugs, reviewSummary } from './dream-reviews.mjs'
 import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
+import { refreshAnalyticsExport } from './analytics-export.mjs'
 import { delegationBlock } from './dream-delegates.mjs'
 import { dreamPaths } from './dream-state.mjs'
 import { observeGuidance, sessionBlock } from './dream-sessions.mjs'
@@ -469,7 +470,7 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
       const { skipped, catchUp } = forced ? { skipped: [], catchUp: null } : settleOlderNights({ state, today })
       saveState({ paths, state })
       const results = await runNights({ paths, config, state, today, catchUp, skipped, listMerged })
-      return { status: 'ran', results }
+      return { status: 'ran', results, analyticsExport: refreshAnalyticsExport({ guideRoot }) }
     },
   })
 }

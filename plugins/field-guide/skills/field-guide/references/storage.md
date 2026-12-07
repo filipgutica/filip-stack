@@ -13,6 +13,7 @@ Use these terms:
 ├── analytics/          # Optional local event log and opt-in setting
 │   ├── config.json
 │   └── events.jsonl
+├── analytics-export.json  # Counts for other local tools; see "Analytics export"
 ├── .obsidian/          # Optional client-owned vault settings
 ├── annotations.json    # Optional user confirmations and event triggers
 ├── annotations-watermark.json  # Memory revision and fingerprints of the last annotation-aware write
@@ -759,6 +760,9 @@ these steps in order:
    writer changed in the meantime fails this check; the next run repairs it.
 6. Clear the mark and send `{ revision, digest }` to `/sync/v1/receipt`. Only
    then does the run report success.
+7. Record the exchange in the [analytics export](#analytics-export). A failed
+   write is reported as `analyticsExport` in the result and does not fail the
+   sync.
 
 When an import changes memory, it saves a hash of the new `memory.md` before
 writing it. The next writer can finish the cache and watermark after an
@@ -1021,6 +1025,36 @@ outcomes. `reviewConfirmationRate` is the fraction of reviewed decision-change
 claims confirmed; `captureRate` is the fraction of eligible cases captured in
 the reviewed sample. Neither estimates an overall prevention rate. An
 invocation event proves the hook ran, not that guidance helped.
+
+## Analytics export
+
+`analytics-export.json` (mode 0600) is a public, versioned file of numbers for
+other local tools, such as the Workflow Analytics plugin. Field Guide rewrites
+it after each nightly run and each successful sync, never reads it back, and
+does not know who reads it. A reader must refuse a file whose fields differ
+from the version it knows. Version 1:
+
+```json
+{
+  "version": 1,
+  "days": [{
+    "date": "2026-12-06", "eligiblePrompts": 12, "scoredPrompts": 10, "corrections": 2, "captures": 1,
+    "misses": { "shown": 0, "notShown": 1, "unknown": 0 },
+    "store": { "active": 40, "candidate": 2, "standing": 5, "suppressed": 1 }
+  }],
+  "sync": { "at": "2026-12-07T09:00:00.000Z", "revision": 42, "current": true, "projects": false }
+}
+```
+
+- `days` holds the last 180 dates with a nightly metrics row, one per date (the
+  last row wins after a rescore), with the counts above only. A row missing one
+  of them is left out.
+- `sync` is the last successful exchange, or `null`: its time, the revision
+  this machine holds, whether that is the hub's current revision (`null` when
+  the hub has no status route), and whether project sync is on. A nightly run
+  keeps the block it finds when it holds exactly those four valid fields.
+- Version 1 leaves out proposals and prompts that had guidance shown; adding
+  them means `version: 2`.
 
 ## Obsidian compatibility
 

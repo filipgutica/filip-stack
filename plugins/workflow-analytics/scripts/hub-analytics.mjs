@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS hub_reports (
   activity_date TEXT NOT NULL,
   published_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS integration_field_guide (
+  machine TEXT NOT NULL,
+  date TEXT NOT NULL,
+  body TEXT NOT NULL,
+  PRIMARY KEY (machine, date)
+);
 CREATE INDEX IF NOT EXISTS ingest_metrics_date ON ingest_metrics (date);
 CREATE INDEX IF NOT EXISTS ingest_ledger_date ON ingest_ledger (date);
 `
@@ -72,11 +78,23 @@ export const storeIngest = ({ db, machine, text, now }) => transaction(db, () =>
   return { recorded: true }
 })
 
-export const dropMachine = ({ db, machine }) => transaction(db, () => {
+// The Field Guide section's own rows: a core resend never reads or replaces them, and the reverse.
+export const storeFieldGuide = ({ db, machine, text }) => {
+  const { date } = JSON.parse(text)
+  db.prepare(`INSERT INTO integration_field_guide VALUES (?, ?, ?)
+    ON CONFLICT (machine, date) DO UPDATE SET body = excluded.body`).run(machine, date, text)
+  return { recorded: true }
+}
+
+const dropFieldGuide = ({ db, machine }) => db.prepare('DELETE FROM integration_field_guide WHERE machine = ?').run(machine).changes
+
+/** Deletes one machine's rows: everything, or with `integration` only that section's rows. */
+export const dropMachine = ({ db, machine, integration }) => transaction(db, () => {
+  if (integration) return { status: 'dropped', machine, integration, days: dropFieldGuide({ db, machine }) }
   const { changes } = db.prepare('DELETE FROM ingest_ledger WHERE machine = ?').run(machine)
   db.prepare('DELETE FROM ingest_metrics WHERE machine = ?').run(machine)
   db.prepare('DELETE FROM ingest_machines WHERE machine = ?').run(machine)
-  return { status: 'dropped', machine, days: changes }
+  return { status: 'dropped', machine, days: changes, fieldGuideDays: dropFieldGuide({ db, machine }) }
 })
 
 export const dreamOnHub = ({ db, now, reportHour, ifDue }) => transaction(db, () => {
@@ -86,6 +104,7 @@ export const dreamOnHub = ({ db, now, reportHour, ifDue }) => transaction(db, ()
   db.prepare('DELETE FROM ingest_ledger WHERE date < ?').run(cutoff)
   db.prepare('DELETE FROM hub_reports WHERE night < ?').run(cutoff)
   db.prepare('DELETE FROM ingest_metrics WHERE date < ?').run(cutoff)
+  db.prepare('DELETE FROM integration_field_guide WHERE date < ?').run(cutoff)
   db.prepare('DELETE FROM ingest_machines WHERE NOT EXISTS (SELECT 1 FROM ingest_ledger WHERE machine = ingest_machines.machine)').run()
   if (ifDue && new Date(now).getHours() < reportHour) return { status: 'not-due', night }
   const result = db.prepare('INSERT OR IGNORE INTO hub_reports VALUES (?, ?, ?)').run(night, dateBefore({ date: night, days: 1 }), at)
@@ -236,8 +255,34 @@ const log = (db) => ({
   `).all(dateBefore({ date: localDate(Date.now()), days: 7 }), localDate(Date.now())),
 })
 
+/** Whether any machine sent Field Guide rows inside the retention window; the navigation follows it. */
+export const hasFieldGuide = (db) => Boolean(db.prepare('SELECT 1 FROM integration_field_guide WHERE date >= ? LIMIT 1')
+  .get(dateBefore({ date: localDate(Date.now()), days: ledgerDays })))
+
+// Each machine's last reported sync, with whether its revision is the highest any machine
+// reported, and captures and misses by week across machines.
+const fieldGuide = (db) => {
+  const rows = db.prepare('SELECT machine, date, body FROM integration_field_guide WHERE date >= ? ORDER BY machine, date')
+    .all(dateBefore({ date: localDate(Date.now()), days: ledgerDays })).map(({ machine, date, body }) => ({ machine, date, ...JSON.parse(body) }))
+  const syncs = new Map()
+  for (const { machine, sync } of rows) {
+    if (!syncs.has(machine)) syncs.set(machine, null)
+    if (sync && (!syncs.get(machine) || sync.at > syncs.get(machine).at)) syncs.set(machine, sync)
+  }
+  const highest = Math.max(-1, ...[...syncs.values()].map((sync) => sync?.revision ?? -1))
+  const start = dateBefore({ date: weekStart(localDate(Date.now())), days: 49 })
+  const weeks = Map.groupBy(rows.filter(({ day, date }) => day && date >= start), ({ date }) => isoWeek(date))
+  return {
+    machines: [...syncs].map(([label, sync]) => ({ label, syncAt: sync?.at ?? null, revision: sync?.revision ?? null, highest: sync?.revision === highest })),
+    weeks: [...weeks].sort(([a], [b]) => a.localeCompare(b)).map(([week, days]) => ({
+      week, ...sumCounts(days.map(({ day: { captures, misses } }) => ({ captures, ...misses }))),
+    })),
+  }
+}
+
 export const analyticsPages = {
   '/overview': overview,
   '/log': log,
   '/reports': (db) => ({ reports: reports({ db, limit: ledgerDays }) }),
+  '/field-guide': fieldGuide,
 }

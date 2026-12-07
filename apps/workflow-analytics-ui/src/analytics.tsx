@@ -172,20 +172,22 @@ export const Overview = ({ data: { machines, weeks } }: { data: OverviewData }) 
         `${machine}: ${fixes} fixes across ${reviewed} reviewed PRs`).join('. ')}.</p>}
       <TokenCharts labels={labels} weeks={weeks} source={source} />
     </>}
-    <HubTable title={latest ? `Machines in ${weekLabel(latest)}` : 'Machines'}
-      empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
-      columns={['Machine', 'Collector release', numeric('Eligible prompts'), numeric('Reviewed PRs'), numeric('Review rounds'), 'Last push']}>
-      {machines.map(({ label, pushedAt, collectorRelease }) => (
-        <TableRow key={label}>
-          <TableCell>{label}</TableCell>
-          <TableCell>{collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</TableCell>
-          <TableCell numeric>{latestWeeks.get(label)?.eligiblePrompts ?? '—'}</TableCell>
-          <TableCell numeric>{latestWeeks.get(label)?.reviews.prs ?? '—'}</TableCell>
-          <TableCell numeric>{latestWeeks.get(label)?.reviews.rounds ?? '—'}</TableCell>
-          <TableCell><Timestamp at={pushedAt} /></TableCell>
-        </TableRow>
-      ))}
-    </HubTable>
+    <div className="analytics-machines">
+      <HubTable title={latest ? `Machines in ${weekLabel(latest)}` : 'Machines'}
+        empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
+        columns={['Machine', 'Collector release', numeric('Eligible prompts'), numeric('Reviewed PRs'), numeric('Review rounds'), 'Last push']}>
+        {machines.map(({ label, pushedAt, collectorRelease }) => (
+          <TableRow key={label}>
+            <TableCell>{label}</TableCell>
+            <TableCell>{collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</TableCell>
+            <TableCell numeric>{latestWeeks.get(label)?.eligiblePrompts ?? '—'}</TableCell>
+            <TableCell numeric>{latestWeeks.get(label)?.reviews.prs ?? '—'}</TableCell>
+            <TableCell numeric>{latestWeeks.get(label)?.reviews.rounds ?? '—'}</TableCell>
+            <TableCell><Timestamp at={pushedAt} /></TableCell>
+          </TableRow>
+        ))}
+      </HubTable>
+    </div>
   </>
 }
 

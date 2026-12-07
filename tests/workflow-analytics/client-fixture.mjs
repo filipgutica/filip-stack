@@ -6,6 +6,14 @@ import { claude, createMachine, nightDates, runCli, startEndpoint, writeClaudeSe
 import privateStrings from './private-strings.json' with { type: 'json' }
 
 export const plugin = new URL('../../plugins/workflow-analytics/', import.meta.url)
+
+/** Listens on a loopback port until the test ends and returns the server's origin. */
+export const listenLocal = async (t, server) => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  return `http://127.0.0.1:${server.address().port}`
+}
+
 const script = fileURLToPath(new URL('scripts/workflow-analytics.mjs', plugin))
 const { date, night, at } = nightDates()
 export { date, night }

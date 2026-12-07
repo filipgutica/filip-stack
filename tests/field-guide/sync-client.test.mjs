@@ -305,8 +305,12 @@ test('sync does nothing without a configured hub', async (t) => {
 test('sync carries shared guidance and retirements between machines, with a receipt for each run', async (t) => {
   const { hub, laptop, desktop } = await retiredOnDesktop(t)
   assert.equal(desktop.record('tools').createdAt, laptop.record('tools').createdAt)
-  await laptop.synced()
+  assert.equal((await laptop.synced()).analyticsExport, 'written')
   assert.equal(laptop.status('tools'), 'withdrawn')
+  // Each successful sync records its exchange in the analytics export; this hub has no status route.
+  const { at, ...exported } = JSON.parse(readFileSync(join(laptop.guideRoot, 'analytics-export.json'), 'utf8')).sync
+  assert.deepEqual(exported, { revision: hub.revision, current: null, projects: false })
+  assert.ok(Date.parse(at) <= Date.now())
 
   assert.equal(hub.receipts.length, 4)
   assert.deepEqual(hub.receipts.at(-1), { revision: hub.revision, digest: stateDigest(projectState(hub.state)) })

@@ -225,8 +225,9 @@ test('hub remove prints the route to retire only when it belongs to this hub; dr
   db.exec(`CREATE TABLE ingest_ledger (machine TEXT, date TEXT, rows TEXT); CREATE TABLE ingest_metrics (machine TEXT, date TEXT, metrics TEXT);
     CREATE TABLE ingest_machines (machine TEXT, pushed_at TEXT); INSERT INTO ingest_ledger VALUES ('machine-a', '2026-12-01', '[]'), ('machine-b', '2026-12-01', '[]')`)
   db.close()
-  assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 1 })
-  assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 0 })
+  assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 1, fieldGuideDays: 0 })
+  assert.deepEqual(await json(copy, 'drop', '--machine', 'machine-a'), { status: 'dropped', machine: 'machine-a', days: 0, fieldGuideDays: 0 })
+  assert.match((await hub(copy, 'drop', '--machine', 'machine-a', '--integration', 'other')).stderr, /Usage/u)
   chmodSync(data, 0o755)
   assert.match((await hub(copy, 'drop', '--machine', 'machine-a')).stderr, /no one else can enter/u)
   chmodSync(data, 0o700)

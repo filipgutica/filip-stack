@@ -10,6 +10,9 @@ import { bundleRelease, runnerParts, setupTimer } from './client-timer.mjs'
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { backfillDays, collectDays, measure } from './dream-collect.mjs'
 import { fieldGuideDays, fieldGuideSources, importFieldGuide } from './field-guide-import.mjs'
+import { fieldGuideLane, pushFieldGuide } from './field-guide-lane.mjs'
+import { fieldGuideExportIn } from './field-guide-wire.mjs'
+import { exact } from './dream-sessions.mjs'
 import { parityLines } from './hub-analytics.mjs'
 import { treeHash } from './runner-install.mjs'
 import { wireKey } from './dream-wire.mjs'
@@ -46,7 +49,8 @@ const readConfig = (root) => {
   if (!Array.isArray(config.sources) || config.sources.length === 0 || config.sources.some((source) =>
     typeof source?.root !== 'string' || !isAbsolute(source.root) || typeof source.work !== 'boolean'
   ) || (config.since !== null && config.since !== undefined && !wireDate(config.since))
-    || (config.fieldGuide !== undefined && (typeof config.fieldGuide !== 'string' || !isAbsolute(config.fieldGuide)))) {
+    || (config.fieldGuide !== undefined && (typeof config.fieldGuide !== 'string' || !isAbsolute(config.fieldGuide)))
+    || (config.integrations !== undefined && !exact(config.integrations, { fieldGuide: (path) => typeof path === 'string' && isAbsolute(path) }))) {
     throw new Error('invalid collector config.json')
   }
   return config
@@ -70,18 +74,22 @@ const setupHub = ({ root, values }) => {
   return url ? { url, push } : null
 }
 
-// Sources come from --source or, without deny terms, from a Field Guide dream config.
+// Sources come from --source or, without deny terms, from a Field Guide dream config. The Field
+// Guide section follows the sources: on when they come from a Field Guide root that holds its
+// export, off when --source names them, and as before when neither flag is given.
 const setupSources = ({ values, previous }) => {
   const guideRoot = values['sources-from-field-guide']
   if (guideRoot === undefined) {
-    return { sources: values.source?.map(sourceOption) ?? previous?.sources, since: previous?.since, fieldGuide: previous?.fieldGuide }
+    const integrations = values.source ? undefined : previous?.integrations
+    return { sources: values.source?.map(sourceOption) ?? previous?.sources, since: previous?.since, fieldGuide: previous?.fieldGuide, integrations }
   }
   if (values.source) throw new Error('use either --source or --sources-from-field-guide')
   // The history starts where Field Guide's does: at its since, or, without one, at the retention
   // limit. An earlier setup's since does not carry over; only --since replaces it.
   const fieldGuide = resolve(expandHome(guideRoot))
   const imported = fieldGuideSources(fieldGuide)
-  return { sources: imported.sources, since: imported.since, fieldGuide }
+  const exported = fieldGuideExportIn(fieldGuide)
+  return { sources: imported.sources, since: imported.since, fieldGuide, integrations: existsSync(exported) ? { fieldGuide: exported } : undefined }
 }
 
 const setup = async ({ root, values }) => {
@@ -95,12 +103,12 @@ const setup = async ({ root, values }) => {
   // A transition an earlier run recorded is finished on its own; this run's arguments wait for a rerun.
   const recorded = await setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode: 'finish' })
   if (recorded) return recorded
-  const { sources, since: carried, fieldGuide } = setupSources({ values, previous: readConfig(root) })
+  const { sources, since: carried, fieldGuide, integrations } = setupSources({ values, previous: readConfig(root) })
   const since = values.since ?? (carried === undefined ? localDate(Date.now()) : carried)
   if (!sources?.length) throw new Error('setup requires at least one --source <dir>[:work]')
   if (since !== null && !wireDate(since)) throw new Error('--since must be YYYY-MM-DD')
   const hub = setupHub({ root, values })
-  const config = { sources, since, ...(fieldGuide ? { fieldGuide } : {}) }
+  const config = { sources, since, ...(fieldGuide ? { fieldGuide } : {}), ...(integrations ? { integrations } : {}) }
   return { ...await setupTimer({ root, config, hub, dryRun, enable, dev: values.dev, mode }), hub, ...config }
 }
 
@@ -187,7 +195,13 @@ const backfill = async ({ db, root, values }) => {
   const result = backfillDays({ root, db, config, collectorRelease: runningRelease })
   const hub = readHub({ root, dev: values.dev })
   if (!hub?.push) return { ...result, push: 'disabled' }
-  return { ...result, push: await pushDays({ db, root, origin: hub.url, recovery: { collectorRelease: installedRelease(root) } }) }
+  return { ...result, push: await pushDays({ db, root, origin: hub.url, recovery: { collectorRelease: installedRelease(root) }, lane: fieldGuideLaneFor({ db, root, origin: hub.url, config }) }) }
+}
+
+// The Field Guide lane runs only when setup recorded an export.
+const fieldGuideLaneFor = ({ db, root, origin, config, retryRejected }) => {
+  const path = config?.integrations?.fieldGuide
+  return path && (() => pushFieldGuide({ db, root, origin, path, retryRejected }))
 }
 
 const commands = {
@@ -202,6 +216,7 @@ const commands = {
       lastCollect: getState(db, 'lastCollect'),
       rejected: rejectedDates({ db, origin: hub?.url }),
       report: cachedStatus({ root, dev: values.dev }),
+      fieldGuide: (({ status, rejected }) => ({ status, rejected: rejected ?? [] }))(fieldGuideLane({ db, origin: hub?.url, path: readConfig(root)?.integrations?.fieldGuide })),
     }
   },
   collect,
@@ -229,7 +244,8 @@ const commands = {
     const hub = readHub({ root, dev: values.dev })
     if (!hub?.push) return { status: 'disabled' }
     wireKey({ db, root, create: false })
-    return pushDays({ db, root, origin: hub.url, recovery: { collectorRelease: installedRelease(root), retryRejected, date } })
+    const lane = fieldGuideLaneFor({ db, root, origin: hub.url, config: readConfig(root), retryRejected: retryRejected && date === undefined })
+    return pushDays({ db, root, origin: hub.url, recovery: { collectorRelease: installedRelease(root), retryRejected, date }, lane })
   },
 }
 
