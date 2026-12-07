@@ -6,9 +6,10 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { analyticsPages, analyticsSchema, dreamOnHub, reportStatus, storeIngest } from './hub-analytics.mjs'
+import { analyticsPages, analyticsSchema, dreamOnHub, parityLines, reportStatus, storeIngest } from './hub-analytics.mjs'
+import { backupHub, setupHub } from './hub-setup.mjs'
 import { loadAnalyticsUi, renderAnalyticsPage } from './hub-ui.mjs'
-import { dateBefore, localDate } from './dream-calendar.mjs'
+import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { ledgerDays, maxIngestBytes, serializeEnvelope } from './dream-wire-schema.mjs'
 import { checkDevRequest, checkServedRequest, defaultTailscaleSocket, machineLabel, prepareSocket, receivedHeaders, Refusal, refuse, requirePrivateDirectory, single, tailscaleWhois } from './hub-gate.mjs'
 
@@ -266,7 +267,12 @@ const readHubConfig = (path) => {
   return { ...config, reportHour }
 }
 
-const usage = 'Usage: workflow-analytics-hub.mjs serve (--config <file> | --dev [--port <n>]) [--ui-dir <dir>]'
+const usage = [
+  'Usage: workflow-analytics-hub.mjs serve (--config <file> | --dev [--port <n>]) [--ui-dir <dir>]',
+  '       workflow-analytics-hub.mjs setup --config <file> [--dry-run] [--remove | --rollback | --resume]',
+  '       workflow-analytics-hub.mjs backup --config <file>',
+  '       workflow-analytics-hub.mjs parity --config <file> --machine <label> --from <date> --to <date>',
+].join('\n')
 
 const scheduleHubDream = ({ server, db, reportHour }) => {
   const run = () => {
@@ -307,10 +313,53 @@ const isEntryPoint = () => {
   }
 }
 
-const main = () => {
+const setupModes = ['remove', 'rollback', 'resume']
+
+const setup = async (args) => {
+  const { values } = parseArgs({ args, options: {
+    config: { type: 'string' }, 'dry-run': { type: 'boolean' }, ...Object.fromEntries(setupModes.map((mode) => [mode, { type: 'boolean' }])),
+  } })
+  const modes = setupModes.filter((mode) => values[mode])
+  if (values.config === undefined || modes.length > 1) fail(usage)
+  return setupHub({ config: readHubConfig(values.config), mode: modes[0] ?? 'apply', dryRun: Boolean(values['dry-run']) })
+}
+
+/** The page projections of one machine's dates, from the rows the hub stored. */
+const parity = (args) => {
+  const { values } = parseArgs({ args, options: { config: { type: 'string' }, machine: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } } })
+  if (!values.config || !values.machine) fail(usage)
+  const dates = datesBetween({ from: values.from, to: values.to })
+  const db = new DatabaseSync(readHubConfig(values.config).database, { readOnly: true })
+  try {
+    const stored = db.prepare('SELECT rows FROM ingest_ledger WHERE machine = ? AND date = ?')
+    return parityLines(dates.map((date) => {
+      const text = stored.get(values.machine, date)?.rows
+      if (!text) fail(`${values.machine} has no stored rows for ${date}`)
+      const rows = JSON.parse(text)
+      // Migrated days carry no collector release; parity compares native days only.
+      if (rows.find(({ kind }) => kind === 'day').collectorRelease === 'unknown') fail(`${date} is not a native day`)
+      return { date, rows }
+    }))
+  } finally {
+    db.close()
+  }
+}
+
+const commands = {
+  serve,
+  setup: async (args) => process.stdout.write(`${JSON.stringify(await setup(args), null, 2)}\n`),
+  backup: (args) => {
+    const { values } = parseArgs({ args, options: { config: { type: 'string' } } })
+    if (!values.config) fail(usage)
+    process.stdout.write(`${JSON.stringify(backupHub(readHubConfig(values.config)))}\n`)
+  },
+  parity: (args) => process.stdout.write(parity(args).map((line) => `${line}\n`).join('')),
+}
+
+const main = async () => {
   const [command, ...args] = process.argv.slice(2)
-  if (command !== 'serve') fail(usage)
-  return serve(args)
+  if (!Object.hasOwn(commands, command)) fail(usage)
+  return commands[command](args)
 }
 
 if (isEntryPoint()) {

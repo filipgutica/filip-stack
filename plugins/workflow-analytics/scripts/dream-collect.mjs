@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { dateBefore, localDate } from './dream-calendar.mjs'
+import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { delegateRows, readDelegates } from './dream-delegates.mjs'
 import { childKinds, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { reviewRows } from './dream-reviews.mjs'
@@ -117,4 +117,20 @@ export const collectDays = ({ root, db, config, date, collectorRelease, ifDue })
     for (const result of readings) save.run(result.date, result.text)
   } })
   return { status: 'collected', date }
+}
+
+/**
+ * Collects each missing day, from the later of `since` and the retention cutoff to yesterday, from
+ * the transcripts that still exist. Migrated and native days are left as they are.
+ */
+export const backfillDays = ({ root, db, config, collectorRelease }) => {
+  const yesterday = dateBefore({ date: localDate(Date.now()), days: 1 })
+  const from = config.since && config.since > cutoffDate() ? config.since : cutoffDate()
+  const owned = new Set(db.prepare('SELECT date FROM days').all().map(({ date }) => date))
+  const dates = from > yesterday ? [] : datesBetween({ from, to: yesterday }).filter((date) => !owned.has(date))
+  if (!dates.length) return { status: 'current', collected: [] }
+  const readings = measure({ root, key: wireKey({ db, root }), config, dates, collectorRelease })
+  const save = db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', ?) ON CONFLICT(date) DO NOTHING")
+  const collected = writeLedger({ db, action: () => readings.filter(({ date, text }) => save.run(date, text).changes).map(({ date }) => date) })
+  return { status: 'collected', collected }
 }

@@ -38,3 +38,11 @@ test('the public plugins have one transcript reader and no publishing code', () 
     }
   }
 })
+
+test('only the Field Guide import reads Field Guide legacy files', () => {
+  for (const path of readdirSync(analytics, { recursive: true })) {
+    if (!/\.(?:mjs|cjs|js|sh)$/u.test(path) || path.startsWith('hub/ui/') || path === 'scripts/field-guide-import.mjs') continue
+    const file = new URL(path, analytics)
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /metrics\.jsonl|ledger\.jsonl|review-value\.json|['"]dream['"]/u, fileURLToPath(file))
+  }
+})

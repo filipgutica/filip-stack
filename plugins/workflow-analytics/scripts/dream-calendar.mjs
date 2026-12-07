@@ -24,3 +24,13 @@ export const isoWeek = (date) => {
   const week = 1 + Math.round(((time - firstThursday) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7)
   return `${weekYear}-W${pad(week)}`
 }
+
+/** Each date from `from` to `to`, inclusive: at most 180 dates, oldest first. */
+export const datesBetween = ({ from, to }) => {
+  const valid = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value) && dateBefore({ date: value, days: 0 }) === value
+  if (!valid(from) || !valid(to) || from > to) throw new Error('--from and --to must be YYYY-MM-DD dates, oldest first')
+  const dates = [from]
+  while (dates.at(-1) < to && dates.length <= 180) dates.push(dateBefore({ date: dates.at(-1), days: -1 }))
+  if (dates.length > 180) throw new Error('--from and --to may span at most 180 dates')
+  return dates
+}

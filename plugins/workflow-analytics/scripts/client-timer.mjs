@@ -1,16 +1,15 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, renameSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { requirePrivateDirectory } from './hub-gate.mjs'
-import { writeAtomic, writeJson } from './client-files.mjs'
+import { installRunner } from './runner-install.mjs'
 
 const name = 'workflow-analytics'
+export const runnerParts = ['scripts', 'defaults', '.claude-plugin']
 const label = 'dev.workflow-analytics'
 const systemdQuote = (value) => JSON.stringify(value.replace(/%/gu, '%%'))
-const systemdArgument = (value) => systemdQuote(value.replace(/\$/gu, '$$$$'))
+export const systemdArgument = (value) => systemdQuote(value.replace(/\$/gu, '$$$$'))
 const xml = (value) => value.replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char])
 const launchCommand = '"$1" "$2" collect --if-due --root "$3"; exec "$1" "$2" push --root "$3"'
 
@@ -59,30 +58,6 @@ const timerFor = ({ root, enable }) => {
   }
 }
 
-const stageRunner = ({ root, config }) => {
-  mkdirSync(root, { recursive: true, mode: 0o700 })
-  requirePrivateDirectory(root)
-  const runner = join(root, 'runner')
-  const existing = lstatSync(runner, { throwIfNoEntry: false })
-  if (existing && !existing.isSymbolicLink()) throw new Error('runner must be a symbolic link')
-  const previous = existing?.isSymbolicLink() ? readlinkSync(runner) : null
-  const staging = mkdtempSync(join(root, '.runner-'))
-  const next = join(staging, 'current')
-  try {
-    for (const name of ['scripts', 'defaults', '.claude-plugin']) {
-      const source = fileURLToPath(new URL(`../${name}`, import.meta.url))
-      if (name !== '.claude-plugin' || existsSync(source)) cpSync(source, join(staging, name), { recursive: true })
-    }
-    writeJson(join(root, 'config.json'), config)
-    symlinkSync(basename(staging), next)
-    renameSync(next, runner)
-  } catch (error) {
-    rmSync(staging, { recursive: true, force: true })
-    throw error
-  }
-  if (previous && /^\.runner-[a-zA-Z0-9]+$/u.test(previous)) rmSync(join(root, previous), { recursive: true, force: true })
-}
-
 const stopAndWait = async ([program, args]) => {
   spawnSync(program, args, { stdio: 'ignore' })
   const deadline = performance.now() + 2000
@@ -108,16 +83,28 @@ const activateTimer = async (timer) => {
   }
 }
 
-export const setupTimer = async ({ root, config, hub, dryRun, enable, dev }) => {
-  const timer = dev ? { files: [] } : timerFor({ root, enable })
-  const result = { status: dryRun ? 'dry-run' : 'configured', runner: join(root, 'runner'), units: timer.files.map(([path]) => path) }
-  if (dryRun) return result
-  stageRunner({ root, config })
-  for (const [path, text] of timer.files) {
-    mkdirSync(dirname(path), { recursive: true })
-    writeAtomic({ path, text })
+const timerActions = ({ timer, enable }) => async ({ action }) => {
+  if (!enable) return
+  if (action === 'apply') return activateTimer(timer)
+  if (process.platform === 'darwin') {
+    if (action === 'stop') await stopAndWait(timer.stop)
+    return
   }
-  if (hub) writeJson(join(root, 'hub.json'), hub)
-  if (enable && !dev) await activateTimer(timer)
-  return result
+  const systemctl = (...args) => spawnSync('systemctl', ['--user', ...args], { stdio: 'ignore' })
+  if (action === 'stop') systemctl('disable', '--now', `${name}.timer`)
+  else systemctl('daemon-reload')
+}
+
+/** Installs, upgrades, rolls back, or removes the client runner and its hourly timer. */
+export const setupTimer = async ({ root, config, hub, dryRun, enable, dev, mode }) => {
+  const timer = dev ? { files: [] } : timerFor({ root, enable })
+  const files = Object.fromEntries([
+    [join(root, 'config.json'), config && JSON.stringify(config) + '\n'],
+    [join(root, 'hub.json'), hub && JSON.stringify(hub) + '\n'],
+  ].filter(([, text]) => text || mode === 'remove'))
+  const result = await installRunner({
+    root, parts: runnerParts, units: Object.fromEntries(timer.files), files, mode, dryRun,
+    activate: dev ? async () => {} : timerActions({ timer, enable }),
+  })
+  return { ...result, runner: join(root, 'runner'), units: timer.files.map(([path]) => path) }
 }

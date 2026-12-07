@@ -70,6 +70,8 @@ const project = ({ row, keyOf }) => {
       return { ...base, id: keyOf('delegate', row.id), task: keyOf('task', row.task) }
     case 'other-send':
       return { ...base, id: keyOf('delegate', row.id), send: keyOf('send', row.send) }
+    case 'escaped-fixes':
+      return { ...base, ...pick(row, ['week', 'fixes', 'reviewed', 'pending']) }
     default:
       throw new Error('unknown collector row')
   }
