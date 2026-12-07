@@ -2,6 +2,7 @@
 // legacy ledgers that v6.64.0 writes under <guide-root>/dream. It copies an allowlisted projection
 // into whole migrated days. Paraphrases, record IDs, repositories, revisions, and prompt rows
 // are never read into a row, and deny terms are never copied.
+import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { readJson } from './client-files.mjs'
@@ -71,24 +72,30 @@ const dayRow = (metric) => ({
 const escapedRows = ({ reviewValue, date }) => (reviewValue?.escaped?.status === 'measured' ? reviewValue.escaped.weeks : [])
   .map((week) => ({ kind: 'escaped-fixes', date, week: week.week, fixes: week.escapedFixes, reviewed: week.reviewedPrs, pending: week.pending }))
 
-/**
- * Writes each retained date that Field Guide measured as a migrated day: one atomic write, never
- * over a day that exists. A date whose rows fail the wire schema stays missing for `backfill`.
- */
-export const importFieldGuide = ({ db, key, guideRoot, since }) => {
+// The measured dates of a guide root and a function that encodes one of them as a wire day.
+const readLegacy = (guideRoot) => {
   const dream = join(guideRoot, 'dream')
   // A date is measured when it has a nightly metrics row; a rescored night appends a newer one.
   const metrics = new Map(readJsonl(join(dream, 'metrics.jsonl'))
     .filter((row) => row?.instrument === 'nightly' && wireDate(row.date)).map((row) => [row.date, row]))
   const facts = ledgerFacts(readJsonl(join(dream, 'ledger.jsonl')))
+  const encode = ({ key, date, extra = [] }) => encodeDay({ key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...extra] })
+  return { dream, metrics, encode }
+}
+
+/**
+ * Writes each retained date that Field Guide measured as a migrated day: one atomic write, never
+ * over a day that exists. A date whose rows fail the wire schema stays missing for `backfill`.
+ */
+export const importFieldGuide = ({ db, key, guideRoot, since }) => {
+  const { dream, metrics, encode } = readLegacy(guideRoot)
   const today = localDate(Date.now())
   const dates = [...metrics.keys()].filter((date) => date >= cutoffDate() && date < today && (!since || date >= since)).sort()
   const reviewValue = readJson(join(dream, 'review-value.json'))
   const skipped = []
   const days = dates.flatMap((date) => {
     try {
-      const escaped = date === dates.at(-1) ? escapedRows({ reviewValue, date }) : []
-      return [{ date, text: encodeDay({ key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...escaped] }) }]
+      return [{ date, text: encode({ key, date, extra: date === dates.at(-1) ? escapedRows({ reviewValue, date }) : [] }) }]
     } catch (error) {
       skipped.push({ date, reason: error.message })
       return []
@@ -97,4 +104,17 @@ export const importFieldGuide = ({ db, key, guideRoot, since }) => {
   const insert = db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'migrated', ?) ON CONFLICT(date) DO NOTHING")
   const migrated = writeLedger({ db, action: () => days.filter(({ date, text }) => insert.run(date, text).changes).map(({ date }) => date) })
   return { status: 'imported', migrated, kept: days.length - migrated.length, skipped }
+}
+
+/**
+ * Field Guide's own rows for `dates`, as wire rows for the parity reference. Nothing is stored. A
+ * throwaway key keeps which rows share an identifier, which is all the projections read.
+ */
+export const fieldGuideDays = ({ guideRoot, dates }) => {
+  const { metrics, encode } = readLegacy(guideRoot)
+  const key = randomBytes(32)
+  return dates.map((date) => {
+    if (!metrics.has(date)) throw new Error(`Field Guide did not measure ${date}`)
+    return { date, rows: JSON.parse(encode({ key, date })).rows }
+  })
 }

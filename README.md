@@ -277,8 +277,11 @@ they are, and then pushes when push is on.
 `parity --from <date> --to <date>` on a client and
 `parity --config hub.json --machine <label> --from <date> --to <date>` on the
 hub print the page figures and Log entries for those dates as sorted lines.
-Both refuse a migrated date. Compare them with `diff -u`; an empty diff means
-the hub shows what the client collected.
+Both refuse a migrated date. Add `--field-guide <guide-root>` on the client to
+print Field Guide's own numbers for the same dates. Compare the outputs with
+`diff -u`: an empty diff with the hub means the hub shows what the client
+collected, and an empty diff with Field Guide means the new collector counts
+what Field Guide counted.
 
 Rerun `setup` after a plugin update. It keeps the previous runner. Use
 `setup --rollback` to return to it and hold the install: later `setup` runs

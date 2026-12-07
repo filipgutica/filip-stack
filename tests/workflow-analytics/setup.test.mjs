@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, rmSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
@@ -83,7 +83,7 @@ const hubMachine = (t) => {
   const serve = (value) => writeFileSync(status, JSON.stringify(value))
   const hub = (copy, ...args) => runCli({ machine, script: join(copy, 'scripts/workflow-analytics-hub.mjs'), args: [...args, '--config', config] })
   const fieldGuideIntact = () => Object.entries(fieldGuide).every(([name, text]) => readFileSync(join(units, name), 'utf8') === text)
-  return { machine, data, socket, units, log, serve, hub, fieldGuideIntact }
+  return { machine, data, socket, units, status, log, serve, hub, fieldGuideIntact }
 }
 
 const route = (target) => ({ TCP: { 8443: { HTTPS: true } }, Web: { 'hub.example.ts.net:8443': { Handlers: { '/': { Proxy: target } } } } })
@@ -101,7 +101,7 @@ test('hub setup refuses Funnel and a port that serves another target before it w
 })
 
 test('hub setup prints the Serve command, restarts only on change, keeps the previous bundle, and removes only its own files', async (t) => {
-  const { machine, data, socket, units, log, serve, hub, fieldGuideIntact } = hubMachine(t)
+  const { machine, data, socket, units, status, log, serve, hub, fieldGuideIntact } = hubMachine(t)
   const [older, newer] = releases(machine, ['6.66.0', '6.67.1'])
   const json = async (copy, ...args) => {
     const result = await hub(copy, ...args)
@@ -126,7 +126,10 @@ test('hub setup prints the Serve command, restarts only on change, keeps the pre
   assert.equal((await json(newer, 'setup')).status, 'upgraded')
   assert.equal(runnerRelease(data), '6.67.1')
   assert.equal(readdirSync(join(data, 'backups')).length, 1)
+  rmSync(status)
+  assert.match((await hub(newer, 'setup')).stderr, /could not read the Tailscale Serve status/u)
   assert.deepEqual(held(await json(newer, 'setup', '--rollback')), { status: 'held', release: '6.66.0', replaced: '6.67.1' })
+  serve(route(`unix:${socket}`))
   assert.equal((await json(newer, 'setup')).status, 'held')
   assert.equal(runnerRelease(data), '6.66.0')
   for (let index = 0; index < 7; index += 1) await json(newer, 'backup')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -100,4 +100,29 @@ test('client and hub parity print the same page projections, and a stored differ
   const diff = spawnSync('diff', ['-u', join(dir, 'client.txt'), changed], { encoding: 'utf8' })
   assert.equal(diff.status, 1)
   assert.match(diff.stdout, /^\+.* entry session /mu)
+})
+
+test('the Field Guide reference prints the client lines for a day both measured, and a changed count fails the diff', async (t) => {
+  const { machine, root, run } = await migrated(t)
+  const json = async (...args) => JSON.parse((await run(args)).stdout)
+  await json('backfill')
+  const [day, ...facts] = (await json('print', '--night', nightOf(skipped))).rows
+  // The same day as Field Guide v6.64.0 would record it, after its torn last ledger line.
+  const dream = join(machine.guideRoot, 'dream')
+  appendFileSync(join(dream, 'ledger.jsonl'), `\n${facts.map((row) => JSON.stringify({ ...row, id: `legacy:${row.kind}`, night: skipped, repo: null, guidance: 'unknown' })).join('\n')}\n`)
+  const nightly = (extra) => appendFileSync(join(dream, 'metrics.jsonl'), `${JSON.stringify({
+    instrument: 'nightly', date: skipped, interactive_sessions: day.interactiveSessions, eligible_sessions: day.eligibleSessions,
+    user_prompts: day.typedPrompts, eligible_prompts: day.eligiblePrompts + extra, scheduled_runs: day.scheduledRuns, excluded: day.excluded,
+  })}\n`)
+  nightly(0)
+  const parity = async (...args) => (await run(['parity', '--from', skipped, '--to', skipped, ...args])).stdout
+  const client = await parity()
+  assert.equal(await parity('--field-guide', machine.guideRoot), client)
+  assert.match((await run(['parity', '--from', last, '--to', today, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${today}`, 'u'))
+  nightly(1)
+  writeFileSync(join(root, 'client.txt'), client)
+  writeFileSync(join(root, 'reference.txt'), await parity('--field-guide', machine.guideRoot))
+  const diff = spawnSync('diff', ['-u', join(root, 'client.txt'), join(root, 'reference.txt')], { encoding: 'utf8' })
+  assert.equal(diff.status, 1)
+  assert.match(diff.stdout, /^\+.* summary .*"eligiblePrompts":2/mu)
 })

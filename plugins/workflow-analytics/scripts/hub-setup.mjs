@@ -114,7 +114,8 @@ export const setupHub = async ({ config, mode, dryRun }) => {
   if (mode === 'remove') {
     return { ...await installRunner(install), retire: `sudo tailscale serve --https=${httpsPort(config)} off` }
   }
-  // Checked before anything is written, so a dry run refuses the same way.
-  const route = serveRoute(config)
+  // Checked before anything is written, so a dry run refuses the same way. A rollback changes no
+  // route, so it does not depend on reading one.
+  const route = mode === 'rollback' ? {} : serveRoute(config)
   return { ...await installRunner(install), ...route }
 }

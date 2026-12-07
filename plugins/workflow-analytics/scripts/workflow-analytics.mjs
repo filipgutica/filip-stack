@@ -9,7 +9,7 @@ import { cachedStatus } from './client-status.mjs'
 import { runnerParts, setupTimer } from './client-timer.mjs'
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { backfillDays, collectDays, measure } from './dream-collect.mjs'
-import { fieldGuideSources, importFieldGuide } from './field-guide-import.mjs'
+import { fieldGuideDays, fieldGuideSources, importFieldGuide } from './field-guide-import.mjs'
 import { parityLines } from './hub-analytics.mjs'
 import { bundleRelease, treeHash } from './runner-install.mjs'
 import { wireKey } from './dream-wire.mjs'
@@ -24,12 +24,12 @@ const flags = {
   hub: { type: 'string' }, push: { type: 'boolean' }, source: { type: 'string', multiple: true },
   since: { type: 'string' }, dev: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-enable': { type: 'boolean' },
   remove: { type: 'boolean' }, rollback: { type: 'boolean' }, resume: { type: 'boolean' }, 'sources-from-field-guide': { type: 'string' },
-  'guide-root': { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
+  'guide-root': { type: 'string' }, 'field-guide': { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
 }
 const options = {
   setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev', 'remove', 'rollback', 'resume', 'sources-from-field-guide'],
   collect: ['night', 'if-due'], print: ['night'], push: ['dev', 'retry-rejected', 'date'], outbox: ['dev'], status: ['dev'],
-  'import-field-guide': ['guide-root'], backfill: ['dev'], parity: ['from', 'to'],
+  'import-field-guide': ['guide-root'], backfill: ['dev'], parity: ['from', 'to', 'field-guide'],
 }
 const setupModes = ['remove', 'rollback', 'resume']
 
@@ -140,12 +140,18 @@ const collect = ({ db, root, values }) => {
 
 const installedRelease = (root) => bundleRelease(join(root, 'runner'))
 
-// Each date must be a native day: parity never compares migrated history.
-const parity = ({ db, values }) => parityLines(datesBetween({ from: values.from, to: values.to }).map((date) => {
-  const day = db.prepare('SELECT owner, body FROM days WHERE date = ?').get(date)
-  if (day?.owner !== 'native') throw new Error(`${date} is not a native day (${day?.owner ?? 'missing'})`)
-  return { date, rows: JSON.parse(day.body).rows }
-})).map((line) => `${line}\n`).join('')
+// Each date must be a native day: parity never compares migrated history. With --field-guide it
+// prints Field Guide's numbers for the same dates, the reference the native collector must match.
+const parity = ({ db, values }) => {
+  const dates = datesBetween({ from: values.from, to: values.to })
+  const guideRoot = values['field-guide']
+  const days = guideRoot ? fieldGuideDays({ guideRoot: resolve(expandHome(guideRoot)), dates }) : dates.map((date) => {
+    const day = db.prepare('SELECT owner, body FROM days WHERE date = ?').get(date)
+    if (day?.owner !== 'native') throw new Error(`${date} is not a native day (${day?.owner ?? 'missing'})`)
+    return { date, rows: JSON.parse(day.body).rows }
+  })
+  return parityLines(days).map((line) => `${line}\n`).join('')
+}
 
 const backfill = async ({ db, root, values }) => {
   const result = backfillDays({ root, db, config: configuredSources(root), collectorRelease: runningRelease })

@@ -185,7 +185,8 @@ export const parityLines = (days) => days.flatMap(({ date, rows }) => {
   const of = (kind) => rows.filter((row) => row.kind === kind)
   const rounds = of('review-round')
   return [
-    `summary ${JSON.stringify(summarize(rows))}`,
+    // The collector release names who measured a day, not what it holds; the Field Guide reference has none.
+    `summary ${JSON.stringify({ ...summarize(rows), collectorRelease: undefined })}`,
     ...tally(of('session'), ({ host, sessionKind, source }) => `sessions ${host}/${sessionKind}/${source}`),
     ...tally(rounds, ({ reviewKind, verdict }) => `rounds ${reviewKind}/${verdict}`),
     `findings ${JSON.stringify(sumCounts(rounds.map(({ findings }) => findings)))}`,
