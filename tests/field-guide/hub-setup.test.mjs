@@ -172,6 +172,16 @@ test('setup and join upgrade from a newer plugin copy, keep the previous runner,
   assert.equal((await dream(newer, 'status')).lastScheduled.release, '6.69.0')
 })
 
+test('hub leave --dry-run keeps hub.json, and hub leave removes only hub.json', async (t) => {
+  const { machine } = scratch(t)
+  const leave = (...args) => runCli({ machine, script: join(scripts(current), 'field-guide.mjs'), args: ['hub', 'leave', '--guide-root', machine.guideRoot, ...args] })
+  for (const name of ['hub.json', 'sync-state.json']) writeFileSync(join(machine.guideRoot, name), '{}\n')
+  assert.equal(JSON.parse((await leave('--dry-run')).stdout).result.status, 'dry-run')
+  assert.ok(existsSync(join(machine.guideRoot, 'hub.json')))
+  assert.equal(JSON.parse((await leave()).stdout).result.status, 'left')
+  assert.deepEqual([existsSync(join(machine.guideRoot, 'hub.json')), existsSync(join(machine.guideRoot, 'sync-state.json'))], [false, true])
+})
+
 test('removing the hub keeps the runner the nightly timer uses; uninstall then removes it', { skip: process.platform !== 'linux' }, async (t) => {
   const { machine, units, managed, init, setup, dream } = scratch(t)
   await init()

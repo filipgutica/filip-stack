@@ -1682,6 +1682,8 @@ test('hub status lists every listed machine and fails for one that never exchang
   assert.deepEqual(result.problems, { 'machine-a': ['receipt is behind revision 2'], 'machine-b': ['no receipt after its exchange'], 'machine-c': ['never exchanged'] })
   assert.equal((await runSyncCli(machine, { env: asMachine('machine-a') })).status, 0)
   assert.equal((await hubStatusCli(machine, ['--expect', 'machine-a'], asMachine('machine-a'))).status, 0)
+  const shared = await hubStatusCli(machine, ['--expect', 'machine-a', '--projects-on', 'machine-a'])
+  assert.deepEqual([shared.status, JSON.parse(shared.stdout).result.problems['machine-a']], [1, ['last exchange carried no project subscriptions']])
   const stale = await hubStatusCli(machine, ['--expect', 'machine-a', '--since', new Date(Date.now() + 60000).toISOString()])
   assert.deepEqual([stale.status, JSON.parse(stale.stdout).result.problems['machine-a']], [1, ['exchange is too old', 'receipt is too old']])
 })

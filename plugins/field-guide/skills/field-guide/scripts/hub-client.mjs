@@ -12,12 +12,12 @@ import { hubTransport, runSync, validateStatus } from './sync-client.mjs'
 const usage = [
   'Usage: field-guide.mjs hub join --url <url> [--projects] [--dry-run] [--guide-root <dir>]',
   '       field-guide.mjs hub join (--rollback | --resume) [--dry-run] [--guide-root <dir>]',
-  '       field-guide.mjs hub leave [--guide-root <dir>]',
-  '       field-guide.mjs hub status [--expect <label,...>] [--since <time>] [--max-age <n>(m|h|d)] [--guide-root <dir>]',
+  '       field-guide.mjs hub leave [--dry-run] [--guide-root <dir>]',
+  '       field-guide.mjs hub status [--expect <label,...>] [--projects-on <label,...>] [--since <time>] [--max-age <n>(m|h|d)] [--guide-root <dir>]',
 ].join('\n')
 
 const options = Object.fromEntries([
-  ...['url', 'guide-root', 'expect', 'since', 'max-age'].map((name) => [name, { type: 'string' }]),
+  ...['url', 'guide-root', 'expect', 'projects-on', 'since', 'max-age'].map((name) => [name, { type: 'string' }]),
   ...['projects', 'dry-run', 'rollback', 'resume'].map((name) => [name, { type: 'boolean' }]),
 ])
 
@@ -58,9 +58,10 @@ const joinHub = async ({ guideRoot, values, store }) => {
 }
 
 // Removes hub.json only; sync-state.json keeps the tombstones a later join still needs.
-const leaveHub = ({ guideRoot }) => {
+const leaveHub = ({ guideRoot, values }) => {
   const path = join(guideRoot, 'hub.json')
   if (!existsSync(path)) return { status: 'not-joined' }
+  if (values['dry-run']) return { status: 'dry-run', removed: path }
   rmSync(path)
   return { status: 'left', removed: path }
 }
@@ -84,7 +85,7 @@ const cutoff = (values) => {
 }
 
 /** Each expected machine's problems, in the order the fresh-exchange check reads them. */
-const problemsOf = ({ row, revision, oldest }) => {
+const problemsOf = ({ row, revision, oldest, projects }) => {
   if (!row) return ['not in the hub machine map']
   if (!row.exchangeAt) return ['never exchanged']
   if (!row.receiptAt) return ['no receipt after its exchange']
@@ -94,6 +95,7 @@ const problemsOf = ({ row, revision, oldest }) => {
     Date.parse(row.receiptAt) < Date.parse(row.exchangeAt) && 'receipt is older than its exchange',
     oldest !== null && Date.parse(row.exchangeAt) < oldest && 'exchange is too old',
     oldest !== null && Date.parse(row.receiptAt) < oldest && 'receipt is too old',
+    projects && !row.projects && 'last exchange carried no project subscriptions',
   ].filter(Boolean)
 }
 
@@ -103,8 +105,10 @@ const hubStatus = async ({ guideRoot, values }) => {
   const oldest = cutoff(values)
   const { revision, machines } = validateStatus(await hubTransport(hub.origin)('/sync/v1/status'))
   const expected = values.expect ? values.expect.split(',') : machines.map(({ label }) => label)
-  const problems = Object.fromEntries(expected
-    .map((label) => [label, problemsOf({ row: machines.find((row) => row.label === label), revision, oldest })])
+  // Only the caller knows which machines have project sync on, so it names them.
+  const projects = new Set(values['projects-on']?.split(',') ?? [])
+  const problems = Object.fromEntries([...new Set([...expected, ...projects])]
+    .map((label) => [label, problemsOf({ row: machines.find((row) => row.label === label), revision, oldest, projects: projects.has(label) })])
     .filter(([, list]) => list.length > 0))
   if (Object.keys(problems).length > 0) process.exitCode = 1
   return { status: Object.keys(problems).length ? 'failing' : 'ok', revision, machines, problems }

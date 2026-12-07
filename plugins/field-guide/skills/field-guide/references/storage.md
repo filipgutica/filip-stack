@@ -694,18 +694,20 @@ acknowledged, sync can restore a withdrawn project record with source
 writes `hub.json`, installs or upgrades the hourly runner through its
 [receipt](#runner-install), and runs a first sync. A `hub.json` that already
 holds the same settings is kept; one with other settings blocks the join until
-`hub leave` removes it. `hub leave` removes only `hub.json`; `sync-state.json`
+`hub leave` removes it. `hub leave [--dry-run]` removes only `hub.json`; `sync-state.json`
 stays. `hub join --rollback` and `--resume` act on the runner as `setup` does on
 the hub.
 
-`hub status [--expect <label,...>] [--since <time>] [--max-age <n>(m|h|d)]`
+`hub status [--expect <label,...>] [--projects-on <label,...>] [--since <time>] [--max-age <n>(m|h|d)]`
 reads `GET /sync/v1/status` and prints one row for each machine in the hub's
 machine map: its latest exchange and receipt times, the receipt's revision,
 whether the receipt matched that exchange, and whether the exchange carried
 project subscriptions. It exits non-zero when an expected machine never
 exchanged, has no receipt, has a receipt that did not match or is behind the
 hub's revision, or has either time older than `--since` or `--max-age`.
-`--expect` narrows the machines checked. Each sync also fetches this status
+`--expect` narrows the machines checked. `--projects-on` names the machines
+with project sync on; each fails unless its latest exchange carried project
+subscriptions, since only you know which machines turned it on. Each sync also fetches this status
 after its receipt and prints it as `hubStatus`; a hub without the route still
 syncs.
 
