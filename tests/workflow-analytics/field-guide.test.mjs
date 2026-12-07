@@ -186,6 +186,27 @@ test('new client, old hub: the lane reads unsupported once a day and core days a
   assert.equal(lane(root).unsupported.date, today)
 })
 
+const setLease = (root, pid) => {
+  const db = new DatabaseSync(join(root, 'ledger.db'))
+  db.prepare("INSERT INTO client_state (name, value) VALUES ('fieldGuideLease', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value")
+    .run(JSON.stringify({ pid, at: Date.now() }))
+  db.close()
+}
+
+test("a running lane's lease queues only the lane, and a crashed lane's lease is reclaimed", async (t) => {
+  const hub = await stubHub(t, () => 200)
+  const { cli, root } = await fieldGuideClient(t, { url: hub.url })
+  setLease(root, process.pid)
+  const held = await cli('push', '--dev')
+  assert.deepEqual([held.status, held.sent > 0, held.fieldGuide.status], ['up-to-date', true, 'queued'])
+  assert.equal(fieldGuidePosts(hub).length, 0)
+  const crashed = spawn(process.execPath, ['-e', ''])
+  await once(crashed, 'exit')
+  setLease(root, crashed.pid)
+  assert.equal((await cli('push', '--dev')).fieldGuide.status, 'up-to-date')
+  assert.deepEqual(postedDates(hub), [first, last])
+})
+
 test('a lane marked unsupported today sends nothing until the next day', async (t) => {
   const hub = await stubHub(t, () => 200)
   const { cli, root } = await fieldGuideClient(t, { url: hub.url })
