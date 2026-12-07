@@ -1,27 +1,12 @@
 // Installs the nightly job on an OS timer: a systemd user timer on Linux and WSL, a launchd agent
-// on macOS. The unit runs a copy of these scripts in <guide-root>/runner, never a checkout or a
-// plugin cache, with absolute paths to Node and that copy.
-import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { homedir } from 'node:os'
+// on macOS. The unit runs the guide's runner, <guide-root>/runner, never a checkout or a plugin
+// cache, with absolute paths to Node and that runner. The runner, its receipt, and the hold live in
+// the one install function in guide-runner.mjs.
+import { existsSync, readFileSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { dreamPaths, writeDurably } from './dream-state.mjs'
+import { nightlyUnitPaths, setupRunner } from './guide-runner.mjs'
 
-const scriptsDir = dirname(fileURLToPath(import.meta.url))
-const pluginUi = fileURLToPath(new URL('../../../hub/ui/', import.meta.url))
-const unitName = 'field-guide-nightly'
 const launchdLabel = 'dev.field-guide.nightly'
-
-const systemdDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'systemd', 'user')
-const launchdPlist = () => join(homedir(), 'Library', 'LaunchAgents', `${launchdLabel}.plist`)
-
-/** The unit files this platform uses. */
-const unitFiles = (platform = process.platform) => {
-  if (platform === 'darwin') return [launchdPlist()]
-  if (platform === 'linux') return [join(systemdDir(), `${unitName}.service`), join(systemdDir(), `${unitName}.timer`)]
-  throw new Error(`the nightly timer supports Linux and macOS, not ${platform}`)
-}
 
 const systemBins = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin']
 
@@ -69,40 +54,11 @@ const launchdAgent = ({ node, nightly, sync, guideRoot }) => [
   '</dict></plist>', '',
 ].join('\n')
 
-// Copies the scripts and UI into a new folder, then renames it over the old copy, so the timer never
-// runs a half-written runner.
-const copyRunner = (paths) => {
-  const staging = `${paths.runner}.tmp-${process.pid}`
-  rmSync(staging, { recursive: true, force: true })
-  mkdirSync(join(staging, 'scripts'), { recursive: true, mode: 0o700 })
-  for (const name of readdirSync(scriptsDir).filter((file) => file.endsWith('.mjs'))) copyFileSync(join(scriptsDir, name), join(staging, 'scripts', name))
-  if (existsSync(pluginUi)) cpSync(pluginUi, join(staging, 'hub-ui'), { recursive: true })
-  const previous = `${paths.runner}.old-${process.pid}`
-  if (existsSync(paths.runner)) renameSync(paths.runner, previous)
-  renameSync(staging, paths.runner)
-  rmSync(previous, { recursive: true, force: true })
-}
-
-const run = (command, args) => {
-  const result = spawnSync(command, args, { encoding: 'utf8' })
-  if (result.error || result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed: ${(result.stderr || result.error?.message || '').trim().split('\n')[0]}`)
-}
-
-const enable = (platform) => {
-  if (platform === 'darwin') {
-    spawnSync('launchctl', ['bootout', `gui/${process.getuid()}/${launchdLabel}`], { encoding: 'utf8' })
-    run('launchctl', ['bootstrap', `gui/${process.getuid()}`, launchdPlist()])
-    return
-  }
-  run('systemctl', ['--user', 'daemon-reload'])
-  run('systemctl', ['--user', 'enable', '--now', `${unitName}.timer`])
-}
-
 const unescapeXml = (value) => value.replace(/&(amp|lt|gt|quot|apos);/gu, (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" })[name])
 
 // The guide root an installed unit runs with, or null when its unit cannot be read.
 const installedGuideRoot = (platform) => {
-  const [file] = unitFiles(platform)
+  const [file] = nightlyUnitPaths(platform)
   if (!existsSync(file)) return null
   const text = readFileSync(file, 'utf8')
   if (platform === 'darwin') {
@@ -114,42 +70,30 @@ const installedGuideRoot = (platform) => {
 }
 
 /**
- * Copies the runner and writes the unit. With ifInstalled, does nothing unless a unit exists, and
- * then keeps the guide root the unit was installed with, so host-config can refresh an installed
- * copy without moving it. With enable false, writes files only.
+ * Installs or refreshes the runner and writes the unit through the runner's receipt. With
+ * ifInstalled, does nothing unless a unit exists, and then keeps the guide root the unit was
+ * installed with, so host-config can refresh an installed copy without moving it. With enable
+ * false, writes files only and leaves the timer as it is. A held install changes nothing.
  */
-export const install = ({ guideRoot: requested, platform = process.platform, enable: activate = true, ifInstalled = false }) => {
-  const files = unitFiles(platform)
+export const install = async ({ guideRoot: requested, platform = process.platform, enable = true, ifInstalled = false, mode = 'apply', dryRun = false }) => {
+  const files = nightlyUnitPaths(platform)
   if (ifInstalled && !files.some((path) => existsSync(path))) return { installed: false }
   const guideRoot = ifInstalled ? installedGuideRoot(platform) : requested
   if (!guideRoot) return { installed: true, refreshed: false, reason: 'the installed unit names no guide root' }
-  const paths = dreamPaths(guideRoot)
-  copyRunner(paths)
-  const scripts = join(paths.runner, 'scripts')
+  const runner = join(guideRoot, 'runner')
+  const scripts = join(runner, 'scripts')
   const unit = { node: process.execPath, nightly: join(scripts, 'field-guide-dream.mjs'), sync: join(scripts, 'field-guide.mjs'), guideRoot }
-  if (platform === 'darwin') {
-    // Timer units live outside the guide root.
-    writeDurably({ path: files[0], content: launchdAgent(unit), root: null })
-  } else {
-    const { service, timer } = systemdUnits(unit)
-    writeDurably({ path: files[0], content: service, root: null })
-    writeDurably({ path: files[1], content: timer, root: null })
-  }
-  if (activate) enable(platform)
-  return { installed: true, runner: paths.runner, units: files, enabled: activate }
+  const texts = platform === 'darwin' ? [launchdAgent(unit)] : Object.values(systemdUnits(unit))
+  const units = Object.fromEntries(files.map((path, index) => [path, texts[index]]))
+  const result = await setupRunner({ guideRoot, role: 'nightly', units, mode, dryRun, timer: enable, platform })
+  return { installed: true, ...result, runner, units: files, enabled: enable }
 }
 
-/** Disables the timer and removes the unit and the runner copy. */
-export const uninstall = ({ guideRoot, platform = process.platform, disable = true }) => {
-  const files = unitFiles(platform)
-  if (disable && files.some((path) => existsSync(path))) {
-    if (platform === 'darwin') spawnSync('launchctl', ['bootout', `gui/${process.getuid()}/${launchdLabel}`], { encoding: 'utf8' })
-    else spawnSync('systemctl', ['--user', 'disable', '--now', `${unitName}.timer`], { encoding: 'utf8' })
-  }
-  files.forEach((path) => rmSync(path, { force: true }))
-  rmSync(dreamPaths(guideRoot).runner, { recursive: true, force: true })
-  if (platform === 'linux' && disable) spawnSync('systemctl', ['--user', 'daemon-reload'], { encoding: 'utf8' })
-  return { removed: files }
+/** Disables the timer and removes the unit, and the runner unless the hub service still runs it. */
+export const uninstall = async ({ guideRoot, platform = process.platform }) => {
+  const units = Object.fromEntries(nightlyUnitPaths(platform).map((path) => [path, null]))
+  const result = await setupRunner({ guideRoot, role: 'nightly', units, mode: 'remove', platform })
+  return { ...result, removed: Object.keys(units) }
 }
 
-export const installed = (platform = process.platform) => unitFiles(platform).some((path) => existsSync(path))
+export const installed = (platform = process.platform) => nightlyUnitPaths(platform).some((path) => existsSync(path))

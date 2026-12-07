@@ -63,7 +63,7 @@
   "duplicates": {
     // These exact copies are required for independent plugin installs. The pair test checks drift.
     "ignore": [
-      "plugins/workflow-analytics/scripts/{dream-reader,dream-sessions,dream-text,dream-tool-calls,hub-gate}.mjs",
+      "plugins/workflow-analytics/scripts/{dream-reader,dream-sessions,dream-text,dream-tool-calls,hub-gate,runner-files,runner-install,serve-route}.mjs",
     ],
     // Fallow's default duplicate ignores omit tests; tests are part of this gate.
     "ignoreDefaults": false,

@@ -6,13 +6,14 @@
 //
 // The hub stores and merges what machines send. It never creates a confirmation, approval, or
 // standing entry, and this module and its imports do not reach the code that does.
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { backupHubDb, maxExchangeBytes, memoryDataVersion, openHubDb, readMemoryPage } from './hub-db.mjs'
+import { backupHub } from './hub-backup.mjs'
+import { maxExchangeBytes, memoryDataVersion, openHubDb, pruneSyncLog, readMemoryPage } from './hub-db.mjs'
 import { loadHubUi, renderMemoryPage } from './hub-ui.mjs'
 import { assertClosedFields, assertObject, fail, requireSubscriptions, validateSyncState } from './portable-schema.mjs'
 import { checkDevRequest, checkServedRequest, defaultTailscaleSocket, machineLabel, prepareSocket, receivedHeaders, Refusal, refuse, requirePrivateDirectory, single, tailscaleWhois } from './hub-gate.mjs'
@@ -20,7 +21,8 @@ import { stateDigest } from './sync-merge.mjs'
 
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
 const digestPattern = /^[0-9a-f]{64}$/u
-const snapshotPattern = /^hub-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.db$/u
+// A dev hub with a machine list names each caller by this header, so one machine can try several.
+const devMachineHeader = 'x-field-guide-dev-machine'
 const jsonMediaTypes = new Set(['application/json', 'application/json;charset=utf-8'])
 
 // Validation failures in a request body are the caller's fault.
@@ -86,6 +88,28 @@ const routes = {
   '/sync/v1/receipt': {
     POST: ({ body, machine, db }) => db.receipt({ machine, ...checkBody(() => validateReceipt(body)) }),
   },
+  '/sync/v1/status': {
+    GET: ({ db, labels }) => db.status(labels),
+  },
+}
+
+const checkBodyless = ({ headers }) => {
+  if (headers.has('transfer-encoding') || Number(headers.get('content-length')?.[0] ?? 0) !== 0) refuse(400, 'status reads must be bodyless')
+  return null
+}
+
+const checkServed = ({ headers, config }) => {
+  checkServedRequest({ headers, config })
+  if (headers.has(devMachineHeader)) refuse(403, `${devMachineHeader} is accepted only by a dev hub`)
+}
+
+// The gate's label for the caller; a dev hub with a machine list takes a listed label from its header.
+const callerLabel = async ({ headers, config, whois, dev }) => {
+  const label = await machineLabel({ headers, config, whois })
+  if (!dev?.machines || !headers.has(devMachineHeader)) return label
+  const machine = single({ headers, name: devMachineHeader })
+  if (!dev.machines.includes(machine)) refuse(403, 'this dev machine is not listed')
+  return machine
 }
 
 const pageHeaders = {
@@ -158,16 +182,16 @@ const createHubHandler = ({ config = null, db, database, ui, whois = null, dev =
   try {
     const headers = receivedHeaders(request.rawHeaders)
     if (dev) checkDevRequest({ headers, port: dev.port })
-    else checkServedRequest({ headers, config })
+    else checkServed({ headers, config })
     const origin = dev ? `http://${single({ headers, name: 'host' })}` : `https://${config.host}`
     if (servePage({ request, response, headers, ui, database, origin })) return
     const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
     if (!route) refuse(404, 'not found')
     const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
     if (!handle) refuse(405, 'method not allowed')
-    const machine = await machineLabel({ headers, config, whois })
-    const body = await readJsonBody({ request, response, headers })
-    send({ response, status: 200, body: handle({ body, machine, db }) })
+    const machine = await callerLabel({ headers, config, whois, dev })
+    const body = request.method === 'GET' ? checkBodyless({ headers }) : await readJsonBody({ request, response, headers })
+    send({ response, status: 200, body: handle({ body, machine, db, labels: dev ? dev.machines ?? [] : Object.values(config.machines) }) })
   } catch (error) {
     if (!(error instanceof Refusal)) {
       send({ response, status: 500, body: { error: 'internal error' } })
@@ -205,12 +229,12 @@ export const startHub = async ({ config, whois = tailscaleWhois(config.tailscale
 }
 
 /** Starts a dev hub on loopback with a scratch database. */
-const startDevHub = async ({ port = 0, uiDirectory }) => {
+const startDevHub = async ({ port = 0, uiDirectory, machines }) => {
   const ui = loadHubUi(uiDirectory)
   const stateDir = mkdtempSync(join(tmpdir(), 'field-guide-hub-dev-'))
   const database = join(stateDir, 'hub.db')
   const db = openHubDb(database)
-  const dev = { port }
+  const dev = { port, machines }
   const server = hubServer({ db, database, ui, dev })
   await listen(server, { host: '127.0.0.1', port })
   dev.port = server.address().port
@@ -242,55 +266,26 @@ const readHubConfig = (path) => {
   return config
 }
 
-// Publish a completed snapshot without replacing a file when two backups use the same timestamp.
-const publishSnapshot = ({ staged, directory }) => {
-  for (let time = Date.now(); ; time += 1) {
-    const timestamp = new Date(time).toISOString().replaceAll(':', '-')
-    const snapshot = join(directory, `hub-${timestamp}.db`)
-    try {
-      linkSync(staged, snapshot)
-      return snapshot
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error
-    }
-  }
-}
-
-const pruneSnapshots = ({ directory, database, keep }) => {
-  const source = realpathSync(database)
-  const liveName = dirname(source) === realpathSync(directory) ? basename(source) : null
-  const snapshots = readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name !== liveName && snapshotPattern.test(entry.name))
-    .map(({ name }) => name).sort().reverse()
-  let removed = 0
-  for (const name of snapshots.slice(keep)) {
-    try {
-      unlinkSync(join(directory, name))
-      removed += 1
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
-  }
-  return { kept: Math.min(keep, snapshots.length), removed }
-}
-
 const usage = [
   'Usage: field-guide-hub.mjs serve --config <file> [--ui-dir <dir>]',
-  '       field-guide-hub.mjs serve --dev [--port <n>] [--ui-dir <dir>]',
+  '       field-guide-hub.mjs serve --dev [--port <n>] [--machines <label,...>] [--ui-dir <dir>]',
   '       field-guide-hub.mjs backup --config <file> --to <dir> --keep <n>',
+  '       field-guide-hub.mjs setup --config <file> [--guide-root <dir>] [--dry-run] [--rollback | --resume | --remove]',
 ].join('\n')
 
 const serve = async (args) => {
   const { values } = parseArgs({
     args,
-    options: { config: { type: 'string' }, dev: { type: 'boolean' }, port: { type: 'string' }, 'ui-dir': { type: 'string' } },
+    options: { config: { type: 'string' }, dev: { type: 'boolean' }, port: { type: 'string' }, machines: { type: 'string' }, 'ui-dir': { type: 'string' } },
   })
-  if (values.dev ? values.config !== undefined : values.config === undefined || values.port !== undefined) fail(usage)
+  if (values.dev ? values.config !== undefined : values.config === undefined || values.port !== undefined || values.machines !== undefined) fail(usage)
+  const machines = values.machines?.split(',')
+  if (machines?.some((label) => !machineLabelPattern.test(label))) fail('--machines takes labels of lowercase letters, digits, and hyphens')
   const port = values.port === undefined ? 0 : Number(values.port)
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port must be a port number')
   const uiDirectory = values['ui-dir']
   const hub = values.dev
-    ? await startDevHub({ port, uiDirectory })
+    ? await startDevHub({ port, uiDirectory, machines })
     : await startHub({ config: readHubConfig(values.config), uiDirectory })
   process.stdout.write(`${JSON.stringify(values.dev ? { url: hub.url, stateDir: hub.stateDir } : { socket: hub.server.address() })}\n`)
   const stop = () => hub.server.close(() => hub.db.close())
@@ -304,27 +299,29 @@ const backupCommand = async (args) => {
   const keep = Number(values.keep)
   if (!/^\d+$/u.test(values.keep) || !Number.isSafeInteger(keep) || keep < 1) fail('--keep must be a positive integer')
   const { database } = readHubConfig(values.config)
-  requirePrivateDirectory(dirname(database))
-  const directory = resolve(values.to)
-  mkdirSync(directory, { mode: 0o700, recursive: true })
-  requirePrivateDirectory(directory, 0o700)
-  const staging = mkdtempSync(join(directory, '.hub-backup-'))
-  try {
-    const staged = join(staging, 'hub.db')
-    await backupHubDb({ database, destination: staged })
-    chmodSync(staged, 0o600)
-    const snapshot = publishSnapshot({ staged, directory })
-    const retained = pruneSnapshots({ directory, database, keep })
-    process.stdout.write(`${JSON.stringify({ snapshot, ...retained })}\n`)
-  } finally {
-    rmSync(staging, { recursive: true, force: true })
-  }
+  const saved = await backupHub({ database, directory: values.to, keep })
+  // The sync log is pruned only after a verified snapshot holds it.
+  process.stdout.write(`${JSON.stringify({ ...saved, pruned: pruneSyncLog({ database }) })}\n`)
+}
+
+const setupCommand = async (args) => {
+  const { values } = parseArgs({ args, options: Object.fromEntries([
+    ...['config', 'guide-root'].map((name) => [name, { type: 'string' }]),
+    ...['dry-run', 'rollback', 'resume', 'remove'].map((name) => [name, { type: 'boolean' }]),
+  ]) })
+  const modes = ['rollback', 'resume', 'remove'].filter((name) => values[name])
+  if (!values.config || modes.length > 1) fail(usage)
+  const { setupHub } = await import('./hub-setup.mjs')
+  const guideRoot = resolve(values['guide-root'] ?? join(homedir(), '.field-guide'))
+  const result = await setupHub({ config: readHubConfig(values.config), guideRoot, mode: modes[0] ?? 'apply', dryRun: values['dry-run'] })
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
 }
 
 const main = async () => {
   const [command, ...args] = process.argv.slice(2)
   if (command === 'serve') return serve(args)
   if (command === 'backup') return backupCommand(args)
+  if (command === 'setup') return setupCommand(args)
   fail(usage)
 }
 

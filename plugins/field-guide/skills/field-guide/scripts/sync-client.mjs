@@ -202,13 +202,21 @@ const importState = ({ store, files, answer, subscriptions = answer.subscription
   },
 })
 
-// Returns a transport that posts JSON to the hub over HTTPS and returns the parsed answer.
-const hubTransport = (origin) => async (path, body) => {
+// A dev hub on this machine can name each caller from FIELD_GUIDE_DEV_MACHINE, so one machine
+// can try several; no other hub accepts the header.
+const devHeaders = (origin) => {
+  const machine = process.env.FIELD_GUIDE_DEV_MACHINE
+  return machine && new URL(origin).protocol === 'http:' ? { 'x-field-guide-dev-machine': machine } : {}
+}
+
+// Returns a transport that sends a request to the hub over HTTPS and returns the parsed answer: a
+// POST of JSON with a body, a bodyless GET without one.
+export const hubTransport = (origin) => async (path, body) => {
   const response = await fetch(new URL(path, origin), {
-    method: 'POST',
+    method: body === undefined ? 'GET' : 'POST',
     redirect: 'error',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...devHeaders(origin) },
+    body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(requestTimeoutMs),
   })
   if (response.status !== 200) fail(`hub answered ${path} with HTTP ${response.status}`)
@@ -217,6 +225,27 @@ const hubTransport = (origin) => async (path, body) => {
   } catch {
     fail(`hub answered ${path} with invalid JSON`)
   }
+}
+
+const timeOrNull = (value) => value === null || (typeof value === 'string' && !Number.isNaN(Date.parse(value)) && value.length <= 40)
+const statusRow = (row) => {
+  assertObject({ value: row, label: 'hub status row' })
+  assertClosedFields({ value: row, fields: ['label', 'exchangeAt', 'receiptAt', 'receiptRevision', 'matched', 'projects'], label: 'hub status row' })
+  const flags = [row.matched, row.projects].every((value) => value === null || typeof value === 'boolean')
+  const revision = row.receiptRevision === null || (Number.isSafeInteger(row.receiptRevision) && row.receiptRevision >= 0)
+  if (typeof row.label !== 'string' || !machineLabelPattern.test(row.label) || !timeOrNull(row.exchangeAt) || !timeOrNull(row.receiptAt) || !flags || !revision) {
+    fail('hub status rows need a machine label, times, a revision, and flags')
+  }
+  return row
+}
+
+/** Validates the hub's status answer: its revision and one row per machine. */
+export const validateStatus = (answer) => {
+  assertObject({ value: answer, label: 'hub status' })
+  assertClosedFields({ value: answer, fields: ['revision', 'machines'], label: 'hub status' })
+  if (!Number.isSafeInteger(answer.revision) || answer.revision < 0) fail('hub status revision must be a whole number')
+  if (!Array.isArray(answer.machines) || answer.machines.length > 1000) fail('hub status machines must be a list')
+  return { revision: answer.revision, machines: answer.machines.map(statusRow) }
 }
 
 const validateAnswer = (answer) => {
@@ -348,7 +377,9 @@ export const runSync = ({ guideRoot, post, store, projects = false }) => {
     }
     saveAnswer({ store, files, answer: kept })
     await post('/sync/v1/receipt', { revision: answer.revision, digest: answer.digest })
-    return { revision: answer.revision, digest: answer.digest, replayed: Boolean(previous?.pending), ...imported }
+    // A hub from before the status route answers 404; the exchange has succeeded either way.
+    const status = await Promise.resolve().then(async () => validateStatus(await post('/sync/v1/status'))).catch(() => null)
+    return { revision: answer.revision, digest: answer.digest, replayed: Boolean(previous?.pending), ...imported, ...(status ? { hubStatus: status } : {}) }
   } })
 }
 

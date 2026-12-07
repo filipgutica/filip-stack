@@ -1221,7 +1221,11 @@ test('the timer finishes today first, catches up one night of the last three, an
     const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8'))
     assert.equal(report.night, day(0), 'the catch-up night does not replace today\'s report')
   } finally {
-    process.env = saved
+    // Replacing process.env would detach it from the real environment that os.homedir() reads.
+    for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
   }
 })
 
@@ -1272,15 +1276,15 @@ test('a refresh of an installed unit keeps the guide root it was installed with'
   assert.equal(existsSync(join(custom, 'sync-state.json')), false)
 })
 
-test('the launchd agent passes paths literally and runs nightly after its sync process fails', () => {
+test('the launchd agent passes paths literally and runs nightly after its sync process fails', async () => {
   const machine = createMachine()
   const custom = join(machine.root, `guide "'& $(touch injected) $HOME`)
   const originalHome = process.env.HOME
   process.env.HOME = machine.home
   let installed
   try {
-    install({ guideRoot: custom, platform: 'darwin', enable: false })
-    installed = install({ guideRoot: machine.guideRoot, platform: 'darwin', enable: false, ifInstalled: true })
+    await install({ guideRoot: custom, platform: 'darwin', enable: false })
+    installed = await install({ guideRoot: machine.guideRoot, platform: 'darwin', enable: false, ifInstalled: true })
   } finally {
     if (originalHome === undefined) delete process.env.HOME
     else process.env.HOME = originalHome
@@ -1312,7 +1316,10 @@ test('install stages the shipped hub UI with the runner scripts and replaces it 
   for (const name of Object.keys(JSON.parse(manifest).files)) {
     assert.deepEqual(readFileSync(join(ui, name)), readFileSync(join(shipped, name)), name)
   }
+  // A runner changed after install is refused as a rollback target until its receipt is removed.
   writeFileSync(join(ui, 'obsolete'), '')
+  assert.match((await dream(machine, ['install', '--if-installed', '--no-enable'])).stderr, /no longer matches setup\.json/u)
+  rmSync(join(machine.guideRoot, 'setup.json'))
   json(await dream(machine, ['install', '--if-installed', '--no-enable']))
   assert.equal(existsSync(join(ui, 'obsolete')), false)
   assert.deepEqual(readFileSync(join(ui, 'manifest.json')), manifest)

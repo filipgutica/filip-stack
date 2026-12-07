@@ -105,8 +105,12 @@ const management = [
     </p>
     <p>
       The hub uses your Tailscale login for page access and can use a
-      custom HTTPS port. With the nightly timer installed, your guide syncs
-      hourly. See the
+      custom HTTPS port. Set it up with <code>field-guide-hub.mjs setup</code>
+      on the hub host, then run <code>field-guide.mjs hub join</code> on each
+      machine; your guide then syncs hourly. <code>field-guide.mjs hub status</code>
+      lists every machine's last exchange and receipt and fails for one that is
+      missing or stale. An upgrade keeps the previous runner, so
+      <code>--rollback</code> returns to it. See the
       <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/storage.md#hub-service">hub service reference</a>
       for setup, backups, and restore.
     </p>

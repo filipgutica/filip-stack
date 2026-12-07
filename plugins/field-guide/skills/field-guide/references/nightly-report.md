@@ -61,7 +61,13 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   `--no-enable` writes files only. `--if-installed` refreshes an existing
   unit and runner using the guide root the unit names. `host-config update`
   uses it to refresh the installation. `uninstall` disables the timer and
-  removes the unit and runner.
+  removes the unit, and the runner unless the hub service still runs from it.
+  The runner is staged only when its scripts or UI bundle change, so an
+  unchanged release reports `current` and restarts nothing.
+  See [runner install](storage.md#runner-install) for the receipt, rollback, and hold.
+- `status` also prints `lastScheduled`: the release and tree hash of the runner
+  the last `run --if-due` ran from, and when. Each scheduled run records it
+  before the due check.
 - `metrics import` loads audit metrics files in the weekly shape below as rows
   marked `instrument: audit`. A week given as a Monday date becomes its ISO
   week. Importing a machine's file again replaces its rows. Audit rows are
@@ -608,5 +614,6 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | `dream/report.json`, `dream/history.md` | The latest report and every report | Current, kept |
 | `dream/claims/` | One empty file per claimed report | 30 days |
 | `dream/dashboard.html` | The dashboard | Current |
-| `runner/` | Installed timer scripts and hub UI bundle | Replaced on install |
+| `runner/` | Link to the installed runner: timer scripts and hub UI bundle | Switched on install |
+| `dream/last-scheduled.json` | The runner release, tree hash, and time of the last `run --if-due` | Current |
 | `wire.key` | The key for IDs in wire rows, mode 0600 | Kept |

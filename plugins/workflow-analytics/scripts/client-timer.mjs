@@ -3,7 +3,20 @@ import { existsSync, lstatSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { readJson } from './client-files.mjs'
+import { collectorRelease } from './dream-wire-schema.mjs'
 import { installRunner } from './runner-install.mjs'
+
+/** The stamped plugin version of a bundle folder, or `unknown`. */
+export const bundleRelease = (dir) => {
+  const version = readJson(join(dir, '.claude-plugin/plugin.json'))?.version
+  return collectorRelease(version) ? version : 'unknown'
+}
+
+const pluginRoot = fileURLToPath(new URL('..', import.meta.url))
+/** This plugin copy as the source of a runner. */
+export const pluginSource = () => ({ dir: pluginRoot, release: bundleRelease(pluginRoot) })
 
 const name = 'workflow-analytics'
 export const runnerParts = ['scripts', 'defaults', '.claude-plugin']
@@ -127,7 +140,7 @@ export const setupTimer = async ({ root, config, hub, dryRun, enable, dev, mode 
     [join(root, 'hub.json')]: hub && JSON.stringify(hub) + '\n',
   }
   const result = await installRunner({
-    root, parts: runnerParts, units: Object.fromEntries(timer.files), files, enabled: Boolean(enable && !dev), mode, dryRun,
+    root, parts: runnerParts, source: pluginSource(), units: Object.fromEntries(timer.files), files, enabled: Boolean(enable && !dev), mode, dryRun,
     activate: dev ? async () => {} : timerActions(root),
   })
   return result && { ...result, runner: join(root, 'runner'), units: timer.files.filter(([, text]) => text !== null).map(([path]) => path) }

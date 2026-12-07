@@ -5283,6 +5283,11 @@ const main = async () => {
     const { syncCommand } = await import('./sync-client.mjs')
     return syncCommand({ args: process.argv.slice(3), store: syncStore })
   }
+  // `hub join | leave | status` points this guide at a hub and checks every machine's exchanges.
+  if (process.argv[2] === 'hub') {
+    const { hubCommand } = await import('./hub-client.mjs')
+    return hubCommand({ args: process.argv.slice(3), store: syncStore })
+  }
   const { command, action, ids, options } = parseArgs(process.argv.slice(2))
   if (action !== undefined) {
     const guideRoot = guideRootFor(options['guide-root'])

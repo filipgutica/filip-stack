@@ -38,6 +38,8 @@ const fakeHub = async (t) => {
         response.writeHead(hub.redirect.status, { location: hub.redirect.location })
         return response.end()
       }
+      // Like a hub from before the status route, it answers only its two POST routes.
+      if (request.method !== 'POST') return send(404, { error: 'not found' })
       const input = JSON.parse(body)
       if (request.url === '/sync/v1/receipt') {
         hub.receipts.push(input)
