@@ -183,8 +183,9 @@ const activate = ({ paths, service }) => async ({ action, held, files }) => {
   if (action === 'apply') {
     // Every upgrade or update starts from a verified snapshot of the database the target state's
     // recorded config names. A rollback skips it, so a failing backup cannot block the way back.
-    const config = !held && files?.[paths.config] ? JSON.parse(files[paths.config]) : null
-    if (config && existsSync(config.database)) backupHub(config)
+    const config = JSON.parse(files[paths.config])
+    if (!held && existsSync(config.database)) backupHub(config)
+    mkdirSync(dirname(config.socket), { recursive: true, mode: 0o700 })
     systemctl('daemon-reload')
     systemctl('enable', serviceName)
     systemctl('restart', serviceName)
@@ -213,9 +214,9 @@ export const setupHub = async ({ config, mode, dryRun }) => {
     const removed = await installRunner(install)
     return route === 'ready' ? { ...removed, retire: `sudo tailscale serve --https=${httpsPort(config)} off` } : { ...removed, route }
   }
-  // Checked before anything is written, so a dry run refuses the same way. A rollback changes no
-  // route, so it does not depend on reading one.
-  const route = mode === 'rollback' ? {} : requireRoute(config)
-  if (!dryRun) mkdirSync(dirname(config.socket), { recursive: true, mode: 0o700 })
-  return { ...await installRunner(install), ...route }
+  // The route is checked against the config of the state being applied, before anything switches,
+  // so a dry run refuses the same way and a recorded state is never checked with this run's config.
+  // A rollback changes no route, so it does not depend on reading one.
+  const prepare = ({ files, held }) => (held ? {} : requireRoute(JSON.parse(files[paths.config])))
+  return installRunner({ ...install, prepare })
 }

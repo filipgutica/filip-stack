@@ -247,7 +247,7 @@ test('hub remove prints the route to retire only when it belongs to this hub; dr
   assert.equal((await json(copy, 'setup', '--remove')).retire, 'sudo tailscale serve --https=8443 off')
 })
 
-test('hub activation backs up the database its recorded config names, and a rollback needs no backup', async (t) => {
+test('a hub retry finishes the recorded setup with its recorded config, checks its route, and applies nothing of its own', async (t) => {
   const { machine, data, serve, hub, configure } = hubMachine(t)
   const [older, newer] = releases(machine, ['6.66.0', '6.67.1'])
   const json = hubJson(hub)
@@ -261,15 +261,21 @@ test('hub activation backs up the database its recorded config names, and a roll
     script: join(newer, 'scripts/workflow-analytics-hub.mjs'), args: ['setup', '--config', join(machine.root, 'hub-config.json')],
   })
   assert.equal(killed.status, 86)
-  // The retry names a database that cannot be backed up. The recorded upgrade still finishes with
-  // its own database; only the retry's own change fails.
-  mkdirSync(join(data, 'moved.db'))
-  configure({ database: join(data, 'moved.db') })
+  // Port 8443 now serves another target, and the retry names port 9443 and a database that is a folder.
+  serve(route('unix:/synthetic/other.sock'))
+  mkdirSync(join(data, 'retry.db'))
+  configure({ host: 'hub.example.ts.net:9443', database: join(data, 'retry.db') })
+  assert.match((await hub(newer, 'setup')).stderr, /port 8443 already serves another target/u)
+  assert.deepEqual([receipt().pending.next.release, receipt().current.release], ['6.67.1', '6.66.0'])
+  serve({})
+  const finished = await json(newer, 'setup')
+  assert.deepEqual([finished.status, finished.route, database(receipt().current), receipt().pending], ['finished', 'missing', join(data, 'hub.db'), null])
+
+  // This run's own change fails its backup and stays pending; --rollback still needs none.
   assert.match((await hub(newer, 'setup')).stderr, /must exist as a regular file/u)
-  assert.deepEqual([database(receipt().current), receipt().current.release, database(receipt().pending.next)], [join(data, 'hub.db'), '6.67.1', join(data, 'moved.db')])
+  assert.equal(database(receipt().pending.next), join(data, 'retry.db'))
   assert.deepEqual(held(await json(newer, 'setup', '--rollback')), { status: 'held', release: '6.67.1', replaced: '6.67.1' })
   assert.equal(database(receipt().current), join(data, 'hub.db'))
-  // When the database cannot be backed up at all, the way back still works.
   configure()
   rmSync(join(data, 'hub.db'))
   mkdirSync(join(data, 'hub.db'))
@@ -313,7 +319,7 @@ test('a receipt is trusted only after its runners and paths check out, and remov
   assert.equal(readFileSync(outside, 'utf8'), 'keep')
 })
 
-test('an adopted runner keeps its unit text for rollback, and an upgrade killed after it was recorded is finished by the next run', async (t) => {
+test('a runner from before the receipt is replaced, not kept, and a killed upgrade is finished on its own', async (t) => {
   const { machine, root } = scratch(t)
   const [older, newer, newest, latest] = releases(machine, ['6.66.0', '6.67.1', '6.68.0', '6.69.0'])
   const run = runFrom(machine)
@@ -322,31 +328,29 @@ test('an adopted runner keeps its unit text for rollback, and an upgrade killed 
   const receipt = () => JSON.parse(readFileSync(join(root, 'setup.json'), 'utf8'))
   const unit = join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service')
   await setup(older, '--no-enable')
-  // An install from before the receipt: no setup.json, and a unit text no current release writes.
+  // An install from before the receipt: no setup.json.
   rmSync(join(root, 'setup.json'))
-  const legacy = '[Service]\nExecStart=/synthetic/legacy\n'
-  writeFileSync(unit, legacy)
-  assert.equal((await setup(newer, '--no-enable')).status, 'upgraded')
-  // The adopted runner's timer state is unknown, so a state recorded without the timer stops it.
-  assert.ok(readFileSync(machine.stubLog, 'utf8').includes('systemctl --user disable --now workflow-analytics.timer'))
-  assert.notEqual(readFileSync(unit, 'utf8'), legacy)
-  assert.equal((await client(newer, 'setup', '--rollback', '--no-enable')).release, '6.66.0')
-  assert.equal(readFileSync(unit, 'utf8'), legacy)
-  assert.equal((await setup(newer, '--resume', '--no-enable')).status, 'upgraded')
+  const adopted = readlinkSync(join(root, 'runner'))
+  assert.equal((await setup(newer, '--no-enable')).status, 'installed')
+  assert.equal(existsSync(join(root, adopted)), false)
+  const refused = await runCli({ machine, script: join(newer, 'scripts/workflow-analytics.mjs'), args: ['setup', '--rollback', '--root', root] })
+  assert.match(refused.stderr, /no earlier state to roll back to/u)
+  assert.equal((await setup(newest, '--no-enable')).status, 'upgraded')
 
   // Killed right after the transition is recorded: the link has not moved and no unit is written.
   const before = { runner: readlinkSync(join(root, 'runner')), unit: readFileSync(unit, 'utf8') }
   const killed = await runCli({
     machine, preload: faultPreload, env: { FG_FAULT_ROOT: root, FG_CRASH_AFTER_RENAME: 'setup.json' },
-    script: join(newest, 'scripts/workflow-analytics.mjs'), args: ['setup', '--source', machine.personal, '--root', root],
+    script: join(latest, 'scripts/workflow-analytics.mjs'), args: ['setup', '--source', machine.personal, '--root', root],
   })
   assert.equal(killed.status, 86)
   const recorded = receipt().pending
-  assert.deepEqual([recorded.next.release, recorded.previous.release], ['6.68.0', '6.67.1'])
+  assert.deepEqual([recorded.next.release, recorded.previous.release], ['6.69.0', '6.68.0'])
   assert.deepEqual({ runner: readlinkSync(join(root, 'runner')), unit: readFileSync(unit, 'utf8') }, before)
-  // The next run, from a newer copy still, finishes the recorded transition before it upgrades.
-  assert.equal((await setup(latest)).status, 'upgraded')
-  assert.deepEqual([receipt().pending, receipt().current.release, receipt().previous.runner], [null, '6.69.0', recorded.next.runner])
+  // A dry run without --source reports the recorded transition; the next run finishes it and stops.
+  assert.deepEqual(await client(newer, 'setup', '--dry-run', '--no-enable'), { status: 'dry-run', action: 'finish', release: '6.69.0', runner: join(root, 'runner'), units: [unit, join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.timer')] })
+  assert.equal((await setup(newer, '--no-enable')).status, 'finished')
+  assert.deepEqual([receipt().pending, receipt().current.release, receipt().current.enabled], [null, '6.69.0', true])
 })
 
 test('a second setup that enables a timer set up with --no-enable enables it', async (t) => {
@@ -392,11 +396,12 @@ test('--rollback finishes a pending rollback without rolling forward, and record
   assert.equal((await killed(newest, 'setup', '--rollback')).status, 86)
   assert.deepEqual([receipt().pending.held, receipt().pending.next.release], [true, '6.66.0'])
   assert.deepEqual(held(await client(newest, 'setup', '--rollback')), { status: 'held', release: '6.66.0', replaced: '6.68.0' })
-  assert.deepEqual([runnerRelease(root), receipt().pending], ['6.66.0', null])
+  // The failed upgrade is not kept as the runner to roll back to.
+  assert.deepEqual([runnerRelease(root), receipt().pending, receipt().previous.release], ['6.66.0', null, '6.67.1'])
   restore()
 })
 
-test('a timer stop that fails fails rollback and remove, and an unknown timer flag is left as it was', async (t) => {
+test('a timer stop that fails fails rollback and remove', async (t) => {
   const { machine, root } = scratch(t)
   const [older, newer] = releases(machine, ['6.66.0', '6.67.1'])
   const client = (...args) => runCli({ machine, script: join(newer, 'scripts/workflow-analytics.mjs'), args: [...args, '--root', root] })
@@ -414,17 +419,7 @@ test('a timer stop that fails fails rollback and remove, and an unknown timer fl
   assert.equal((await client('setup', '--rollback')).status, 0)
   assert.deepEqual(readFileSync(machine.stubLog, 'utf8').trim().split('\n'), ['systemctl --user disable --now workflow-analytics.timer'])
 
-  // A runner from before the receipt has an unknown flag: restoring it over an enabled timer keeps
-  // the timer on, and remove stops it.
-  rmSync(join(root, 'setup.json'))
-  assert.equal((await client('setup', '--source', machine.personal)).status, 0)
-  rmSync(machine.stubLog)
-  assert.equal((await client('setup', '--rollback', '--no-enable')).status, 0)
-  assert.equal(receipt().current.enabled, null)
-  assert.ok(readFileSync(machine.stubLog, 'utf8').includes('systemctl --user enable --now workflow-analytics.timer'))
-  assert.ok(!readFileSync(machine.stubLog, 'utf8').includes('disable'))
-  assert.equal((await client('setup', '--remove', '--no-enable')).status, 0)
-  assert.ok(readFileSync(machine.stubLog, 'utf8').includes('systemctl --user disable --now workflow-analytics.timer'))
+
 })
 
 test('a retry without --hub finishes a recorded setup that names hub.json', async (t) => {
@@ -432,9 +427,12 @@ test('a retry without --hub finishes a recorded setup that names hub.json', asyn
   const copy = fileURLToPath(plugin)
   const killed = await killedRun({ machine, root })(copy, 'setup', '--hub', 'https://hub.example.ts.net', '--source', machine.personal, '--no-enable')
   assert.equal(killed.status, 86)
+  // A dry run without --source reports the recorded first install.
+  const dry = await runCli({ machine, script: join(copy, 'scripts/workflow-analytics.mjs'), args: ['setup', '--dry-run', '--no-enable', '--root', root] })
+  assert.equal(JSON.parse(dry.stdout).action, 'finish', dry.stderr)
   const retry = await runCli({ machine, script: join(copy, 'scripts/workflow-analytics.mjs'), args: ['setup', '--source', machine.personal, '--no-enable', '--root', root] })
   assert.equal(retry.status, 0, retry.stderr)
-  assert.equal(JSON.parse(retry.stdout).hub.url, 'https://hub.example.ts.net')
+  assert.equal(JSON.parse(retry.stdout).status, 'finished')
   assert.equal(JSON.parse(readFileSync(join(root, 'hub.json'), 'utf8')).url, 'https://hub.example.ts.net')
 })
 
@@ -457,4 +455,39 @@ test('a runner tree hash refuses a link in any segment of a part, a part that is
   mkdirSync(join(dir, 'defaults'))
   assert.equal(spawnSync('mkfifo', [join(dir, 'defaults/pipe')]).status, 0)
   assert.throws(() => treeHash({ dir, parts: ['defaults'] }), /only files and folders/u)
+})
+
+// macOS as the critic stubbed it: launchctl bootout fails, and print hangs while TEST_PRINT_HANGS is set.
+const macos = (machine) => {
+  const preload = join(machine.root, 'macos.mjs')
+  writeFileSync(preload, "Object.defineProperty(process, 'platform', { value: 'darwin' })\n")
+  writeFileSync(join(machine.bin, 'launchctl'), [
+    '#!/bin/sh', `echo "launchctl $*" >> "${machine.stubLog}"`,
+    'case "$1" in', '  bootout) exit 1 ;;', '  print) if [ -n "$TEST_PRINT_HANGS" ]; then sleep 5; fi; exit 1 ;;', 'esac',
+  ].join('\n') + '\n', { mode: 0o755 })
+  return (copy, env, ...args) => runCli({ machine, preload, env, script: join(copy, 'scripts/workflow-analytics.mjs'), args })
+}
+
+test('on macOS a stop that launchd cannot confirm fails remove before anything is deleted', async (t) => {
+  const { machine, root } = scratch(t)
+  const client = macos(machine)
+  const copy = fileURLToPath(plugin)
+  const installed = await client(copy, {}, 'setup', '--source', machine.personal, '--root', root)
+  assert.equal(installed.status, 0, installed.stderr)
+  const removed = await client(copy, { TEST_PRINT_HANGS: '1' }, 'setup', '--remove', '--root', root)
+  assert.match(removed.stderr, /could not stop the hourly timer/u)
+  assert.ok(existsSync(join(root, 'setup.json')) && existsSync(join(root, 'runner')))
+})
+
+test('on macOS --rollback cannot return to a runner from before the receipt', async (t) => {
+  const { machine, root } = scratch(t)
+  const client = macos(machine)
+  const [older, newer] = releases(machine, ['6.66.0', '6.67.1'])
+  assert.equal((await client(older, {}, 'setup', '--source', machine.personal, '--no-enable', '--root', root)).status, 0)
+  rmSync(join(root, 'setup.json'))
+  assert.equal((await client(newer, {}, 'setup', '--source', machine.personal, '--root', root)).status, 0)
+  const agent = join(machine.home, 'Library/LaunchAgents/dev.workflow-analytics.plist')
+  assert.ok(existsSync(agent))
+  assert.match((await client(newer, {}, 'setup', '--rollback', '--root', root)).stderr, /no earlier state to roll back to/u)
+  assert.ok(existsSync(agent))
 })

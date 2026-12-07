@@ -92,8 +92,9 @@ const setup = async ({ root, values }) => {
   const enable = !values['no-enable']
   if (values.dev && enable) throw new Error('--dev requires --no-enable')
   if (mode === 'remove' || mode === 'rollback') return setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode })
-  // A transition an earlier run recorded is finished first, so this run reads the config and hub it wrote.
-  if (!dryRun) await setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode: 'finish' })
+  // A transition an earlier run recorded is finished on its own; this run's arguments wait for a rerun.
+  const recorded = await setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode: 'finish' })
+  if (recorded) return recorded
   const { sources, since: carried, fieldGuide } = setupSources({ values, previous: readConfig(root) })
   const since = values.since ?? (carried === undefined ? localDate(Date.now()) : carried)
   if (!sources?.length) throw new Error('setup requires at least one --source <dir>[:work]')

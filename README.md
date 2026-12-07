@@ -301,10 +301,17 @@ them on its latest measured date until native collection lands.
 Rerun `setup` after a plugin update. It keeps the previous runner. Use
 `setup --rollback` to return to it and hold the install: later `setup` runs
 report `held` and change nothing until `setup --resume`. After an update that
-failed part way, `setup --rollback` returns to the state before it. A rollback
-that cannot stop the timer fails and changes nothing it has not recorded. `status` shows the
-hold, the previous release, and the release of the last collection. The hub
-`setup` takes the same flags.
+failed part way, `setup --rollback` returns to the state before it. A runner
+set up before `setup.json` existed is replaced, not kept, so the first setup
+on this release has no earlier state to roll back to. If a setup run stopped
+part way, the next `setup` finishes it with the config that run recorded,
+checks the hub route against that config, and reports `finished` without
+applying its own options; rerun it to apply them. A remove that cannot
+confirm the timer stopped fails before it changes anything; a rollback that
+cannot confirm it stays pending, and the next `setup` or `setup --rollback`
+finishes it. `status`
+shows the hold, the previous release, and the release of the last
+collection. The hub `setup` takes the same flags.
 
 `setup --remove` on a client removes its timer, runners, config, and receipt,
 and keeps `ledger.db` and `wire.key`. On the hub, `setup --remove --config

@@ -65,8 +65,9 @@ const stopAndWait = async ([program, args]) => {
   // launchctl bootout can return before launchd removes the service.
   while (performance.now() < deadline) {
     const timeout = Math.max(1, Math.ceil(deadline - performance.now()))
-    const status = spawnSync(program, ['print', args[1]], { stdio: 'ignore', timeout }).status
-    if (status !== 0) return true
+    const { status, error } = spawnSync(program, ['print', args[1]], { stdio: 'ignore', timeout })
+    // Only a real non-zero exit means launchd has no such service; a timeout or spawn error is unknown.
+    if (!error && status !== null && status !== 0) return true
     await delay(Math.min(75, Math.max(0, deadline - performance.now())))
   }
   return false
@@ -99,20 +100,17 @@ const stopTimer = async (timer) => {
 }
 
 // The timer follows the recorded states, which a finishing or rollback run may not share with its
-// own flags. A flag is true, false, or null when unknown, as for a runner adopted from before the
-// receipt: a state whose flag is unknown keeps the timer as the replaced state left it, and a state
-// recorded without the timer stops it unless the replaced state is known to have had none.
+// own flags: a state without the timer stops the one the replaced state enabled.
 const timerActions = (root) => async ({ action, enabled, wasEnabled }) => {
   if (action === 'reload') {
     if (process.platform !== 'darwin') spawnSync('systemctl', ['--user', 'daemon-reload'], { stdio: 'ignore' })
     return
   }
-  const on = enabled ?? wasEnabled
-  const timer = timerFor({ root, enable: on === true })
+  const timer = timerFor({ root, enable: enabled === true })
   // Remove stops the timer unless the settled receipt says it was never on.
   if (action === 'stop') return enabled === false ? undefined : stopTimer(timer)
-  if (on === true) return activateTimer(timer)
-  if (enabled === false && wasEnabled !== false) return stopTimer(timer)
+  if (enabled) return activateTimer(timer)
+  if (wasEnabled) return stopTimer(timer)
 }
 
 /** Installs, upgrades, rolls back, or removes the client runner and its hourly timer. */
@@ -127,5 +125,5 @@ export const setupTimer = async ({ root, config, hub, dryRun, enable, dev, mode 
     root, parts: runnerParts, units: Object.fromEntries(timer.files), files, enabled: Boolean(enable && !dev), mode, dryRun,
     activate: dev ? async () => {} : timerActions(root),
   })
-  return { ...result, runner: join(root, 'runner'), units: timer.files.filter(([, text]) => text !== null).map(([path]) => path) }
+  return result && { ...result, runner: join(root, 'runner'), units: timer.files.filter(([, text]) => text !== null).map(([path]) => path) }
 }

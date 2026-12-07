@@ -46,7 +46,6 @@ export const treeHash = ({ dir, parts }) => {
 const textLimit = 64 * 1024
 const readText = (path) => readBoundedText({ path, limit: textLimit })
 const receiptPath = (root) => join(root, 'setup.json')
-const capture = (paths) => Object.fromEntries(paths.map((path) => [path, readText(path)]))
 
 const requireRunnerFolder = ({ root, runner }) => {
   if (typeof runner !== 'string' || !runnerDir.test(runner)) throw new Error('setup.json names an invalid runner folder')
@@ -58,7 +57,7 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 // A recorded bundle names a runner folder in the root whose files still hash to its tree, whether
 // its timer was enabled, and only unit and file paths this setup passed in.
 const checkBundle = ({ root, bundle, parts, owned }) => {
-  if (!isObject(bundle) || !isObject(bundle.units) || !isObject(bundle.files) || ![true, false, null].includes(bundle.enabled)) {
+  if (!isObject(bundle) || !isObject(bundle.units) || !isObject(bundle.files) || typeof bundle.enabled !== 'boolean') {
     throw new Error('setup.json names an invalid runner')
   }
   requireRunnerFolder({ root, runner: bundle.runner })
@@ -95,14 +94,6 @@ const linkedRunner = (root) => {
   const runner = readlinkSync(join(root, 'runner'))
   if (!runnerDir.test(runner)) throw new Error('runner must point to a runner folder in the root')
   return runner
-}
-
-// A runner from a release before the receipt existed is adopted as the current one, with the unit
-// and file texts on disk now, so the first upgrade keeps it and a rollback restores those texts.
-const adoptRunner = ({ root, runner, parts, units, files }) => {
-  if (!lstatSync(join(root, runner), { throwIfNoEntry: false })?.isDirectory()) return null
-  const dir = join(root, runner)
-  return { runner, release: bundleRelease(dir), tree: treeHash({ dir, parts }), units: capture(Object.keys(units)), files: capture(Object.keys(files)), enabled: null }
 }
 
 const pointRunner = ({ root, runner }) => {
@@ -150,8 +141,7 @@ const finish = async ({ root, receipt, live, activate }) => {
   pointRunner({ root, runner: current.runner })
   writeFiles({ ...current.units, ...current.files })
   // Activation follows the recorded states and files, never the flags of the run that finishes it.
-  // A flag is true, false, or null when unknown; no live state at all means nothing was enabled.
-  await activate({ action: 'apply', enabled: current.enabled, wasEnabled: live ? live.enabled : false, held: receipt.held, files: current.files })
+  await activate({ action: 'apply', enabled: current.enabled, wasEnabled: live?.enabled === true, held: receipt.held, files: current.files })
   writeJson(receiptPath(root), receipt)
   // Only now is no receipt left that names a folder outside the new pair.
   pruneRunners({ root, keep: [current.runner, previous?.runner].filter(Boolean) })
@@ -171,26 +161,17 @@ const finishPending = ({ root, receipt, activate }) => finish({
   root, activate, live: receipt.current, receipt: { version: 1, held: receipt.pending.held, current: receipt.pending.next, previous: receipt.pending.previous, pending: null },
 })
 
-// --rollback while a transition is pending. A pending rollback is finished and nothing more. A
-// pending upgrade, which may have failed to activate, is undone: the undo is recorded as a pending
-// rollback to the state before it, so a run killed part way finishes the undo, not the upgrade.
-const rollbackPending = async ({ root, receipt, dryRun, activate }) => {
-  const { current, previous, pending } = receipt
-  const target = pending.held ? pending.next : current
-  if (!target) throw new Error('no previous runner to roll back to')
-  const result = { status: 'held', release: target.release, replaced: (pending.held ? current : pending.next)?.release ?? null }
-  if (dryRun) return { ...result, status: 'dry-run', action: 'rollback' }
-  if (pending.held) await finishPending({ root, receipt, activate })
-  else await transition({ root, receipt, replaced: pending.next, next: current, previous, held: true, activate })
-  return result
-}
-
+// Each rollback is recorded before it switches. A pending rollback is recorded again and finished,
+// a pending upgrade, which may have failed to activate, is undone to the state before it, and a
+// settled install returns to its previous runner. A runner set up before the receipt existed is
+// replaced, never kept, so nothing rolls back to it.
 const rollback = async ({ root, receipt, dryRun, activate }) => {
-  const { current, previous } = receipt ?? {}
-  if (!previous) throw new Error('no previous runner to roll back to')
-  const result = { status: 'held', release: previous.release, replaced: current.release }
+  const { current, previous, pending } = receipt ?? {}
+  const [from, to, keep] = pending?.held ? [current, pending.next, pending.previous] : pending ? [pending.next, current, previous] : [current, previous, current]
+  if (!to) throw new Error('no earlier state to roll back to')
+  const result = { status: 'held', release: to.release, replaced: from.release }
   if (dryRun) return { ...result, status: 'dry-run', action: 'rollback' }
-  await transition({ root, receipt, replaced: current, next: previous, held: true, activate })
+  await transition({ root, receipt, replaced: from, next: to, previous: keep, held: true, activate })
   return result
 }
 
@@ -225,7 +206,7 @@ const remove = async ({ root, units, files, dryRun, activate }) => {
 // text, or whether the timer is enabled.
 const planApply = ({ root, receipt, parts, units, files, enabled }) => {
   const runner = existsSync(root) ? linkedRunner(root) : null
-  const current = receipt?.current ?? (runner && adoptRunner({ root, runner, parts, units, files }))
+  const current = receipt?.current ?? null
   const source = { release: bundleRelease(pluginRoot), tree: treeHash({ dir: pluginRoot, parts }) }
   const upgrade = !current || current.tree !== source.tree || runner !== current.runner
   const changed = Object.entries({ ...units, ...files }).filter(([path, text]) => readText(path) !== text).map(([path]) => path)
@@ -235,35 +216,43 @@ const planApply = ({ root, receipt, parts, units, files, enabled }) => {
   return { current, source, upgrade, result: { status, release: source.release, previous, changed, restart: status !== 'current' } }
 }
 
+// Any other run while a transition is pending finishes that transition with what it recorded and
+// returns, so no argument of this run mixes with the recorded state.
+const finishRecorded = async ({ root, receipt, dryRun, prepare, activate }) => {
+  const { next, held } = receipt.pending
+  const result = { release: next.release, ...prepare({ files: next.files, held }) }
+  if (dryRun) return { ...result, status: 'dry-run', action: 'finish' }
+  await finishPending({ root, receipt, activate })
+  return { ...result, status: 'finished', note: 'finished the setup an earlier run recorded; rerun setup to apply this one' }
+}
+
 /**
  * Installs the plugin's `parts` as the runner under `root`, with `units` and `files` (path to
  * text), and calls `activate({ action })` with `apply`, `stop`, or `reload`. `apply` also passes
  * the new state's `enabled` flag, `files`, and `held`, and the replaced state's `wasEnabled`; `stop`
- * passes the settled `enabled` flag. A flag is null when unknown. `mode` is `apply`, `rollback`,
- * `resume`, `remove`, or `finish`, which only finishes a pending transition. A held install answers `held` to `apply` and changes nothing.
+ * passes the settled `enabled` flag, or null when no settled receipt records it. `prepare({ files,
+ * held })` checks a state's files before anything switches and returns fields for the result.
+ * `mode` is `apply`, `rollback`, `resume`, `remove`, or `finish`, which only finishes a pending
+ * transition and otherwise returns null. A held install answers `held` to `apply`.
  */
-export const installRunner = async ({ root, parts, units, files, enabled = true, mode = 'apply', dryRun, activate }) => {
+export const installRunner = async ({ root, parts, units, files, enabled = true, mode = 'apply', dryRun, prepare = () => ({}), activate }) => {
   if (mode === 'remove') return remove({ root, units, files, dryRun, activate })
   if (existsSync(root)) requirePrivateDirectory(root)
   const owned = new Set([...Object.keys(units), ...Object.keys(files)])
-  let receipt = readReceipt({ root, parts, owned })
-  if (receipt?.pending && mode === 'rollback') return rollbackPending({ root, receipt, dryRun, activate })
-  if (receipt?.pending) {
-    if (dryRun) return { status: 'dry-run', action: 'finish', release: receipt.pending.next.release }
-    await finishPending({ root, receipt, activate })
-    receipt = readReceipt({ root, parts, owned })
-  }
-  if (mode === 'finish') return { status: 'finished' }
+  const receipt = readReceipt({ root, parts, owned })
+  if (receipt?.pending && mode !== 'rollback') return finishRecorded({ root, receipt, dryRun, prepare, activate })
+  if (mode === 'finish') return null
   if (receipt?.held && mode === 'apply') return { status: 'held', release: receipt.current.release }
   if (mode === 'rollback') return rollback({ root, receipt, dryRun, activate })
   const plan = planApply({ root, receipt, parts, units, files, enabled })
-  if (dryRun) return { ...plan.result, status: 'dry-run', action: plan.result.status }
-  if (plan.result.status === 'current') return plan.result
+  const result = { ...plan.result, ...prepare({ files, held: false }) }
+  if (dryRun) return { ...result, status: 'dry-run', action: plan.result.status }
+  if (plan.result.status === 'current') return result
   mkdirSync(root, { recursive: true, mode: 0o700 })
   requirePrivateDirectory(root)
   const next = plan.upgrade
     ? { runner: stageRunner({ root, parts }), ...plan.source, units, files, enabled }
     : { ...plan.current, units, files, enabled }
   await transition({ root, receipt, replaced: plan.current, next, held: false, activate })
-  return plan.result
+  return result
 }
