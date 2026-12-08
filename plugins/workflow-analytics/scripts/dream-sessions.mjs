@@ -131,6 +131,17 @@ export const codexUsage = (rows) => {
   return usageByModel(calls)
 }
 
+/**
+ * Each model's usage in `after` less its usage in `before`, as one day's share of a session. A
+ * model new in `after` is kept whole; one with nothing new is left out.
+ */
+export const usageSince = ({ after, before }) => after.flatMap((entry) => {
+  const earlier = before.find(({ model }) => model === entry.model)
+  if (!earlier) return [entry]
+  const usage = Object.fromEntries(tokenFields.map((field) => [field, Math.max(0, entry[field] - earlier[field])]))
+  return sumTokens(usage) > 0 ? [{ model: entry.model, ...usage }] : []
+})
+
 const toolCounts = (classes) => {
   const totals = fieldsOf(toolClasses, 0)
   for (const name of classes) totals[name] += 1
@@ -150,7 +161,7 @@ export const sessionRow = ({ session, date: day, id, source, repo, observations 
   typedPrompts: session.facts.typedPrompts,
   turns: session.facts.turns,
   tools: toolCounts(session.facts.tools),
-  wallMinutes: Math.round((session.facts.ended - session.facts.started) / 60000),
+  wallMinutes: session.facts.wallMinutes,
   transcriptRows: session.facts.transcriptRows,
   models: session.facts.models,
 })

@@ -170,6 +170,80 @@ test('any shell call restricts under the strict rule; the relaxed rule restricts
   assert.deepEqual(verdict({ sources, cwds: [shared], calls: [call('exec_command', { cmd: `cat ${work}/b.ts` }, shared)] }), { strict: ['shell'], relaxed: ['shell'] })
 })
 
+// Day slices: a session read as of a date's end, with the facts of that date only.
+const sliceRows = (path, rows) => writeFileSync(path, `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`)
+const withUsage = ({ row, id, input, output }) => ({
+  ...row, message: { ...row.message, id, model: 'claude-opus-5-5', usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 4, cache_creation_input_tokens: 2 } },
+})
+const factSum = (slices) => slices.reduce((sum, facts) => {
+  const tools = [...sum.tools, ...facts.tools].sort()
+  const models = new Map(sum.models.map((entry) => [entry.model, { ...entry }]))
+  for (const entry of facts.models) {
+    const total = models.get(entry.model) ?? { model: entry.model, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    for (const field of ['input', 'output', 'cacheRead', 'cacheWrite']) total[field] += entry[field]
+    models.set(entry.model, total)
+  }
+  return { transcriptRows: sum.transcriptRows + facts.transcriptRows, turns: sum.turns + facts.turns, typedPrompts: sum.typedPrompts + facts.typedPrompts, wallMinutes: sum.wallMinutes + facts.wallMinutes, tools, models: [...models.values()] }
+}, { transcriptRows: 0, turns: 0, typedPrompts: 0, wallMinutes: 0, tools: [], models: [] })
+const totals = ({ transcriptRows, turns, typedPrompts, wallMinutes, tools, models }) => ({ transcriptRows, turns, typedPrompts, wallMinutes, tools: [...tools].sort(), models })
+
+test('a session read as of each date gives day slices that sum to the whole session, and later rows leave a read date unchanged', () => {
+  const { shared, sources } = shareRoots()
+  const path = join(mkdtempSync(join(tmpdir(), 'fg-slice-')), 'slice.jsonl')
+  const row = (value) => ({ ...value, sessionId: 'slice', cwd: shared })
+  const untimed = row(claude.attachment({ text: 'host context', at: undefined }))
+  delete untimed.timestamp
+  const rows = [
+    row(claude.user({ text: 'Build the export', at: '2026-12-01T23:50:00.000Z' })),
+    row(withUsage({ row: claude.assistant({ text: 'Starting.', at: '2026-12-01T23:55:00.000Z' }), id: 'msg-1', input: 10, output: 3 })),
+    // The same response's usage again after midnight, now higher.
+    row(withUsage({ row: claude.thinking({ text: 'More.', at: '2026-12-02T00:05:00.000Z' }), id: 'msg-1', input: 10, output: 5 })),
+    row(withUsage({ row: claude.tool({ name: 'Read', input: { file_path: join(shared, 'a.ts') }, at: '2026-12-02T10:00:00.000Z' }), id: 'msg-2', input: 1, output: 1 })),
+    // No timestamp: it takes the time of the row before it.
+    untimed,
+    row(claude.user({ text: 'Add tests', at: '2026-12-03T00:30:00.000Z' })),
+    row(withUsage({ row: claude.assistant({ text: 'Added.', at: '2026-12-03T00:31:00.000Z' }), id: 'msg-3', input: 7, output: 2 })),
+    // Written last with an older timestamp: it counts on the day it was written.
+    row(claude.assistant({ text: 'Late.', at: '2026-12-01T23:00:00.000Z' })),
+  ]
+  sliceRows(path, rows)
+  const dates = ['2026-12-01', '2026-12-02', '2026-12-03']
+  const slices = dates.map((date) => readSession({ host: 'claude', path, sources, date }))
+  assert.deepEqual(slices.map(({ facts }) => facts.transcriptRows), [2, 3, 3])
+  assert.deepEqual(slices.map(({ facts }) => facts.typedPrompts), [1, 0, 1])
+  assert.deepEqual(slices[1].facts.models, [{ model: 'claude-opus-5-5', input: 1, output: 3, cacheRead: 4, cacheWrite: 2 }])
+  assert.deepEqual(factSum(slices.map(({ facts }) => facts)), totals(readSession({ host: 'claude', path, sources }).facts))
+  assert.equal(readSession({ host: 'claude', path, sources, date: '2026-11-30' }), null)
+
+  const frozen = ({ kind, eligible, prompts, facts }) => ({ kind, eligible, prompts, facts })
+  const before = frozen(slices[1])
+  sliceRows(path, [...rows, row(withUsage({ row: claude.assistant({ text: 'Again.', at: '2026-12-04T09:00:00.000Z' }), id: 'msg-1', input: 50, output: 50 }))])
+  assert.deepEqual(frozen(readSession({ host: 'claude', path, sources, date: '2026-12-02' })), before)
+})
+
+test('a Codex rollout read as of each date splits its cumulative usage by date', () => {
+  const { shared, sources } = shareRoots()
+  const path = join(mkdtempSync(join(tmpdir(), 'fg-slice-codex-')), 'rollout.jsonl')
+  const event = (timestamp, type, payload) => ({ type, timestamp, payload })
+  const snapshot = (timestamp, input, cached, output) => event(timestamp, 'event_msg', { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } })
+  sliceRows(path, [
+    event('2026-12-01T23:00:00.000Z', 'session_meta', { id: 'rollout', cwd: shared, source: 'vscode', timestamp: '2026-12-01T23:00:00.000Z' }),
+    event('2026-12-01T23:00:00.000Z', 'turn_context', { cwd: shared, model: 'gpt-6.2-sol' }),
+    event('2026-12-01T23:00:00.000Z', 'event_msg', { type: 'task_started' }),
+    event('2026-12-01T23:00:00.000Z', 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Build the export' }] }),
+    snapshot('2026-12-01T23:30:00.000Z', 100, 20, 10),
+    event('2026-12-02T01:00:00.000Z', 'event_msg', { type: 'task_started' }),
+    snapshot('2026-12-02T01:10:00.000Z', 150, 30, 20),
+  ])
+  const slices = ['2026-12-01', '2026-12-02'].map((date) => readSession({ host: 'codex', path, sources, date }).facts)
+  assert.deepEqual(slices.map(({ models }) => models), [
+    [{ model: 'gpt-6.2-sol', input: 80, output: 10, cacheRead: 20, cacheWrite: 0 }],
+    [{ model: 'gpt-6.2-sol', input: 40, output: 10, cacheRead: 10, cacheWrite: 0 }],
+  ])
+  assert.deepEqual(slices.map(({ turns }) => turns), [1, 1])
+  assert.deepEqual(factSum(slices), totals(readSession({ host: 'codex', path, sources }).facts))
+})
+
 test('a file a sidechain row read restricts its session, though the sidechain is not one of its events', () => {
   const { shared, work, sources } = shareRoots()
   const path = join(mkdtempSync(join(tmpdir(), 'fg-share-t-')), 's.jsonl')
