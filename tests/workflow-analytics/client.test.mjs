@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { runCli } from '../field-guide/nightly-fixture.mjs'
+import { dateBefore } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
 import { date, night, plantPrivateStrings, plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
@@ -75,6 +76,36 @@ test('native collection replaces a whole day, keeps migrated days, and validates
   assert.deepEqual(await cli('print', '--night', night), replaced)
 })
 
+const withUsage = ({ row, id, output }) => ({ ...row, message: { ...row.message, id, model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: output } } })
+// A session from 23:50 on `before` into the next day, with a prompt and a response on each side of midnight.
+const overMidnight = (before) => [
+    claude.user({ text: 'Build the export', at: `${before}T23:50:00.000Z` }),
+    withUsage({ row: claude.assistant({ text: 'Starting.', at: `${before}T23:55:00.000Z` }), id: 'msg-1', output: 3 }),
+    claude.user({ text: 'Add tests', at: `${date}T00:10:00.000Z` }),
+    withUsage({ row: claude.assistant({ text: 'Added.', at: `${date}T00:15:00.000Z` }), id: 'msg-2', output: 4 }),
+]
+
+test('a saved day stays byte-identical when its transcripts grow, and a session over midnight has a row on each date', async (t) => {
+  const { machine, root, cli, setup } = scratch(t)
+  const before = dateBefore({ date, days: 1 })
+  await setup(undefined, '--since', before)
+  const rows = overMidnight(before)
+  const write = (list) => writeClaudeSession({ machine, id: 'over-midnight', cwd: machine.personal, rows: list })
+  write(rows)
+  await cli('collect', '--night', date)
+  await cli('collect', '--night', night)
+  const db = new DatabaseSync(join(root, 'ledger.db'))
+  t.after(() => db.close())
+  const body = () => db.prepare('SELECT body FROM days WHERE date = ?').get(before).body
+  const saved = body()
+  write([...rows, claude.user({ text: 'Ship it', at: `${night}T01:00:00.000Z` }), withUsage({ row: claude.assistant({ text: 'Shipped.', at: `${night}T01:05:00.000Z` }), id: 'msg-2', output: 9 })])
+  await cli('collect', '--night', date)
+  assert.equal(body(), saved)
+  const sessions = async (on) => (await cli('print', '--night', on)).rows.filter(({ kind }) => kind === 'session')
+  assert.deepEqual((await sessions(date)).map(({ typedPrompts, models }) => [typedPrompts, models[0].output]), [[1, 3]])
+  assert.deepEqual((await sessions(night)).map(({ typedPrompts, models }) => [typedPrompts, models[0].output]), [[1, 4]])
+})
+
 test('push retries and the startup hook claims a validated local status once', async (t) => {
   const { machine, root, cli, run, setup } = scratch(t)
   let pushes = 0
@@ -141,4 +172,38 @@ test('Try-it comparison with the Field Guide report for the same night', async (
   const kinds = printed.rows.map(({ kind }) => kind).join(', ')
   t.diagnostic(`Workflow Analytics print --night ${night}: ${printed.date}, ${printed.rows[0].eligiblePrompts} eligible prompts, 1 work delegate. Rows: ${kinds}.`)
   t.diagnostic(report.text.split('\n').filter((line) => !line.startsWith('History:')).join('\n'))
+})
+
+test('both readers print the same parity for a session over midnight, and later rows change neither', async (t) => {
+  const { machine, cli, run, setup } = await scratchWithFieldGuide(t)
+  const before = dateBefore({ date, days: 1 })
+  await setup(undefined, '--since', before)
+  const rows = [
+    ...overMidnight(before),
+    // Read just after the last midnight.
+    claude.user({ text: 'Ship it', at: `${night}T00:05:00.000Z` }),
+  ]
+  const write = (list) => writeClaudeSession({ machine, id: 'over-midnight', cwd: machine.personal, rows: list })
+  write(rows)
+  assert.equal(JSON.parse((await runCli({ machine, args: ['probe', '--guide-root', machine.guideRoot] })).stdout).claude.ok, true)
+  const measure = async () => {
+    for (const on of [date, night]) {
+      await cli('collect', '--night', on)
+      const result = await runCli({ machine, args: ['run', '--night', on, '--guide-root', machine.guideRoot] })
+      assert.equal(result.status, 0, result.stderr)
+    }
+    const printed = async (...flags) => {
+      const result = await run(['parity', '--from', before, '--to', date, ...flags])
+      assert.equal(result.status, 0, result.stderr)
+      return result.stdout
+    }
+    return { client: await printed(), fieldGuide: await printed('--field-guide', machine.guideRoot) }
+  }
+  const first = await measure()
+  assert.equal(first.fieldGuide, first.client)
+  // Each date holds its own share of the session's tokens: 10 + 3 before midnight, 10 + 4 after.
+  assert.match(first.client, new RegExp(`^${before} summary .*"personal":\\[\\{"model":"claude-opus-5-5","main":13,`, 'mu'))
+  assert.match(first.client, new RegExp(`^${date} summary .*"personal":\\[\\{"model":"claude-opus-5-5","main":14,`, 'mu'))
+  write([...rows, withUsage({ row: claude.assistant({ text: 'Shipped.', at: `${night}T01:00:00.000Z` }), id: 'msg-2', output: 9 })])
+  assert.deepEqual(await measure(), first)
 })

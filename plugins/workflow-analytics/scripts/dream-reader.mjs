@@ -791,7 +791,7 @@ const withRowTimes = (rows) => {
  * Parses one transcript once, so readSession can read it as of several dates without reading the
  * file again. Pass the same sources to every read of one transcript: digests are kept by cut.
  */
-const openTranscript = ({ host, path, native = false }) => {
+export const openTranscript = ({ host, path, native = false }) => {
   const { rows, unread } = host === 'claude' ? uniqueClaudeRows(path) : transcriptRows(path)
   return { host, path, native, rows: withRowTimes(rows), unread, digests: new Map() }
 }

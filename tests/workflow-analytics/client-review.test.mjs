@@ -10,6 +10,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { readSmallJson } from '../../plugins/workflow-analytics/scripts/client-files.mjs'
 import { dateBefore } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { openLedger } from '../../plugins/workflow-analytics/scripts/client-ledger.mjs'
+import { collectDays } from '../../plugins/workflow-analytics/scripts/dream-collect.mjs'
 import { wireKey } from '../../plugins/workflow-analytics/scripts/dream-wire.mjs'
 import { ledgerDays } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
@@ -156,11 +158,45 @@ test('catch-up fills the gap, ignores a transcript without cwd, and prunes expir
   db.prepare("UPDATE days SET owner = 'migrated' WHERE date = ?").run(former)
   const frozen = db.prepare('SELECT body FROM days WHERE date = ?').get(former).body
   db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', '{}')").run(ago(ledgerDays))
-  await cli('collect', '--if-due')
-  assert.deepEqual(db.prepare('SELECT date FROM days ORDER BY date').all().map((row) => row.date), [ago(3), ago(2), former, date])
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  assert.deepEqual(db.prepare('SELECT date FROM days ORDER BY date').all().map((row) => row.date), [ago(3), ago(2), former])
   assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(former).body, frozen)
   assert.equal((await cli('print', '--night', night)).rows.filter(({ kind }) => kind === 'session').length, 1)
   db.close()
+})
+
+test('the hourly run fills missing days and leaves a saved native day as it was', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', ago(2))
+  await cli('collect', '--night', date)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const saved = db.prepare('SELECT body FROM days WHERE date = ?').get(ago(1)).body
+  writeClaudeSession({ machine, id: 'written-later', cwd: machine.personal, rows: [claude.user({ text: 'A prompt read after the day was saved', at: `${ago(1)}T12:00:00Z` })] })
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  assert.deepEqual(db.prepare('SELECT date FROM days ORDER BY date').all().map((row) => row.date), [ago(2), ago(1)])
+  assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(ago(1)).body, saved)
+})
+
+test('a day is due for the hourly run 30 minutes after it ends', (t) => {
+  const { machine } = scratch(t)
+  const root = join(machine.root, 'client')
+  mkdirSync(root, { mode: 0o700 })
+  const db = openLedger(root)
+  t.after(() => db.close())
+  for (const [key, value] of Object.entries({ CLAUDE_CONFIG_DIR: machine.env.CLAUDE_CONFIG_DIR, CODEX_HOME: machine.env.CODEX_HOME })) {
+    const previous = process.env[key]
+    process.env[key] = value
+    t.after(() => { process.env[key] = previous })
+  }
+  const config = { sources: [{ root: machine.personal, work: false }], since: date }
+  const collectAt = (time) => collectDays({ root, db, config, date, collectorRelease: 'unknown', ifDue: true, now: Date.parse(`${night}T${time}Z`) })
+  assert.deepEqual(collectAt('00:29:59'), { status: 'current', date })
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM days').get().count, 0)
+  assert.deepEqual(collectAt('00:30:00'), { status: 'collected', date })
+  assert.deepEqual(db.prepare('SELECT date FROM days').all().map((row) => row.date), [date])
 })
 
 test('a day that becomes migrated between the read and the write is preserved', async (t) => {

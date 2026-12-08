@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { delegateRows, readDelegates } from './dream-delegates.mjs'
-import { childKinds, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
+import { childKinds, openTranscript, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { reviewRows } from './dream-reviews.mjs'
 import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
@@ -52,19 +52,15 @@ const reviewWithRepo = ({ row, repo }) => row.pr?.startsWith('#') && repo.starts
 
 const parentKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
 
-const openReading = ({ root, config, date }) => {
-  const oldest = dateBefore({ date, days: catchUpDays })
-  const from = config.since && config.since > oldest ? config.since : oldest
-  const sessions = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
-    .map((file) => readSession({ ...file, sources: config.sources }))
+// Every session as of the end of `date`: what was written later never changes the date.
+const readDate = ({ transcripts, config, classifiers, repos, date }) => {
+  const sessions = transcripts.map((transcript) => readSession({ transcript, sources: config.sources, date })).filter(Boolean)
   const sourceOf = (session) => {
     const [cwd] = session.cwds
     return cwd ? realSourceFor({ path: cwd, sources: config.sources }) : null
   }
   const sources = new Map(sessions.map((session) => [session, sourceOf(session)]))
   const parents = sessions.filter((session) => sources.get(session) && parentKinds.has(session.kind))
-  const classifiers = readClassifiers(root)
-  const repos = new Map()
   const reviews = parents.flatMap((session) => {
     const rows = reviewRows({ session, classifiers })
     if (!rows.some(({ pr }) => pr?.startsWith('#'))) return rows
@@ -79,12 +75,20 @@ const sessionFacts = ({ session, date, source }) => sessionRow({
   session, date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
 })
 
+/**
+ * Each date's body, from the transcripts changed since the oldest date's catch-up window, each
+ * parsed once. A session has a row on each date it has rows on, with that date's facts only.
+ */
 export const measure = ({ root, key, config, dates, collectorRelease }) => {
-  const reading = openReading({ root, config, date: dates[0] })
+  const oldest = dateBefore({ date: dates.toSorted()[0], days: catchUpDays })
+  const from = config.since && config.since > oldest ? config.since : oldest
+  const transcripts = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() }).map(openTranscript)
+  const classifiers = readClassifiers(root)
+  const repos = new Map()
   return dates.map((date) => {
-    const { sessions, reviews, sources, delegation } = reading
+    const { sessions, reviews, sources, delegation } = readDate({ transcripts, config, classifiers, repos, date })
     const facts = [
-      ...sessions.filter((session) => sources.get(session) && localDate(session.facts.started) === date)
+      ...sessions.filter((session) => sources.get(session) && session.facts.transcriptRows > 0)
         .map((session) => sessionFacts({ session, date, source: sources.get(session) })),
       ...reviews.filter((row) => row.date === date),
       ...delegateRows({ ...delegation, date, sourceOf: (session) => sources.get(session) }),
@@ -94,18 +98,24 @@ export const measure = ({ root, key, config, dates, collectorRelease }) => {
   })
 }
 
-const daysDue = ({ db, date, since, ifDue }) => {
+// A day is due 30 minutes after it ends, so its reads stay clear of the day's last minutes.
+const dueAfterMs = 30 * 60000
+const dayEndMs = (date) => new Date(`${dateBefore({ date, days: -1 })}T00:00:00`).getTime()
+
+// The hourly run (`ifDue`) fills missing due days only, since a saved day is final. A named night
+// measures its date again unless the date is migrated.
+const daysDue = ({ db, date, since, ifDue, now }) => {
   const owner = db.prepare('SELECT owner FROM days WHERE date = ?')
   const cutoff = cutoffDate()
   const dates = Array.from({ length: ifDue ? catchUpDays + 1 : 1 }, (_, days) => dateBefore({ date, days }))
     .filter((day) => day >= cutoff && (!since || day >= since))
     .map((day) => ({ day, owner: owner.get(day)?.owner }))
-  if (ifDue && dates.every((entry) => entry.owner)) return []
+  if (ifDue) return dates.filter((entry) => !entry.owner && dayEndMs(entry.day) + dueAfterMs <= now).map(({ day }) => day)
   return dates.filter((entry) => entry.owner !== 'migrated').map(({ day }) => day)
 }
 
-export const collectDays = ({ root, db, config, date, collectorRelease, ifDue }) => {
-  const dates = daysDue({ db, date, since: config.since, ifDue })
+export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, now = Date.now() }) => {
+  const dates = daysDue({ db, date, since: config.since, ifDue, now })
   const key = wireKey({ db, root, create: dates.length > 0 })
   pruneDays(db)
   if (config.since && date < config.since) return { status: 'before-since', date }

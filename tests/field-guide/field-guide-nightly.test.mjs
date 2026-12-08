@@ -56,6 +56,9 @@ const readLedger = (machine) => {
   const path = join(machine.guideRoot, 'dream', 'ledger.jsonl')
   return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
 }
+// The latest nightly metrics row of a date.
+const metricsOf = (machine, date) => readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+  .filter((row) => row.instrument === 'nightly' && row.date === date).at(-1)
 const allDispatches = (state) => Object.values(state.batches).filter(({ kind }) => kind === 'classify').flatMap(({ dispatches }) => dispatches)
 
 const filesUnder = (dir) => (existsSync(dir)
@@ -649,7 +652,7 @@ test('session facts classify a Claude fork from its own opener and keep classifi
   })
 })
 
-test('session facts keep usage by model and kind and replace a growing session on a later night', async () => {
+test('session facts keep usage by model and kind, and a later night adds the next date without changing a measured one', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { at, date, night } = nightDates()
@@ -712,23 +715,25 @@ test('session facts keep usage by model and kind and replace a growing session o
     assert.equal(readState(machine).guidanceObservations.at(-1).revision, applied)
 
     const mainId = findSession('with-tokens').id
+    const measured = metricsOf(machine, date).sessions
     const nextNight = new Date(Date.parse(night) + 86400000).toISOString().slice(0, 10)
-    writeMain([...main, usageRow({ row: claude.assistant({ text: 'The checks passed.', at: at(5) }), model: 'claude-sonnet-5-5', id: 'msg-4' })])
+    writeMain([...main, usageRow({ row: claude.assistant({ text: 'The checks passed.', at: `${night}T09:00:00.000Z` }), model: 'claude-sonnet-5-5', id: 'msg-4' })])
     writeFileSync(codexPath, codexRows)
     json(await dream(machine, ['run', '--night', nextNight]))
-    assert.equal(sessions().length, 5)
-    assert.equal(findSession('with-tokens').id, mainId)
-    assert.equal(findSession('with-tokens').date, date)
-    assert.equal(findSession('with-tokens').guidance, prior)
-    assert.equal(findSession('with-tokens').models.length, 2)
-    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
-    const block = metrics.findLast((row) => row.date === date).sessions
+    assert.equal(sessions().length, 6)
+    const mainRows = sessions().filter(({ session }) => session === createHash('sha256').update('with-tokens').digest('hex'))
+    assert.deepEqual(mainRows.map(({ date: day, guidance, models }) => [day, guidance, models.map(({ model }) => model)]), [[date, prior, ['claude-opus-5-5']], [night, prior, ['claude-sonnet-5-5']]])
+    assert.equal(mainRows[0].id, mainId)
+    assert.notEqual(mainRows[1].id, mainId)
+    const block = metricsOf(machine, date).sessions
+    assert.deepEqual(block, measured)
     assert.deepEqual(block.byKind, { interactive: 3, delegate: 2, scheduled: 0, 'agent-launched': 0, notice: 0, empty: 0 })
     assert.equal(block.byModel['claude-opus-5-5'].main.input, 10)
     assert.equal(block.byModel['claude-opus-5-5'].child.input, 50)
     assert.equal(block.byGuidance[prior].sessions, 4)
-    assert.equal(block.byGuidance[prior].tokens, 198)
+    assert.equal(block.byGuidance[prior].tokens, 179)
     assert.deepEqual(block.withoutTokens, { codex: 1 })
+    assert.deepEqual(metricsOf(machine, night).sessions.byModel, { 'claude-sonnet-5-5': { main: { input: 10, output: 3, cacheRead: 4, cacheWrite: 2 }, child: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } })
     const dashboard = readFileSync(join(machine.guideRoot, 'dream', 'dashboard.html'), 'utf8')
     assert.match(dashboard, /Where tokens go/u)
     assert.match(dashboard, /Guidance revisions/u)
@@ -790,7 +795,19 @@ test('session rows leave the exact classifier request bytes unchanged', async ()
   })
 })
 
-test('a delegate whose launch result came after midnight is counted on its launch date by the next night; an unmeasured date gets none', async () => {
+// What a night measured for a date: its delegate rows and its metrics row's delegation block.
+const delegationOf = (machine, date) => ({
+  rows: readLedger(machine).filter(({ kind, date: day }) => ['delegate', 'follow-up', 'delegate-cancel', 'other-send'].includes(kind) && day === date),
+  block: metricsOf(machine, date).delegation,
+})
+// Runs the night, then returns what it measured for its activity date.
+const runAndMeasure = async (machine) => {
+  const { night, date } = nightDates()
+  json(await dream(machine, ['run', '--night', night]))
+  return delegationOf(machine, date)
+}
+
+test('a delegate whose launch result came after midnight is not counted, and a later night adds no row for a measured or unmeasured date', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, date } = nightDates()
@@ -809,40 +826,40 @@ test('a delegate whose launch result came after midnight is counted on its launc
       claude.tool({ name: 'mcp__t3-code__delegate_task', id: 'toolu_unmeasured', at: `${unmeasured}T10:01:00.000Z`, input: { role: 'implementation', title: 'Import' } }),
       claude.result({ toolUseId: 'toolu_unmeasured', at: `${unmeasured}T10:01:00.000Z`, text: JSON.stringify({ taskId: 'task-unmeasured', childThreadId: 'thread-unmeasured' }) }),
     ] })
-    json(await dream(machine, ['run', '--night', night]))
+    const measured = await runAndMeasure(machine)
+    assert.deepEqual(measured.rows.map(({ kind }) => kind), ['other-send'])
     const result = claude.result({ toolUseId: call, at: `${night}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-late', childThreadId: 'thread-late' }) })
     writeClaudeSession({ machine, id: 'late', cwd: machine.personal, rows: [...rows, result] })
     json(await dream(machine, ['run', '--night', new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)]))
-    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate').map((row) => row.date), [date])
-    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    const { delegates, follow_ups: followUps, sends_to_other_threads: other } = metrics.filter((row) => row.date === date).at(-1).delegation
-    assert.deepEqual([delegates.work, followUps, other], [1, 1, 0])
+    assert.deepEqual(delegationOf(machine, date), measured)
+    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate'), [])
   })
 })
 
-test('a later night finds a late launch result in a transcript last changed before its own date', async () => {
+test('a session over midnight gets a row for each date it has rows on, and a later night leaves the earlier date as measured', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, date } = nightDates()
-    const day = (offset) => new Date(Date.parse(`${date}T12:00:00Z`) + offset * 86400000).toISOString().slice(0, 10)
-    const call = 'toolu_old'
-    const rows = [
-      claude.user({ text: 'Build the export', at: `${date}T23:59:00.000Z` }),
-      claude.tool({ name: 'mcp__t3-code__delegate_task', id: call, at: `${date}T23:59:50.000Z`, input: { role: 'implementation', title: 'Export' } }),
-    ]
-    writeClaudeSession({ machine, id: 'old', cwd: machine.personal, rows })
+    const next = new Date(Date.parse(`${night}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    writeClaudeSession({ machine, id: 'over-midnight', cwd: machine.personal, rows: [
+      claude.user({ text: 'Build the export', at: `${date}T23:50:00.000Z` }),
+      usageRow({ row: claude.assistant({ text: 'Starting.', at: `${date}T23:55:00.000Z` }), id: 'msg-1' }),
+      claude.user({ text: 'Add tests', at: `${night}T00:10:00.000Z` }),
+      usageRow({ row: claude.assistant({ text: 'Added.', at: `${night}T00:15:00.000Z` }), id: 'msg-2', output: 5 }),
+    ] })
     json(await dream(machine, ['run', '--night', night]))
-    const result = claude.result({ toolUseId: call, at: `${day(1)}T00:00:05.000Z`, text: JSON.stringify({ taskId: 'task-old', childThreadId: 'thread-old' }) })
-    const path = writeClaudeSession({ machine, id: 'old', cwd: machine.personal, rows: [...rows, result] })
-    const changed = Date.parse(`${day(1)}T00:00:06Z`) / 1000
-    utimesSync(path, changed, changed)
-    // Two nights later, with nothing run between.
-    json(await dream(machine, ['run', '--night', day(3)]))
-    assert.deepEqual(readLedger(machine).filter(({ kind }) => kind === 'delegate').map((row) => row.date), [date])
+    const sessions = () => readLedger(machine).filter(({ kind }) => kind === 'session')
+    const [first] = sessions()
+    const measured = metricsOf(machine, date).sessions
+    json(await dream(machine, ['run', '--night', next]))
+    assert.deepEqual(sessions().map(({ date: day, typedPrompts, models }) => [day, typedPrompts, models[0].output]), [[date, 1, 3], [night, 1, 5]])
+    assert.deepEqual(sessions()[0], first)
+    assert.notEqual(sessions()[1].id, first.id)
+    assert.deepEqual(metricsOf(machine, date).sessions, measured)
   })
 })
 
-test('a send whose delegate changes between nights keeps one row, attributed to the latest delegate', async () => {
+test('a send whose delegate changes after its date was measured leaves that date as first measured', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })
     const { night, date, at } = nightDates()
@@ -853,15 +870,11 @@ test('a send whose delegate changes between nights keeps one row, attributed to 
     // The second spawn's path comes back only after the first night.
     const items = [codex.user('Review the export'), spawn('call_first'), output('call_first', '/root/review'), spawn('call_second'), send]
     writeCodexSession({ machine, id: 'moved', cwd: machine.personal, at: at(0), items })
-    json(await dream(machine, ['run', '--night', night]))
+    const measured = await runAndMeasure(machine)
+    assert.deepEqual(measured.rows.map(({ kind }) => kind).sort(), ['delegate', 'follow-up'])
     writeCodexSession({ machine, id: 'moved', cwd: machine.personal, at: at(0), items: [...items, output('call_second', '/root/fork/review')] })
     json(await dream(machine, ['run', '--night', next]))
-    const sends = readLedger(machine).filter(({ kind }) => kind === 'follow-up' || kind === 'other-send')
-    const second = readLedger(machine).filter(({ kind }) => kind === 'delegate').at(-1)
-    assert.deepEqual(sends.map(({ kind, task }) => [kind, task]), [['follow-up', second.task]])
-    const metrics = readFileSync(join(machine.guideRoot, 'dream', 'metrics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    const { delegates, follow_ups: followUps, with_follow_ups: withFollowUps } = metrics.filter((row) => row.date === date).at(-1).delegation
-    assert.deepEqual([delegates.review, followUps, withFollowUps], [2, 1, 1])
+    assert.deepEqual(delegationOf(machine, date), measured)
   })
 })
 
