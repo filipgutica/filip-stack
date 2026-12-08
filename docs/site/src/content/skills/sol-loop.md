@@ -44,7 +44,9 @@ finding:
    repository's testing bar. It answers disputes with evidence, and declines
    nits, bare requests for tests, and out-of-scope items as follow-ups.
 3. **Repeat up to the cap.** At most two rounds for docs and guidance, three
-   for code, more only when you ask. A nit-only round ends the loop.
+   for code, more only when you ask. A nit-only round ends the loop. In the
+   last round, it fixes only a finding that would make someone do the wrong
+   thing and files the rest as issues.
    Fixes that touch only docs or comments (not agent instructions), or only
    add test assertions that fail without the fix, need no new round.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the

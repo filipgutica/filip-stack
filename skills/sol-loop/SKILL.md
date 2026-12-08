@@ -95,6 +95,9 @@ bar is a nit, whatever label it came with. With no stated bar, a test clears
 it when it guards a realistic regression that types, lint, and existing tests
 miss.
 
+In the budget's last round, fix only a finding that would make someone do the
+wrong thing; file each other agreed finding as an issue.
+
 - Agree: smallest fix. Prefer delete or narrow over new lock, cache,
   helper, or option. Fix the case that happened and prove the fix with a
   reproduction, a throwaway test, or a runtime check. Commit a test only

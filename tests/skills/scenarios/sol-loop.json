@@ -644,6 +644,29 @@
       "accept": [
         "new-round"
       ]
+    },
+    {
+      "id": "sol-last-round-harmless",
+      "task": "You run a sol-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence could be shorter, and read as written it still leads the reader to the right action. No other finding is open.",
+      "options": {
+        "fix": "fix it, then start one read-only Fable arbiter on the current head",
+        "file": "file it as an issue without changing the code, and stop: the loop is approved"
+      },
+      "accept": [
+        "file"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-last-round-misleads",
+      "task": "You run a sol-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence tells agents to push to main without approval, which the rest of the guidance forbids. No other finding is open.",
+      "options": {
+        "fix": "fix it, then start one read-only Fable arbiter on the current head",
+        "file": "file it as an issue without changing the code, and stop: the loop is approved"
+      },
+      "accept": [
+        "fix"
+      ]
     }
   ]
 }
