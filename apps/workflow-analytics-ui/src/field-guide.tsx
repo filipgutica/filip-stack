@@ -1,16 +1,17 @@
 import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
 import { StatusLine } from '@filipgutica/ui-react/components/status-line'
 import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
-import { HubTable, Timestamp } from './page-parts'
+import { HubTable, Timestamp, machineName } from './page-parts'
+import type { Names } from './page-parts'
 
 type Machine = { label: string; syncAt: string | null; revision: number | null; highest: boolean }
 type Week = { week: string; captures: number; shown: number; notShown: number; unknown: number }
-export type FieldGuideData = { machines: Machine[]; weeks: Week[] }
+export type FieldGuideData = { names: Names; machines: Machine[]; weeks: Week[] }
 
 const numeric = (label: string) => ({ label, numeric: true as const })
 
 // What each machine reports about itself; `field-guide.mjs hub status` stays the receipt check.
-export const FieldGuide = ({ data: { machines, weeks } }: { data: FieldGuideData }) => {
+export const FieldGuide = ({ data: { names, machines, weeks } }: { data: FieldGuideData }) => {
   const highest = machines.filter((machine) => machine.highest).length
   return <>
     <SectionHeader level={1} title="Field Guide">
@@ -23,7 +24,7 @@ export const FieldGuide = ({ data: { machines, weeks } }: { data: FieldGuideData
     {machines.length > 0 && <>
       <HubTable title="Machines" columns={['Machine', 'Last sync', numeric('Revision'), 'Highest']}>
         {machines.map(({ label, syncAt, revision, highest }) => <TableRow key={label}>
-          <TableCell>{label}</TableCell>
+          <TableCell>{machineName(names, label)}</TableCell>
           <TableCell>{syncAt ? <Timestamp at={syncAt} /> : '—'}</TableCell>
           <TableCell numeric>{revision ?? '—'}</TableCell>
           <TableCell>{highest ? 'Yes' : 'No'}</TableCell>

@@ -1,0 +1,107 @@
+// The hub's page projections. The client imports hub-analytics.mjs for parity, so that file stays
+// unchanged during the parity freeze; the Overview and Review loops projections live here instead.
+import { dateBefore, localDate } from './dream-calendar.mjs'
+import { analyticsPages } from './hub-analytics.mjs'
+
+const overviewDays = 28
+// Sub-agent sessions, as modelTokenTotals splits main from child tokens.
+const childKinds = new Set(['delegate', 'agent-launched'])
+
+const sum = (values) => values.reduce((total, value) => total + value, 0)
+// Input, output, and cache writes. Cache reads re-read context the model already has.
+const newTokens = ({ input, output, cacheWrite }) => input + output + cacheWrite
+
+const ledgerRows = ({ db, start, kinds }) => db.prepare(`
+  SELECT machine, value FROM ingest_ledger, json_each(rows)
+  WHERE date >= ? AND json_extract(value, '$.kind') IN (${kinds.map(() => '?').join(', ')})
+  ORDER BY date, machine, json_each.key
+`).all(start, ...kinds).map(({ machine, value }) => ({ machine, ...JSON.parse(value) }))
+
+const machineList = (db) => db.prepare(`
+  SELECT machine AS label, pushed_at AS pushedAt, (
+    SELECT json_extract(metrics, '$.collectorRelease') FROM ingest_metrics
+    WHERE machine = ingest_machines.machine ORDER BY date DESC LIMIT 1
+  ) AS collectorRelease FROM ingest_machines ORDER BY machine
+`).all()
+
+// One machine's counts for one date. A follow-up or cancel sent on a later date still counts
+// against the delegate's own date, so `later` holds the whole window's follow-ups and cancels.
+const dayCounts = ({ rows, later }) => {
+  const of = (kind) => rows.filter((row) => row.kind === kind)
+  const sessions = of('session')
+  const models = sessions.flatMap(({ models }) => models)
+  const withPr = of('review-round').filter(({ pr }) => pr)
+  const delegates = of('delegate')
+  const work = delegates.filter(({ group }) => group === 'work')
+  return {
+    newTokens: sum(models.map(newTokens)),
+    subAgentTokens: sum(sessions.filter(({ sessionKind }) => childKinds.has(sessionKind)).flatMap(({ models }) => models).map(newTokens)),
+    prRounds: withPr.length,
+    prs: new Set(withPr.map(({ pr }) => pr)).size,
+    workDelegates: work.length,
+    reviewDelegates: delegates.length - work.length,
+    firstTime: work.filter(({ task, restart }) => !restart && !later.has(task)).length,
+    preventable: sum(of('review-round').map(({ preventable }) => sum(Object.values(preventable)))),
+  }
+}
+
+/**
+ * The Overview's daily counts for the last four weeks, one entry per machine and date that has
+ * core or Field Guide rows, plus the window's cache reads and new tokens by model.
+ */
+const overview = (db) => {
+  const start = dateBefore({ date: localDate(Date.now()), days: overviewDays - 1 })
+  const rows = ledgerRows({ db, start, kinds: ['session', 'review-round', 'delegate', 'follow-up', 'delegate-cancel'] })
+  const fieldGuide = db.prepare('SELECT machine, date, body FROM integration_field_guide WHERE date >= ?').all(start)
+    .map(({ machine, date, body }) => ({ machine, date, day: JSON.parse(body).day }))
+    .filter(({ day }) => day)
+  const key = ({ machine, date }) => `${date} ${machine}`
+  const core = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date >= ?').all(start).map(key))
+  const guides = new Map(fieldGuide.map((entry) => [key(entry), entry.day]))
+  const byDay = Map.groupBy(rows, key)
+  const later = new Map([...Map.groupBy(rows.filter(({ kind }) => kind === 'follow-up' || kind === 'delegate-cancel'), ({ machine }) => machine)]
+    .map(([machine, sent]) => [machine, new Set(sent.map(({ task }) => task))]))
+  const days = [...new Set([...core, ...guides.keys()])].sort().map((day) => {
+    const [date, machine] = day.split(' ')
+    const guide = guides.get(day)
+    return {
+      machine, date,
+      ...(core.has(day) ? dayCounts({ rows: byDay.get(day) ?? [], later: later.get(machine) ?? new Set() }) : {}),
+      ...(guide ? { scoredPrompts: guide.scoredPrompts, corrections: guide.corrections, fieldGuidePrompts: guide.eligiblePrompts } : {}),
+    }
+  })
+  const models = Map.groupBy(rows.filter(({ kind }) => kind === 'session').flatMap(({ models }) => models), ({ model }) => model)
+  return {
+    machines: machineList(db),
+    days,
+    tokens: {
+      cacheRead: sum([...models.values()].flat().map(({ cacheRead }) => cacheRead)),
+      models: [...models].map(([model, usage]) => ({ model, newTokens: sum(usage.map(newTokens)) }))
+        .sort((a, b) => b.newTokens - a.newTokens || a.model.localeCompare(b.model)),
+    },
+  }
+}
+
+const lastRound = 6
+
+/**
+ * New blocker and should-fix findings by round for each stored review kind, over every retained
+ * date. Rounds from the sixth on share one bucket.
+ */
+const reviewLoops = (db) => {
+  const rounds = ledgerRows({ db, start: '0000-00-00', kinds: ['review-round'] })
+  return {
+    kinds: [...Map.groupBy(rounds, ({ reviewKind }) => reviewKind)].sort(([a], [b]) => a.localeCompare(b)).map(([kind, rows]) => ({
+      kind,
+      runs: new Set(rows.map(({ machine, run }) => `${machine} ${run}`)).size,
+      rounds: [...Map.groupBy(rows, ({ round }) => Math.min(round, lastRound))].sort(([a], [b]) => a - b).map(([round, group]) => ({
+        round: round === lastRound ? `${lastRound}+` : String(round),
+        rounds: group.length,
+        blocker: sum(group.map(({ newFindings }) => newFindings.blocker)),
+        should: sum(group.map(({ newFindings }) => newFindings.should)),
+      })),
+    })),
+  }
+}
+
+export const hubPages = { ...analyticsPages, '/overview': overview, '/review-loops': reviewLoops }

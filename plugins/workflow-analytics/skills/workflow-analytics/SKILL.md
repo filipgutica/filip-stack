@@ -11,8 +11,8 @@ metadata:
 
 Start with the server script at `../../scripts/workflow-analytics-hub.mjs`
 relative to this skill. Use its `serve --dev` mode to preview the hub on
-loopback. For a configured hub, open `/overview`, `/log`, or `/reports` on
-the user's HTTPS origin.
+loopback. For a configured hub, open `/overview`, `/review-loops`, `/log`,
+or `/reports` on the user's HTTPS origin.
 
 To install a hub, show `setup --config <file> --dry-run` before you apply
 `setup --config <file>`. When setup reports `route: missing`, show the

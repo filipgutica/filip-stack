@@ -1,0 +1,225 @@
+import { LineChart } from '@filipgutica/ui-react/components/line-chart'
+import type { ChartRow } from '@filipgutica/ui-react/components/line-chart'
+import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
+import { StatusLine } from '@filipgutica/ui-react/components/status-line'
+import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
+import type { ReactNode } from 'react'
+import { HubTable, Question, Timestamp, compact, machineName, showDate, whole } from './page-parts'
+import type { Names } from './page-parts'
+
+type Day = {
+  machine: string
+  date: string
+  newTokens?: number
+  subAgentTokens?: number
+  prRounds?: number
+  prs?: number
+  workDelegates?: number
+  reviewDelegates?: number
+  firstTime?: number
+  preventable?: number
+  scoredPrompts?: number
+  corrections?: number
+  fieldGuidePrompts?: number
+}
+export type OverviewData = {
+  names: Names
+  machines: { label: string; pushedAt: string; collectorRelease: string }[]
+  days: Day[]
+  tokens: { cacheRead: number; models: { model: string; newTokens: number }[] }
+}
+
+// Thresholds the "Do this" lines and the weekly list share.
+const maxRoundsPerPr = 3
+const minFirstTime = 70
+const minScoredShare = 80
+const minScored = 10
+
+const ratio = (part: number, whole: number) => (whole ? part / whole : null)
+const percent = (part: number, whole: number) => (whole ? (100 * part) / whole : null)
+const total = (days: Day[], field: keyof Day) => days.reduce((sum, day) => sum + Number(day[field] ?? 0), 0)
+const oneDecimal = (value: number | null) => (value === null ? '—' : value.toFixed(1))
+const wholePercent = (value: number | null) => (value === null ? '—' : `${Math.round(value)}%`)
+
+const daily = {
+  subAgentShare: (day: Day) => (day.newTokens ? percent(day.subAgentTokens ?? 0, day.newTokens) : null),
+  roundsPerPr: (day: Day) => (day.prs ? ratio(day.prRounds ?? 0, day.prs) : null),
+  reviewPerWork: (day: Day) => (day.workDelegates ? ratio(day.reviewDelegates ?? 0, day.workDelegates) : null),
+  firstTime: (day: Day) => (day.workDelegates ? percent(day.firstTime ?? 0, day.workDelegates) : null),
+  // Too few scored prompts to trust: the point is left out.
+  corrections: (day: Day) => ((day.scoredPrompts ?? 0) >= minScored ? percent(day.corrections ?? 0, day.scoredPrompts ?? 0) : null),
+  preventable: (day: Day) => day.preventable ?? null,
+}
+
+const seriesKeys = ['first', 'second', 'third'] as const
+type SeriesKey = typeof seriesKeys[number]
+
+// A line chart holds three series, so more machines split into charts of three.
+const MachineChart = ({ title, days, dates, labels, names, value, unit, format = oneDecimal, note }: {
+  title: string
+  days: Day[]
+  dates: string[]
+  labels: string[]
+  names: Names
+  value: (day: Day) => number | null
+  unit: string
+  format?: (value: number) => string
+  note?: ReactNode
+}) => <>
+  {labels.filter((_, index) => index % 3 === 0).map((first, group) => {
+    const machines = labels.slice(group * 3, group * 3 + 3)
+    const rows: ChartRow<SeriesKey>[] = dates.map((date) => ({
+      label: showDate(date),
+      ...Object.fromEntries(machines.map((machine, index) => {
+        const day = days.find((entry) => entry.machine === machine && entry.date === date)
+        return [seriesKeys[index], day ? value(day) : null]
+      })),
+    }))
+    const shown = machines.map((machine) => machineName(names, machine))
+    return <LineChart key={first} headingLevel={3} title={labels.length > 3 ? `${title} (${shown.join(', ')})` : title}
+      series={shown.map((label, index) => ({ key: seriesKeys[index], label }))} data={rows} unit={unit} categoryLabel="Day"
+      formatValue={format} note={note} />
+  })}
+</>
+
+type Change = { excess: number; action: string; detail: string; why: string }
+
+// Fixed rules over the last seven dates, ordered by how far past its threshold each metric is.
+const weeklyChanges = (week: Day[]): Change[] => {
+  const rounds = ratio(total(week, 'prRounds'), total(week, 'prs'))
+  const firstTime = percent(total(week, 'firstTime'), total(week, 'workDelegates'))
+  const scored = percent(total(week, 'scoredPrompts'), total(week, 'fieldGuidePrompts'))
+  return [
+    rounds !== null && rounds > maxRoundsPerPr && {
+      excess: (rounds - maxRoundsPerPr) / maxRoundsPerPr, action: 'Cut review rounds.',
+      detail: `PRs averaged ${rounds.toFixed(1)} rounds, against a target of ${maxRoundsPerPr}.`, why: 'See "Is review costing too much?"',
+    },
+    firstTime !== null && firstTime < minFirstTime && {
+      excess: (minFirstTime - firstTime) / minFirstTime, action: 'Tighten sub-agent briefs.',
+      detail: `${Math.round(100 - firstTime)}% of work sub-agents needed a follow-up, a restart, or a cancel.`, why: 'See "Do sub-agents get it right the first time?"',
+    },
+    scored !== null && scored < minScoredShare && {
+      excess: (minScoredShare - scored) / minScoredShare, action: 'Fix nightly scoring.',
+      detail: `Field Guide scored only ${Math.round(scored)}% of prompts.`, why: 'The Field Guide trend is unreadable until it scores every prompt.',
+    },
+  ].filter((change): change is Change => Boolean(change)).sort((a, b) => b.excess - a.excess)
+}
+
+// What each question component reads: the window's days, the chart inputs, and the token totals.
+type Context = { days: Day[]; chart: { days: Day[]; dates: string[]; labels: string[]; names: Names }; tokens: OverviewData['tokens'] }
+
+const TokensQuestion = ({ days, chart, tokens }: Context) => {
+  const allNew = tokens.models.reduce((sum, { newTokens }) => sum + newTokens, 0)
+  const subAgents = percent(total(days, 'subAgentTokens'), total(days, 'newTokens'))
+  const [top] = tokens.models
+  return <Question title="Where do my tokens go?"
+    answer={<><strong>{wholePercent(subAgents)}</strong> of new tokens went to sub-agents{top && allNew ? <>, and <strong>{top.model}</strong> used <strong>{wholePercent(percent(top.newTokens, allNew))}</strong> of all new tokens</> : null}.</>}
+    todo={subAgents !== null && subAgents >= 50
+      ? 'Most new tokens go to sub-agents. Try the next model tier down for routine sub-agent work and compare this line next week.'
+      : 'Nothing to change: main threads use most new tokens.'}
+    how="New tokens are input, output, and cache writes. Sub-agents are delegate and agent-launched sessions. Tokens per PR and per sub-agent task need collector data that arrives after the 2026-12-14 cutover.">
+    <MachineChart {...chart} title="Share spent by sub-agents" unit="Percent of new tokens" value={daily.subAgentShare}
+      format={(value) => `${Math.round(value)}%`} />
+    <div className="analytics-chart-group">
+      <p className="ui-meta">Cache reads are left out: {compact.format(tokens.cacheRead)} more tokens that re-read context the model already has, billed at a fraction of the price.</p>
+      {tokens.models.length > 0 && <ul aria-label="Top models by new tokens" className="analytics-models">
+        {tokens.models.slice(0, 4).map(({ model, newTokens }) => <li key={model}><span>{model}</span><strong>{compact.format(newTokens)}</strong></li>)}
+      </ul>}
+    </div>
+  </Question>
+}
+
+const ReviewQuestion = ({ days, chart }: Context) => {
+  const roundsPerPr = ratio(total(days, 'prRounds'), total(days, 'prs'))
+  const reviewPerWork = ratio(total(days, 'reviewDelegates'), total(days, 'workDelegates'))
+  return <Question title="Is review costing too much?"
+    answer={<>Each PR took <strong>{oneDecimal(roundsPerPr)}</strong> review rounds on average, with <strong>{oneDecimal(reviewPerWork)}</strong> review sub-agents for every work sub-agent.</>}
+    todo={roundsPerPr !== null && roundsPerPr > maxRoundsPerPr
+      ? `Rounds per PR above ${maxRoundsPerPr} mean fixes keep reopening review. Find the finding type that repeats on the Log page and turn it into guidance.`
+      : `Nothing to change: rounds per PR are at or under ${maxRoundsPerPr}.`}
+    how="A round is one reviewer pass on a PR; rounds without a PR are left out. A day with no PR or no work sub-agent shows no point.">
+    <MachineChart {...chart} title="Review rounds per PR" unit="Rounds" value={daily.roundsPerPr} />
+    <MachineChart {...chart} title="Review sub-agents per work sub-agent" unit="Sub-agents" value={daily.reviewPerWork} />
+  </Question>
+}
+
+const FirstTimeQuestion = ({ days, chart }: Context) => {
+  const firstTime = percent(total(days, 'firstTime'), total(days, 'workDelegates'))
+  return <Question title="Do sub-agents get it right the first time?"
+    answer={<><strong>{wholePercent(firstTime)}</strong> of work sub-agents finished with no follow-up, restart, or cancel.</>}
+    todo={firstTime !== null && firstTime < minFirstTime
+      ? `Under ${minFirstTime}% means briefs are missing something. Open the follow-ups for the lowest day and check what they asked for.`
+      : `Nothing to change: at least ${minFirstTime}% finished the first time.`}
+    how="A work sub-agent finished the first time when it got no follow-up message, was not restarted, and was not cancelled.">
+    <MachineChart {...chart} title="Finished the first time" unit="Percent of work sub-agents" value={daily.firstTime}
+      format={(value) => `${Math.round(value)}%`} />
+  </Question>
+}
+
+const fieldGuideTodo = ({ hasFieldGuide, scoredShare }: { hasFieldGuide: boolean; scoredShare: number | null }) => {
+  if (!hasFieldGuide) return "Turn on the Field Guide section on a client that runs Field Guide's nightly report."
+  if (scoredShare !== null && scoredShare < minScoredShare) return `Nightly scoring covered only ${Math.round(scoredShare)}% of prompts. Fix scoring before you read this trend.`
+  return 'Nothing to change. Lower is better: watch whether this line falls.'
+}
+
+const FieldGuideQuestion = ({ days, chart }: Context) => {
+  const trusted = days.filter((day) => (day.scoredPrompts ?? 0) >= minScored)
+  const corrections = percent(total(trusted, 'corrections'), total(trusted, 'scoredPrompts'))
+  const hasFieldGuide = days.some((day) => day.fieldGuidePrompts !== undefined)
+  const scoredShare = percent(total(days, 'scoredPrompts'), total(days, 'fieldGuidePrompts'))
+  const answer = !hasFieldGuide ? 'No machine has sent Field Guide counts.' : corrections === null
+    ? `No day has ${minScored} scored prompts yet, too few to read.`
+    : <>On days with at least {minScored} scored prompts, you corrected the agent <strong>{oneDecimal(corrections)}</strong> times per 100 scored prompts.</>
+  return <Question title="Is Field Guide working?" answer={answer} todo={fieldGuideTodo({ hasFieldGuide, scoredShare })}
+    how="A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day.">
+    {corrections !== null && <MachineChart {...chart} title="Corrections per 100 scored prompts" unit="Corrections per 100 prompts"
+      value={daily.corrections} note={`Days with fewer than ${minScored} scored prompts are left out.`} />}
+  </Question>
+}
+
+const GuidanceQuestion = ({ days, chart }: Context) => <Question title="Is guidance costing more than it buys?"
+  answer={<>Review rounds raised <strong>{whole.format(total(days, 'preventable'))}</strong> findings that guidance should prevent. What guidance costs per session reaches the hub after the 2026-12-14 cutover.</>}
+  todo="If these findings do not fall, rewrite or drop the guidance that targets them."
+  how="Guidance targets four finding types: docs drift, PR claims, phone-width and keyboard checks, and tests without a fix. Field Guide sends each entry's size and use after the cutover.">
+  <MachineChart {...chart} title="Findings guidance should prevent" unit="Findings" value={daily.preventable}
+    format={(value) => whole.format(value)} />
+</Question>
+
+const WeeklyChanges = ({ days, chart: { dates } }: Context) => {
+  const changes = weeklyChanges(days.filter(({ date }) => dates.slice(-7).includes(date)))
+  return <section className="analytics-question" aria-labelledby="changes">
+    <SectionHeader id="changes" title="What should I change this week?" />
+    {changes.length ? <ol className="analytics-changes">
+      {changes.map(({ action, detail, why }) => <li key={action}>{action} {detail}<span className="ui-meta">{why}</span></li>)}
+    </ol> : <p className="analytics-answer">Nothing is past its threshold this week.</p>}
+    <details className="analytics-how">
+      <summary>How these are picked</summary>
+      <p>Fixed rules over the last seven days: rounds per PR over {maxRoundsPerPr}, a first-time rate under {minFirstTime}%, or a scored share under {minScoredShare}%, ordered by how far past its threshold each one is.</p>
+    </details>
+  </section>
+}
+
+const questions = [TokensQuestion, ReviewQuestion, FirstTimeQuestion, FieldGuideQuestion, GuidanceQuestion, WeeklyChanges]
+
+export const Overview = ({ data: { names, machines, days, tokens } }: { data: OverviewData }) => {
+  const dates = [...new Set(days.map(({ date }) => date))].sort()
+  const context = { days, tokens, chart: { days, dates, labels: machines.map(({ label }) => label), names } }
+  return <>
+    <SectionHeader level={1} title="Overview">
+      <StatusLine tone={machines.length ? 'info' : 'warning'}>
+        {machines.length && dates.length
+          ? `${machines.length} machine${machines.length === 1 ? '' : 's'}, daily from ${showDate(dates[0])} to ${showDate(dates.at(-1) ?? '')}.`
+          : 'Waiting for the first push.'}
+      </StatusLine>
+    </SectionHeader>
+    {dates.length > 0 && questions.map((Section, index) => <Section key={index} {...context} />)}
+    <HubTable title="Machines" empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
+      columns={['Machine', 'Collector release', 'Last push']}>
+      {machines.map(({ label, pushedAt, collectorRelease }) => <TableRow key={label}>
+        <TableCell>{machineName(names, label)}</TableCell>
+        <TableCell>{collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</TableCell>
+        <TableCell><Timestamp at={pushedAt} /></TableCell>
+      </TableRow>)}
+    </HubTable>
+  </>
+}

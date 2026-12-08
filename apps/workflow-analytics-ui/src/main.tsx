@@ -7,12 +7,16 @@ import { StatusLine } from '@filipgutica/ui-react/components/status-line'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { dataVersion } from '../app-data.json'
-import { Log, Overview, Reports } from './analytics'
-import type { LogData, OverviewData, ReportData } from './analytics'
+import { Log, Reports } from './analytics'
+import type { LogData, ReportData } from './analytics'
+import { Overview } from './overview'
+import type { OverviewData } from './overview'
+import { ReviewLoops } from './review-loops'
+import type { ReviewLoopsData } from './review-loops'
 import { FieldGuide } from './field-guide'
 import type { FieldGuideData } from './field-guide'
 
-type Pages = { Overview: OverviewData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData }
+type Pages = { Overview: OverviewData; 'Review loops': ReviewLoopsData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData }
 type Nav = { nav?: { fieldGuide?: boolean } }
 
 const readPageData = <Data,>(): Data | null => {
@@ -29,6 +33,7 @@ const readPageData = <Data,>(): Data | null => {
 // The Field Guide link appears only while a machine has sent rows inside the retention window.
 const links = [
   { href: '/overview', label: 'Overview' },
+  { href: '/review-loops', label: 'Review loops' },
   { href: '/log', label: 'Log' },
   { href: '/reports', label: 'Reports' },
   ...(readPageData<Nav>()?.nav?.fieldGuide ? [{ href: '/field-guide', label: 'Field Guide' }] : []),
@@ -51,6 +56,7 @@ if (root) createRoot(root).render(
   <AppShell brand="Workflow Analytics" brandHref="/overview" navLabel="Hub"
     links={links.map((link) => ({ ...link, current: link.href === path }))}>
     {title === 'Overview' && <Page name="Overview" View={Overview} />}
+    {title === 'Review loops' && <Page name="Review loops" View={ReviewLoops} />}
     {title === 'Log' && <Page name="Log" View={Log} />}
     {title === 'Reports' && <Page name="Reports" View={Reports} />}
     {title === 'Field Guide' && <Page name="Field Guide" View={FieldGuide} />}

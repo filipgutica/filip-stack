@@ -181,7 +181,7 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
 ## Workflow Analytics
 
 Try the hub with synthetic data from a source checkout. The browser check
-starts the hub, sends the fixture, exercises the four pages, and exits.
+starts the hub, sends the fixture, exercises the five pages, and exits.
 
 ```sh
 pnpm --dir apps/field-guide-hub-ui install --frozen-lockfile
@@ -203,13 +203,16 @@ The hub runs on one always-on Linux machine with systemd and Tailscale. Set
 `server` to the path of the plugin's `scripts/workflow-analytics-hub.mjs`.
 Write a config file with the hub host and its own HTTPS port, the logins
 allowed to read the pages, a map of Tailscale node IDs to machine labels, and
-a socket and database in a folder that only the analytics hub uses:
+a socket and database in a folder that only the analytics hub uses. The
+optional `labels` map gives a machine label a display name for the pages; the
+hub still stores and checks the label:
 
 ```json
 {
   "host": "hub.example.ts.net:8443",
   "logins": ["user@example.com"],
   "machines": { "nodeid-a": "machine-a", "nodeid-b": "machine-b" },
+  "labels": { "machine-a": "Machine A" },
   "socket": "/home/user/.local/state/workflow-analytics-hub/hub.sock",
   "database": "/home/user/.local/state/workflow-analytics-hub/hub.db"
 }

@@ -1,30 +1,12 @@
 import { useId, useState } from 'react'
-import { LineChart } from '@filipgutica/ui-react/components/line-chart'
-import type { ChartRow, ChartSeries } from '@filipgutica/ui-react/components/line-chart'
 import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
-import { StackedBarChart } from '@filipgutica/ui-react/components/stacked-bar-chart'
 import { StatusLine } from '@filipgutica/ui-react/components/status-line'
 import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
-import { HubTable, Timestamp } from './page-parts'
+import { HubTable, Timestamp, machineName, whole } from './page-parts'
+import type { Names } from './page-parts'
 import './analytics.css'
 
-type Source = 'personal' | 'work'
-type TokenCount = { model: string; main: number; child: number }
 type Excluded = { opening: number; 'outside-sources': number }
-type Week = {
-  machine: string
-  week: string
-  prompts: number
-  eligiblePrompts: number
-  followUpsPerWork: number | null
-  reviews: { rounds: number; prs: number; roundsPerReviewLoopRun: number | null }
-  escaped: { week: string; fixes: number; reviewed: number; pending: number } | null
-  tokens: Record<Source, TokenCount[]>
-}
-export type OverviewData = {
-  machines: { label: string; pushedAt: string; collectorRelease: string }[]
-  weeks: Week[]
-}
 type Activity = {
   date: string
   machine: string
@@ -32,6 +14,7 @@ type Activity = {
   counts: Record<string, number | null>
 }
 export type LogData = {
+  names: Names
   activity: Activity[]
   nights: { night: string; machines: number }[]
   exclusions: { machine: string; opening: number; outsideSources: number }[]
@@ -48,10 +31,8 @@ type ReportMachine = {
   followUps: number
 }
 type Report = { date: string; week: string; night: string; publishedAt: string; machines: ReportMachine[] }
-export type ReportData = { reports: Report[] }
+export type ReportData = { names: Names; reports: Report[] }
 
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
-const whole = new Intl.NumberFormat()
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 const showDay = (date: string) => day.format(new Date(`${date}T12:00:00Z`))
 const weekLabel = (week: string) => week.slice(5)
@@ -70,125 +51,6 @@ const Filter = ({ label, value, choices, change }: {
       {choices.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
     </select>
   </div>
-}
-
-const seriesKeys = ['first', 'second', 'third'] as const
-type MachineSeries = typeof seriesKeys[number]
-
-const chartRows = ({ weeks, labels, value }: {
-  weeks: Week[]
-  labels: string[]
-  value: (row: Week) => number | null
-}): ChartRow<MachineSeries>[] => {
-  // Series keys are generated locally so a label such as "label" cannot replace an x-axis field.
-  const byWeek = new Map<string, ChartRow<MachineSeries>>()
-  for (const row of weeks) {
-    const point = byWeek.get(row.week) ?? { label: weekLabel(row.week) }
-    point[seriesKeys[labels.indexOf(row.machine)]] = value(row)
-    byWeek.set(row.week, point)
-  }
-  return [...byWeek.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row)
-}
-
-const promptVolume = (row: Week) => row.eligiblePrompts
-const followUps = (row: Week) => row.followUpsPerWork
-const loopRounds = (row: Week) => row.reviews.roundsPerReviewLoopRun
-const countSeries = [
-  ['Eligible prompts', promptVolume, 'Prompts'],
-  ['Follow-ups per work delegate', followUps, 'Follow-ups per delegate'],
-  ['Rounds per review-loop run', loopRounds, 'Rounds per run'],
-] as const
-
-const OverviewTrends = ({ weeks, labels }: { weeks: Week[]; labels: string[] }) => (
-  <div className="analytics-grid">
-    {countSeries.map(([title, value, unit]) => (
-      <div key={title} className="analytics-chart-group">
-        {labels.filter((_, index) => index % 3 === 0).map((first, group) => {
-          const machines = labels.slice(group * 3, group * 3 + 3)
-          const series = machines.map((label, index) => ({ key: seriesKeys[index], label }))
-          const rows = chartRows({ weeks: weeks.filter((row) => machines.includes(row.machine)), labels: machines, value })
-          return <LineChart key={first} title={labels.length > 3 ? `${title} (${machines.join(', ')})` : title}
-            series={series} data={rows} unit={unit} categoryLabel="Week" />
-        })}
-      </div>
-    ))}
-  </div>
-)
-
-const tokenSeries: ChartSeries<'main' | 'child'>[] = [{ key: 'main', label: 'Main' }, { key: 'child', label: 'Delegate' }]
-const tokenCounts = (row: Week, source: string) => source === 'personal' || source === 'work'
-  ? row.tokens[source] : [...row.tokens.personal, ...row.tokens.work]
-
-const TokenCharts = ({ labels, weeks, source }: { labels: string[]; weeks: Week[]; source: string }) => (
-  <section className="memory-section" aria-labelledby="tokens-by-model">
-    <SectionHeader id="tokens-by-model" title="Tokens by model" />
-    <div className="analytics-grid">
-      {labels.map((label) => {
-        const machineWeeks = weeks.filter((row) => row.machine === label).sort((a, b) => a.week.localeCompare(b.week))
-        const usage = machineWeeks.map((row) => tokenCounts(row, source))
-        const totals = usage.map((models, index) => ({
-          label: weekLabel(machineWeeks[index].week),
-          main: models.reduce((sum, each) => sum + each.main, 0),
-          child: models.reduce((sum, each) => sum + each.child, 0),
-        }))
-        const latest = new Map<string, number>()
-        for (const { model, main, child } of usage.at(-1) ?? []) latest.set(model, (latest.get(model) ?? 0) + main + child)
-        const models = [...latest].sort((a, b) => b[1] - a[1])
-        return <div className="analytics-chart-group" key={label}>
-          <StackedBarChart title={label} headingLevel={3} data={usage.some((entries) => entries.length) ? totals : []} series={tokenSeries}
-            categoryLabel="Week" unit="Tokens" formatValue={(value) => compact.format(value)} />
-          {models.length > 0 && <ul aria-label={`Latest week by model for ${label}`} className="analytics-models">
-            {models.map(([model, total]) => <li key={model}><span>{model}</span><strong>{compact.format(total)}</strong></li>)}
-          </ul>}
-        </div>
-      })}
-    </div>
-  </section>
-)
-
-export const Overview = ({ data: { machines, weeks } }: { data: OverviewData }) => {
-  const [machine, setMachine] = useState('')
-  const [source, setSource] = useState('all')
-  const labels = machines.map(({ label }) => label).filter((label) => machine === '' || label === machine)
-  const latest = weeks.map(({ week }) => week).sort().at(-1)
-  const latestWeeks = new Map(weeks.filter((row) => row.week === latest).map((row) => [row.machine, row]))
-  const escaped = labels.flatMap((label) => {
-    const row = latestWeeks.get(label)
-    return row?.escaped ? [{ machine: label, ...row.escaped }] : []
-  })
-  return <>
-    <SectionHeader level={1} title="Overview">
-      <StatusLine tone={machines.length ? 'info' : 'warning'}>
-        {machines.length ? `${countLabel(machines.length, 'machine')} reporting. Prompts are counts only.` : 'Waiting for the first push.'}
-      </StatusLine>
-    </SectionHeader>
-    {machines.length > 0 && <>
-      <div className="analytics-filters">
-        <Filter label="Machine" value={machine} change={setMachine} choices={[['', 'All machines'], ...machines.map(({ label }) => [label, label] as const)]} />
-        <Filter label="Source" value={source} change={setSource} choices={[['all', 'All token sources'], ['personal', 'Personal'], ['work', 'Work']]} />
-      </div>
-      <OverviewTrends weeks={weeks} labels={labels} />
-      {escaped.length > 0 && <p className="ui-meta">Escaped fixes in {latest && weekLabel(latest)}. {escaped.map(({ machine, fixes, reviewed }) =>
-        `${machine}: ${fixes} fixes across ${reviewed} reviewed PRs`).join('. ')}.</p>}
-      <TokenCharts labels={labels} weeks={weeks} source={source} />
-    </>}
-    <div className="analytics-machines">
-      <HubTable title={latest ? `Machines in ${weekLabel(latest)}` : 'Machines'}
-        empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
-        columns={['Machine', 'Collector release', numeric('Eligible prompts'), numeric('Reviewed PRs'), numeric('Review rounds'), 'Last push']}>
-        {machines.map(({ label, pushedAt, collectorRelease }) => (
-          <TableRow key={label}>
-            <TableCell>{label}</TableCell>
-            <TableCell>{collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</TableCell>
-            <TableCell numeric>{latestWeeks.get(label)?.eligiblePrompts ?? '—'}</TableCell>
-            <TableCell numeric>{latestWeeks.get(label)?.reviews.prs ?? '—'}</TableCell>
-            <TableCell numeric>{latestWeeks.get(label)?.reviews.rounds ?? '—'}</TableCell>
-            <TableCell><Timestamp at={pushedAt} /></TableCell>
-          </TableRow>
-        ))}
-      </HubTable>
-    </div>
-  </>
 }
 
 const kinds = {
@@ -218,7 +80,7 @@ export const Log = ({ data }: { data: LogData }) => {
       columns={['When', 'Machine', 'Kind', 'Detail']}>
       {rows.map((row, index) => <TableRow key={index}>
         <TableCell><time dateTime={row.date}>{showDay(row.date)}</time></TableCell>
-        <TableCell>{row.machine}</TableCell>
+        <TableCell>{machineName(data.names, row.machine)}</TableCell>
         <TableCell>{kinds[row.kind]}</TableCell>
         <TableCell wrap>{activityDetail(row)}<span className="ui-meta analytics-counts-only">Counts only</span></TableCell>
       </TableRow>)}
@@ -232,7 +94,7 @@ export const Log = ({ data }: { data: LogData }) => {
     <HubTable title="Excluded sessions in the last seven days" empty={data.exclusions.length ? undefined : 'No session counts received.'}
       columns={['Machine', numeric('Outside sources'), numeric('Opening only')]}>
       {data.exclusions.map(({ machine, outsideSources, opening }) => <TableRow key={machine}>
-        <TableCell>{machine}</TableCell><TableCell numeric>{outsideSources}</TableCell><TableCell numeric>{opening}</TableCell>
+        <TableCell>{machineName(data.names, machine)}</TableCell><TableCell numeric>{outsideSources}</TableCell><TableCell numeric>{opening}</TableCell>
       </TableRow>)}
     </HubTable>
   </>
@@ -246,10 +108,10 @@ const reportCounts = (row: ReportMachine) => [
     : []),
 ]
 
-const reportLines = ({ night, date, machines }: Report) => [
+const reportLines = ({ night, date, machines }: Report, names: Names) => [
   `Workflow Analytics report for ${showDay(night)}`,
   `Activity on ${showDay(date)}`,
-  ...machines.flatMap((machine) => [machine.machine, ...reportCounts(machine)]),
+  ...machines.flatMap((machine) => [machineName(names, machine.machine), ...reportCounts(machine)]),
   ...(machines.length ? [] : ['No machines sent counts for this report.']),
 ]
 
@@ -262,14 +124,14 @@ const downloadReports = (reports: Report[], week: string) => {
   window.setTimeout(() => URL.revokeObjectURL(href), 1000)
 }
 
-const ReportEntry = ({ report }: { report: Report }) => (
+const ReportEntry = ({ report, names }: { report: Report; names: Names }) => (
   <article className="memory-section" aria-labelledby={`report-${report.night}`}>
     <SectionHeader id={`report-${report.night}`} title={showDay(report.night)}
       meta={<>Activity on {showDay(report.date)} · Published <Timestamp at={report.publishedAt} /></>} />
     {report.machines.length === 0 ? <p className="ui-meta">No machines sent counts for this report.</p> : (
       <ul className="analytics-report-list">
         {report.machines.map((row) => <li key={row.machine}>
-          <strong>{row.machine}</strong>
+          <strong>{machineName(names, row.machine)}</strong>
           {reportCounts(row).map((line) => <span key={line}>{line}</span>)}
         </li>)}
       </ul>
@@ -277,14 +139,14 @@ const ReportEntry = ({ report }: { report: Report }) => (
   </article>
 )
 
-export const Reports = ({ data: { reports } }: { data: ReportData }) => {
+export const Reports = ({ data: { names, reports } }: { data: ReportData }) => {
   const weeks = [...new Set(reports.map(({ week }) => week))]
   const [week, setWeek] = useState(weeks[0] ?? '')
   const [copy, setCopy] = useState('')
   const visible = reports.filter((report) => report.week === week)
   const copyReport = async () => {
     try {
-      await navigator.clipboard.writeText(visible.map((report) => reportLines(report).join('\n')).join('\n\n'))
+      await navigator.clipboard.writeText(visible.map((report) => reportLines(report, names).join('\n')).join('\n\n'))
       setCopy('Copied report text.')
     } catch {
       setCopy('Could not copy the report. Try Download JSON.')
@@ -302,7 +164,7 @@ export const Reports = ({ data: { reports } }: { data: ReportData }) => {
         <button className="analytics-control" type="button" onClick={() => downloadReports(visible, week)}>Download JSON</button>
       </div>
       {copy && <p className="ui-meta" role="status">{copy}</p>}
-      <div className="analytics-reports">{visible.map((report) => <ReportEntry key={report.night} report={report} />)}</div>
+      <div className="analytics-reports">{visible.map((report) => <ReportEntry key={report.night} report={report} names={names} />)}</div>
     </>}
   </>
 }
