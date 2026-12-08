@@ -259,6 +259,9 @@ test('setup previews sources and since, swaps runners, and creates a safe timer 
   assert.equal(readlinkSync(join(root, 'runner')), target)
   const unit = readFileSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service'), 'utf8')
   assert.match(unit, /^Environment="PATH=.+/mu)
+  // The fixture's gh sits in a folder without git; escaped fixes need it on the timer's PATH.
+  assert.equal(existsSync(join(machine.bin, 'git')), false)
+  assert.ok(unit.match(/^Environment="PATH=(.+)"$/mu)[1].split(':').includes(machine.bin), 'the timer PATH lacks gh')
   assert.ok(unit.includes('Environment="CODEX_HOME=' + join(machine.root, '$model%%name') + '"'))
   const bad = { ...withLiteral, env: { ...withLiteral.env, CODEX_HOME: '/synthetic/with\nnewline' } }
   const rejected = await runCli({ machine: bad, script: manifest, args: ['setup', '--root', root, '--no-enable'] })
