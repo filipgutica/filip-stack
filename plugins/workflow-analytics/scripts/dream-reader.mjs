@@ -810,7 +810,7 @@ const localDayBounds = (date) => {
 
 // Each count as of the date's end minus the same count as of its start, so a session's dates sum
 // to its whole facts. A prefix only adds rows, so no count falls; the floor keeps a count valid
-// if a host relabels a response's model between rows.
+// if a host ever reports a lower cumulative count.
 const since = (after, before = 0) => Math.max(0, after - before)
 const toolsSince = ({ after, before }) => {
   const left = [...after]

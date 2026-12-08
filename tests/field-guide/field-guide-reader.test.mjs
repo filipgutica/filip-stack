@@ -221,6 +221,21 @@ test('a session read as of each date gives day slices that sum to the whole sess
   assert.deepEqual(frozen(readSession({ host: 'claude', path, sources, date: '2026-12-02' })), before)
 })
 
+test('a response whose model is named only after midnight keeps one model, so its day slices sum to the whole session', () => {
+  const { shared, sources } = shareRoots()
+  const path = join(mkdtempSync(join(tmpdir(), 'fg-slice-model-')), 'model.jsonl')
+  const row = (value) => ({ ...value, sessionId: 'model', cwd: shared })
+  const unnamed = withUsage({ row: claude.assistant({ text: 'Starting.', at: '2026-12-01T23:55:00.000Z' }), id: 'msg-1', input: 10, output: 3 })
+  delete unnamed.message.model
+  sliceRows(path, [
+    row(claude.user({ text: 'Build the export', at: '2026-12-01T23:50:00.000Z' })),
+    row(unnamed),
+    row(withUsage({ row: claude.thinking({ text: 'More.', at: '2026-12-02T00:05:00.000Z' }), id: 'msg-1', input: 10, output: 5 })),
+  ])
+  const slices = ['2026-12-01', '2026-12-02'].map((date) => readSession({ host: 'claude', path, sources, date }).facts)
+  assert.deepEqual(factSum(slices).models, readSession({ host: 'claude', path, sources }).facts.models)
+})
+
 test('a JSON line that is not an object does not cut a date read short', () => {
   const { shared, sources } = shareRoots()
   const path = join(mkdtempSync(join(tmpdir(), 'fg-slice-scalar-')), 'scalar.jsonl')

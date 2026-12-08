@@ -85,9 +85,11 @@ export const claudeUsage = (rows) => {
     const usage = { input, output, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0 }
     if (!Object.values(usage).every(count)) continue
     const id = message.id ?? uuid ?? Symbol()
-    const previous = calls.get(id)?.usage
-    const highest = Object.fromEntries(tokenFields.map((field) => [field, Math.max(usage[field], previous?.[field] ?? 0)]))
-    calls.set(id, { model: modelOf(message.model), usage: highest })
+    const previous = calls.get(id)
+    const highest = Object.fromEntries(tokenFields.map((field) => [field, Math.max(usage[field], previous?.usage[field] ?? 0)]))
+    // A response keeps the model its first row names, so a later row never moves its usage and a
+    // session's day slices sum to the whole session.
+    calls.set(id, { model: previous?.model ?? modelOf(message.model), usage: highest })
   }
   return usageByModel(calls.values())
 }
