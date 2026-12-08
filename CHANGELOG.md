@@ -1,3 +1,10 @@
+## [6.72.1](https://github.com/filipgutica/filip-stack/compare/v6.72.0...v6.72.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **field-guide:** let hub status pass a receipt a later save left behind ([#376](https://github.com/filipgutica/filip-stack/issues/376)) ([f5178b7](https://github.com/filipgutica/filip-stack/commit/f5178b7d343bc20c9369875eba801865490cfada))
+
 # [6.72.0](https://github.com/filipgutica/filip-stack/compare/v6.71.1...v6.72.0) (2026-12-07)
 
 
