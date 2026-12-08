@@ -153,8 +153,10 @@ export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, n
   if (config.since && date < config.since) return { status: 'before-since', date }
   if (!dates.length) return { status: 'current', date }
   const readings = measure({ root, db, key, config, dates, collectorRelease })
+  // The hourly run only fills a missing day, so one that another run saved meanwhile stays as it
+  // was. A named night replaces its native day.
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
-    ON CONFLICT(date) DO UPDATE SET body = excluded.body WHERE days.owner = 'native'`)
+    ON CONFLICT(date) DO ${ifDue ? 'NOTHING' : "UPDATE SET body = excluded.body WHERE days.owner = 'native'"}`)
   writeLedger({ db, action: () => {
     for (const { date: day, text, prs } of readings) {
       if (save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })

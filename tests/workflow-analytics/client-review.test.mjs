@@ -319,6 +319,23 @@ test('measuring a day again after its checkout lost its origin keeps the day\'s 
   assert.deepEqual(await escaped(), measured)
 })
 
+test('an hourly run that loses the race for a missing day writes neither the day nor its pull requests', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  const day = ago(1)
+  await setup(undefined, '--since', day)
+  reviewOn({ machine, on: day, pr: 'example/app#5' })
+  await cli('collect', '--if-due', '--night', ago(2))
+  const db = dbFor(root)
+  t.after(() => db.close())
+  // Another hourly run saves the day between this run's read and its write.
+  db.exec(`CREATE TRIGGER other_run BEFORE INSERT ON days WHEN NEW.date = '${day}' AND NOT EXISTS (SELECT 1 FROM days WHERE date = '${day}')
+    BEGIN INSERT INTO days (date, owner, body) VALUES ('${day}', 'native', 'other run'); END`)
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(day).body, 'other run')
+  assert.deepEqual(db.prepare('SELECT pr FROM reviewed_prs WHERE date = ?').all(day), [])
+})
+
 test('when gh fails, the day is saved without escaped fixes and status says they were not measured', async (t) => {
   const { machine, setup, cli } = scratch(t)
   await setup(undefined, '--since', date)

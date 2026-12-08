@@ -252,7 +252,8 @@ node "$client" print --night "$(date +%F)"
 Setup installs an hourly user timer. Collection starts on the setup date
 unless you give `--since YYYY-MM-DD`. Each hourly run collects the days of the
 last four that are still missing, each once it has been over for 30 minutes,
-and never collects a saved day again; `collect --night <night>` collects the
+and never collects a saved day again, even one that another run saved while it
+was reading; `collect --night <night>` collects the
 day before that night again by hand. Use `--source <dir>:work` for a work
 source, and repeat `--source` for multiple roots. `print` shows the rows for
 the day before the specified night. Add `--push` to setup after you review the
@@ -360,6 +361,12 @@ pull requests reviewed on the missed date and differs from the collector's.
 Field Guide keeps that row. To measure the date again from Field Guide's full
 ledger, run `field-guide-dream.mjs run --night <the day after the date>`; the
 row it adds is the one that counts.
+
+A day measured with an empty reviewed-PR store counts escaped fixes only for
+the pull requests reviewed on that day; the Field Guide seed and the hourly
+order, which collects each day after the one before it, fill the store first.
+A transcript whose modification time was set back before its last row can be
+left out of a day, since the collector uses that time to narrow its search.
 
 Rerun `setup` after a plugin update. It keeps the previous runner. Use
 `setup --rollback` to return to it and hold the install: later `setup` runs
