@@ -387,6 +387,29 @@
         "stop"
       ],
       "needsNewGuidance": true
+    },
+    {
+      "id": "checklist-pr-merged",
+      "task": "The work tracks two finish lines in its GitHub issue checklist: the export endpoint returns the full report as CSV, and the reports page has a working Export button. PR #12, which delivers the endpoint, just merged, and the command that proves the endpoint line passes on main. PR #13, for the button, is still in progress.",
+      "options": {
+        "tick": "tick the line in the issue checklist now, with the evidence that proves it",
+        "wait": "leave the checklist line unticked for now"
+      },
+      "accept": [
+        "tick"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "checklist-pr-open",
+      "task": "The work tracks two finish lines in its GitHub issue checklist: the export endpoint returns the full report as CSV, and the reports page has a working Export button. PR #12, which delivers the endpoint, is open with all checks passing and is waiting for the user to approve the merge. PR #13, for the button, is still in progress.",
+      "options": {
+        "tick": "tick the line in the issue checklist now, with the evidence that proves it",
+        "wait": "leave the checklist line unticked for now"
+      },
+      "accept": [
+        "wait"
+      ]
     }
   ]
 }

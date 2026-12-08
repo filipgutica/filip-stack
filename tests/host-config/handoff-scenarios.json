@@ -75,7 +75,7 @@
     },
     {
       "id": "footer-goal-line",
-      "task": "You are writing the Current state footer after merging the second of three planned PRs for the user's export fix. The third PR is not started and needs the user to choose a file format first.",
+      "task": "You are writing the Current state footer for the user's export fix. Two of its three approved finish lines are met. The third is not started and needs the user to choose a file format first.",
       "options": {
         "goal": "start with a line giving the thread's goal and progress, such as \"Goal: Ship the export fix · Progress: 2 of 3 finish lines met\", then the recap bullets",
         "recap": "start with the recap bullets",
