@@ -4,6 +4,7 @@ import { dateBefore, localDate } from './dream-calendar.mjs'
 import { analyticsPages } from './hub-analytics.mjs'
 
 const overviewDays = 28
+const weekDays = 7
 // Sub-agent sessions, as modelTokenTotals splits main from child tokens.
 const childKinds = new Set(['delegate', 'agent-launched'])
 
@@ -45,12 +46,22 @@ const dayCounts = ({ rows, later }) => {
   }
 }
 
+// Review rounds on a PR and the distinct PRs they reviewed. A PR reviewed on several dates counts
+// once; each machine keys PRs with its own key, so the same PR from two machines counts twice.
+const prReviews = (rows) => {
+  const withPr = rows.filter(({ kind, pr }) => kind === 'review-round' && pr)
+  return { prRounds: withPr.length, prs: new Set(withPr.map(({ machine, pr }) => `${machine} ${pr}`)).size }
+}
+
 /**
  * The Overview's daily counts for the last four weeks, one entry per machine and date that has
- * core or Field Guide rows, plus the window's cache reads and new tokens by model.
+ * core or Field Guide rows, plus the window's cache reads, new tokens by model, and PR reviews over
+ * the window and over the last seven calendar dates, which start at `weekStart`.
  */
 const overview = (db) => {
-  const start = dateBefore({ date: localDate(Date.now()), days: overviewDays - 1 })
+  const today = localDate(Date.now())
+  const start = dateBefore({ date: today, days: overviewDays - 1 })
+  const weekStart = dateBefore({ date: today, days: weekDays - 1 })
   const rows = ledgerRows({ db, start, kinds: ['session', 'review-round', 'delegate', 'follow-up', 'delegate-cancel'] })
   const fieldGuide = db.prepare('SELECT machine, date, body FROM integration_field_guide WHERE date >= ?').all(start)
     .map(({ machine, date, body }) => ({ machine, date, day: JSON.parse(body).day }))
@@ -74,6 +85,8 @@ const overview = (db) => {
   return {
     machines: machineList(db),
     days,
+    weekStart,
+    reviews: { window: prReviews(rows), week: prReviews(rows.filter(({ date }) => date >= weekStart)) },
     tokens: {
       cacheRead: sum([...models.values()].flat().map(({ cacheRead }) => cacheRead)),
       models: [...models].map(([model, usage]) => ({ model, newTokens: sum(usage.map(newTokens)) }))

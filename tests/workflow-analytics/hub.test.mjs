@@ -168,7 +168,9 @@ test('the analytics hub gates exact routes and keeps private values out of stora
     assert.match(page.headers['content-security-policy'], /style-src-attr 'none'/u)
     // Pages keep the stored label and carry the configured display name beside it.
     assert.match(page.text, /"names":\{"machine-a":"Desk A"\}/u)
-    if (path !== '/review-loops') assert.match(page.text, /"machine-a"/u)
+    const data = JSON.parse(/<script type="application\/json" id="hub-page-data">(.*?)<\/script>/su.exec(page.text)[1])
+    const rows = { '/overview': data.machines, '/review-loops': null, '/log': data.activity, '/reports': data.reports?.[0]?.machines }[path]
+    if (rows) assert.ok(rows.some(({ machine, label }) => (machine ?? label) === 'machine-a'), path)
     assert.doesNotMatch(page.text, /k:[0-9a-f]{64}/u)
     for (const value of privateStrings) assert.ok(!page.text.includes(value))
   }

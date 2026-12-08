@@ -28,7 +28,7 @@ const session = ({ date, id, sessionKind, model, input, cacheRead, cacheWrite })
 })
 const round = ({ date, run = 'c', round: number, pr = key('d'), blocker = 0, reviewKind = 'review-loop' }) => ({
   kind: 'review-round', date, host: 'claude', session: key('a'), id: key(String(number % 10)), reviewKind, run: key(run), round: number, pr,
-  findings: { blocker, should: 1, nit: 0 }, newFindings: { blocker, should: 1 },
+  findings: { blocker: blocker + 5, should: 6, nit: 0 }, newFindings: { blocker, should: 1 },
   preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes',
 })
 const delegate = ({ date, task, group = 'work', restart = false }) => ({
@@ -45,27 +45,35 @@ const hubDb = (t) => {
   return { db, store }
 }
 
-test('Overview counts new tokens without cache reads and charges a later follow-up to its delegate\'s date', (t) => {
+test('Overview counts new tokens without cache reads, charges later follow-ups and cancels to the delegate\'s date, and counts a PR once', (t) => {
   t.mock.method(Date, 'now', () => now)
   const { db, store } = hubDb(t)
   store('machine-a', first, [
     session({ date: first, id: '1', sessionKind: 'interactive', model: 'claude-opus-5-5', input: 100, cacheRead: 1000, cacheWrite: 0 }),
     session({ date: first, id: '2', sessionKind: 'delegate', model: 'claude-sonnet-5-5', input: 300, cacheRead: 500, cacheWrite: 90 }),
+    session({ date: first, id: '4', sessionKind: 'agent-launched', model: 'claude-sonnet-5-5', input: 40, cacheRead: 0, cacheWrite: 0 }),
     round({ date: first, round: 1, blocker: 2 }), round({ date: first, round: 2 }), round({ date: first, round: 1, run: 'e', pr: null }),
     delegate({ date: first, task: 'f' }), delegate({ date: first, task: '7', restart: true }), delegate({ date: first, task: '8' }),
-    delegate({ date: first, task: '9', group: 'review' }),
+    delegate({ date: first, task: '6' }), delegate({ date: first, task: '9', group: 'review' }),
   ])
-  store('machine-a', second, [{ kind: 'follow-up', id: key('0'), date: second, host: 'claude', task: key('f'), role: 'implementation', n: 1, mode: 'queue', afterHandback: true, chars: 10, source: 'personal', send: key('5') }])
+  store('machine-a', second, [
+    { kind: 'follow-up', id: key('0'), date: second, host: 'claude', task: key('f'), role: 'implementation', n: 1, mode: 'queue', afterHandback: true, chars: 10, source: 'personal', send: key('5') },
+    { kind: 'delegate-cancel', id: key('b'), date: second, task: key('6') },
+    round({ date: second, round: 3 }),
+  ])
   // A Field Guide date with no core rows still gets an entry, and old dates fall outside the window.
   storeFieldGuide({ db, machine: 'machine-b', text: JSON.stringify({ date: second, day: guide, sync: null }) })
   store('machine-a', dateBefore({ date: today, days: 40 }), [session({ date: dateBefore({ date: today, days: 40 }), id: '3', sessionKind: 'interactive', model: 'claude-haiku-5-5', input: 5, cacheRead: 5, cacheWrite: 5 })])
-  const { days, tokens } = hubPages['/overview'](db)
+  const { days, tokens, reviews, weekStart } = hubPages['/overview'](db)
   assert.deepEqual(days, [
-    { machine: 'machine-a', date: first, newTokens: 510, subAgentTokens: 400, prRounds: 2, prs: 1, workDelegates: 3, reviewDelegates: 1, firstTime: 1, preventable: 3 },
-    { machine: 'machine-a', date: second, newTokens: 0, subAgentTokens: 0, prRounds: 0, prs: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 0 },
+    { machine: 'machine-a', date: first, newTokens: 560, subAgentTokens: 450, prRounds: 2, prs: 1, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3 },
+    { machine: 'machine-a', date: second, newTokens: 0, subAgentTokens: 0, prRounds: 1, prs: 1, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1 },
     { machine: 'machine-b', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
   ])
-  assert.deepEqual(tokens, { cacheRead: 1500, models: [{ model: 'claude-sonnet-5-5', newTokens: 400 }, { model: 'claude-opus-5-5', newTokens: 110 }] })
+  assert.deepEqual(tokens, { cacheRead: 1500, models: [{ model: 'claude-sonnet-5-5', newTokens: 450 }, { model: 'claude-opus-5-5', newTokens: 110 }] })
+  // Three rounds over two dates on one PR: 3 rounds per PR, not 2 and 1.
+  assert.deepEqual(reviews, { window: { prRounds: 3, prs: 1 }, week: { prRounds: 3, prs: 1 } })
+  assert.equal(weekStart, dateBefore({ date: today, days: 6 }))
 })
 
 test('Review loops groups new findings by kind and round, with the sixth round on in one bucket', (t) => {
@@ -98,7 +106,8 @@ const configCheck = (t, labels) => {
 test('hub config display names must name configured machines with unique, single-line names', (t) => {
   const refusal = /hub config labels must map machine labels to unique display names/u
   for (const labels of [{ 'machine-c': 'Other' }, { 'machine-a': '' }, { 'machine-a': ' Padded' }, { 'machine-a': 'Two\nlines' },
-    { 'machine-a': 'x'.repeat(41) }, { 'machine-a': 'Same', 'machine-b': 'Same' }, ['Desk']]) {
+    { 'machine-a': 'x'.repeat(41) }, { 'machine-a': 'Same', 'machine-b': 'Same' }, ['Desk'],
+    { 'machine-a': 'Desk\u0000' }, { 'machine-a': 'Two\u2028lines' }]) {
     assert.match(configCheck(t, labels), refusal, JSON.stringify(labels))
   }
   assert.doesNotMatch(configCheck(t, { 'machine-a': 'Desk A', 'machine-b': 'Laptop' }), refusal)

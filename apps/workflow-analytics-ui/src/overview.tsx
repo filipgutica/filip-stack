@@ -26,8 +26,13 @@ export type OverviewData = {
   names: Names
   machines: { label: string; pushedAt: string; collectorRelease: string }[]
   days: Day[]
+  // The first of the last seven calendar dates, by the hub's clock.
+  weekStart: string
+  // PR reviews with each PR counted once per window, even when it was reviewed on several dates.
+  reviews: Record<'window' | 'week', PrReviews>
   tokens: { cacheRead: number; models: { model: string; newTokens: number }[] }
 }
+type PrReviews = { prRounds: number; prs: number }
 
 // Thresholds the "Do this" lines and the weekly list share.
 const maxRoundsPerPr = 3
@@ -85,8 +90,8 @@ const MachineChart = ({ title, days, dates, labels, names, value, unit, format =
 type Change = { excess: number; action: string; detail: string; why: string }
 
 // Fixed rules over the last seven dates, ordered by how far past its threshold each metric is.
-const weeklyChanges = (week: Day[]): Change[] => {
-  const rounds = ratio(total(week, 'prRounds'), total(week, 'prs'))
+const weeklyChanges = (week: Day[], reviews: PrReviews): Change[] => {
+  const rounds = ratio(reviews.prRounds, reviews.prs)
   const firstTime = percent(total(week, 'firstTime'), total(week, 'workDelegates'))
   const scored = percent(total(week, 'scoredPrompts'), total(week, 'fieldGuidePrompts'))
   return [
@@ -106,7 +111,7 @@ const weeklyChanges = (week: Day[]): Change[] => {
 }
 
 // What each question component reads: the window's days, the chart inputs, and the token totals.
-type Context = { days: Day[]; chart: { days: Day[]; dates: string[]; labels: string[]; names: Names }; tokens: OverviewData['tokens'] }
+type Context = Pick<OverviewData, 'days' | 'tokens' | 'reviews' | 'weekStart'> & { chart: { days: Day[]; dates: string[]; labels: string[]; names: Names } }
 
 const TokensQuestion = ({ days, chart, tokens }: Context) => {
   const allNew = tokens.models.reduce((sum, { newTokens }) => sum + newTokens, 0)
@@ -114,7 +119,7 @@ const TokensQuestion = ({ days, chart, tokens }: Context) => {
   const [top] = tokens.models
   return <Question title="Where do my tokens go?"
     answer={<><strong>{wholePercent(subAgents)}</strong> of new tokens went to sub-agents{top && allNew ? <>, and <strong>{top.model}</strong> used <strong>{wholePercent(percent(top.newTokens, allNew))}</strong> of all new tokens</> : null}.</>}
-    todo={subAgents !== null && subAgents >= 50
+    todo={subAgents === null ? 'Nothing to read yet: no session has sent token counts.' : subAgents >= 50
       ? 'Most new tokens go to sub-agents. Try the next model tier down for routine sub-agent work and compare this line next week.'
       : 'Nothing to change: main threads use most new tokens.'}
     how="New tokens are input, output, and cache writes. Sub-agents are delegate and agent-launched sessions. Tokens per PR and per sub-agent task need collector data that arrives after the 2026-12-14 cutover.">
@@ -129,12 +134,12 @@ const TokensQuestion = ({ days, chart, tokens }: Context) => {
   </Question>
 }
 
-const ReviewQuestion = ({ days, chart }: Context) => {
-  const roundsPerPr = ratio(total(days, 'prRounds'), total(days, 'prs'))
+const ReviewQuestion = ({ days, chart, reviews }: Context) => {
+  const roundsPerPr = ratio(reviews.window.prRounds, reviews.window.prs)
   const reviewPerWork = ratio(total(days, 'reviewDelegates'), total(days, 'workDelegates'))
   return <Question title="Is review costing too much?"
     answer={<>Each PR took <strong>{oneDecimal(roundsPerPr)}</strong> review rounds on average, with <strong>{oneDecimal(reviewPerWork)}</strong> review sub-agents for every work sub-agent.</>}
-    todo={roundsPerPr !== null && roundsPerPr > maxRoundsPerPr
+    todo={roundsPerPr === null ? 'Nothing to read yet: no review round named a PR.' : roundsPerPr > maxRoundsPerPr
       ? `Rounds per PR above ${maxRoundsPerPr} mean fixes keep reopening review. Find the finding type that repeats on the Log page and turn it into guidance.`
       : `Nothing to change: rounds per PR are at or under ${maxRoundsPerPr}.`}
     how="A round is one reviewer pass on a PR; rounds without a PR are left out. A day with no PR or no work sub-agent shows no point.">
@@ -147,7 +152,7 @@ const FirstTimeQuestion = ({ days, chart }: Context) => {
   const firstTime = percent(total(days, 'firstTime'), total(days, 'workDelegates'))
   return <Question title="Do sub-agents get it right the first time?"
     answer={<><strong>{wholePercent(firstTime)}</strong> of work sub-agents finished with no follow-up, restart, or cancel.</>}
-    todo={firstTime !== null && firstTime < minFirstTime
+    todo={firstTime === null ? 'Nothing to read yet: no work sub-agent has started.' : firstTime < minFirstTime
       ? `Under ${minFirstTime}% means briefs are missing something. Open the follow-ups for the lowest day and check what they asked for.`
       : `Nothing to change: at least ${minFirstTime}% finished the first time.`}
     how="A work sub-agent finished the first time when it got no follow-up message, was not restarted, and was not cancelled.">
@@ -185,8 +190,8 @@ const GuidanceQuestion = ({ days, chart }: Context) => <Question title="Is guida
     format={(value) => whole.format(value)} />
 </Question>
 
-const WeeklyChanges = ({ days, chart: { dates } }: Context) => {
-  const changes = weeklyChanges(days.filter(({ date }) => dates.slice(-7).includes(date)))
+const WeeklyChanges = ({ days, reviews, weekStart }: Context) => {
+  const changes = weeklyChanges(days.filter(({ date }) => date >= weekStart), reviews.week)
   return <section className="analytics-question" aria-labelledby="changes">
     <SectionHeader id="changes" title="What should I change this week?" />
     {changes.length ? <ol className="analytics-changes">
@@ -201,14 +206,16 @@ const WeeklyChanges = ({ days, chart: { dates } }: Context) => {
 
 const questions = [TokensQuestion, ReviewQuestion, FirstTimeQuestion, FieldGuideQuestion, GuidanceQuestion, WeeklyChanges]
 
-export const Overview = ({ data: { names, machines, days, tokens } }: { data: OverviewData }) => {
+export const Overview = ({ data: { names, machines, days, tokens, reviews, weekStart } }: { data: OverviewData }) => {
   const dates = [...new Set(days.map(({ date }) => date))].sort()
-  const context = { days, tokens, chart: { days, dates, labels: machines.map(({ label }) => label), names } }
+  // A machine that sends only Field Guide rows has no pushed core days, so it is not in `machines`.
+  const labels = [...new Set([...machines.map(({ label }) => label), ...days.map(({ machine }) => machine)])]
+  const context = { days, tokens, reviews, weekStart, chart: { days, dates, labels, names } }
   return <>
     <SectionHeader level={1} title="Overview">
-      <StatusLine tone={machines.length ? 'info' : 'warning'}>
-        {machines.length && dates.length
-          ? `${machines.length} machine${machines.length === 1 ? '' : 's'}, daily from ${showDate(dates[0])} to ${showDate(dates.at(-1) ?? '')}.`
+      <StatusLine tone={dates.length ? 'info' : 'warning'}>
+        {dates.length
+          ? `${labels.length} machine${labels.length === 1 ? '' : 's'}, daily from ${showDate(dates[0])} to ${showDate(dates.at(-1) ?? '')}.`
           : 'Waiting for the first push.'}
       </StatusLine>
     </SectionHeader>

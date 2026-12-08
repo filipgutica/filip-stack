@@ -279,7 +279,8 @@ const requireLabels = ({ machines, labels }) => {
   if (labels === undefined) return
   const known = new Set(Object.values(machines))
   const names = isObject(labels) ? Object.entries(labels) : null
-  if (!names || names.some(([label, name]) => !known.has(label) || typeof name !== 'string' || !/^\S(?:[^\x00-\x1f\x7f]{0,38}\S)?$/u.test(name))
+  const displayName = (name) => typeof name === 'string' && name.length >= 1 && name.length <= 40 && name === name.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)
+  if (!names || names.some(([label, name]) => !known.has(label) || !displayName(name))
     || new Set(names.map(([, name]) => name)).size !== names.length) {
     fail('hub config labels must map machine labels to unique display names of 1 to 40 characters')
   }
