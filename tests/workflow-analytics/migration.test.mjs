@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -79,6 +79,20 @@ test('the reviewed-PR seed runs once, at the import or the first collect, and ke
   // The same run then measures the date the import skipped, which replaces its seeded rows.
   assert.deepEqual(stored(), [[first, pr], [last, 'example/native#1']])
   assert.equal(db.prepare('SELECT owner FROM days WHERE date = ?').get(invalid).owner, 'native')
+})
+
+test('the reviewed-PR seed waits while Field Guide\'s ledger is missing', async (t) => {
+  const { machine, root, cli } = await migrated(t)
+  const db = new DatabaseSync(join(root, 'ledger.db'))
+  t.after(() => db.close())
+  const ledger = join(machine.guideRoot, 'dream/ledger.jsonl')
+  db.exec("DELETE FROM reviewed_prs; DELETE FROM client_state WHERE name = 'reviewedPrsSeeded'")
+  renameSync(ledger, `${ledger}.moved`)
+  await cli('import-field-guide')
+  assert.equal(db.prepare("SELECT value FROM client_state WHERE name = 'reviewedPrsSeeded'").get(), undefined)
+  renameSync(`${ledger}.moved`, ledger)
+  await cli('import-field-guide')
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reviewed_prs').get().n, 3)
 })
 
 test('import takes each date\'s escaped fixes from its metrics row, and the latest older row from review-value.json', async (t) => {

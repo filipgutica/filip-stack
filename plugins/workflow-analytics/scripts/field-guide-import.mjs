@@ -3,7 +3,7 @@
 // into whole migrated days. Paraphrases, record IDs, repositories, revisions, and prompt rows
 // are never read into a row, and deny terms are never copied.
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { readJson } from './client-files.mjs'
 import { cutoffDate, getState, reviewedCutoffDate, setState, writeLedger } from './client-ledger.mjs'
@@ -140,13 +140,15 @@ export const importFieldGuide = ({ db, key, guideRoot, since }) => {
 /**
  * Copies, once, the reviewed pull requests of Field Guide's retained review rounds into the
  * reviewed-PR store, so escaped fixes have the weeks before native collection. A date that
- * already has store rows keeps them. The pull requests stay in the local store only.
+ * already has store rows keeps them. The pull requests stay in the local store only. While the
+ * ledger is missing, nothing is marked done, so a later run copies it.
  */
 export const seedReviewedPrs = ({ db, guideRoot }) => {
   const name = 'reviewedPrsSeeded'
-  if (getState(db, name)) return
+  const ledger = join(guideRoot, 'dream', 'ledger.jsonl')
+  if (getState(db, name) || !existsSync(ledger)) return
   const cutoff = reviewedCutoffDate()
-  const rounds = readJsonl(join(guideRoot, 'dream', 'ledger.jsonl'))
+  const rounds = readJsonl(ledger)
     .filter((row) => row?.kind === 'review-round' && wireDate(row.date) && row.date >= cutoff && typeof row.pr === 'string' && /^[^/#\s]+\/[^/#\s]+#\d+$/u.test(row.pr))
   writeLedger({ db, action: () => {
     const kept = new Set(db.prepare('SELECT DISTINCT date FROM reviewed_prs').all().map(({ date }) => date))
