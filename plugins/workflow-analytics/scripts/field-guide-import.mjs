@@ -79,17 +79,23 @@ const count = (value) => Number.isSafeInteger(value) && value >= 0
 const validWeek = (entry) => typeof entry?.week === 'string' && /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/u.test(entry.week)
   && count(entry.escapedFixes) && count(entry.reviewedPrs) && count(entry.pending)
 
-// Escaped fixes per week, without the reviewed pull requests, carried on the last measured day.
-// A malformed file or week is left out; nothing from it is echoed.
-const escapedRows = ({ dream, date }) => {
-  let reviewValue
+// Escaped fixes per week, without the reviewed pull requests. A malformed week is left out; nothing
+// from it is echoed.
+const escapedWeekRows = ({ escaped, date }) => {
+  const weeks = escaped?.status === 'measured' && Array.isArray(escaped.weeks) ? escaped.weeks : []
+  return weeks.filter(validWeek).map((week) => ({ kind: 'escaped-fixes', date, week: week.week, fixes: week.escapedFixes, reviewed: week.reviewedPrs, pending: week.pending }))
+}
+
+// A metrics row that holds its date's escaped fixes carries them. Before Field Guide wrote them
+// there, only the last measured date carried review-value.json's; a malformed file gives none.
+const escapedRows = ({ dream, metric, date, latest }) => {
+  if (Object.hasOwn(metric, 'escaped')) return escapedWeekRows({ escaped: metric.escaped, date })
+  if (date !== latest) return []
   try {
-    reviewValue = readJson(join(dream, 'review-value.json'))
+    return escapedWeekRows({ escaped: readJson(join(dream, 'review-value.json'))?.escaped, date })
   } catch {
     return []
   }
-  const weeks = reviewValue?.escaped?.status === 'measured' && Array.isArray(reviewValue.escaped.weeks) ? reviewValue.escaped.weeks : []
-  return weeks.filter(validWeek).map((week) => ({ kind: 'escaped-fixes', date, week: week.week, fixes: week.escapedFixes, reviewed: week.reviewedPrs, pending: week.pending }))
 }
 
 // The measured dates of a guide root and a function that encodes one of them as a wire day.
@@ -103,7 +109,7 @@ const readLegacy = (guideRoot) => {
   const encode = ({ key, date }) => {
     if (invalid.has(date)) throw new Error(invalid.get(date))
     return encodeDay({
-      key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...(date === latest ? escapedRows({ dream, date }) : [])],
+      key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...escapedRows({ dream, metric: metrics.get(date), date, latest })],
     })
   }
   return { metrics, encode }

@@ -196,7 +196,7 @@ test('a day is due for the hourly run 30 minutes after it ends', (t) => {
   const collectAt = (time) => collectDays({ root, db, config, date, collectorRelease: 'unknown', ifDue: true, now: Date.parse(`${night}T${time}Z`) })
   assert.deepEqual(collectAt('00:29:59'), { status: 'current', date })
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM days').get().count, 0)
-  assert.deepEqual(collectAt('00:30:00'), { status: 'collected', date })
+  assert.deepEqual(collectAt('00:30:00'), { status: 'collected', date, escaped: 'measured' })
   assert.deepEqual(db.prepare('SELECT date FROM days').all().map((row) => row.date), [date])
 })
 
@@ -217,6 +217,17 @@ test('the reviewed-PR store keeps each saved date\'s pull requests, replaced wit
   session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
   await cli('collect', '--night', night)
   assert.deepEqual(stored(), [])
+})
+
+test('when gh fails, the day is saved without escaped fixes and status says they were not measured', async (t) => {
+  const { machine, setup, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  await cli('collect', '--night', night)
+  const day = await cli('print', '--night', night)
+  assert.ok(day.rows.some(({ kind }) => kind === 'review-round'))
+  assert.equal(day.rows.some(({ kind }) => kind === 'escaped-fixes'), false)
+  assert.equal((await cli('status')).lastCollect.escaped, 'unmeasured')
 })
 
 test('a day that becomes migrated between the read and the write is preserved', async (t) => {

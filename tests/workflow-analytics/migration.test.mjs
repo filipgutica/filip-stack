@@ -81,6 +81,19 @@ test('the reviewed-PR seed runs once, at the import or the first collect, and ke
   assert.equal(db.prepare('SELECT owner FROM days WHERE date = ?').get(invalid).owner, 'native')
 })
 
+test('import takes each date\'s escaped fixes from its metrics row, and the latest older row from review-value.json', async (t) => {
+  const { machine, cli } = scratch(t)
+  writeLegacyGuide({ machine, since: invalid, dates: [first, last], invalid })
+  const metrics = join(machine.guideRoot, 'dream/metrics.jsonl')
+  const [row] = readFileSync(metrics, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === first).slice(-1)
+  appendFileSync(metrics, `${JSON.stringify({ ...row, escaped: { status: 'measured', weeks: [{ week: '2026-W49', reviewedPrs: 3, escapedFixes: 1, pending: 2 }] } })}\n`)
+  await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  await cli('import-field-guide', '--guide-root', machine.guideRoot)
+  const escaped = async (date) => (await cli('print', '--night', nightOf(date))).rows.filter(({ kind }) => kind === 'escaped-fixes')
+  assert.deepEqual(await escaped(first), [{ kind: 'escaped-fixes', date: first, week: '2026-W49', fixes: 1, reviewed: 3, pending: 2 }])
+  assert.deepEqual(await escaped(last), [{ kind: 'escaped-fixes', date: last, week: '2026-W48', fixes: 1, reviewed: 2, pending: 0 }])
+})
+
 test('migrated days are frozen: a rerun keeps them, backfill fills only the skipped day, and collect leaves them', async (t) => {
   const { machine, root, cli, run } = await migrated(t)
   const before = bodies(root)
@@ -142,15 +155,14 @@ test('Field Guide\'s own nightly rows and the native collector print the same pa
   const client = await parity()
   assert.match(client, / entry review-round /u)
   assert.equal(await parity('--field-guide', machine.guideRoot), client)
-  // Field Guide measures escaped fixes through gh; the native collector does not, so a measured
-  // review-value.json makes the reference differ. The parity gate needs a decision on this.
-  const reviewValue = join(machine.guideRoot, 'dream/review-value.json')
-  const unmeasured = readFileSync(reviewValue, 'utf8')
-  writeFileSync(reviewValue, JSON.stringify({ escaped: { status: 'measured', weeks: [{ week: '2026-W48', reviewedPrs: 1, escapedFixes: 1, pending: 0 }] } }))
-  assert.notEqual(await parity('--field-guide', machine.guideRoot), client)
-  writeFileSync(reviewValue, unmeasured)
-  assert.match((await run(['parity', '--from', last, '--to', today, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${today}`, 'u'))
+  // Both readers measure the date's escaped fixes; one Field Guide measured alone makes the reference differ.
   const metrics = join(machine.guideRoot, 'dream/metrics.jsonl')
+  const measured = readFileSync(metrics, 'utf8')
+  const [measuredRow] = measured.trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === last).slice(-1)
+  appendFileSync(metrics, `${JSON.stringify({ ...measuredRow, escaped: { status: 'measured', weeks: [{ week: '2026-W48', reviewedPrs: 1, escapedFixes: 1, pending: 0 }] } })}\n`)
+  assert.notEqual(await parity('--field-guide', machine.guideRoot), client)
+  writeFileSync(metrics, measured)
+  assert.match((await run(['parity', '--from', last, '--to', today, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${today}`, 'u'))
   const [latest] = readFileSync(metrics, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === last).slice(-1)
   appendFileSync(metrics, `\n${JSON.stringify({ ...latest, eligible_prompts: latest.eligible_prompts + 1 })}\n`)
   writeFileSync(join(root, 'client.txt'), client)

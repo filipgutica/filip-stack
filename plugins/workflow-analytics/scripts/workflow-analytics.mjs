@@ -125,7 +125,7 @@ const readDay = ({ root, db, config, night }) => {
   const date = activityDate(night)
   const saved = db.prepare('SELECT body FROM days WHERE date = ?').get(date)
   if (!saved && config.since && date < config.since) return { status: 'before-since', date }
-  const text = saved?.body ?? measure({ root, key: wireKey({ db, root }), config, dates: [date], collectorRelease: runningRelease })[0].text
+  const text = saved?.body ?? measure({ root, db, key: wireKey({ db, root }), config, dates: [date], collectorRelease: runningRelease })[0].text
   return { night, ...JSON.parse(serializeEnvelope(JSON.parse(text))) }
 }
 
@@ -155,7 +155,9 @@ const importFrom = ({ config, values }) => {
 const collect = ({ db, root, values }) => {
   const at = new Date().toISOString()
   // A scheduled run records the runner it ran with, so an upgrade can be checked on each machine.
-  const record = (status) => setState({ db, name: 'lastCollect', value: { at, status, release: runningRelease, tree: treeHash({ dir: runningRunner, parts: runnerParts }) } })
+  const record = (status, escaped) => setState({ db, name: 'lastCollect', value: {
+    at, status, release: runningRelease, tree: treeHash({ dir: runningRunner, parts: runnerParts }), ...(escaped ? { escaped } : {}),
+  } })
   try {
     const config = configuredSources(root)
     if (awaitingImport({ db, config })) {
@@ -168,7 +170,7 @@ const collect = ({ db, root, values }) => {
       root, db, config, date: activityDate(values.night ?? localDate(Date.now())),
       collectorRelease: runningRelease, ifDue: values['if-due'],
     })
-    record(result.status)
+    record(result.status, result.escaped)
     return result
   } catch (error) {
     record('failed')

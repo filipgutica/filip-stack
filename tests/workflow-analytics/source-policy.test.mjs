@@ -7,7 +7,7 @@ const fieldGuide = new URL('../../plugins/field-guide/', import.meta.url)
 const analytics = new URL('../../plugins/workflow-analytics/', import.meta.url)
 
 test('both plugins ship identical reader, hub gate, and runner install files', () => {
-  for (const name of ['dream-reader', 'dream-sessions', 'dream-text', 'dream-tool-calls', 'hub-gate', 'runner-files', 'runner-install', 'serve-route']) {
+  for (const name of ['dream-escaped', 'dream-reader', 'dream-sessions', 'dream-text', 'dream-tool-calls', 'hub-gate', 'runner-files', 'runner-install', 'serve-route']) {
     const original = readFileSync(new URL(`skills/field-guide/scripts/${name}.mjs`, fieldGuide))
     assert.ok(original.equals(readFileSync(new URL(`scripts/${name}.mjs`, analytics))), name)
   }

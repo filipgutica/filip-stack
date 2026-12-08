@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
-import { escapedBugs, findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
+import { findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
+import { escapedBugs } from '../../plugins/field-guide/skills/field-guide/scripts/dream-escaped.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, dreamPaths, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { publishReport } from '../../plugins/field-guide/skills/field-guide/scripts/dream-report.mjs'
@@ -710,11 +711,26 @@ test('escaped bugs count fix PRs within 7 days that touch a reviewed PR\'s files
     { number: 14, title: 'fix: too late', mergedAt: '2026-11-12T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
     { number: 20, title: 'feat: b', mergedAt: '2026-11-03T10:00:00Z', files: [{ path: 'src/b.js' }], labels: [] },
   ]
-  const result = escapedBugs({ rows, since: '2026-10-01', now: Date.parse('2026-12-01T00:00:00Z'), listMerged: () => list })
+  const result = escapedBugs({ rows, since: '2026-10-01', asOf: Date.parse('2026-12-01T00:00:00Z'), weekOf: (time) => isoWeek(new Date(time).toISOString().slice(0, 10)), listMerged: () => list })
   assert.equal(result.status, 'measured')
   assert.deepEqual(result.weeks.map(({ week, reviewedPrs, escapedFixes, pending }) => [week, reviewedPrs, escapedFixes, pending]), [['2026-W45', 2, 2, 0]])
   assert.deepEqual(result.weeks[0].prs.find(({ pr }) => pr === 'example/app#10'), { pr: 'example/app#10', kinds: ['sol-loop'], rounds: 2, fixes: 2 })
   assert.equal(escapedBugs({ rows, since: '2026-10-01', listMerged: () => null }).status, 'unmeasured')
+})
+
+test('escaped bugs are counted as of a time: later merges wait for a later time, and pending is judged from it', () => {
+  const rows = [{ pr: 'example/app#10', reviewKind: 'sol-loop' }]
+  const list = [
+    { number: 10, title: 'feat: add export', mergedAt: '2026-11-02T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 11, title: 'fix(export): handle empty rows', mergedAt: '2026-11-03T00:01:00Z', files: [{ path: 'src/export.js' }], labels: [] },
+  ]
+  const weekOf = (time) => (Date.parse('2026-11-02T00:00:00Z') <= time && time < Date.parse('2026-11-09T00:00:00Z') ? '2026-W45' : 'other')
+  const at = (time) => escapedBugs({ rows, since: '2026-08-10', asOf: Date.parse(time), weekOf, listMerged: () => list }).weeks
+    .map(({ week, reviewedPrs, escapedFixes, pending }) => [week, reviewedPrs, escapedFixes, pending])
+  assert.deepEqual(at('2026-11-02T09:00:00Z'), [])
+  assert.deepEqual(at('2026-11-03T00:00:00Z'), [['2026-W45', 1, 0, 1]])
+  assert.deepEqual(at('2026-11-03T00:02:00Z'), [['2026-W45', 1, 1, 1]])
+  assert.deepEqual(at('2026-11-10T00:00:00Z'), [['2026-W45', 1, 1, 0]])
 })
 
 const record = ({ id, createdAt, scope = { kind: 'shared' }, status = 'active', subjectKey = 'docs' }) => ({ id, createdAt, updatedAt: createdAt, scope, status, subjectKey, fingerprint: `fp-${id}` })

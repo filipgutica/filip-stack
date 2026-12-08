@@ -1,6 +1,7 @@
 import { join } from 'node:path'
-import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
+import { dateBefore, datesBetween, isoWeek, localDate } from './dream-calendar.mjs'
 import { delegateRows, readDelegates } from './dream-delegates.mjs'
+import { escapedBugs } from './dream-escaped.mjs'
 import { childKinds, openTranscript, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { reviewRows } from './dream-reviews.mjs'
 import { sessionRow } from './dream-sessions.mjs'
@@ -75,17 +76,30 @@ const sessionFacts = ({ session, date, source }) => sessionRow({
   session, date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
 })
 
+// A day ends at the next local midnight.
+const dayEndMs = (date) => new Date(`${dateBefore({ date, days: -1 })}T00:00:00`).getTime()
+
+// Escaped fixes as of the end of `date`, from the pull requests reviewed in the 12 weeks up to it.
+// When gh fails, the date gets none and `status` says so.
+const escapedFor = ({ reviewed, date, listMerged }) => {
+  const since = dateBefore({ date, days: 12 * 7 })
+  const rows = reviewed.filter((entry) => entry.date >= since && entry.date <= date)
+  const { status, weeks } = escapedBugs({ rows, since, asOf: dayEndMs(date), weekOf: (time) => isoWeek(localDate(time)), listMerged })
+  return { status, rows: weeks.map(({ week, escapedFixes, reviewedPrs, pending }) => ({ kind: 'escaped-fixes', date, week, fixes: escapedFixes, reviewed: reviewedPrs, pending })) }
+}
+
 /**
  * Each date's body, from the transcripts changed since the oldest date's catch-up window, each
  * parsed once. A session has a row on each date it has rows on, with that date's facts only.
+ * Escaped fixes read the reviewed-PR store, with the dates being measured taken from this reading.
  */
-export const measure = ({ root, key, config, dates, collectorRelease }) => {
+export const measure = ({ root, db, key, config, dates, collectorRelease, listMerged }) => {
   const oldest = dateBefore({ date: dates.toSorted()[0], days: catchUpDays })
   const from = config.since && config.since > oldest ? config.since : oldest
   const transcripts = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() }).map(openTranscript)
   const classifiers = readClassifiers(root)
   const repos = new Map()
-  return dates.map((date) => {
+  const readings = dates.map((date) => {
     const { sessions, reviews, sources, delegation } = readDate({ transcripts, config, classifiers, repos, date })
     const facts = [
       ...sessions.filter((session) => sources.get(session) && session.facts.transcriptRows > 0)
@@ -93,15 +107,24 @@ export const measure = ({ root, key, config, dates, collectorRelease }) => {
       ...reviews.filter((row) => row.date === date),
       ...delegateRows({ ...delegation, date, sourceOf: (session) => sources.get(session) }),
     ]
-    const day = countDay({ sessions, date, collectorRelease })
     const prs = [...new Set(facts.flatMap(({ kind, pr }) => (kind === 'review-round' && pr?.includes('/') ? [pr] : [])))]
-    return { date, text: encodeDay({ key, day, facts }), prs }
+    return { date, day: countDay({ sessions, date, collectorRelease }), facts, prs }
+  })
+  const reviewed = [
+    ...db.prepare('SELECT date, pr FROM reviewed_prs').all().filter((entry) => !dates.includes(entry.date)),
+    ...readings.flatMap(({ date, prs }) => prs.map((pr) => ({ date, pr }))),
+  ]
+  return readings.map(({ date, day, facts, prs }) => {
+    const escaped = escapedFor({ reviewed, date, listMerged })
+    return { date, text: encodeDay({ key, day, facts: [...facts, ...escaped.rows] }), prs, escaped: escaped.status }
   })
 }
 
+// `unmeasured` when gh failed for any measured date.
+const escapedStatus = (readings) => (readings.some(({ escaped }) => escaped !== 'measured') ? 'unmeasured' : 'measured')
+
 // A day is due 30 minutes after it ends, so its reads stay clear of the day's last minutes.
 const dueAfterMs = 30 * 60000
-const dayEndMs = (date) => new Date(`${dateBefore({ date, days: -1 })}T00:00:00`).getTime()
 
 // The hourly run (`ifDue`) fills missing due days only, since a saved day is final. A named night
 // measures its date again unless the date is migrated.
@@ -121,7 +144,7 @@ export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, n
   pruneDays(db)
   if (config.since && date < config.since) return { status: 'before-since', date }
   if (!dates.length) return { status: 'current', date }
-  const readings = measure({ root, key, config, dates, collectorRelease })
+  const readings = measure({ root, db, key, config, dates, collectorRelease })
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
     ON CONFLICT(date) DO UPDATE SET body = excluded.body WHERE days.owner = 'native'`)
   writeLedger({ db, action: () => {
@@ -129,7 +152,7 @@ export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, n
       if (save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })
     }
   } })
-  return { status: 'collected', date }
+  return { status: 'collected', date, escaped: escapedStatus(readings) }
 }
 
 /**
@@ -142,12 +165,12 @@ export const backfillDays = ({ root, db, config, collectorRelease }) => {
   const owned = new Set(db.prepare('SELECT date FROM days').all().map(({ date }) => date))
   const dates = from > yesterday ? [] : datesBetween({ from, to: yesterday }).filter((date) => !owned.has(date))
   if (!dates.length) return { status: 'current', collected: [] }
-  const readings = measure({ root, key: wireKey({ db, root }), config, dates, collectorRelease })
+  const readings = measure({ root, db, key: wireKey({ db, root }), config, dates, collectorRelease })
   const save = db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', ?) ON CONFLICT(date) DO NOTHING")
   const collected = writeLedger({ db, action: () => readings.filter(({ date, text, prs }) => {
     if (!save.run(date, text).changes) return false
     storeReviewedPrs({ db, date, prs })
     return true
   }).map(({ date }) => date) })
-  return { status: 'collected', collected }
+  return { status: 'collected', collected, escaped: escapedStatus(readings) }
 }
