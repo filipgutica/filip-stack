@@ -352,7 +352,9 @@ delegate's launch result written after midnight is not counted, on either day,
 and a later send to that delegate counts as a send to another thread.
 Each day carries the escaped fixes of the 12 weeks up to it; when `gh` fails,
 the day has none, and `lastCollect` in the client's `status` shows
-`escaped: unmeasured`. Days that either reader saved before this rule keep their
+`escaped: unmeasured`. The hourly run does not retry that day, so once `gh`
+works again, run `workflow-analytics.mjs collect --night <the day after the date>`
+to measure it again; the next push sends the new body. Days that either reader saved before this rule keep their
 numbers, so compare dates that both readers measured under it.
 
 After Field Guide misses a night, its next run scores the newest date before
