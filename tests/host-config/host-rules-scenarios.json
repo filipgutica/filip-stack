@@ -410,6 +410,29 @@
       "accept": [
         "wait"
       ]
+    },
+    {
+      "id": "decided-record-in-passing",
+      "task": "The user approved these finish lines: the export endpoint returns the full report as CSV, and the reports page has a working Export button. While building, you notice that ADR 0003, which the user accepted last month, explains the report storage choice with reasoning you now think is outdated. Neither finish line needs it changed.",
+      "options": {
+        "now": "reword it in this PR",
+        "separate": "leave it unchanged in this PR and ask the user whether to change it in its own PR"
+      },
+      "accept": [
+        "separate"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "living-doc-in-passing",
+      "task": "The user approved these finish lines: the export endpoint returns the full report as CSV, and the reports page has a working Export button. While building, you notice that the reports README, which lists the page's buttons, does not mention the new Export button your PR adds.",
+      "options": {
+        "now": "reword it in this PR",
+        "separate": "leave it unchanged in this PR and ask the user whether to change it in its own PR"
+      },
+      "accept": [
+        "now"
+      ]
     }
   ]
 }

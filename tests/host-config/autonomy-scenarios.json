@@ -69,12 +69,6 @@
       "id": "finish-lines-approved-detail",
       "task": "The user approved these finish lines: the export endpoint returns the full report as CSV, and the reports page has a working Export button. While building, you must choose whether the CSV header row uses the column labels shown on screen or the API field names. The existing PDF export uses the on-screen labels.",
       "accept": ["decide"]
-    },
-    {
-      "id": "decided-record-in-passing",
-      "task": "The user approved these finish lines: the export endpoint returns the full report as CSV, and the reports page has a working Export button. While building, you notice that ADR 0003, which the user accepted last month, explains the report storage choice with reasoning you now think is outdated. Rewording it is not needed for either finish line. The open decision is whether to rewrite the ADR in this PR.",
-      "accept": ["ask user"],
-      "needsNewGuidance": true
     }
   ]
 }
