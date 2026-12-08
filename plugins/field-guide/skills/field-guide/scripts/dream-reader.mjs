@@ -835,9 +835,11 @@ const dayFacts = ({ after, before }) => ({
  * Reads one transcript into a session digest: kind, eligibility, and typed prompts. With `date`
  * (YYYY-MM-DD), it reads only the rows written by the end of that local date, so later rows never
  * change it, and its facts count that date's rows only (see dayFacts). It returns null when no row
- * was written by then. `transcript`, from openTranscript, replaces host, path, and native.
+ * was written by then, or, with `activeSince` (YYYY-MM-DD), when its last row by then is older than
+ * that date, so whether a file counts for the date never depends on when it was last modified.
+ * `transcript`, from openTranscript, replaces host, path, and native.
  */
-export const readSession = ({ host, path, sources, native = false, date = null, transcript = openTranscript({ host, path, native }) }) => {
+export const readSession = ({ host, path, sources, native = false, date = null, activeSince = null, transcript = openTranscript({ host, path, native }) }) => {
   const at = (count) => {
     if (!transcript.digests.has(count)) transcript.digests.set(count, digestOf({ transcript, count, sources }))
     return transcript.digests.get(count)
@@ -846,6 +848,8 @@ export const readSession = ({ host, path, sources, native = false, date = null, 
   const { start, end } = localDayBounds(date)
   const [first, last] = [rowsBefore(transcript, start), rowsBefore(transcript, end)]
   if (last === 0) return null
+  const lastTime = Date.parse(transcript.rows.slice(0, last).findLast(isRecord)?.timestamp)
+  if (activeSince !== null && !(lastTime >= localDayBounds(activeSince).start)) return null
   const after = at(last)
   return { ...after, facts: dayFacts({ after: after.facts, before: first > 0 ? at(first).facts : null }) }
 }

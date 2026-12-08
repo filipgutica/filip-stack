@@ -302,9 +302,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 2. Close unfinished nights older than three days as skipped. Run tonight, then
    catch up at most one older unfinished night; the first night is the first
    run.
-3. Read transcripts changed since three days before the activity date, never
-   before `since`, each as of the end of the activity date: rows written later
-   are not read. Apply eligibility, count the activity date, and take its
+3. Read transcripts with a row from three days before the activity date to its
+   end, never before `since`, each as of the end of the activity date: rows
+   written later are not read, and a file's modification time only narrows the
+   search. Apply eligibility, count the activity date, and take its
    session facts. This reader half (`dream-read.mjs`) writes nothing and
    returns one reading, a plain JSON value: the date's counts and eligible
    prompts, and its review, delegate, and session rows, and each session's

@@ -836,6 +836,27 @@ test('a delegate whose launch result came after midnight is not counted, and a l
   })
 })
 
+test('a transcript last active before the date\'s window stays out of it after the file grows', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { date } = nightDates()
+    const old = `${new Date(Date.parse(`${date}T12:00:00Z`) - 5 * 86400000).toISOString().slice(0, 10)}T12:00:00.000Z`
+    const launch = claude.tool({ name: 'Agent', at: old, input: { subagent_type: 'reviewer', description: 'Review' } })
+    // The delegate's result is only in the launcher, which was last written five days before the date.
+    const launcherRows = [claude.user({ text: 'Review it', at: old }), launch, claude.result({ toolUseId: launch.message.content[0].id, at: old, text: 'Started.\nagentId: ag-1' })]
+    const launcher = writeClaudeSession({ machine, id: 'launcher', cwd: machine.personal, rows: launcherRows })
+    utimesSync(launcher, Date.parse(old) / 1000, Date.parse(old) / 1000)
+    writeClaudeSession({ machine, id: 'fork', cwd: machine.personal, rows: [
+      claude.user({ text: 'Review it', at: old }), launch,
+      claude.user({ text: 'Check the docs too', at: `${date}T12:00:00.000Z` }),
+      claude.tool({ name: 'SendMessage', at: `${date}T12:01:00.000Z`, input: { to: 'ag-1', message: 'Check the docs too' } }),
+    ] })
+    const measured = await runAndMeasure(machine)
+    writeClaudeSession({ machine, id: 'launcher', cwd: machine.personal, rows: [...launcherRows, claude.user({ text: 'Later', at: new Date().toISOString() })] })
+    assert.deepEqual(await runAndMeasure(machine), measured)
+  })
+})
+
 test('a session over midnight gets a row for each date it has rows on, and a later night leaves the earlier date as measured', async () => {
   await withEndpoint(undefined, async (endpoint) => {
     const machine = await setupMachine({ endpoint })

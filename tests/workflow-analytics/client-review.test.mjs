@@ -181,6 +181,35 @@ test('the hourly run fills missing days and leaves a saved native day as it was'
   assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(ago(1)).body, saved)
 })
 
+test('a date reads the same transcripts alone, in a batch, and after an older transcript grows', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  const day = ago(1)
+  const old = `${dateBefore({ date: day, days: 5 })}T12:00:00.000Z`
+  await setup(undefined, '--since', dateBefore({ date: day, days: 6 }))
+  const launch = claude.tool({ name: 'Agent', at: old, input: { subagent_type: 'reviewer', description: 'Review' } })
+  const result = claude.result({ toolUseId: launch.message.content[0].id, at: old, text: 'Started.\nagentId: ag-1' })
+  // The delegate's result is only in the launcher, which was last written five days before `day`.
+  const launcher = writeClaudeSession({ machine, id: 'launcher', cwd: machine.personal, rows: [claude.user({ text: 'Review it', at: old }), launch, result] })
+  const oldMs = Date.parse(old) / 1000
+  fs.utimesSync(launcher, oldMs, oldMs)
+  writeClaudeSession({ machine, id: 'fork', cwd: machine.personal, rows: [
+    claude.user({ text: 'Review it', at: old }), launch,
+    claude.user({ text: 'Check the docs too', at: `${day}T12:00:00.000Z` }),
+    claude.tool({ name: 'SendMessage', at: `${day}T12:01:00.000Z`, input: { to: 'ag-1', message: 'Check the docs too' } }),
+  ] })
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const body = () => db.prepare('SELECT body FROM days WHERE date = ?').get(day).body
+  const batch = body()
+  await cli('collect', '--night', date)
+  assert.equal(body(), batch, 'alone as in a batch')
+  writeFileSync(launcher, `${readFileSync(launcher, 'utf8')}${JSON.stringify({ ...claude.user({ text: 'Later', at: `${date}T12:00:00.000Z` }), sessionId: 'launcher', cwd: machine.personal })}\n`)
+  await cli('collect', '--night', date)
+  assert.equal(body(), batch, 'after a later row in the launcher')
+})
+
 test('a day is due for the hourly run 30 minutes after it ends', (t) => {
   const { machine } = scratch(t)
   const root = join(machine.root, 'client')

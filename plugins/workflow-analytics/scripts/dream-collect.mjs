@@ -53,9 +53,18 @@ const reviewWithRepo = ({ row, repo }) => row.pr?.startsWith('#') && repo.starts
 
 const parentKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
 
-// Every session as of the end of `date`: what was written later never changes the date.
+// The start of a date's catch-up window, never before `since`, so a session that delegated earlier
+// still links a later send.
+const windowStart = ({ date, since }) => {
+  const oldest = dateBefore({ date, days: catchUpDays })
+  return since && since > oldest ? since : oldest
+}
+
+// Every session active in the date's window, as of the end of `date`: what was written later
+// never changes the date.
 const readDate = ({ transcripts, config, classifiers, repos, date }) => {
-  const sessions = transcripts.map((transcript) => readSession({ transcript, sources: config.sources, date })).filter(Boolean)
+  const activeSince = windowStart({ date, since: config.since })
+  const sessions = transcripts.map((transcript) => readSession({ transcript, sources: config.sources, date, activeSince })).filter(Boolean)
   const sourceOf = (session) => {
     const [cwd] = session.cwds
     return cwd ? realSourceFor({ path: cwd, sources: config.sources }) : null
@@ -94,8 +103,7 @@ const escapedFor = ({ reviewed, date, listMerged }) => {
  * Escaped fixes read the reviewed-PR store, with the dates being measured taken from this reading.
  */
 export const measure = ({ root, db, key, config, dates, collectorRelease, listMerged }) => {
-  const oldest = dateBefore({ date: dates.toSorted()[0], days: catchUpDays })
-  const from = config.since && config.since > oldest ? config.since : oldest
+  const from = windowStart({ date: dates.toSorted()[0], since: config.since })
   const transcripts = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() }).map(openTranscript)
   const classifiers = readClassifiers(root)
   const repos = new Map()

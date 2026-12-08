@@ -341,7 +341,8 @@ so a stored figure that differs from the stored rows also fails the diff.
 Both readers measure a day from the transcript rows written by its end, and
 from the pull requests merged by its end, so rows or merges that come later
 never change it. A row's time is the latest timestamp at or before it in its
-transcript. A session that runs past midnight gets a row on each day it has
+transcript. A day reads the transcripts with a row in the three days before it
+or on it. A session that runs past midnight gets a row on each day it has
 rows on, holding that day's tokens, turns, and prompts. A review result or a
 delegate's launch result written after midnight is not counted, on either day.
 Each day carries the escaped fixes of the 12 weeks up to it; when `gh` fails,

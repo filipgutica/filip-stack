@@ -30,23 +30,24 @@ const unreadableCopyOf = (file) => {
 
 // A transcript that cannot be read is left out of every count; the next night reads it again. It
 // still restricts the sessions it may be a copy of (see sessionShares). A readable one gives the
-// session as of the date's end, or null when it had no row by then, and the whole session, which
+// session as of the date's end, or null when it had no row by then in the date's window
+// (`activeSince` to the date's end), and the whole session, which
 // only the share rules read.
-const readTranscript = ({ config, date }) => (file) => {
+const readTranscript = ({ config, date, activeSince }) => (file) => {
   try {
     const transcript = openTranscript(file)
-    return { session: readSession({ transcript, sources: config.sources, date }), whole: readSession({ transcript, sources: config.sources }) }
+    return { session: readSession({ transcript, sources: config.sources, date, activeSince }), whole: readSession({ transcript, sources: config.sources }) }
   } catch {
     return { copyOf: unreadableCopyOf(file) }
   }
 }
 
-// Transcripts changed since the catch-up window before the date, and never before `since`, so a
+// Transcripts active in the catch-up window before the date, and never before `since`, so a
 // session that delegated earlier still links a later send. Every count filters its events by date.
 const readSessions = ({ date, config }) => {
   const oldest = dateBefore({ date, days: catchUpDays })
   const from = config.since && config.since > oldest ? config.since : oldest
-  const read = transcriptFiles({ minMtimeMs: dateStartMs(from) }).map(readTranscript({ config, date }))
+  const read = transcriptFiles({ minMtimeMs: dateStartMs(from) }).map(readTranscript({ config, date, activeSince: from }))
   const readable = read.filter(({ whole }) => whole)
   return {
     sessions: readable.flatMap(({ session }) => (session ? [session] : [])),
