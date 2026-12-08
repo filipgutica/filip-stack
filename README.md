@@ -353,6 +353,13 @@ the day has none, and `lastCollect` in the client's `status` shows
 `escaped: unmeasured`. Days that either reader saved before this rule keep their
 numbers, so compare dates that both readers measured under it.
 
+After Field Guide misses a night, its next run scores the newest date before
+it catches up on the missed one, so that date's escaped-fix row leaves out the
+pull requests reviewed on the missed date and differs from the collector's.
+Field Guide keeps that row. To measure the date again from Field Guide's full
+ledger, run `field-guide-dream.mjs run --night <the day after the date>`; the
+row it adds is the one that counts.
+
 Rerun `setup` after a plugin update. It keeps the previous runner. Use
 `setup --rollback` to return to it and hold the install: later `setup` runs
 report `held` and change nothing until `setup --resume`. After an update that

@@ -558,6 +558,11 @@ should, or nit in the hand-backs that follow, without settled ones.
   PR merged less than 7 days before the end of the date is pending. A fix has a
   Conventional `fix` title or a bug label. The job reads merged PRs and their
   files with `gh pr list`; when `gh` fails, the numbers are `unmeasured`.
+  After a missed night, the run scores tonight's date before the catch-up
+  night adds the earlier date's review rounds to the ledger, so tonight's
+  escaped bugs leave out the PRs reviewed on the missed date. Later runs do not
+  recompute them. Run `run --night <the night after the date>` to score the
+  date again from the full ledger; the latest row for a date counts.
 
 `review-value.json` holds both per week. The report gives one line for last
 week, or says it was not measured when the job recorded no night that week.
