@@ -122,8 +122,8 @@ Mark each old id `resolved` or `still open: <reason>`.
 ## 5. Stop and ship
 
 Agreed: APPROVE on the current behavior diff, or a round whose every finding
-you declined as a nit or fixed without needing a round (Budget); no blocker
-or should open, no concern of your own.
+you declined as a nit, filed as an issue in the last round, or fixed without
+needing a round (Budget); no blocker or should open, no concern of your own.
 
 Stuck: an item stays disputed after two replies, even in the last round.
 Show both sides in 2-3 lines each. The user decides.
