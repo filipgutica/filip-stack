@@ -99,14 +99,19 @@ const cutoff = (values) => {
   return times.length ? Math.max(...times) : null
 }
 
-/** Each expected machine's problems, in the order the fresh-exchange check reads them. */
+/**
+ * Each expected machine's problems, in the order the fresh-exchange check reads them. The hub answers
+ * every exchange with its newest revision, so a matched receipt was current when the machine
+ * exchanged. With a time cutoff, a revision another machine published since then is not a problem;
+ * without one, `behind` is the only sign of a machine that stopped syncing.
+ */
 const problemsOf = ({ row, revision, oldest, projects }) => {
   if (!row) return ['not in the hub machine map']
   if (!row.exchangeAt) return ['never exchanged']
   if (!row.receiptAt) return ['no receipt after its exchange']
   return [
     !row.matched && 'receipt does not match its exchange',
-    row.receiptRevision < revision && `receipt is behind revision ${revision}`,
+    oldest === null && row.receiptRevision < revision && `receipt is behind revision ${revision}`,
     Date.parse(row.receiptAt) < Date.parse(row.exchangeAt) && 'receipt is older than its exchange',
     oldest !== null && Date.parse(row.exchangeAt) < oldest && 'exchange is too old',
     oldest !== null && Date.parse(row.receiptAt) < oldest && 'receipt is too old',

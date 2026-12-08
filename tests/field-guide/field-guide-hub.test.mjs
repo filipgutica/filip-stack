@@ -1693,6 +1693,10 @@ test('hub status lists every listed machine and fails for one that never exchang
     ['machine-a', true, true], ['machine-b', true, false], ['machine-c', false, false],
   ])
   assert.deepEqual(result.problems, { 'machine-a': ['receipt is behind revision 2'], 'machine-b': ['no receipt after its exchange'], 'machine-c': ['never exchanged'] })
+  // With a time cutoff, a matched receipt from an exchange after it is current: machine-b's
+  // exchange published revision 2 after machine-a had already taken the newest revision.
+  const cutoff = await hubStatusCli(machine, ['--expect', 'machine-a', '--since', new Date(Date.now() - 600000).toISOString()])
+  assert.deepEqual([cutoff.status, JSON.parse(cutoff.stdout).result.problems], [0, {}])
   assert.equal((await runSyncCli(machine, { env: asMachine('machine-a') })).status, 0)
   assert.equal((await hubStatusCli(machine, ['--expect', 'machine-a'], asMachine('machine-a'))).status, 0)
   const shared = await hubStatusCli(machine, ['--expect', 'machine-a', '--projects-on', 'machine-a'])

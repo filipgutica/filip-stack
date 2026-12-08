@@ -704,8 +704,10 @@ reads `GET /sync/v1/status` and prints one row for each machine in the hub's
 machine map: its latest exchange and receipt times, the receipt's revision,
 whether the receipt matched that exchange, and whether the exchange carried
 project subscriptions. It exits non-zero when an expected machine never
-exchanged, has no receipt, has a receipt that did not match or is behind the
-hub's revision, or has either time older than `--since` or `--max-age`.
+exchanged, has no receipt, has a receipt that did not match, or has either time
+older than `--since` or `--max-age`. Without either time, a receipt behind the
+hub's revision also fails. With one, it passes: the hub answers each exchange
+with its newest revision, so another machine may have saved guidance since.
 `--since` takes an ISO 8601 time with a time zone, such as `2026-01-31T09:00Z`.
 `--expect` narrows the machines checked. `--projects-on` names the machines
 with project sync on; each fails unless its latest exchange carried project
