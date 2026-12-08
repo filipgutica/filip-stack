@@ -101,7 +101,7 @@ const contents = skill && content
           />
           <h1 id="title">Workflow Analytics</h1>
           <p class="lede">View counts of coding sessions, reviews, and delegates in a separate hub.</p>
-          <p>Overview shows weekly trends. Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
+          <p>Overview answers one question per section, such as where tokens go and whether review costs too much, with a daily trend for each machine and what to do next. Review loops shows how many new findings each review round finds. Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
         </section>
         <section aria-labelledby="stored-data">
           <h2 id="stored-data">What the hub stores</h2>
@@ -109,7 +109,7 @@ const contents = skill && content
         </section>
         <section aria-labelledby="try-the-demo">
           <h2 id="try-the-demo">Try the synthetic demo</h2>
-          <p>Run the hub on loopback and open Overview, Log, or Reports. <a :href="`${repository}#workflow-analytics`">Read the demo instructions</a>.</p>
+          <p>Run the hub on loopback and open Overview, Review loops, Log, or Reports. <a :href="`${repository}#workflow-analytics`">Read the demo instructions</a>.</p>
         </section>
         <section aria-labelledby="run-a-hub">
           <h2 id="run-a-hub">Run your own hub</h2>

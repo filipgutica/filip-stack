@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { serializeEnvelope } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
+import { analyticsSchema, storeFieldGuide, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
+import { hubPages } from '../../plugins/workflow-analytics/scripts/hub-pages.mjs'
+
+const hubScript = fileURLToPath(new URL('../../plugins/workflow-analytics/scripts/workflow-analytics-hub.mjs', import.meta.url))
+const now = Date.now()
+const today = localDate(now)
+const first = dateBefore({ date: today, days: 3 })
+const second = dateBefore({ date: today, days: 2 })
+const key = (char) => `k:${char.repeat(64)}`
+const day = (date) => ({
+  kind: 'day', date, collectorRelease: '6.72.1', interactiveSessions: 1, eligibleSessions: 1,
+  typedPrompts: 2, eligiblePrompts: 2, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+})
+const tools = { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 }
+const session = ({ date, id, sessionKind, model, input, cacheRead, cacheWrite }) => ({
+  kind: 'session', date, host: 'claude', session: key(id), sessionKind, source: 'personal',
+  typedPrompts: 0, turns: 1, tools, wallMinutes: 1, transcriptRows: 1, models: [{ model, input, output: 10, cacheRead, cacheWrite }],
+})
+const round = ({ date, run = 'c', round: number, pr = key('d'), blocker = 0, reviewKind = 'review-loop' }) => ({
+  kind: 'review-round', date, host: 'claude', session: key('a'), id: key(String(number % 10)), reviewKind, run: key(run), round: number, pr,
+  findings: { blocker: blocker + 5, should: 6, nit: 0 }, newFindings: { blocker, should: 1 },
+  preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes',
+})
+const delegate = ({ date, task, group = 'work', restart = false }) => ({
+  kind: 'delegate', date, host: 'claude', session: key('a'), id: key(task), task: key(task),
+  role: group === 'work' ? 'implementation' : 'review', group, provider: 'codex', native: false, remote: false, restart,
+})
+const guide = { eligiblePrompts: 20, scoredPrompts: 16, corrections: 4, captures: 0, misses: { shown: 0, notShown: 0, unknown: 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 } }
+
+const hubDb = (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  db.exec(analyticsSchema)
+  const store = (machine, date, rows) => storeIngest({ db, machine, now, text: serializeEnvelope({ date, rows: [day(date), ...rows] }) })
+  return { db, store }
+}
+
+test('Overview counts new tokens without cache reads, charges later follow-ups and cancels to the delegate\'s date, and counts a PR once', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db, store } = hubDb(t)
+  store('machine-a', first, [
+    session({ date: first, id: '1', sessionKind: 'interactive', model: 'claude-opus-5-5', input: 100, cacheRead: 1000, cacheWrite: 0 }),
+    session({ date: first, id: '2', sessionKind: 'delegate', model: 'claude-sonnet-5-5', input: 300, cacheRead: 500, cacheWrite: 90 }),
+    session({ date: first, id: '4', sessionKind: 'agent-launched', model: 'claude-sonnet-5-5', input: 40, cacheRead: 0, cacheWrite: 0 }),
+    round({ date: first, round: 1, blocker: 2 }), round({ date: first, round: 2 }), round({ date: first, round: 1, run: 'e', pr: null }),
+    delegate({ date: first, task: 'f' }), delegate({ date: first, task: '7', restart: true }), delegate({ date: first, task: '8' }),
+    delegate({ date: first, task: '6' }), delegate({ date: first, task: '9', group: 'review' }),
+  ])
+  store('machine-a', second, [
+    { kind: 'follow-up', id: key('0'), date: second, host: 'claude', task: key('f'), role: 'implementation', n: 1, mode: 'queue', afterHandback: true, chars: 10, source: 'personal', send: key('5') },
+    { kind: 'delegate-cancel', id: key('b'), date: second, task: key('6') },
+    round({ date: second, round: 3 }),
+  ])
+  // A Field Guide date with no core rows still gets an entry, and old dates fall outside the window.
+  storeFieldGuide({ db, machine: 'machine-b', text: JSON.stringify({ date: second, day: guide, sync: null }) })
+  store('machine-a', dateBefore({ date: today, days: 40 }), [session({ date: dateBefore({ date: today, days: 40 }), id: '3', sessionKind: 'interactive', model: 'claude-haiku-5-5', input: 5, cacheRead: 5, cacheWrite: 5 })])
+  const { days, tokens, reviews, weekStart } = hubPages['/overview'](db)
+  assert.deepEqual(days, [
+    { machine: 'machine-a', date: first, newTokens: 560, subAgentTokens: 450, prRounds: 2, prs: 1, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3 },
+    { machine: 'machine-a', date: second, newTokens: 0, subAgentTokens: 0, prRounds: 1, prs: 1, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1 },
+    { machine: 'machine-b', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
+  ])
+  assert.deepEqual(tokens, { cacheRead: 1500, models: [{ model: 'claude-sonnet-5-5', newTokens: 450 }, { model: 'claude-opus-5-5', newTokens: 110 }] })
+  // Three rounds over two dates on one PR: 3 rounds per PR, not 2 and 1.
+  assert.deepEqual(reviews, { window: { prRounds: 3, prs: 1 }, week: { prRounds: 3, prs: 1 } })
+  assert.equal(weekStart, dateBefore({ date: today, days: 6 }))
+})
+
+test('Review loops groups new findings by kind and round, with the sixth round on in one bucket', (t) => {
+  const { db, store } = hubDb(t)
+  const old = dateBefore({ date: today, days: 100 })
+  store('machine-a', old, [1, 2, 3].map((number) => round({ date: old, round: number, blocker: number === 1 ? 3 : 0 })))
+  store('machine-a', first, [6, 7].map((number) => round({ date: first, round: number, blocker: 1 })))
+  store('machine-b', first, [round({ date: first, round: 1, reviewKind: 'review-panel', blocker: 1 })])
+  assert.deepEqual(hubPages['/review-loops'](db).kinds, [
+    { kind: 'review-loop', runs: 1, rounds: [
+      { round: '1', rounds: 1, blocker: 3, should: 1 }, { round: '2', rounds: 1, blocker: 0, should: 1 },
+      { round: '3', rounds: 1, blocker: 0, should: 1 }, { round: '6+', rounds: 2, blocker: 2, should: 2 },
+    ] },
+    { kind: 'review-panel', runs: 1, rounds: [{ round: '1', rounds: 1, blocker: 1, should: 1 }] },
+  ])
+})
+
+const configCheck = (t, labels) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'wa-labels-'))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  const path = join(scratch, 'config.json')
+  writeFileSync(path, JSON.stringify({
+    host: 'hub.example.ts.net', logins: ['user@example.invalid'], machines: { nodeA: 'machine-a', nodeB: 'machine-b' },
+    labels, socket: join(scratch, 'hub.sock'), database: join(scratch, 'missing', 'hub.db'),
+  }))
+  // `backup` reads the config first, so a refused config fails before any file is touched.
+  return spawnSync(process.execPath, [hubScript, 'backup', '--config', path], { encoding: 'utf8' }).stderr
+}
+
+test('hub config display names must name configured machines with unique, single-line names', (t) => {
+  const refusal = /hub config labels must map machine labels to unique display names/u
+  for (const labels of [{ 'machine-c': 'Other' }, { 'machine-a': '' }, { 'machine-a': ' Padded' }, { 'machine-a': 'Two\nlines' },
+    { 'machine-a': 'x'.repeat(41) }, { 'machine-a': 'Same', 'machine-b': 'Same' }, ['Desk'],
+    { 'machine-a': 'Desk\u0000' }, { 'machine-a': 'Two\u2028lines' }]) {
+    assert.match(configCheck(t, labels), refusal, JSON.stringify(labels))
+  }
+  assert.doesNotMatch(configCheck(t, { 'machine-a': 'Desk A', 'machine-b': 'Laptop' }), refusal)
+})

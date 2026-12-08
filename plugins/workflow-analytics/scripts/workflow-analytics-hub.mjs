@@ -6,8 +6,9 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { analyticsPages, analyticsSchema, dreamOnHub, dropMachine, hasFieldGuide, parityLines, reportStatus, storeFieldGuide, storeIngest } from './hub-analytics.mjs'
+import { analyticsSchema, dreamOnHub, dropMachine, hasFieldGuide, parityLines, reportStatus, storeFieldGuide, storeIngest } from './hub-analytics.mjs'
 import { serializeFieldGuideDay } from './field-guide-wire.mjs'
+import { hubPages } from './hub-pages.mjs'
 import { backupHub, setupHub } from './hub-setup.mjs'
 import { loadAnalyticsUi, renderAnalyticsPage } from './hub-ui.mjs'
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
@@ -52,7 +53,7 @@ const readJsonBody = async ({ request, response, headers }) => {
 
 const ingestPath = '/ingest/v1/push'
 const fieldGuidePath = '/ingest/v1/integrations/field-guide'
-const pagePaths = new Set(Object.keys(analyticsPages))
+const pagePaths = new Set(Object.keys(hubPages))
 
 // Two time zones can be up to two calendar dates apart, so a client may be two days either side
 // of the hub's date. It may send up to two days older than the hub's retention window, which the
@@ -123,10 +124,11 @@ const sendAsset = ({ response, headers, asset }) => {
   response.writeHead(200, { ...responseHeaders, 'content-length': bytes.length }).end(bytes)
 }
 
-const sendDocument = ({ response, ui, db, path }) => {
+// `names` maps machine labels to the display names the hub config gives; pages fall back to the label.
+const sendDocument = ({ response, ui, db, path, names }) => {
   const compatible = ui?.manifest.dataVersion === hubDataVersion
   const text = compatible
-    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, nav: { fieldGuide: hasFieldGuide(db) }, ...analyticsPages[path](db) } })
+    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, nav: { fieldGuide: hasFieldGuide(db) }, names, ...hubPages[path](db) } })
     : '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page unavailable</title><p>This page is unavailable.</p></html>'
   response.writeHead(compatible ? 200 : 503, {
     ...pageHeaders,
@@ -137,12 +139,12 @@ const sendDocument = ({ response, ui, db, path }) => {
   }).end(text)
 }
 
-const servePage = ({ request, response, headers, ui, db, origin }) => {
+const servePage = ({ request, response, headers, ui, db, origin, names }) => {
   const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
   if (!asset && !pagePaths.has(request.url)) return false
   checkPageRead({ request, headers, origin })
   if (asset) sendAsset({ response, headers, asset })
-  else sendDocument({ response, ui, db, path: request.url })
+  else sendDocument({ response, ui, db, path: request.url, names })
   return true
 }
 
@@ -171,7 +173,7 @@ const createHubHandler = ({ config = null, db, ui, whois = null, dev = null }) =
       if (dev) checkDevRequest({ headers, port: dev.port })
       else checkServedRequest({ headers, config })
       const origin = dev ? `http://${single({ headers, name: 'host' })}` : `https://${config.host}`
-      if (servePage({ request, response, headers, ui, db, origin })) return
+      if (servePage({ request, response, headers, ui, db, origin, names: config?.labels ?? {} })) return
       const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
       if (!route) refuse(404, 'not found')
       const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
@@ -272,10 +274,22 @@ const requireConfigPaths = (config) => {
   if (Buffer.byteLength(config.socket) > 107) fail('hub config socket must be at most 107 bytes')
 }
 
-/** Reads the hub config: the hub host, the allowed logins, the machine map, and its two paths. */
+// Display names are optional and shown only on pages; storage, parity, and ingest keep the label.
+const requireLabels = ({ machines, labels }) => {
+  if (labels === undefined) return
+  const known = new Set(Object.values(machines))
+  const names = isObject(labels) ? Object.entries(labels) : null
+  const displayName = (name) => typeof name === 'string' && name.length >= 1 && name.length <= 40 && name === name.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)
+  if (!names || names.some(([label, name]) => !known.has(label) || !displayName(name))
+    || new Set(names.map(([, name]) => name)).size !== names.length) {
+    fail('hub config labels must map machine labels to unique display names of 1 to 40 characters')
+  }
+}
+
+/** Reads the hub config: the hub host, the allowed logins, the machine map, display names, and its two paths. */
 const readHubConfig = (path) => {
   const config = JSON.parse(readFileSync(path, 'utf8'))
-  const fields = ['host', 'logins', 'machines', 'socket', 'database', 'tailscaleSocket', 'reportHour']
+  const fields = ['host', 'logins', 'machines', 'labels', 'socket', 'database', 'tailscaleSocket', 'reportHour']
   if (!isObject(config) || Object.keys(config).some((field) => !fields.includes(field))) fail('invalid hub config fields')
   const host = typeof config.host === 'string' && /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::([1-9]\d{0,4}))?$/u.exec(config.host)
   if (!host || Number(host[1] ?? 0) > 65535) fail('hub config host must be a host name with an optional port (1–65535)')
@@ -287,6 +301,7 @@ const readHubConfig = (path) => {
   if (labels.some((label) => typeof label !== 'string' || !machineLabelPattern.test(label)) || new Set(labels).size !== labels.length) {
     fail('hub config machines must map node IDs to unique labels of lowercase letters, digits, and hyphens')
   }
+  requireLabels(config)
   requireConfigPaths(config)
   const reportHour = config.reportHour === undefined ? 7 : config.reportHour
   if (!Number.isInteger(reportHour) || reportHour < 0 || reportHour > 23) fail('hub config reportHour must be an hour from 0 to 23')

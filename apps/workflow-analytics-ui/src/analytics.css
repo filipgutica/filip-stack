@@ -86,14 +86,62 @@
   overflow-wrap: anywhere;
 }
 
-/* At phone width the machines table drops Eligible prompts, which the chart above shows for the
-   same week, and keeps each Last push time on one line, so the table fits without scrolling. */
-@media (max-width: 640px) {
-  .analytics-machines :is(th, td):nth-child(3) {
-    display: none;
-  }
+.analytics-question {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 72rem;
+}
 
-  .analytics-machines time {
-    white-space: nowrap;
-  }
+.analytics-answer,
+.analytics-todo,
+.analytics-how {
+  max-width: var(--measure);
+  margin: 0;
+}
+
+.analytics-answer {
+  font-size: var(--text-lg);
+}
+
+.analytics-answer strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-todo {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-accent);
+}
+
+.analytics-how {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.analytics-how summary {
+  width: fit-content;
+  min-height: var(--control-touch);
+  align-content: center;
+  cursor: pointer;
+}
+
+.analytics-how summary:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.analytics-how p {
+  margin: var(--space-2) 0 0;
+}
+
+.analytics-changes {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  margin: 0;
+  padding-left: var(--space-6);
+  font-size: var(--text-lg);
+}
+
+.analytics-changes .ui-meta {
+  display: block;
 }

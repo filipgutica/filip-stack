@@ -53,6 +53,9 @@ const seedAnalytics = async (url) => {
       { kind: 'session', date, host: 'claude', session: key('a'), sessionKind: 'interactive', source: 'work',
         typedPrompts: offset + 2, turns: 2, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
         wallMinutes: 4, transcriptRows: 5, models: [{ model: 'claude-sonnet-5-5', input: 120000, output: 30000, cacheRead: 100000, cacheWrite: 0 }] },
+      { kind: 'session', date, host: 'claude', session: key('7'), sessionKind: 'delegate', source: 'work',
+        typedPrompts: 0, turns: 3, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
+        wallMinutes: 2, transcriptRows: 4, models: [{ model: 'claude-opus-5-5', input: 40000 * offset, output: 8000, cacheRead: 50000, cacheWrite: 2000 }] },
       { kind: 'review-round', date, host: 'claude', session: key('a'), id: key('b'), reviewKind: 'review-loop',
         run: key('c'), round: offset === 1 ? 2 : 1, pr: key('d'),
         findings: { blocker: 1, should: 1, nit: 0 }, newFindings: { blocker: 1, should: 1 },
@@ -65,8 +68,8 @@ const seedAnalytics = async (url) => {
   }
 }
 
-// A second machine with one day of rows: its own token chart, and the trend charts filtered to it,
-// each have a single week. The dev hub labels every push `dev`, so it is written to the database.
+// A second machine with one day of rows, so each Overview chart draws two lines. The dev hub labels
+// every push `dev`, so it is written to the database.
 const seedOneWeekMachine = (stateDir) => {
   const date = localDate(Date.now())
   const db = new DatabaseSync(join(stateDir, 'hub.db'))
@@ -83,19 +86,25 @@ const seedOneWeekMachine = (stateDir) => {
   }
 }
 
-// Week labels drawn at more than one place in the same chart, such as W49W49 for a single week.
-const repeatedWeekLabels = (page) => page.evaluate(() => [...document.querySelectorAll('figure')].flatMap((figure) => {
+// Category labels drawn at more than one place in the same chart, such as a day named twice. Value
+// ticks start with a digit; day and round labels do not.
+const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelectorAll('figure')].flatMap((figure) => {
   const places = new Map()
   for (const label of figure.querySelectorAll('.recharts-cartesian-axis-tick-label')) {
-    if (!/^W\d{2}$/u.test(label.textContent)) continue
+    if (/^\d/u.test(label.textContent)) continue
     places.set(label.textContent, new Set([...(places.get(label.textContent) ?? []), Math.round(label.getBoundingClientRect().x)]))
   }
-  return [...places].filter(([, at]) => at.size > 1).map(([week]) => `${figure.querySelector('h2, h3')?.textContent}: ${week}`)
+  return [...places].filter(([, at]) => at.size > 1).map(([text]) => `${figure.querySelector('h2, h3')?.textContent}: ${text}`)
 }))
+
+const overviewQuestions = [
+  'Where do my tokens go?', 'Is review costing too much?', 'Do sub-agents get it right the first time?',
+  'Is Field Guide working?', 'Is guidance costing more than it buys?', 'What should I change this week?',
+]
 
 // The machines table fits the viewport, and each Last push time stays on one line.
 const checkMachinesTable = async (page) => {
-  const table = page.getByRole('region', { name: /^Machines in W\d{2}$/u }).getByRole('table')
+  const table = page.getByRole('region', { name: 'Machines', exact: true }).getByRole('table')
   const fit = await table.evaluate((element) => ({ scroll: element.parentElement.scrollWidth, client: element.parentElement.clientWidth }))
   assert.ok(fit.scroll <= fit.client, `the machines table is ${fit.scroll}px wide in ${fit.client}px`)
   const lines = await table.locator('time').evaluateAll((times) => times.map((time) => time.getClientRects().length))
@@ -103,7 +112,7 @@ const checkMachinesTable = async (page) => {
 }
 
 const seedFieldGuide = async (url) => {
-  const counts = { eligiblePrompts: 6, scoredPrompts: 5, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
+  const counts = { eligiblePrompts: 14, scoredPrompts: 12, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
   for (const offset of [8, 1]) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
     const sync = offset === 1 ? { at: new Date().toISOString(), revision: 42, current: true, projects: true } : null
@@ -129,8 +138,58 @@ const checkFieldGuideAbsent = async ({ browser, url }) => {
   }
 }
 
-const pages = { Overview: '/overview', Log: '/log', Reports: '/reports', 'Field Guide': '/field-guide' }
-const selectors = { Overview: 'Source', Log: 'Show', Reports: 'Week' }
+const pages = { Overview: '/overview', 'Review loops': '/review-loops', Log: '/log', Reports: '/reports', 'Field Guide': '/field-guide' }
+const selectors = { Log: 'Show', Reports: 'Week' }
+
+// What each page must show, after the checks every page shares. `selector` is the page's filter.
+const pageChecks = {
+  Overview: async ({ page }) => {
+    for (const question of overviewQuestions) await page.getByRole('heading', { name: question, level: 2, exact: true }).waitFor()
+    await page.locator('.recharts-line-curve').first().waitFor({ timeout: 5000 })
+    assert.equal(await page.getByText('Do this:', { exact: true }).count(), 5)
+    await page.getByText(/^Cache reads are left out/u).waitFor()
+    await page.getByRole('list', { name: 'Top models by new tokens' }).getByText('claude-sonnet-5-5').waitFor()
+    await page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }).waitFor()
+    assert.deepEqual(await repeatedTickLabels(page), [])
+    // Positive control: a chart over several days names its first and last day.
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
+      new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => !/^\d/u.test(text))).size === 2)))
+    await checkMachinesTable(page)
+    // Each method note starts closed and opens from the keyboard.
+    assert.equal(await page.locator('details.analytics-how[open]').count(), 0)
+    await page.locator('details.analytics-how summary').first().focus()
+    assert.equal(await page.locator('details.analytics-how summary').first().evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+    await page.keyboard.press('Enter')
+    assert.equal(await page.locator('details.analytics-how[open]').count(), 1)
+  },
+  'Review loops': async ({ page }) => {
+    await page.getByRole('heading', { name: 'Review loops', level: 2, exact: true }).waitFor()
+    await page.getByText(/^Rounds 1 and 2 found 100% of 3 new blockers across 1 run\./u).waitFor()
+    await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
+    assert.deepEqual(await repeatedTickLabels(page), [])
+  },
+  Log: async ({ page, selector }) => {
+    const activity = page.getByRole('region', { name: 'Recent activity' }).getByRole('table')
+    await activity.getByText('Counts only').first().waitFor()
+    await selector.selectOption('review-round')
+    await activity.getByRole('cell', { name: 'Review round', exact: true }).first().waitFor()
+    assert.equal(await activity.getByRole('cell', { name: 'Session', exact: true }).count(), 0)
+    await selector.selectOption('all')
+  },
+  Reports: async ({ page }) => {
+    await page.getByRole('article').getByText('dev', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Copy report text' }).click()
+    await page.getByRole('status').getByText('Copied report text.').waitFor()
+    assert.match(await page.evaluate(() => navigator.clipboard.readText()), /dev\n.*typed prompts/u)
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download JSON' }).click()
+    assert.match((await download).suggestedFilename(), /^workflow-analytics-\d{4}-W\d{2}\.json$/u)
+  },
+  'Field Guide': async ({ page }) => {
+    await page.getByRole('cell', { name: '42', exact: true }).waitFor()
+    await page.getByRole('region', { name: 'Captures and misses by week' }).getByRole('table').waitFor()
+  },
+}
 
 const checkAnalytics = async ({ browser, url, width, scheme }) => {
   const context = await browser.newContext({ viewport: { width, height: 850 }, colorScheme: scheme, permissions: ['clipboard-read', 'clipboard-write'] })
@@ -156,48 +215,7 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
         await selector.focus()
         assert.equal(await selector.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
       }
-      if (name === 'Overview') {
-        await page.locator('.recharts-line-curve').first().waitFor({ timeout: 5000 })
-        await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
-        await page.getByRole('columnheader', { name: 'Reviewed PRs' }).waitFor()
-        assert.deepEqual(await repeatedWeekLabels(page), [])
-        // Positive control: a chart over several weeks names its first and last week.
-        assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
-          new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => /^W\d{2}$/u.test(text))).size === 2)))
-        await checkMachinesTable(page)
-        const machine = page.getByLabel('Machine', { exact: true })
-        await machine.selectOption('solo')
-        await page.locator('.recharts-line-curve, .recharts-line-dot, .ui-dot').first().waitFor()
-        assert.deepEqual(await repeatedWeekLabels(page), [])
-        await machine.selectOption('')
-        await selector.press('End')
-        await selector.press('Enter')
-        assert.equal(await selector.inputValue(), 'work')
-        await page.locator('summary').first().focus()
-        await page.keyboard.press('Enter')
-        assert.equal(await page.locator('details[open]').count(), 1)
-      }
-      if (name === 'Log') {
-        const activity = page.getByRole('region', { name: 'Recent activity' }).getByRole('table')
-        await activity.getByText('Counts only').first().waitFor()
-        await selector.selectOption('review-round')
-        await activity.getByRole('cell', { name: 'Review round', exact: true }).first().waitFor()
-        assert.equal(await activity.getByRole('cell', { name: 'Session', exact: true }).count(), 0)
-        await selector.selectOption('all')
-      }
-      if (name === 'Reports') {
-        await page.getByRole('article').getByText('dev', { exact: true }).waitFor()
-        await page.getByRole('button', { name: 'Copy report text' }).click()
-        await page.getByRole('status').getByText('Copied report text.').waitFor()
-        assert.match(await page.evaluate(() => navigator.clipboard.readText()), /dev\n.*typed prompts/u)
-        const download = page.waitForEvent('download')
-        await page.getByRole('button', { name: 'Download JSON' }).click()
-        assert.match((await download).suggestedFilename(), /^workflow-analytics-\d{4}-W\d{2}\.json$/u)
-      }
-      if (name === 'Field Guide') {
-        await page.getByRole('cell', { name: '42', exact: true }).waitFor()
-        await page.getByRole('region', { name: 'Captures and misses by week' }).getByRole('table').waitFor()
-      }
+      await pageChecks[name]({ page, selector })
       await page.evaluate(() => document.fonts.ready.then(() => undefined))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
       if (capture) await page.screenshot({ path: join(capture, `${path.slice(1)}-${width}-${scheme}.png`), fullPage: true })

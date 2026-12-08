@@ -99,7 +99,7 @@ const startTestHub = async (t, options) => {
 }
 
 test('the analytics hub gates exact routes and keeps private values out of storage and pages', async (t) => {
-  const config = hubConfig(t)
+  const config = { ...hubConfig(t), labels: { 'machine-a': 'Desk A' } }
   const uiDirectory = join(dirname(config.database), 'ui')
   mkdirSync(uiDirectory)
   const shell = '<!doctype html><html lang="en"><!-- hub-page-data --></html>'
@@ -162,11 +162,15 @@ test('the analytics hub gates exact routes and keeps private values out of stora
   const ledger = db.prepare('SELECT * FROM ingest_ledger').all()
   assert.equal(ledger.length, 1)
   assert.equal(ledger[0].machine, 'machine-a')
-  for (const path of ['/overview', '/log', '/reports']) {
+  for (const path of ['/overview', '/review-loops', '/log', '/reports']) {
     const page = await get(path)
     assert.equal(page.status, 200)
     assert.match(page.headers['content-security-policy'], /style-src-attr 'none'/u)
-    assert.match(page.text, /machine-a/u)
+    // Pages keep the stored label and carry the configured display name beside it.
+    assert.match(page.text, /"names":\{"machine-a":"Desk A"\}/u)
+    const data = JSON.parse(/<script type="application\/json" id="hub-page-data">(.*?)<\/script>/su.exec(page.text)[1])
+    const rows = { '/overview': data.machines, '/review-loops': null, '/log': data.activity, '/reports': data.reports?.[0]?.machines }[path]
+    if (rows) assert.ok(rows.some(({ machine, label }) => (machine ?? label) === 'machine-a'), path)
     assert.doesNotMatch(page.text, /k:[0-9a-f]{64}/u)
     for (const value of privateStrings) assert.ok(!page.text.includes(value))
   }
