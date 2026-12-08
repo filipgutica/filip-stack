@@ -1,3 +1,11 @@
+# [6.73.0](https://github.com/filipgutica/filip-stack/compare/v6.72.1...v6.73.0) (2026-12-08)
+
+
+### Features
+
+* **host-config:** add finish lines and a review budget ([#380](https://github.com/filipgutica/filip-stack/issues/380)) ([4401a67](https://github.com/filipgutica/filip-stack/commit/4401a67a81620606d0107c12648a17abe82b4466))
+* **workflow-analytics:** answer one question per Overview section and add a Review loops page ([#381](https://github.com/filipgutica/filip-stack/issues/381)) ([636fa4a](https://github.com/filipgutica/filip-stack/commit/636fa4a633094659ca3a6464c23f145e21768d27))
+
 ## [6.72.1](https://github.com/filipgutica/filip-stack/compare/v6.72.0...v6.72.1) (2026-12-08)
 
 
