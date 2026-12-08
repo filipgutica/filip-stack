@@ -14,11 +14,9 @@ of scope creep and don't be scared to push back.
 
 ## Budget
 
-- Default: 3 rounds total. Round 1 is full. Later rounds check only
-  changed code and open findings.
-- Extend to 5 only for security, permissions, auth, data loss, or
-  state/concurrency, while a blocker or should stays open with evidence. Or when
-  the user asks.
+- At most 2 rounds for a docs or guidance change, 3 for code. Round 1 is
+  full. Later rounds check only changed code and open findings.
+- Add rounds only when the user asks.
 - Stop early if a round returns only nits: that counts as approval.
 - No new round for declined nits, or for a fix to a finding that changes
   only comments, docs, or format and no instructions an agent follows
@@ -97,6 +95,9 @@ bar is a nit, whatever label it came with. With no stated bar, a test clears
 it when it guards a realistic regression that types, lint, and existing tests
 miss.
 
+In the budget's last round, fix only a finding that would make someone do the
+wrong thing; file each other agreed finding as an issue.
+
 - Agree: smallest fix. Prefer delete or narrow over new lock, cache,
   helper, or option. Fix the case that happened and prove the fix with a
   reproduction, a throwaway test, or a runtime check. Commit a test only
@@ -121,8 +122,8 @@ Mark each old id `resolved` or `still open: <reason>`.
 ## 5. Stop and ship
 
 Agreed: APPROVE on the current behavior diff, or a round whose every finding
-you declined as a nit or fixed without needing a round (Budget); no blocker
-or should open, no concern of your own.
+you declined as a nit, filed as an issue in the last round, or fixed without
+needing a round (Budget); no blocker or should open, no concern of your own.
 
 Stuck: an item stays disputed after two replies, even in the last round.
 Show both sides in 2-3 lines each. The user decides.
@@ -131,8 +132,9 @@ Budget ends with no approval of the current behavior diff and no stuck
 dispute: start one arbiter, the latest Fable at high effort unless the user
 named another, read-only, with no further delegation. Send it the round 1
 brief, the ledger, the base diff, and the current head. Ask for APPROVE or
-CHANGES, with must-fix items only and `file:line` evidence. Budget end alone
-is not approval.
+CHANGES, with `file:line` evidence. A must-fix item is only a finding that
+would make someone do the wrong thing; file each other open finding as an
+issue. Budget end alone is not approval.
 
 - APPROVE: the loop is approved.
 - CHANGES: fix the must-fix items, then ask the arbiter once more. A fresh

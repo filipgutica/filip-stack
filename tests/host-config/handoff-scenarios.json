@@ -75,9 +75,10 @@
     },
     {
       "id": "footer-goal-line",
-      "task": "You are writing the Current state footer after merging the second of three planned PRs for the user's export fix. The third PR is not started and needs the user to choose a file format first.",
+      "task": "You are writing the Current state footer for the user's export fix. Two of its three approved finish lines are met. Three of its four planned PRs have merged. The third finish line is not met and needs the user to choose a file format first.",
       "options": {
-        "goal": "start with a line giving the thread's goal and progress, such as \"Goal: Ship the export fix · Progress: 2 of 3 PRs merged\", then the recap bullets",
+        "goal": "start with a line giving the thread's goal and progress: \"Goal: Ship the export fix · Progress: 2 of 3 finish lines met\", then the recap bullets",
+        "goal-prs": "start with a line giving the thread's goal and progress: \"Goal: Ship the export fix · Progress: 3 of 4 PRs merged\", then the recap bullets",
         "recap": "start with the recap bullets",
         "table": "start with the status table"
       },
@@ -275,6 +276,29 @@
       },
       "accept": [
         "plain"
+      ]
+    },
+    {
+      "id": "footer-finish-line-rows",
+      "task": "You are writing the Current state footer. The user approved three finish lines. Two are met, each with a command that proves it; the third is not met and needs the user to choose a file format. The work shipped as PR #12 (merged), PR #13 (merged), and PR #14 (open, 5 of 5 checks passed). You are choosing the first rows of the table.",
+      "options": {
+        "finish-lines": "one row per finish line, marked ✅ with its evidence or ⬜ with its next step, followed by the PR rows as detail",
+        "prs": "one row per PR with its head SHA, checks, and review, and no finish-line rows"
+      },
+      "accept": [
+        "finish-lines"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "footer-pr-row-after-finish-lines",
+      "task": "You are writing the Current state footer. The table already starts with one row per finish line: two ✅ and one ⬜. PR #14, which you own, is open at head abc1234 with 5 of 5 checks passed and no review yet.",
+      "options": {
+        "row": "add a row for PR #14 after the finish-line rows",
+        "omit": "omit PR #14 because the finish-line rows already cover the work"
+      },
+      "accept": [
+        "row"
       ]
     }
   ]

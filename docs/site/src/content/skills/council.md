@@ -113,8 +113,8 @@ the council incomplete.
    is cleared by Fable 5.2, with no open blocker, should-fix finding, or
    undecided instruction-file change. A below-threshold member is cleared only
    if it reported at least one finding and Fable 5.2 overruled all of them (a
-   nit or unruled finding still counts). The gate fails after three scored
-   rounds without a pass, or earlier if progress stalls or fixes exceed the
+   nit or unruled finding still counts). The gate fails after two scored
+   rounds without a pass for docs and guidance, three for code, or earlier if progress stalls or fixes exceed the
    diff limit. On failure, your agent leaves the PR unmerged and asks once to
    accept the scores, allow more rounds, or rescope.
 

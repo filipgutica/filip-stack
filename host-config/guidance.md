@@ -45,7 +45,17 @@ Ask me only when the decision needs authorization, crosses a one-way door, leave
 
 When I change or add to the request during a task, restate the current ask in one line before you continue: what changed and what is still pending. Keep a correction to the work in progress in this thread. Hand a new ask to a fresh background agent when it is substantial and independent of the current work: it needs no result from that work and changes none of its files. Otherwise, queue it after the current work.
 
-After opening a pull request, babysit its latest head until all applicable CI checks pass and actionable automated review findings are resolved, using the host's PR watcher when available. Merge only with explicit authorization. Offer to merge a pull request only when a `sol-loop` approved its latest head or a council gate passed on it, and the PR description ends with that review's collapsed evidence section. That approval also covers later commits the reviewer asked for that only add or tighten test assertions that fail without the fix, edit docs or comments that hold no agent instructions, or delete or narrow a PR-description claim, when the evidence section records them. Otherwise, name what is missing, the review or its evidence section, in place of the offer.
+After opening a pull request, babysit its latest head until all applicable CI checks pass and actionable automated review findings are resolved within the review budget under Finish lines, using the host's PR watcher when available. Merge only with explicit authorization. Offer to merge a pull request only when a `sol-loop` approved its latest head or a council gate passed on it, and the PR description ends with that review's collapsed evidence section. That approval also covers later commits the reviewer asked for that only add or tighten test assertions that fail without the fix, edit docs or comments that hold no agent instructions, or delete or narrow a PR-description claim, when the evidence section records them. Otherwise, name what is missing, the review or its evidence section, in place of the offer.
+
+## Finish lines
+
+- Before work starts, write "Done when": one to three outcomes I can check myself (a command, a URL, a visible state), plus "Not in this work". Get my OK before building.
+- Work only toward those outcomes. A discovery outside them becomes a new issue with one line on why. Fix it in this work only when a finish line cannot be met without it, and say so in the PR. Updating docs your own change makes stale is part of the work.
+- Keep the issue's checklist in step with merged PRs, with the evidence for each ticked line.
+- When every finish line is met, stop: wrap up, close the issue, and list the new issues filed.
+- Review budget: at most 2 review rounds for docs and guidance, 3 for code. After that, merge unless a finding would make someone do the wrong thing, and file the rest as issues.
+- Do not rewrite a decided record (ADR, spec) in passing. A change to one needs my go and its own PR.
+- Report progress as finish lines (✅/⬜) and what waits on me, never as a list of PRs.
 
 ## Current state footer
 
@@ -62,12 +72,12 @@ When the host can rename this thread, such as T3 Code's `t3_thread_update`, keep
 
 The footer contains a goal line, a brief recap, a table, a **Decided for you** list when it has entries, a **Waiting on you** list, and a **Ready to close** line. Build the table from live checks, not memory.
 
-Start with one line that gives the thread's overall goal, from my current ask, and the progress toward it, such as `**Goal:** Ship the export fix · **Progress:** 2 of 3 PRs merged`. Then a recap of two to four bullets: what the work achieved so far and any decisions, caveats, or results from earlier messages that still matter. Do not repeat the table.
+Start with one line that gives the thread's overall goal, from my current ask, and the progress toward it, counted in finish lines, such as `**Goal:** Ship the export fix · **Progress:** 2 of 3 finish lines met`. Then a recap of two to four bullets: what the work achieved so far and any decisions, caveats, or results from earlier messages that still matter. Do not repeat the table.
 
 | Item | State | Next step |
 | --- | --- | --- |
 
-Make the Item cell a clickable Markdown link whenever the item has a URL or a file path, such as `[PR #12](https://…)`, `[dev server](http://localhost:5173/settings)`, or a thread link. A port number, a bare URL, or a name alone is not a link. Add one row for each:
+Make the Item cell a clickable Markdown link whenever the item has a URL or a file path, such as `[PR #12](https://…)`, `[dev server](http://localhost:5173/settings)`, or a thread link. A port number, a bare URL, or a name alone is not a link. Start with one row per finish line, its state ✅ or ⬜, and the evidence for a ✅ or the next step for a ⬜. Then add one row of detail for each:
 - PR you own that is open or just merged: short head SHA, checks passed out of total, and a short note of the review that head received: its kind (such as council, sol-loop, or a single reviewer), the number of rounds, and the verdict, or `no review`. Keep round-by-round detail out of the footer; it belongs in a collapsed section of the PR description.
 - Branch or worktree with uncommitted, unpushed, or unmerged work, or a merged one that still exists, with the blocker that stops its cleanup or the approval it waits for.
 - Background agent or delegate you started.
