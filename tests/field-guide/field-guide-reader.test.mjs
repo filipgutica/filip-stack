@@ -221,6 +221,19 @@ test('a session read as of each date gives day slices that sum to the whole sess
   assert.deepEqual(frozen(readSession({ host: 'claude', path, sources, date: '2026-12-02' })), before)
 })
 
+test('a JSON line that is not an object does not cut a date read short', () => {
+  const { shared, sources } = shareRoots()
+  const path = join(mkdtempSync(join(tmpdir(), 'fg-slice-scalar-')), 'scalar.jsonl')
+  const row = (value) => ({ ...value, sessionId: 'scalar', cwd: shared })
+  writeFileSync(path, [
+    JSON.stringify(row(claude.user({ text: 'Build the export', at: '2026-12-01T10:00:00.000Z' }))),
+    '5',
+    JSON.stringify(row(claude.user({ text: 'Add tests', at: '2026-12-02T10:00:00.000Z' }))),
+  ].join('\n'))
+  const slices = ['2026-12-01', '2026-12-02'].map((date) => readSession({ host: 'claude', path, sources, date }).facts.typedPrompts)
+  assert.deepEqual(slices, [1, 1])
+})
+
 test('a Codex rollout read as of each date splits its cumulative usage by date', () => {
   const { shared, sources } = shareRoots()
   const path = join(mkdtempSync(join(tmpdir(), 'fg-slice-codex-')), 'rollout.jsonl')

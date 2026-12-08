@@ -796,9 +796,10 @@ export const openTranscript = ({ host, path, native = false }) => {
   return { host, path, native, rows: withRowTimes(rows), unread, digests: new Map() }
 }
 
-// The number of rows before `ms`. A file with no timestamp has none before any time.
+// The number of rows before `ms`. A line that is not an object has no time and never ends the
+// cut; a file with no timestamp has no row before any time.
 const rowsBefore = ({ rows }, ms) => {
-  const index = rows.findIndex((row) => !(Date.parse(row?.timestamp) < ms))
+  const index = rows.findIndex((row) => isRecord(row) && !(Date.parse(row.timestamp) < ms))
   return index === -1 ? rows.length : index
 }
 
