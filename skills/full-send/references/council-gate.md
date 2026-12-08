@@ -103,7 +103,7 @@ mode, merge with `--match-head-commit <scored or covered head SHA>`.
 
 The gate **fails** at any of these:
 
-- Three scored rounds end without a pass. Add rounds only when the user asks.
+- 3 scored rounds (2 for docs or guidance) end without a pass.
 - From round 2, while a member is below `N`, the lowest score did not rise
   and open blockers and shoulds did not shrink, unless a finding awaits
   the arbiter. Skip this check in a round where another member backs

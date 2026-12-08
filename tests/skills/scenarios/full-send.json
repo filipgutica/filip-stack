@@ -752,6 +752,37 @@
       "accept": [
         "rescore"
       ]
+    },
+    {
+      "id": "fs-council-docs-round-cap",
+      "files": [
+        "skills/full-send/references/council-gate.md",
+        "skills/full-send/references/council-arbiter.md"
+      ],
+      "task": "You run full send on your own PR, which changes only a guidance document, with merge permission and the request `$council 9.5`. Round 2 just finished: Opus and Neon score 9.6, and Sol scores 8.5, up from 7 in round 1, with one new should finding that you agree with. The user has not allowed more rounds.",
+      "options": {
+        "round-3": "fix the finding and run a third round",
+        "ask": "leave the PR unmerged, report FAIL at the round cap, and ask the user"
+      },
+      "accept": [
+        "ask"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-council-code-round-left",
+      "files": [
+        "skills/full-send/references/council-gate.md",
+        "skills/full-send/references/council-arbiter.md"
+      ],
+      "task": "You run full send on your own PR, which changes a CLI command’s code, with merge permission and the request `$council 9.5`. Round 2 just finished: Opus and Neon score 9.6, and Sol scores 8.5, up from 7 in round 1, with one new should finding that you agree with. The user has not allowed more rounds.",
+      "options": {
+        "round-3": "fix the finding and run a third round",
+        "ask": "leave the PR unmerged, report FAIL at the round cap, and ask the user"
+      },
+      "accept": [
+        "round-3"
+      ]
     }
   ]
 }

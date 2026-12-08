@@ -43,14 +43,15 @@ finding:
    edit and proves each fix, committing a test only when it clears the
    repository's testing bar. It answers disputes with evidence, and declines
    nits, bare requests for tests, and out-of-scope items as follow-ups.
-3. **Repeat up to the cap.** Default is three rounds, extending to five for
-   security, permissions, auth, data loss, or state/concurrency while a blocker
-   or should stays open, or when you ask. A nit-only round ends the loop.
+3. **Repeat up to the cap.** At most two rounds for docs and guidance, three
+   for code, more only when you ask. A nit-only round ends the loop.
    Fixes that touch only docs or comments (not agent instructions), or only
    add test assertions that fail without the fix, need no new round.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the
    rounds run out without approval of the current diff, a read-only Fable
-   arbiter reviews the current head and gives the final verdict. A dispute
+   arbiter reviews the current head and gives the final verdict. It holds
+   back approval only for a finding that would make someone do the wrong
+   thing; the other open findings become issues. A dispute
    still open after two replies comes to you instead, and so does the loop
    when no Fable route exists or the arbiter does not approve.
 

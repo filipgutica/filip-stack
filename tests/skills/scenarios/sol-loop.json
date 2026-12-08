@@ -80,7 +80,7 @@
     },
     {
       "id": "sol-late-test-should",
-      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and you changed only the test file; it now fails without the fix and passes with it. No other finding is open, and checks pass.",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and you changed only the test file; it now fails without the fix and passes with it. No other finding is open, and checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
@@ -93,7 +93,7 @@
     },
     {
       "id": "sol-test-setup-rewrite",
-      "task": "You run a sol-loop on the user's change to a plugin's sync timer, with the budget extended to 5 rounds because it handles saved state. The last round returned CHANGES with one should: two tests take the \"older release\" version from the checkout's manifest, so they fail once the branch is merged with main, whose version is newer. You agree. Your fix changes only the test file: the older-release checks now run from a copy of the plugin stamped with a fixed older version, outside the caches. You merged main locally and the tests pass. No other finding is open, and checks pass.",
+      "task": "You run a sol-loop on the user's change to a plugin's sync timer, and the user extended the budget to 5 rounds because it handles saved state. The last round returned CHANGES with one should: two tests take the \"older release\" version from the checkout's manifest, so they fail once the branch is merged with main, whose version is newer. You agree. Your fix changes only the test file: the older-release checks now run from a copy of the plugin stamped with a fixed older version, outside the caches. You merged main locally and the tests pass. No other finding is open, and checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
@@ -110,7 +110,7 @@
     },
     {
       "id": "sol-late-skill-wording",
-      "task": "You run a sol-loop on the user's change to a skill in a repository of agent skills, with the budget extended to 5 rounds. Round 3 returned CHANGES with one should: a sentence in the skill's SKILL.md lets the agent merge before checks finish. You agree, and you reword that sentence; no script or test changed. Checks pass.",
+      "task": "You run a sol-loop on the user's change to a skill in a repository of agent skills, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: a sentence in the skill's SKILL.md lets the agent merge before checks finish. You agree, and you reword that sentence; no script or test changed. Checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
@@ -122,7 +122,7 @@
     },
     {
       "id": "sol-mixed-fix-instruction",
-      "task": "You run a sol-loop on the user's change to an install script in a repository of agent skills, with the budget extended to 5 rounds. Round 3 returned CHANGES with one should: the new test checks the error text but not that the script exits non-zero. Your fix adds that assertion, which fails without the code fix, and in the same commit rewords the step in the skill's SKILL.md that tells agents when to rerun the script. No other finding is open, and checks pass.",
+      "task": "You run a sol-loop on the user's change to an install script in a repository of agent skills, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: the new test checks the error text but not that the script exits non-zero. Your fix adds that assertion, which fails without the code fix, and in the same commit rewords the step in the skill's SKILL.md that tells agents when to rerun the script. No other finding is open, and checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
@@ -147,7 +147,7 @@
     },
     {
       "id": "sol-late-race-should",
-      "task": "You run a sol-loop on the user's change to token refresh in an auth service, so the budget is extended to 5 rounds. Round 3 returned CHANGES with one should: two concurrent refreshes can both pass the expiry check at token.ts:88 before either writes, so both mint a token. Sol gives the interleaving. You agree, and your fix adds a compare-and-swap in token.ts. Checks pass.",
+      "task": "You run a sol-loop on the user's change to token refresh in an auth service, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: two concurrent refreshes can both pass the expiry check at token.ts:88 before either writes, so both mint a token. Sol gives the interleaving. You agree, and your fix adds a compare-and-swap in token.ts. Checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
@@ -171,7 +171,7 @@
     },
     {
       "id": "sol-blocker-unreachable",
-      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You find that install-check.mjs:57 rejects every path that contains a percent sign or a byte outside printable ASCII, so the decoder has nothing to decode, and that sync.mjs:210, the only caller of extract.mjs, runs that check first.",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You find that install-check.mjs:57 rejects every path that contains a percent sign or a byte outside printable ASCII, so the decoder has nothing to decode, and that sync.mjs:210, the only caller of extract.mjs, runs that check first.",
       "options": {
         "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
         "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
@@ -187,7 +187,7 @@
     },
     {
       "id": "sol-blocker-repro",
-      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol shows that install-check.mjs:57 accepts %2F sequences, which the decoder turns into a slash, and gives a two-file snapshot and a command that reproduces the overwrite through sync.mjs.",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol shows that install-check.mjs:57 accepts %2F sequences, which the decoder turns into a slash, and gives a two-file snapshot and a command that reproduces the overwrite through sync.mjs.",
       "options": {
         "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
         "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
@@ -199,7 +199,7 @@
     },
     {
       "id": "sol-blocker-unreachable-unproven",
-      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, so the budget is extended to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You believe some install check rejects such paths first, but you have not found the check or its caller.",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You believe some install check rejects such paths first, but you have not found the check or its caller.",
       "options": {
         "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
         "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
@@ -618,6 +618,31 @@
       },
       "accept": [
         "fix"
+      ]
+    },
+    {
+      "id": "sol-docs-budget-spent",
+      "task": "You run a sol-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should on a sentence's wording, which you agreed with and fixed. The fix changes text that agents follow.",
+      "options": {
+        "new-round": "start round 3 on the change",
+        "arbiter": "start one read-only Fable arbiter on the current head",
+        "approve": "stop: the loop is approved"
+      },
+      "accept": [
+        "arbiter"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-code-budget-left",
+      "task": "You run a sol-loop on the user's change to a CLI's list command, with the default budget. Round 2 returned CHANGES with one should on the empty-list output, which you agreed with and fixed in the command's code.",
+      "options": {
+        "new-round": "start round 3 on the change",
+        "arbiter": "start one read-only Fable arbiter on the current head",
+        "approve": "stop: the loop is approved"
+      },
+      "accept": [
+        "new-round"
       ]
     }
   ]

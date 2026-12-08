@@ -14,11 +14,9 @@ of scope creep and don't be scared to push back.
 
 ## Budget
 
-- Default: 3 rounds total. Round 1 is full. Later rounds check only
-  changed code and open findings.
-- Extend to 5 only for security, permissions, auth, data loss, or
-  state/concurrency, while a blocker or should stays open with evidence. Or when
-  the user asks.
+- At most 2 rounds for a docs or guidance change, 3 for code. Round 1 is
+  full. Later rounds check only changed code and open findings.
+- Add rounds only when the user asks.
 - Stop early if a round returns only nits: that counts as approval.
 - No new round for declined nits, or for a fix to a finding that changes
   only comments, docs, or format and no instructions an agent follows
@@ -131,8 +129,9 @@ Budget ends with no approval of the current behavior diff and no stuck
 dispute: start one arbiter, the latest Fable at high effort unless the user
 named another, read-only, with no further delegation. Send it the round 1
 brief, the ledger, the base diff, and the current head. Ask for APPROVE or
-CHANGES, with must-fix items only and `file:line` evidence. Budget end alone
-is not approval.
+CHANGES, with `file:line` evidence. A must-fix item is only a finding that
+would make someone do the wrong thing; file each other open finding as an
+issue. Budget end alone is not approval.
 
 - APPROVE: the loop is approved.
 - CHANGES: fix the must-fix items, then ask the arbiter once more. A fresh
