@@ -76,8 +76,8 @@ test('the reviewed-PR seed runs once, at the import or the first collect, and ke
   db.exec("DELETE FROM reviewed_prs; DELETE FROM client_state WHERE name = 'reviewedPrsSeeded'")
   db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(last, 'example/native#1')
   await cli('collect', '--if-due', '--night', nightOf(last))
-  // The same run then measures the date the import skipped, which replaces its seeded rows.
-  assert.deepEqual(stored(), [[first, pr], [last, 'example/native#1']])
+  // The same run then measures the date the import skipped, which keeps its seeded rows.
+  assert.deepEqual(stored(), [[invalid, pr], [first, pr], [last, 'example/native#1']])
   assert.equal(db.prepare('SELECT owner FROM days WHERE date = ?').get(invalid).owner, 'native')
 })
 

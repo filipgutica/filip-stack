@@ -68,11 +68,12 @@ export const pruneDays = (db) => {
 }
 
 /**
- * Replaces a date's reviewed pull requests (`owner/repo#n`) in the local store, which escaped
- * fixes read. Only this table holds them raw; no day body, outbox file, or hub row does.
+ * Adds a date's reviewed pull requests (`owner/repo#n`) to the local store, which escaped fixes
+ * read. A later reading that can no longer qualify a pull request, such as after its checkout is
+ * gone, never removes it; only pruning deletes. Only this table holds them raw; no day body,
+ * outbox file, or hub row does.
  */
 export const storeReviewedPrs = ({ db, date, prs }) => {
-  db.prepare('DELETE FROM reviewed_prs WHERE date = ?').run(date)
   const insert = db.prepare('INSERT OR IGNORE INTO reviewed_prs (date, pr) VALUES (?, ?)')
   for (const pr of prs) insert.run(date, pr)
 }

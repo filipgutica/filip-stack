@@ -100,7 +100,7 @@ const escapedFor = ({ reviewed, date, listMerged }) => {
 /**
  * Each date's body, from the transcripts changed since the oldest date's catch-up window, each
  * parsed once. A session has a row on each date it has rows on, with that date's facts only.
- * Escaped fixes read the reviewed-PR store, with the dates being measured taken from this reading.
+ * Escaped fixes read the reviewed-PR store and the pull requests this reading adds to it.
  */
 export const measure = ({ root, db, key, config, dates, collectorRelease, listMerged }) => {
   const from = windowStart({ date: dates.toSorted()[0], since: config.since })
@@ -119,7 +119,7 @@ export const measure = ({ root, db, key, config, dates, collectorRelease, listMe
     return { date, day: countDay({ sessions, date, collectorRelease }), facts, prs }
   })
   const reviewed = [
-    ...db.prepare('SELECT date, pr FROM reviewed_prs').all().filter((entry) => !dates.includes(entry.date)),
+    ...db.prepare('SELECT date, pr FROM reviewed_prs').all(),
     ...readings.flatMap(({ date, prs }) => prs.map((pr) => ({ date, pr }))),
   ]
   return readings.map(({ date, day, facts, prs }) => {

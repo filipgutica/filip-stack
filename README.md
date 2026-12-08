@@ -291,7 +291,8 @@ Guide's review rounds into `ledger.db`, where escaped fixes read them; a client
 that imported before this store existed copies them at its next collection.
 They stay in that local table, 12 weeks longer than the days, so a kept day
 measures again with the same escaped fixes, and never reach a day, the outbox,
-or the hub. It keeps counts and keyed identifiers only, never
+or the hub. Measuring a day again only adds to them, so a pull request whose
+checkout is gone stays counted. It keeps counts and keyed identifiers only, never
 prompt rows or paraphrases, and it never replaces a day that exists. A day
 whose rows fail the wire schema stays missing. `backfill` collects each
 missing day from the transcripts that still exist, leaves migrated days as

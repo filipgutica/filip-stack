@@ -242,7 +242,7 @@ test('a day is due for the hourly run 30 minutes after it ends', (t) => {
   assert.deepEqual(db.prepare('SELECT date FROM days').all().map((row) => row.date), [date])
 })
 
-test('the reviewed-PR store keeps each saved date\'s pull requests, replaced with the day and pruned 12 weeks after the ledger', async (t) => {
+test('the reviewed-PR store keeps each saved date\'s pull requests when the day is measured again, and prunes them 12 weeks after the ledger', async (t) => {
   const { machine, root, setup, cli } = scratch(t)
   await setup(undefined, '--since', date)
   session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
@@ -256,8 +256,9 @@ test('the reviewed-PR store keeps each saved date\'s pull requests, replaced wit
   db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(ago(ledgerDays + 12 * 7), 'example/expired#1')
   session({ machine, text: 'Check the workflow again.', rounds: false })
   await cli('collect', '--night', night)
-  assert.deepEqual(stored(), [kept])
+  assert.deepEqual(stored(), [kept, [date, `${privateStrings[2]}#5`]])
   db.prepare("UPDATE days SET owner = 'migrated'").run()
+  db.prepare('DELETE FROM reviewed_prs WHERE date = ?').run(date)
   session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
   await cli('collect', '--night', night)
   assert.deepEqual(stored(), [kept])
@@ -282,6 +283,40 @@ test('a retained day re-measures its escaped fixes from pull requests reviewed b
   await cli('collect', '--night', nightOf)
   const escaped = (await cli('print', '--night', nightOf)).rows.filter(({ kind }) => kind === 'escaped-fixes')
   assert.deepEqual(escaped.map(({ fixes, reviewed, pending }) => [fixes, reviewed, pending]), [[1, 1, 0]])
+})
+
+// A review round on `on` for the pull request `pr`, in the personal checkout.
+const reviewOn = ({ machine, on, pr }) => {
+  const review = claude.tool({ name: 'mcp__t3-code__delegate_task', at: `${on}T09:01:00.000Z`, input: { role: 'review', title: `Round 1 for ${pr}`, task: 'Check the export. Sol-loop round 1.' } })
+  writeClaudeSession({ machine, id: `review-${on}`, cwd: machine.personal, rows: [
+    claude.user({ text: 'Check the export. Sol-loop round 1.', at: `${on}T09:00:00.000Z` }), review,
+    claude.result({ toolUseId: review.message.content[0].id, at: `${on}T09:02:00.000Z`, text: '{"taskId":"review-task","providerInstanceId":"codex"}\nVERDICT: APPROVE' }),
+  ] })
+}
+
+test('measuring a day again after its checkout lost its origin keeps the day\'s reviewed pull request and escaped fixes', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  // The review names its pull request by number only; the checkout's origin qualifies it.
+  reviewOn({ machine, on: date, pr: '#7' })
+  const fixture = join(machine.root, 'merged.json')
+  write(fixture, [
+    { number: 7, title: 'feat: export', mergedAt: `${date}T08:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 8, title: 'fix: export rows', mergedAt: `${date}T12:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+  ])
+  machine.env.GH_FIXTURE = fixture
+  await cli('collect', '--night', night)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const stored = () => db.prepare('SELECT date, pr FROM reviewed_prs').all().map((row) => [row.date, row.pr])
+  const escaped = async () => (await cli('print', '--night', night)).rows.filter(({ kind }) => kind === 'escaped-fixes')
+  assert.deepEqual(stored(), [[date, 'example/app#7']])
+  const measured = await escaped()
+  assert.equal(measured[0].reviewed, 1)
+  rmSync(join(machine.personal, '.git'), { recursive: true, force: true })
+  await cli('collect', '--night', night)
+  assert.deepEqual(stored(), [[date, 'example/app#7']])
+  assert.deepEqual(await escaped(), measured)
 })
 
 test('when gh fails, the day is saved without escaped fixes and status says they were not measured', async (t) => {
