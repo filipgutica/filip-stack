@@ -248,7 +248,8 @@ These counts need no model. No delegate text, whether brief, hand-back, or
 follow-up, leaves the machine or reaches a file the job writes. A night counts
 its date's delegates as the transcripts stood at the end of that date, and a
 later night never changes them: a delegate whose launch result came after
-midnight is not counted, and a send keeps the delegate it was linked to then.
+midnight is not counted on any date, so a later send to it goes to another
+thread, and a send keeps the delegate it was linked to then.
 Sends to other threads are ledger rows too.
 
 A typed prompt that itself quotes private text cannot be detected. The

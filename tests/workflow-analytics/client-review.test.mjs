@@ -12,6 +12,7 @@ import { readSmallJson } from '../../plugins/workflow-analytics/scripts/client-f
 import { dateBefore } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { openLedger } from '../../plugins/workflow-analytics/scripts/client-ledger.mjs'
 import { collectDays } from '../../plugins/workflow-analytics/scripts/dream-collect.mjs'
+import { readDelegates } from '../../plugins/workflow-analytics/scripts/dream-delegates.mjs'
 import { wireKey } from '../../plugins/workflow-analytics/scripts/dream-wire.mjs'
 import { ledgerDays } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
@@ -208,6 +209,18 @@ test('a date reads the same transcripts alone, in a batch, and after an older tr
   writeFileSync(launcher, `${readFileSync(launcher, 'utf8')}${JSON.stringify({ ...claude.user({ text: 'Later', at: `${date}T12:00:00.000Z` }), sessionId: 'launcher', cwd: machine.personal })}\n`)
   await cli('collect', '--night', date)
   assert.equal(body(), batch, 'after a later row in the launcher')
+})
+
+test('the collector drops a delegate whose launch result came after its local midnight', () => {
+  const midnight = new Date(2026, 11, 2).getTime()
+  const event = (kind, seconds, fields) => ({ kind, at: new Date(midnight + seconds * 1000).toISOString(), ...fields })
+  const session = { host: 'claude', id: 'p1', hash: 'h-p1', cwds: [], kind: 'interactive', events: [
+    event('tool', -10, { toolUseId: 'd1', name: 'Agent', input: { subagent_type: 'reviewer', description: 'Review' } }),
+    event('result', 5, { toolUseId: 'd1', text: 'Started.\nagentId: ag-1' }),
+    event('tool', 10, { toolUseId: 's1', name: 'SendMessage', input: { to: 'ag-1', message: 'Check the docs too' } }),
+  ] }
+  const { delegates, otherSends } = readDelegates([session])
+  assert.deepEqual([delegates.length, otherSends.map(({ event: send }) => send.toolUseId)], [0, ['s1']])
 })
 
 test('a day is due for the hourly run 30 minutes after it ends', (t) => {

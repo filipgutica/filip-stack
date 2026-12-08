@@ -346,7 +346,8 @@ never change it. A row's time is the latest timestamp at or before it in its
 transcript. A day reads the transcripts with a row in the three days before it
 or on it. A session that runs past midnight gets a row on each day it has
 rows on, holding that day's tokens, turns, and prompts. A review result or a
-delegate's launch result written after midnight is not counted, on either day.
+delegate's launch result written after midnight is not counted, on either day,
+and a later send to that delegate counts as a send to another thread.
 Each day carries the escaped fixes of the 12 weeks up to it; when `gh` fails,
 the day has none, and `lastCollect` in the client's `status` shows
 `escaped: unmeasured`. Days that either reader saved before this rule keep their

@@ -45,7 +45,7 @@
     "plugins/field-guide/skills/field-guide/scripts/dream-wire.mjs:97-112|plugins/workflow-analytics/scripts/dream-wire-schema.mjs:47-59",
     "apps/field-guide-hub-ui/src/main.tsx:26-39|apps/workflow-analytics-ui/src/main.tsx:15-30",
     "apps/field-guide-hub-ui/browser-check.mjs:80-111|apps/workflow-analytics-ui/browser-check.mjs:32-42",
-    "plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs:10-189|plugins/workflow-analytics/scripts/dream-delegates.mjs:10-189",
+    "plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs:10-196|plugins/workflow-analytics/scripts/dream-delegates.mjs:10-196",
     "plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs:126-189|plugins/workflow-analytics/scripts/dream-reviews.mjs:106-169",
     "plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs:17-55|plugins/workflow-analytics/scripts/dream-reviews.mjs:10-44",
     "plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs:106-126|plugins/workflow-analytics/scripts/dream-reviews.mjs:86-106",
@@ -142,6 +142,7 @@
     "dup:7d5f2a4b:2",
     "dup:e0eaea79:2",
     "dup:99c86560:2",
-    "dup:d4c0d3ac:2"
+    "dup:d4c0d3ac:2",
+    "dup:b5de56dd:2"
   ]
 }

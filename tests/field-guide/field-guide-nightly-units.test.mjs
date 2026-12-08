@@ -1039,6 +1039,16 @@ test('a launch whose result only another copy holds is found whichever copy is r
   }
 })
 
+test('a launch whose result came after its local midnight is no delegate, so a later send goes to another thread', () => {
+  const midnight = new Date(2026, 11, 2).getTime()
+  const time = (seconds) => new Date(midnight + seconds * 1000).toISOString()
+  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1', when: time(-10) })
+  const session = parent({ calls: [{ ...launch, result: undefined }, sendCall({ toolUseId: 's1', thread: 'thread-1', when: time(10) })] })
+  session.events.push({ kind: 'result', id: 'r-d1', at: time(5), toolUseId: 'd1', text: launch.result })
+  const { delegates, otherSends } = readDelegates([session])
+  assert.deepEqual([delegates.length, otherSends.map(({ event }) => event.toolUseId)], [0, ['s1']])
+})
+
 test('a restart is found through a fork whichever copy is read first', () => {
   const first = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
   const again = delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', when: '2026-12-02T11:00:00.000Z' })
