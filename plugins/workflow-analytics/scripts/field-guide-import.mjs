@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { readJson } from './client-files.mjs'
-import { cutoffDate, writeLedger } from './client-ledger.mjs'
+import { cutoffDate, getState, setState, writeLedger } from './client-ledger.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { expandHome } from './dream-reader.mjs'
 import { encodeDay } from './dream-wire.mjs'
@@ -129,6 +129,25 @@ export const importFieldGuide = ({ db, key, guideRoot, since }) => {
   const insert = db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'migrated', ?) ON CONFLICT(date) DO NOTHING")
   const migrated = writeLedger({ db, action: () => days.filter(({ date, text }) => insert.run(date, text).changes).map(({ date }) => date) })
   return { status: 'imported', migrated, kept: days.length - migrated.length, skipped }
+}
+
+/**
+ * Copies, once, the reviewed pull requests of Field Guide's retained review rounds into the
+ * reviewed-PR store, so escaped fixes have the weeks before native collection. A date that
+ * already has store rows keeps them. The pull requests stay in the local store only.
+ */
+export const seedReviewedPrs = ({ db, guideRoot }) => {
+  const name = 'reviewedPrsSeeded'
+  if (getState(db, name)) return
+  const cutoff = cutoffDate()
+  const rounds = readJsonl(join(guideRoot, 'dream', 'ledger.jsonl'))
+    .filter((row) => row?.kind === 'review-round' && wireDate(row.date) && row.date >= cutoff && typeof row.pr === 'string' && /^[^/#\s]+\/[^/#\s]+#\d+$/u.test(row.pr))
+  writeLedger({ db, action: () => {
+    const kept = new Set(db.prepare('SELECT DISTINCT date FROM reviewed_prs').all().map(({ date }) => date))
+    const insert = db.prepare('INSERT OR IGNORE INTO reviewed_prs (date, pr) VALUES (?, ?)')
+    for (const { date, pr } of rounds) if (!kept.has(date)) insert.run(date, pr)
+    setState({ db, name, value: { at: new Date().toISOString(), rounds: rounds.length } })
+  } })
 }
 
 /**

@@ -50,8 +50,35 @@ test('import-field-guide migrates measured days through an allowlist and carries
   assert.deepEqual(day.rows.at(-1), { kind: 'escaped-fixes', date: last, week: '2026-W48', fixes: 1, reviewed: 2, pending: 0 })
   assert.equal((await cli('print', '--night', nightOf(first))).rows[0].eligiblePrompts, 2)
   await cli('outbox')
-  const stored = [readFileSync(join(root, 'ledger.db')), readFileSync(join(root, 'config.json')), ...readdirSync(join(root, 'outbox')).map((name) => readFileSync(join(root, 'outbox', name)))]
+  // The raw pull request lives only in the reviewed-PR store, which never leaves the machine.
+  const pr = `${privateStrings[2]}#5`
+  const db = new DatabaseSync(join(root, 'ledger.db'), { readOnly: true })
+  const reviewed = db.prepare('SELECT date, pr FROM reviewed_prs ORDER BY date').all().map((row) => [row.date, row.pr])
+  const otherTables = JSON.stringify([db.prepare('SELECT * FROM days').all(), db.prepare('SELECT * FROM client_state').all()])
+  db.close()
+  assert.deepEqual(reviewed, [[invalid, pr], [first, pr], [last, pr]])
+  const stored = [Buffer.from(otherTables), readFileSync(join(root, 'config.json')), ...readdirSync(join(root, 'outbox')).map((name) => readFileSync(join(root, 'outbox', name)))]
   for (const value of privateStrings) assert.ok(stored.every((bytes) => !bytes.includes(value)), `a private value reached the client: ${value.slice(0, 12)}`)
+  const ledger = readFileSync(join(root, 'ledger.db'))
+  for (const value of privateStrings.filter((value) => value !== privateStrings[2])) assert.ok(!ledger.includes(value), `a private value reached the ledger: ${value.slice(0, 12)}`)
+})
+
+test('the reviewed-PR seed runs once, at the import or the first collect, and keeps a date the collector stored', async (t) => {
+  const { root, cli } = await migrated(t)
+  const pr = `${privateStrings[2]}#5`
+  const db = new DatabaseSync(join(root, 'ledger.db'))
+  t.after(() => db.close())
+  const stored = () => db.prepare('SELECT date, pr FROM reviewed_prs ORDER BY date, pr').all().map((row) => [row.date, row.pr])
+  db.prepare('DELETE FROM reviewed_prs WHERE date = ?').run(first)
+  await cli('import-field-guide')
+  assert.deepEqual(stored(), [[invalid, pr], [last, pr]])
+  // A client that imported before the store existed seeds at its next collect.
+  db.exec("DELETE FROM reviewed_prs; DELETE FROM client_state WHERE name = 'reviewedPrsSeeded'")
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(last, 'example/native#1')
+  await cli('collect', '--if-due', '--night', nightOf(last))
+  // The same run then measures the date the import skipped, which replaces its seeded rows.
+  assert.deepEqual(stored(), [[first, pr], [last, 'example/native#1']])
+  assert.equal(db.prepare('SELECT owner FROM days WHERE date = ?').get(invalid).owner, 'native')
 })
 
 test('migrated days are frozen: a rerun keeps them, backfill fills only the skipped day, and collect leaves them', async (t) => {

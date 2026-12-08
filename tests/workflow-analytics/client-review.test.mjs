@@ -16,6 +16,7 @@ import { wireKey } from '../../plugins/workflow-analytics/scripts/dream-wire.mjs
 import { ledgerDays } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
 import { date, listenLocal, night, plugin, scratch, session } from './client-fixture.mjs'
+import privateStrings from './private-strings.json' with { type: 'json' }
 
 const ago = (days) => dateBefore({ date, days })
 const write = (path, value) => writeFileSync(path, JSON.stringify(value))
@@ -197,6 +198,25 @@ test('a day is due for the hourly run 30 minutes after it ends', (t) => {
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM days').get().count, 0)
   assert.deepEqual(collectAt('00:30:00'), { status: 'collected', date })
   assert.deepEqual(db.prepare('SELECT date FROM days').all().map((row) => row.date), [date])
+})
+
+test('the reviewed-PR store keeps each saved date\'s pull requests, replaced with the day and pruned with the ledger', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  await cli('collect', '--night', night)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const stored = () => db.prepare('SELECT date, pr FROM reviewed_prs ORDER BY date, pr').all().map((row) => [row.date, row.pr])
+  assert.deepEqual(stored(), [[date, `${privateStrings[2]}#5`]])
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(ago(ledgerDays), 'example/expired#1')
+  session({ machine, text: 'Check the workflow again.', rounds: false })
+  await cli('collect', '--night', night)
+  assert.deepEqual(stored(), [])
+  db.prepare("UPDATE days SET owner = 'migrated'").run()
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  await cli('collect', '--night', night)
+  assert.deepEqual(stored(), [])
 })
 
 test('a day that becomes migrated between the read and the write is preserved', async (t) => {

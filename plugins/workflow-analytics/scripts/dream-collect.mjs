@@ -5,7 +5,7 @@ import { childKinds, openTranscript, originOf, readSession, realSourceFor, trans
 import { reviewRows } from './dream-reviews.mjs'
 import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
-import { cutoffDate, pruneDays, writeLedger } from './client-ledger.mjs'
+import { cutoffDate, pruneDays, storeReviewedPrs, writeLedger } from './client-ledger.mjs'
 import { encodeDay, wireKey } from './dream-wire.mjs'
 import { readJson } from './client-files.mjs'
 
@@ -94,7 +94,8 @@ export const measure = ({ root, key, config, dates, collectorRelease }) => {
       ...delegateRows({ ...delegation, date, sourceOf: (session) => sources.get(session) }),
     ]
     const day = countDay({ sessions, date, collectorRelease })
-    return { date, text: encodeDay({ key, day, facts }) }
+    const prs = [...new Set(facts.flatMap(({ kind, pr }) => (kind === 'review-round' && pr?.includes('/') ? [pr] : [])))]
+    return { date, text: encodeDay({ key, day, facts }), prs }
   })
 }
 
@@ -124,7 +125,9 @@ export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, n
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
     ON CONFLICT(date) DO UPDATE SET body = excluded.body WHERE days.owner = 'native'`)
   writeLedger({ db, action: () => {
-    for (const result of readings) save.run(result.date, result.text)
+    for (const { date: day, text, prs } of readings) {
+      if (save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })
+    }
   } })
   return { status: 'collected', date }
 }
@@ -141,6 +144,10 @@ export const backfillDays = ({ root, db, config, collectorRelease }) => {
   if (!dates.length) return { status: 'current', collected: [] }
   const readings = measure({ root, key: wireKey({ db, root }), config, dates, collectorRelease })
   const save = db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', ?) ON CONFLICT(date) DO NOTHING")
-  const collected = writeLedger({ db, action: () => readings.filter(({ date, text }) => save.run(date, text).changes).map(({ date }) => date) })
+  const collected = writeLedger({ db, action: () => readings.filter(({ date, text, prs }) => {
+    if (!save.run(date, text).changes) return false
+    storeReviewedPrs({ db, date, prs })
+    return true
+  }).map(({ date }) => date) })
   return { status: 'collected', collected }
 }

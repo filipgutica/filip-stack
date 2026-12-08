@@ -35,7 +35,8 @@ export const openLedger = (root) => {
       db.exec(`CREATE TABLE IF NOT EXISTS days (
         date TEXT PRIMARY KEY, owner TEXT NOT NULL CHECK (owner IN ('native', 'migrated')),
         body TEXT NOT NULL, delivered TEXT, rejected TEXT
-      ); CREATE TABLE IF NOT EXISTS client_state (name TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+      ); CREATE TABLE IF NOT EXISTS client_state (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS reviewed_prs (date TEXT NOT NULL, pr TEXT NOT NULL, PRIMARY KEY (date, pr))`)
       if (!db.prepare("SELECT 1 FROM pragma_table_info('days') WHERE name = 'rejected'").get()) {
         db.exec('ALTER TABLE days ADD COLUMN rejected TEXT')
       }
@@ -54,7 +55,21 @@ export const setState = ({ db, name, value }) => db.prepare(`INSERT INTO client_
 
 export const cutoffDate = () => dateBefore({ date: localDate(Date.now()), days: ledgerDays })
 
-export const pruneDays = (db) => db.prepare('DELETE FROM days WHERE date < ?').run(cutoffDate())
+export const pruneDays = (db) => {
+  const cutoff = cutoffDate()
+  db.prepare('DELETE FROM days WHERE date < ?').run(cutoff)
+  db.prepare('DELETE FROM reviewed_prs WHERE date < ?').run(cutoff)
+}
+
+/**
+ * Replaces a date's reviewed pull requests (`owner/repo#n`) in the local store, which escaped
+ * fixes read. Only this table holds them raw; no day body, outbox file, or hub row does.
+ */
+export const storeReviewedPrs = ({ db, date, prs }) => {
+  db.prepare('DELETE FROM reviewed_prs WHERE date = ?').run(date)
+  const insert = db.prepare('INSERT OR IGNORE INTO reviewed_prs (date, pr) VALUES (?, ?)')
+  for (const pr of prs) insert.run(date, pr)
+}
 
 const activePush = (lease) => {
   if (!lease || Date.now() - lease.at > 3600000) return false

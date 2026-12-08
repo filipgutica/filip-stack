@@ -9,7 +9,7 @@ import { cachedStatus } from './client-status.mjs'
 import { bundleRelease, runnerParts, setupTimer } from './client-timer.mjs'
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { backfillDays, collectDays, measure } from './dream-collect.mjs'
-import { fieldGuideDays, fieldGuideSources, importFieldGuide } from './field-guide-import.mjs'
+import { fieldGuideDays, fieldGuideSources, importFieldGuide, seedReviewedPrs } from './field-guide-import.mjs'
 import { fieldGuideLane, pushFieldGuide } from './field-guide-lane.mjs'
 import { fieldGuideExportIn } from './field-guide-wire.mjs'
 import { exact } from './dream-sessions.mjs'
@@ -162,6 +162,8 @@ const collect = ({ db, root, values }) => {
       record('awaiting-import')
       return { status: 'awaiting-import' }
     }
+    // A client that imported before the reviewed-PR store existed seeds it here, once.
+    if (config.fieldGuide) seedReviewedPrs({ db, guideRoot: config.fieldGuide })
     const result = collectDays({
       root, db, config, date: activityDate(values.night ?? localDate(Date.now())),
       collectorRelease: runningRelease, ifDue: values['if-due'],
@@ -224,6 +226,7 @@ const commands = {
     const config = configuredSources(root)
     const guideRoot = importFrom({ config, values })
     const result = importFieldGuide({ db, key: wireKey({ db, root }), guideRoot, since: config.since })
+    seedReviewedPrs({ db, guideRoot })
     setState({ db, name: 'fieldGuideImport', value: { at: new Date().toISOString(), guideRoot, migrated: result.migrated.length } })
     return result
   },
