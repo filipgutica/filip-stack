@@ -352,7 +352,10 @@ provider error. Each table ends with the replay catches and rounds saved.
   study in `docs/evidence/<study>/`.
 - **CI:** Never calls live models. `pnpm check` runs every test's `--dry-run`,
   gate tests, and a stubbed autonomy run.
-- **PluginBench:** [PluginBench](https://github.com/filipgutica/pluginbench) is
-  a separate whole-task benchmark; no change here requires it. Past studies live
+- **PluginBench:** [PluginBench](https://github.com/filipgutica/pluginbench), a
+  whole-task benchmark, is paused. The Workflow Analytics hub now shows whether
+  guidance helps in real sessions, and the guidance tests above still check that
+  each rule produces the intended choice. No change here requires a PluginBench
+  run. Past studies live
   in [the lab notebook](docs/workflow-skill-evaluation-lab-notebook.md) and
   [the evidence directory](docs/evidence/workflow-skill-evaluation/).
