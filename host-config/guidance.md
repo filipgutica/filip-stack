@@ -50,7 +50,7 @@ After opening a pull request, babysit its latest head until all applicable CI ch
 ## Finish lines
 
 - Before work starts, write "Done when": one to three outcomes I can check myself (a command, a URL, a visible state), plus "Not in this work". Get my OK before building.
-- Work only toward those outcomes. A discovery outside them becomes a new issue with one line on why. Fix it in this work only when a finish line cannot be met without it, and say so in the PR.
+- Work only toward those outcomes. A discovery outside them becomes a new issue with one line on why. Fix it in this work only when a finish line cannot be met without it, and say so in the PR. Updating docs your own change makes stale is part of the work.
 - Keep the issue's checklist in step with merged PRs, with the evidence for each ticked line.
 - When every finish line is met, stop: wrap up, close the issue, and list the new issues filed.
 - Review budget: at most 2 review rounds for docs and guidance, 3 for code. After that, merge unless a finding would make someone do the wrong thing, and file the rest as issues.
