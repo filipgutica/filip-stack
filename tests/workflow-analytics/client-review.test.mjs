@@ -229,7 +229,7 @@ test('a day is due for the hourly run 30 minutes after it ends', (t) => {
   assert.deepEqual(db.prepare('SELECT date FROM days').all().map((row) => row.date), [date])
 })
 
-test('the reviewed-PR store keeps each saved date\'s pull requests, replaced with the day and pruned with the ledger', async (t) => {
+test('the reviewed-PR store keeps each saved date\'s pull requests, replaced with the day and pruned 12 weeks after the ledger', async (t) => {
   const { machine, root, setup, cli } = scratch(t)
   await setup(undefined, '--since', date)
   session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
@@ -238,14 +238,37 @@ test('the reviewed-PR store keeps each saved date\'s pull requests, replaced wit
   t.after(() => db.close())
   const stored = () => db.prepare('SELECT date, pr FROM reviewed_prs ORDER BY date, pr').all().map((row) => [row.date, row.pr])
   assert.deepEqual(stored(), [[date, `${privateStrings[2]}#5`]])
-  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(ago(ledgerDays), 'example/expired#1')
+  const kept = [ago(ledgerDays), 'example/kept#1']
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(...kept)
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(ago(ledgerDays + 12 * 7), 'example/expired#1')
   session({ machine, text: 'Check the workflow again.', rounds: false })
   await cli('collect', '--night', night)
-  assert.deepEqual(stored(), [])
+  assert.deepEqual(stored(), [kept])
   db.prepare("UPDATE days SET owner = 'migrated'").run()
   session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
   await cli('collect', '--night', night)
-  assert.deepEqual(stored(), [])
+  assert.deepEqual(stored(), [kept])
+})
+
+test('a retained day re-measures its escaped fixes from pull requests reviewed before the ledger cutoff', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  const day = ago(ledgerDays - 10)
+  const reviewedOn = ago(ledgerDays + 20)
+  const nightOf = dateBefore({ date: day, days: -1 })
+  await setup(undefined, '--since', day)
+  await cli('collect', '--night', nightOf)
+  const fixture = join(machine.root, 'merged.json')
+  write(fixture, [
+    { number: 7, title: 'feat: export', mergedAt: `${reviewedOn}T12:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 8, title: 'fix: export rows', mergedAt: `${dateBefore({ date: reviewedOn, days: -2 })}T12:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+  ])
+  machine.env.GH_FIXTURE = fixture
+  const db = dbFor(root)
+  t.after(() => db.close())
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(reviewedOn, 'example/app#7')
+  await cli('collect', '--night', nightOf)
+  const escaped = (await cli('print', '--night', nightOf)).rows.filter(({ kind }) => kind === 'escaped-fixes')
+  assert.deepEqual(escaped.map(({ fixes, reviewed, pending }) => [fixes, reviewed, pending]), [[1, 1, 0]])
 })
 
 test('when gh fails, the day is saved without escaped fixes and status says they were not measured', async (t) => {

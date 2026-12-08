@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { readJson } from './client-files.mjs'
-import { cutoffDate, getState, setState, writeLedger } from './client-ledger.mjs'
+import { cutoffDate, getState, reviewedCutoffDate, setState, writeLedger } from './client-ledger.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { expandHome } from './dream-reader.mjs'
 import { encodeDay } from './dream-wire.mjs'
@@ -145,7 +145,7 @@ export const importFieldGuide = ({ db, key, guideRoot, since }) => {
 export const seedReviewedPrs = ({ db, guideRoot }) => {
   const name = 'reviewedPrsSeeded'
   if (getState(db, name)) return
-  const cutoff = cutoffDate()
+  const cutoff = reviewedCutoffDate()
   const rounds = readJsonl(join(guideRoot, 'dream', 'ledger.jsonl'))
     .filter((row) => row?.kind === 'review-round' && wireDate(row.date) && row.date >= cutoff && typeof row.pr === 'string' && /^[^/#\s]+\/[^/#\s]+#\d+$/u.test(row.pr))
   writeLedger({ db, action: () => {

@@ -55,10 +55,16 @@ export const setState = ({ db, name, value }) => db.prepare(`INSERT INTO client_
 
 export const cutoffDate = () => dateBefore({ date: localDate(Date.now()), days: ledgerDays })
 
+// Escaped fixes read the pull requests reviewed in the 12 weeks up to a day.
+export const escapedWindowDays = 12 * 7
+
+// The reviewed-PR store reaches one escaped window before the ledger, so a retained day measures
+// again with the same escaped fixes.
+export const reviewedCutoffDate = () => dateBefore({ date: cutoffDate(), days: escapedWindowDays })
+
 export const pruneDays = (db) => {
-  const cutoff = cutoffDate()
-  db.prepare('DELETE FROM days WHERE date < ?').run(cutoff)
-  db.prepare('DELETE FROM reviewed_prs WHERE date < ?').run(cutoff)
+  db.prepare('DELETE FROM days WHERE date < ?').run(cutoffDate())
+  db.prepare('DELETE FROM reviewed_prs WHERE date < ?').run(reviewedCutoffDate())
 }
 
 /**

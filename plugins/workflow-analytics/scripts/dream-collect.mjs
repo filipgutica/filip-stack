@@ -6,7 +6,7 @@ import { childKinds, openTranscript, originOf, readSession, realSourceFor, trans
 import { reviewRows } from './dream-reviews.mjs'
 import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
-import { cutoffDate, pruneDays, storeReviewedPrs, writeLedger } from './client-ledger.mjs'
+import { cutoffDate, escapedWindowDays, pruneDays, storeReviewedPrs, writeLedger } from './client-ledger.mjs'
 import { encodeDay, wireKey } from './dream-wire.mjs'
 import { readJson } from './client-files.mjs'
 
@@ -91,7 +91,7 @@ const dayEndMs = (date) => new Date(`${dateBefore({ date, days: -1 })}T00:00:00`
 // Escaped fixes as of the end of `date`, from the pull requests reviewed in the 12 weeks up to it.
 // When gh fails, the date gets none and `status` says so.
 const escapedFor = ({ reviewed, date, listMerged }) => {
-  const since = dateBefore({ date, days: 12 * 7 })
+  const since = dateBefore({ date, days: escapedWindowDays })
   const rows = reviewed.filter((entry) => entry.date >= since && entry.date <= date)
   const { status, weeks } = escapedBugs({ rows, since, asOf: dayEndMs(date), weekOf: (time) => isoWeek(localDate(time)), listMerged })
   return { status, rows: weeks.map(({ week, escapedFixes, reviewedPrs, pending }) => ({ kind: 'escaped-fixes', date, week, fixes: escapedFixes, reviewed: reviewedPrs, pending })) }

@@ -289,7 +289,9 @@ claimed first. A day with a malformed identifier is skipped and reported. The im
 `collectorRelease: unknown`. It also copies, once, the pull requests of Field
 Guide's review rounds into `ledger.db`, where escaped fixes read them; a client
 that imported before this store existed copies them at its next collection.
-They stay in that local table and never reach a day, the outbox, or the hub. It keeps counts and keyed identifiers only, never
+They stay in that local table, 12 weeks longer than the days, so a kept day
+measures again with the same escaped fixes, and never reach a day, the outbox,
+or the hub. It keeps counts and keyed identifiers only, never
 prompt rows or paraphrases, and it never replaces a day that exists. A day
 whose rows fail the wire schema stays missing. `backfill` collects each
 missing day from the transcripts that still exist, leaves migrated days as
