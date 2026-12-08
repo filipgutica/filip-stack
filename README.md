@@ -250,7 +250,10 @@ node "$client" print --night "$(date +%F)"
 ```
 
 Setup installs an hourly user timer. Collection starts on the setup date
-unless you give `--since YYYY-MM-DD`. Use `--source <dir>:work` for a work
+unless you give `--since YYYY-MM-DD`. Each hourly run collects the days of the
+last four that are still missing, each once it has been over for 30 minutes,
+and never collects a saved day again; `collect --night <night>` collects the
+day before that night again by hand. Use `--source <dir>:work` for a work
 source, and repeat `--source` for multiple roots. `print` shows the rows for
 the day before the specified night. Add `--push` to setup after you review the
 rows. Before you enable push, `outbox` stages the pending rows for inspection
@@ -283,7 +286,10 @@ root, and `import-field-guide` reads only that root, so a mistyped
 timer or by hand, until the import has run, so no day Field Guide measured is
 claimed first. A day with a malformed identifier is skipped and reported. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
 `dream/review-value.json`, and writes each measured day whole, with
-`collectorRelease: unknown`. It keeps counts and keyed identifiers only, never
+`collectorRelease: unknown`. It also copies, once, the pull requests of Field
+Guide's review rounds into `ledger.db`, where escaped fixes read them; a client
+that imported before this store existed copies them at its next collection.
+They stay in that local table and never reach a day, the outbox, or the hub. It keeps counts and keyed identifiers only, never
 prompt rows or paraphrases, and it never replaces a day that exists. A day
 whose rows fail the wire schema stays missing. `backfill` collects each
 missing day from the transcripts that still exist, leaves migrated days as
@@ -330,10 +336,18 @@ print Field Guide's own numbers for the same dates. Compare the outputs with
 `diff -u`: an empty diff with the hub means the hub shows what the client
 collected, and an empty diff with Field Guide means the new collector counts
 what Field Guide counted. The hub prints the summary it stored for its pages,
-so a stored figure that differs from the stored rows also fails the diff. The
-Field Guide reference includes escaped fixes from `review-value.json`, which
-the native collector does not collect yet, so the diff with Field Guide shows
-them on its latest measured date until native collection lands.
+so a stored figure that differs from the stored rows also fails the diff.
+
+Both readers measure a day from the transcript rows written by its end, and
+from the pull requests merged by its end, so rows or merges that come later
+never change it. A row's time is the latest timestamp at or before it in its
+transcript. A session that runs past midnight gets a row on each day it has
+rows on, holding that day's tokens, turns, and prompts. A review result or a
+delegate's launch result written after midnight is not counted, on either day.
+Each day carries the escaped fixes of the 12 weeks up to it; when `gh` fails,
+the day has none, and `lastCollect` in the client's `status` shows
+`escaped: unmeasured`. Days that either reader saved before this rule keep their
+numbers, so compare dates that both readers measured under it.
 
 Rerun `setup` after a plugin update. It keeps the previous runner. Use
 `setup --rollback` to return to it and hold the install: later `setup` runs

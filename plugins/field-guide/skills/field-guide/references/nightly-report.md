@@ -245,13 +245,11 @@ role is one of `review`, `implementation`, `design`, `research`, `test`, or
 `general`.
 
 These counts need no model. No delegate text, whether brief, hand-back, or
-follow-up, leaves the machine or reaches a file the job writes. Each night also
-adds rows that an earlier night missed for a date it measured in the three
-days before, never before `since`, such as a delegate whose launch result
-came after midnight. Sends to other threads are ledger rows too. Each send has
-one row, so when a later night links it to another delegate, such as through a
-late launch result or a newer delegate with the same name, that row is
-replaced and the send moves to its new count.
+follow-up, leaves the machine or reaches a file the job writes. A night counts
+its date's delegates as the transcripts stood at the end of that date, and a
+later night never changes them: a delegate whose launch result came after
+midnight is not counted, and a send keeps the delegate it was linked to then.
+Sends to other threads are ledger rows too.
 
 A typed prompt that itself quotes private text cannot be detected. The
 eligibility rules shrink that case; they do not remove it. Payloads stay in
@@ -304,12 +302,13 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 2. Close unfinished nights older than three days as skipped. Run tonight, then
    catch up at most one older unfinished night; the first night is the first
    run.
-3. Read transcripts changed since the oldest date the night may still add
-   delegate rows for, three days before the activity date and never before
-   `since`. Apply eligibility, count the activity date, and update session facts.
-   This reader half (`dream-read.mjs`) writes nothing and returns one reading,
-   a plain JSON value: the date's counts and eligible prompts, review rows,
-   delegate and session rows of the window, and each session's share verdict.
+3. Read transcripts changed since three days before the activity date, never
+   before `since`, each as of the end of the activity date: rows written later
+   are not read. Apply eligibility, count the activity date, and take its
+   session facts. This reader half (`dream-read.mjs`) writes nothing and
+   returns one reading, a plain JSON value: the date's counts and eligible
+   prompts, and its review, delegate, and session rows, and each session's
+   share verdict, which reads the whole transcript.
    Steps 4 and 5, the scoring half, take only that reading, with the ledger,
    metrics, state, store, and hook log.
 4. Batch eligible prompts, dispatch within the caps, and write a ledger row per
@@ -433,7 +432,7 @@ left once those go is never a restart.
 
 ### Session facts
 
-One local `session` row holds the start date, host, session kind, source kind,
+One local `session` row holds the date, host, session kind, source kind,
 repository and session hashes, typed prompts, turns, tool calls by class,
 elapsed minutes, and tokens by model. The job counts sessions that start
 inside an opted-in source, including T3 child threads and local native
@@ -443,13 +442,17 @@ classes are file, shell, search, delegation, connector, and other. Turns count
 Claude user turns (including scheduled prompts and delegate briefs) and
 Codex task starts.
 
-Each row covers the whole transcript at the time of reading. Counts belong
-to the date the session started. When the job reads an updated transcript
-for a date it already measured, it replaces the row for that session and
-refreshes the daily totals. If it reads a shorter transcript, it keeps the
-fuller row. A Claude fork's own opener determines the kind of session. Only
-its own activity contributes to its session row. Elapsed minutes measure time from the first event to the last event,
-including idle time.
+A session has one row for each date it has transcript rows on. A row's time is
+the latest timestamp at or before it in the transcript, so a row written late
+counts on the date it was written. Each count is the session's total at the end
+of the date less its total at the end of the date before, so a session's rows
+add up to the whole session, and a later night never changes a measured date.
+The kind, eligibility, and source are read as of the end of the date. Running
+the same night again replaces its rows; if it reads a shorter transcript, it
+keeps the fuller row. A Claude fork's own opener determines the kind of
+session. Only its own activity contributes to its session row. Elapsed minutes
+measure time from the first event to the last event, including idle time, and
+split across dates the same way.
 
 Claude Code records usage and the model on assistant rows. The job counts
 each response once. Codex records cumulative usage in `token_count` events
@@ -487,7 +490,8 @@ reported usage of an accepted reply and the reserved `max_tokens` of any other
 dispatch), `yield`, and
 `delegation` (work and review delegates started, follow-ups and the
 delegates they went to, cancels, restarts, and
-sends to other threads). `user_prompts` counts what the user typed in
+sends to other threads), and `escaped` (the date's escaped-bug status and
+counts per week, with no pull request named; see Review loops). `user_prompts` counts what the user typed in
 interactive main threads and T3 child threads; `interactive_sessions` counts
 main threads only. Correction counts cover scored prompts only. Every run
 recomputes the scored fields and the `delegation` block of each earlier date
@@ -498,8 +502,7 @@ counted gains the block. A date whose ledger rows were pruned keeps its row.
 
 The `sessions` block contains counts by kind and token counts by model, split
 into main and child. It gives sessions, typed prompts, and tokens by guidance
-revision, and lists sessions without token counts by host. Each run refreshes
-earlier dates from the session rows it still has. The latest row for a date counts. A probe is sent only by the `probe` command
+revision, and lists sessions without token counts by host. The latest row for a date counts. A probe is sent only by the `probe` command
 and counts against the day's cap, so a night with nothing eligible can still
 show dispatches.
 
@@ -546,9 +549,11 @@ should, or nit in the hand-backs that follow, without settled ones.
   of round-1 findings in the four author-preventable themes: docs drift,
   unsupported PR claims, viewport and accessibility, and tests that pass
   without the fix.
-- **Escaped bugs**: for each reviewed PR that merged, the fix PRs merged within
-  7 days after it that touch at least one of its files, per ISO week of the
-  reviewed PR's merge, with its review kinds and rounds. A fix has a
+- **Escaped bugs**: for each PR reviewed in the 12 weeks up to the activity
+  date that merged by the end of that date, the fix PRs merged within 7 days
+  after it, and by the end of that date, that touch at least one of its files,
+  per ISO week of the reviewed PR's merge, with its review kinds and rounds. A
+  PR merged less than 7 days before the end of the date is pending. A fix has a
   Conventional `fix` title or a bug label. The job reads merged PRs and their
   files with `gh pr list`; when `gh` fails, the numbers are `unmeasured`.
 
