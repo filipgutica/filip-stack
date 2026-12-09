@@ -44,6 +44,7 @@ const minScored = 10
 // The target correction themes were frozen on this date from the corrections seen before it, so
 // earlier days score those themes high and serve only as the baseline.
 const themesFrozen = '2026-12-02'
+const frozenDay = `${showDate(themesFrozen)}, ${themesFrozen.slice(0, 4)}`
 
 const ratio = (part: number, whole: number) => (whole ? part / whole : null)
 const percent = (part: number, whole: number) => (whole ? (100 * part) / whole : null)
@@ -185,11 +186,11 @@ const FieldGuideQuestion = ({ fieldGuide: days, chart }: Context) => {
   // The chart starts at its first plotted day, not at the first day the Overview holds.
   const first = trusted.map(({ date }) => date).sort()[0]
   return <Question title="Is Field Guide working?" answer={answer} todo={fieldGuideTodo({ hasFieldGuide, scoredShare })}
-    how={`A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day. Days before ${showDate(themesFrozen)}, ${themesFrozen.slice(0, 4)} are the baseline: the target correction themes were frozen that day from the corrections seen before it, so those days are selected high.`}>
+    how={`A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day. Days before ${frozenDay} are the baseline: the target correction themes were frozen that day from the corrections seen before it, so those days are selected high.`}>
     {corrections !== null && <MachineChart {...chart} days={days} dates={[...new Set(days.map(({ date }) => date))].sort().filter((date) => date >= first)}
       labels={[...new Set([...chart.labels, ...days.map(({ machine }) => machine)])]} title="Corrections per 100 scored prompts"
       unit="Corrections per 100 prompts" value={daily.corrections} dateLabel={(date) => (date < themesFrozen ? `${showDate(date)} (baseline)` : showDate(date))}
-      note={`Days with fewer than ${minScored} scored prompts are left out.`} />}
+      note={`${first < themesFrozen ? `Baseline: days before ${frozenDay}. ` : ''}Days with fewer than ${minScored} scored prompts are left out.`} />}
   </Question>
 }
 

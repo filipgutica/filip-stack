@@ -109,6 +109,8 @@ const checkCorrectionsChart = async (page) => {
   const baseline = rows.filter((label) => label.endsWith('(baseline)'))
   assert.deepEqual(rows.slice(0, baseline.length), baseline, `baseline after a later day: ${rows}`)
   await page.getByText(/Days before Dec 2, 2026 are the baseline/u).waitFor({ state: 'attached' })
+  // The key line under the chart names the baseline, as it names a chart's other states.
+  assert.match(await chart.locator('.ui-chart-note').textContent(), /^Baseline: days before Dec 2, 2026\. /u)
 }
 
 const overviewQuestions = [
