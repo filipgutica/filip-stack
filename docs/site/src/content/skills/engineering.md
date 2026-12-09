@@ -37,7 +37,7 @@ unavailable, the agent inspects it and reports the gap. Routine PRs still follow
 user and repo rules. Explicit audits, substantial coverage changes, or uncertain
 test value or preservation invoke [test-audit](../test-audit/). Requested final
 reviews (like [sol-loop](../sol-loop/) or [full-send](../full-send/)) run once
-per PR.
+per PR and take the place of that independent review.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/engineering/SKILL.md)
 and
