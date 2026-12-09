@@ -48,9 +48,9 @@ const eventAllowanceChars = 512
 
 // eventKeys hold SHA-256 hashes of each injected event and target; sharedIds name the shared
 // records the session received, which a compaction injects again. The counters hold the
-// characters spent. State from an older plugin lacks some fields and may carry promptPending,
-// which nothing reads now.
-const newSessionState = () => ({ injectedIds: [], eventKeys: [], sharedIds: [], promptChars: 0, eventChars: 0, echoChars: 0 })
+// characters spent. reminded records that the capture reminder is in context. State from an
+// older plugin lacks some fields and may carry promptPending, which nothing reads now.
+const newSessionState = () => ({ injectedIds: [], eventKeys: [], sharedIds: [], promptChars: 0, eventChars: 0, echoChars: 0, reminded: false })
 const listOr = (value) => (Array.isArray(value) ? value : [])
 const countOr = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0)
 const readSessionState = (sessionId) => {
@@ -64,6 +64,7 @@ const readSessionState = (sessionId) => {
         promptChars: countOr(state.promptChars),
         eventChars: countOr(state.eventChars),
         echoChars: countOr(state.echoChars),
+        reminded: state.reminded === true,
       }
     }
   } catch {
@@ -201,7 +202,8 @@ const sessionStartContext = (input) => {
     // Outside Git or when the checkout cannot be recorded, retrieval still runs.
   }
   try {
-    const kept = input.source === 'compact' ? readSessionState(input.session_id) : newSessionState()
+    // Compaction drops the capture reminder from context, so the next typed prompt gets it again.
+    const kept = input.source === 'compact' ? { ...readSessionState(input.session_id), reminded: false } : newSessionState()
     let injection = null
     try {
       injection = fieldGuide.sessionStartInjection({ repoRoot: input.cwd, mainThread: mainThreadFor(input), restoreIds: kept.sharedIds })
@@ -299,9 +301,24 @@ const morningReport = async () => {
   }
 }
 
+// The capture reminder goes to the first typed main-thread prompt of a session and the first after
+// each compaction: it stays in context, so repeating it on every prompt spends tokens and adds
+// nothing. Without a guide or a session ID there is no state, so every such prompt gets it.
+const claimReminder = (input) => {
+  if (typeof input.session_id !== 'string' || !hasGuide()) return true
+  try {
+    const state = readSessionState(input.session_id)
+    if (state.reminded) return false
+    writeSessionState(input.session_id, { ...state, reminded: true })
+  } catch {
+    // An unwritable state shows the reminder rather than losing it.
+  }
+  return true
+}
+
 /**
  * Answers a prompt. A prompt the user typed or an agent sent gets matched guidance; a host notice
- * gets none. Only a typed prompt in a main thread gets the capture reminder and may claim the
+ * gets none. Only a typed prompt in a main thread may get the capture reminder (see claimReminder) and claim the
  * nightly report. An exact confirm prompt gets only its answer. Any prompt may carry the retraction line.
  */
 const promptOutput = async (input) => {
@@ -314,7 +331,7 @@ const promptOutput = async (input) => {
   const message = [confirmed?.systemMessage, report].filter(Boolean).join('\n\n')
   const systemMessage = message ? { systemMessage: message } : {}
   const guidance = promptGuidanceContext({ input, match: !exact && source !== 'notice', shown: confirmed?.guidanceIds ? confirmed : undefined })
-  const reminder = !exact && source === 'typed' && mainThreadFor(input) ? promptContext : null
+  const reminder = !exact && source === 'typed' && mainThreadFor(input) && claimReminder(input) ? promptContext : null
   const parts = exact ? [guidance, confirmed.context] : [guidance, confirmed?.context, reminder]
   const additionalContext = parts.filter(Boolean).join('\n\n')
   return {

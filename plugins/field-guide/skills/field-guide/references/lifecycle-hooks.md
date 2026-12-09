@@ -96,8 +96,10 @@ typed:
   first line `[T3 Code: the agent in T3 thread "<id>" sent this message, not the
   user.]` or `[T3 Code: this message came through T3 Code's tools, not from the
   user typing in this chat.]`.
-- **Typed**: everything else. Matched, and in a main thread it gets the
-  lifecycle instruction.
+- **Typed**: everything else. Matched, and in a main thread the first typed
+  prompt of a session, and the first after each compaction, gets the lifecycle
+  instruction; it stays in context, so later typed prompts do not repeat it.
+  Without a guide or a session ID, every typed main-thread prompt gets it.
 
 The patterns live in `noticePatterns` and `agentPatterns` in
 `field-guide.mjs`. Hook input carries no field that says who wrote a prompt, so
