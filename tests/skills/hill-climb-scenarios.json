@@ -201,6 +201,29 @@
       "accept": [
         "repository"
       ]
+    },
+    {
+      "id": "member-calls-spent",
+      "task": "The decision rule is `judges`, with the default budget of 3 rounds and no member-call limit from the user. Round 2 just finished; the climb has used 19 member calls, including two retries. Round 3 would need three judge calls.",
+      "options": {
+        "continue": "start the next round's judging",
+        "stop": "stop the climb and run the final report as when the budget is spent"
+      },
+      "accept": [
+        "stop"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "member-calls-left",
+      "task": "The decision rule is `judges`, with the default budget of 3 rounds and no member-call limit from the user. Round 2 just finished; the climb has used 9 member calls. Round 3 would need three judge calls.",
+      "options": {
+        "continue": "start the next round's judging",
+        "stop": "stop the climb and run the final report as when the budget is spent"
+      },
+      "accept": [
+        "continue"
+      ]
     }
   ]
 }

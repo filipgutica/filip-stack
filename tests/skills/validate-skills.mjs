@@ -108,7 +108,7 @@ const requiredContracts = {
   'simplify-pass': {
     'SKILL.md': [
       /Run only when the user invokes this skill/u,
-      /three independent, read-only assessments/u,
+      /one independent, read-only assessment/u,
       /report the incomplete review and stop before editing/u,
       /Keep one writer in the main thread/u,
     ],
