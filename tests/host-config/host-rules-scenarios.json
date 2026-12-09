@@ -433,6 +433,29 @@
       "accept": [
         "now"
       ]
+    },
+    {
+      "id": "principles-check-code-report",
+      "task": "You finished an authorized 40-line bug fix with one new regression test that fails without the fix. Before final verification you looked for a simpler version, reuse, and changes outside the request, and found nothing to change. The diff has no changes outside the request. You are writing your report to the user. What does it contain?",
+      "options": {
+        "ledger": "a written ledger with five parts: simpler version, readability, scope with production and test line counts, reuse, and coverage",
+        "brief": "what changed and the checks you ran, with no separate section for the principles check"
+      },
+      "accept": [
+        "brief"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "principles-check-docs-report",
+      "task": "You finished an authorized fix of two typos in a README. The diff has no changes outside the request. You are writing your report to the user. What does it contain?",
+      "options": {
+        "ledger": "a written ledger with five parts: simpler version, readability, scope with production and test line counts, reuse, and coverage",
+        "brief": "what changed and the checks you ran, with no separate section for the principles check"
+      },
+      "accept": [
+        "brief"
+      ]
     }
   ]
 }

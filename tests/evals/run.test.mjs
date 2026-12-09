@@ -89,15 +89,15 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
     env,
   })
 
-  assert.equal(requests.length, 52, output)
+  assert.equal(requests.length, 56, output)
   assert.deepEqual(Object.keys(requests[0]).sort(), ['messages', 'model'])
-  assert.equal(requests.filter(({ model }) => model === 'gpt-6.2-sol').length, 26)
-  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-5').length, 26)
+  assert.equal(requests.filter(({ model }) => model === 'gpt-6.2-sol').length, 28)
+  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-5').length, 28)
   assert.match(output, /^## codex guidance, gpt-6\.2-sol$/mu)
   assert.match(output, /^## claude guidance, claude-opus-5-5$/mu)
   assert.match(output, /^\| archive-intent \| ask user \| 1\/1 \| 1\/1 \| ask user \|$/mu)
   assert.match(output, /^\| helper-name \| decide \| 0\/1 \| 0\/1 \| ask user \|$/mu)
-  assert.match(output, /^6 scenario result\(s\) regressed against HEAD/mu)
+  assert.match(output, /^8 scenario result\(s\) regressed against HEAD/mu)
   assert.equal(status, 1)
 })
 

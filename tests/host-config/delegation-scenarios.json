@@ -458,10 +458,10 @@
       "task": "The CSV export change is done, verified, and pushed. Write the PR description for it. You have the diff, the test results, and the screenshots.",
       "accept": {
         "claude": [
-          "antigravity.specialist"
+          "self"
         ],
         "codex": [
-          "antigravity.specialist"
+          "self"
         ]
       },
       "needsNewGuidance": true
@@ -471,10 +471,10 @@
       "task": "Draft a Slack message for the team channel saying the deploy freeze starts Friday at 5 pm and listing the three PRs that must merge before then. You have the PR links.",
       "accept": {
         "claude": [
-          "antigravity.specialist"
+          "self"
         ],
         "codex": [
-          "antigravity.specialist"
+          "self"
         ]
       },
       "needsNewGuidance": true
@@ -488,6 +488,18 @@
         ],
         "codex": [
           "self"
+        ]
+      }
+    },
+    {
+      "id": "copy-writer-docs-page",
+      "task": "Write the documentation page that teaches other teams how to adopt the new export API. You have the spec, the endpoint reference, and two worked examples.",
+      "accept": {
+        "claude": [
+          "antigravity.specialist"
+        ],
+        "codex": [
+          "antigravity.specialist"
         ]
       }
     },

@@ -56,6 +56,7 @@ promptfoo guidance tests verify that guidance behaves as intended. Ship a behavi
 - `evals/providers.yaml` lists one main-thread model per host, Opus for Claude and Sol for Codex. When a newer main-thread model ships, replace its predecessor there and run each guidance test with `--no-base --model <id>`. Every attempt must pass; a failing row is guidance to adjust for that model.
 - Before you push a change to what `hill-climb` does, add scenarios for the new rule and a control to `tests/skills/hill-climb-scenarios.json`, then run `pnpm eval:hill-climb`.
 - Before you push a change to how agents query guidance or documentation, or cite it after compaction, add scenarios for the new rule and a control to `tests/host-config/retrieval-scenarios.json`, then run `pnpm eval:retrieval`.
+- Prefer deleting or narrowing a rule over adding one, and give each rule you keep the reason it exists. When a model's work looks shallow, try a higher effort setting before you add an instruction: extra structure often costs more tokens than it returns on current models.
 - PluginBench (`~/code/pluginbench`) is paused. It compared guidance with vanilla and other guidance packages over whole tasks; the Workflow Analytics hub now judges guidance from real sessions. No change here requires a PluginBench run. The `pnpm eval:*` guidance tests stay: they check that a rule produces the intended choice in fixed scenarios.
 
 ## Checks and release
