@@ -39,6 +39,9 @@ const maxRoundsPerPr = 3
 const minFirstTime = 70
 const minScoredShare = 80
 const minScored = 10
+// The target correction themes were frozen on this date from the corrections seen before it, so
+// earlier days score those themes high and serve only as the baseline.
+const themesFrozen = '2026-12-02'
 
 const ratio = (part: number, whole: number) => (whole ? part / whole : null)
 const percent = (part: number, whole: number) => (whole ? (100 * part) / whole : null)
@@ -60,7 +63,7 @@ const seriesKeys = ['first', 'second', 'third'] as const
 type SeriesKey = typeof seriesKeys[number]
 
 // A line chart holds three series, so more machines split into charts of three.
-const MachineChart = ({ title, days, dates, labels, names, value, unit, format = oneDecimal, note }: {
+const MachineChart = ({ title, days, dates, labels, names, value, unit, format = oneDecimal, note, dateLabel = showDate }: {
   title: string
   days: Day[]
   dates: string[]
@@ -70,11 +73,12 @@ const MachineChart = ({ title, days, dates, labels, names, value, unit, format =
   unit: string
   format?: (value: number) => string
   note?: ReactNode
+  dateLabel?: (date: string) => string
 }) => <>
   {labels.filter((_, index) => index % 3 === 0).map((first, group) => {
     const machines = labels.slice(group * 3, group * 3 + 3)
     const rows: ChartRow<SeriesKey>[] = dates.map((date) => ({
-      label: showDate(date),
+      label: dateLabel(date),
       ...Object.fromEntries(machines.map((machine, index) => {
         const day = days.find((entry) => entry.machine === machine && entry.date === date)
         return [seriesKeys[index], day ? value(day) : null]
@@ -175,10 +179,13 @@ const FieldGuideQuestion = ({ days, chart }: Context) => {
   const answer = !hasFieldGuide ? 'No machine has sent Field Guide counts.' : corrections === null
     ? `No day has ${minScored} scored prompts yet, too few to read.`
     : <>On days with at least {minScored} scored prompts, you corrected the agent <strong>{oneDecimal(corrections)}</strong> times per 100 scored prompts.</>
+  // The chart starts at its first plotted day, not at the first day the Overview holds.
+  const first = trusted.map(({ date }) => date).sort()[0]
   return <Question title="Is Field Guide working?" answer={answer} todo={fieldGuideTodo({ hasFieldGuide, scoredShare })}
-    how="A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day.">
-    {corrections !== null && <MachineChart {...chart} title="Corrections per 100 scored prompts" unit="Corrections per 100 prompts"
-      value={daily.corrections} note={`Days with fewer than ${minScored} scored prompts are left out.`} />}
+    how={`A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day. Days before ${showDate(themesFrozen)}, ${themesFrozen.slice(0, 4)} are the baseline: the target correction themes were frozen that day from the corrections seen before it, so those days are selected high.`}>
+    {corrections !== null && <MachineChart {...chart} dates={chart.dates.filter((date) => date >= first)} title="Corrections per 100 scored prompts"
+      unit="Corrections per 100 prompts" value={daily.corrections} dateLabel={(date) => (date < themesFrozen ? `${showDate(date)} (baseline)` : showDate(date))}
+      note={`Days with fewer than ${minScored} scored prompts are left out.`} />}
   </Question>
 }
 
