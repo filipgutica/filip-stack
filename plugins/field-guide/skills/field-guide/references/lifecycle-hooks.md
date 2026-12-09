@@ -96,8 +96,10 @@ typed:
   first line `[T3 Code: the agent in T3 thread "<id>" sent this message, not the
   user.]` or `[T3 Code: this message came through T3 Code's tools, not from the
   user typing in this chat.]`.
-- **Typed**: everything else. Matched, and in a main thread it gets the
-  lifecycle instruction.
+- **Typed**: everything else. Matched, and in a main thread the first typed
+  prompt of a session, and the first after each compaction, gets the lifecycle
+  instruction; it stays in context, so later typed prompts do not repeat it.
+  Without a guide or a session ID, every typed main-thread prompt gets it.
 
 The patterns live in `noticePatterns` and `agentPatterns` in
 `field-guide.mjs`. Hook input carries no field that says who wrote a prompt, so
@@ -401,7 +403,9 @@ the session ID, or of the session ID and agent ID for a subagent prompt. It
 holds only injected guidance IDs, the IDs of shared records the session
 received, SHA-256 hashes of the events and targets already injected, and the
 characters spent on prompt guidance, event guidance, and `retrieve --event`
-echoes. The adapter writes the state before it returns
+echoes, and a `reminded` flag that records the capture reminder is in context.
+A new session, a clear, and a compaction reset the flag; if that reset fails to
+write, the reminder waits for the next successful reset. The adapter writes the state before it returns
 guidance, so a failed write prevents repeated injection. It writes each state
 file to a new temporary file and renames it into place, so it never follows a
 symlink at the state path. If `sessions/` is not a local directory, for example a

@@ -333,7 +333,7 @@ test('session start injects project guidance and a subject index, then each prom
   const second = send({ hook_event_name: 'UserPromptSubmit', prompt: 'Stack these pull requests.' })
   assert.match(second, /- \[stacked-prs\] Link dependent pull requests as a native stack\./)
   assert.doesNotMatch(second, /vue-reactivity/)
-  assert.equal(send({ hook_event_name: 'UserPromptSubmit', prompt }), promptOutput.hookSpecificOutput.additionalContext)
+  assert.equal(send({ hook_event_name: 'UserPromptSubmit', prompt }), null)
 
   // Compaction injects the shared records the prompts matched, so the next prompt does not repeat them.
   const compacted = send({ hook_event_name: 'SessionStart', source: 'compact' })
@@ -363,7 +363,7 @@ test('a startup that reuses a session ID keeps the parent session state', () => 
 
   assert.equal(send({ hook_event_name: 'SessionStart', source: 'startup' }), null)
   assert.equal(stateText(), parentState)
-  assert.equal(send({ hook_event_name: 'UserPromptSubmit', prompt: 'Fix the Vue watcher flush timing' }), promptOutput.hookSpecificOutput.additionalContext)
+  assert.equal(send({ hook_event_name: 'UserPromptSubmit', prompt: 'Fix the Vue watcher flush timing' }), null)
 })
 
 test('the first prompt matches its whole text when session start did not run', () => {
@@ -388,7 +388,7 @@ test('a prompt outside Git matches shared guidance once and never project guidan
   const outside = send(home, 'Fix the Vue watcher flush timing and run the release packaging check')
   assert.match(outside, /- \[vue-reactivity\] Use default watcher flush timing/)
   assert.doesNotMatch(outside, /release-process/)
-  assert.equal(send(repoRoot, 'Fix the Vue watcher flush timing'), promptOutput.hookSpecificOutput.additionalContext)
+  assert.equal(send(repoRoot, 'Fix the Vue watcher flush timing'), null)
 })
 
 test('session start injects nothing without a guide or a supported host', () => {
@@ -542,7 +542,7 @@ test('session start outside Git with no standing guidance injects nothing, write
     env: hostEnvironment.claude,
   })), null)
   const statePath = join(stateDirectory, `${createHash('sha256').update(sessionId).digest('hex')}.json`)
-  assert.deepEqual(JSON.parse(readFileSync(statePath, 'utf8')), { injectedIds: [], eventKeys: [], sharedIds: [], promptChars: 0, eventChars: 0, echoChars: 0 })
+  assert.deepEqual(JSON.parse(readFileSync(statePath, 'utf8')), { injectedIds: [], eventKeys: [], sharedIds: [], promptChars: 0, eventChars: 0, echoChars: 0, reminded: false })
   assert.equal(existsSync(oldState), false)
 })
 
@@ -762,7 +762,7 @@ test('the hook log records the size and record IDs of every supported call, and 
     ['SessionStart:startup', 'claude'], ['UserPromptSubmit', 'claude'], ['UserPromptSubmit', 'claude'], ['UserPromptSubmit', 'codex'],
     ['SessionStart:compact', 'claude'], ['SessionStart', 'claude'],
   ])
-  assert.deepEqual(lines.slice(0, 5).map(({ contextChars }) => contextChars), outputs.map((output) => output.hookSpecificOutput.additionalContext.length))
+  assert.deepEqual(lines.slice(0, 5).map(({ contextChars }) => contextChars), outputs.map((output) => output.hookSpecificOutput?.additionalContext.length ?? 0))
   // The logged IDs are the IDs each injection recorded in analytics.
   const injected = readFileSync(join(guideRoot, 'analytics', 'events.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
     .filter(({ type }) => type === 'injection').map(({ guidanceIds }) => guidanceIds)
@@ -890,7 +890,7 @@ test('incident replay: a merge in a later turn injects the confirmed cleanup rec
   startSession({ home, repoRoot, sessionId })
   const first = promptHook({ home, repoRoot, sessionId, prompt: 'Fix the Vue watcher flush timing' }).hookSpecificOutput.additionalContext
   assert.doesNotMatch(first, /clean up without asking/)
-  assert.doesNotMatch(promptHook({ home, repoRoot, sessionId, prompt: 'Now merge it.' }).hookSpecificOutput.additionalContext, /clean up without asking/)
+  assert.doesNotMatch(promptHook({ home, repoRoot, sessionId, prompt: 'Now merge it.' }).hookSpecificOutput?.additionalContext ?? '', /clean up without asking/)
 
   const merged = toolContext(toolHook({ home, repoRoot, sessionId, command: 'gh pr merge 5 --squash' }))
   const lines = merged.split('\n')
@@ -1593,7 +1593,7 @@ const cachePrompt = 'Preload the cache before the benchmark'
 const spendPromptAllowance = (session) => {
   session.start()
   for (let index = 0; index < 3; index += 1) session.prompt(cachePrompt)
-  assert.equal(session.prompt(cachePrompt), reminder, 'the prompt allowance is spent')
+  assert.equal(session.prompt(cachePrompt), null, 'the prompt allowance is spent')
 }
 
 test('standing records come first in stored order and within their allowance, then project records and the index, after every compaction', () => {
@@ -1673,6 +1673,21 @@ test('every typed prompt adds at most two new records within a 768-character all
   assert.equal(session.prompt('Run the linter with autofix'), reminder)
   // Control: a fresh session gets those records.
   assert.equal(recordsIn(sessionOf({ home, cwd: repoRoot, sessionId: 'session-every-prompt-fresh' }).prompt('Run the linter with autofix')), 2)
+})
+
+test('the capture reminder comes with the first typed prompt of a session and again after each compaction', () => {
+  const { home, repoRoot } = seedGuide()
+  const session = sessionOf({ home, cwd: repoRoot, sessionId: 'session-reminder-once' })
+  session.start()
+  assert.ok(session.prompt('Fix the Vue watcher flush timing').endsWith(reminder))
+  assert.ok(!(session.prompt('Stack these pull requests.') ?? '').includes(reminder))
+  session.start('compact')
+  assert.ok(session.prompt('Anything else to check?').endsWith(reminder))
+
+  // Without a session ID there is no state to record it, so every typed prompt carries it.
+  for (const prompt of ['First question', 'Second question']) {
+    assert.equal(contextOf(hookOutput({ home, input: { hook_event_name: 'UserPromptSubmit', cwd: repoRoot, prompt }, env: hostEnvironment.claude })), reminder)
+  }
 })
 
 test('host notices get no matching and no reminder; agent messages get matches without the reminder; look-alikes stay typed', () => {
@@ -1847,7 +1862,7 @@ test('a session that received a now-suppressed record is told once, at its next 
   assert.match(next, /^Field Guide: these stored guidance lines you received earlier are under review because they conflict with live guidance; do not follow them: \[git-cleanup\] After a merge, remove its worktrees and branches without ask…$/)
   const retractionLine = hookLogLines(guideRoot).filter(({ event }) => event === 'UserPromptSubmit').at(-1)
   assert.deepEqual([retractionLine.contextChars, retractionLine.ids, retractionLine.typed], [next.length, [], false])
-  assert.equal(session.prompt('Anything else to check?'), reminder)
+  assert.equal(session.prompt('Anything else to check?'), null)
   assert.ok(!readState({ guideRoot, sessionId }).injectedIds.includes(id))
   assert.doesNotMatch(session.start('compact'), /git-cleanup/)
 })
@@ -1949,7 +1964,7 @@ test('delivery replay: the right records are in context before each marked actio
   main.start('compact')
   main.prompt('Now ask for a second opinion on the diff')
   assert.ok(main.holds('review') && main.holds('writing'), 'main: before the reviewer dispatch, after a compaction')
-  assert.equal(withoutReminder(main.prompt(cachePrompt)), '', 'main: the prompt allowance is spent')
+  assert.equal(main.prompt(cachePrompt), null, 'main: the prompt allowance is spent')
   main.tool('gh pr merge 41')
   assert.ok(main.holds('merge'), 'main: after the merge, the PR event still fit')
 

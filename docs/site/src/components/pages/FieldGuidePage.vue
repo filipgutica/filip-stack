@@ -223,9 +223,9 @@ const management = [
       <li>
         <div>
           <p>
-            <strong>Each prompt you type in a main thread.</strong> Reminds the
-            agent to choose capture, ask, or skip before replying. Nothing
-            enforces it.
+            <strong>The first prompt you type in a main thread, and the first
+            after each compaction.</strong> Reminds the agent to choose capture,
+            ask, or skip before replying. Nothing enforces it.
           </p>
         </div>
       </li>
