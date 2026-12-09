@@ -513,7 +513,8 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
 // A past date's metrics row after a backfill. A measured date keeps its row with the scored fields
 // taken again from the ledger, so its session, review, and delegate counts stay as measured. A
 // date with no row gets the row the nightly would have written from the reading, without escaped
-// fixes, while its session, review, and delegate rows stay out of the ledger.
+// fixes, while its session, review, and delegate rows stay out of the ledger. That row is marked
+// `backfilled`, which later rescores keep, so a reader of measured dates can leave it out.
 const backfilledRow = ({ metrics, ledger, reading, state, hooks, snapshot }) => {
   const { date, night } = reading
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
@@ -525,6 +526,7 @@ const backfilledRow = ({ metrics, ledger, reading, state, hooks, snapshot }) => 
   return [{
     ...dailyRow({ date, night, deterministic: dayCounts({ day: reading.day, hooks }), scored, reviews: reading.reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }), delegation: delegationBlock({ rows: reading.delegates }) }),
     sessions: sessionBlock(reading.sessions),
+    backfilled: true,
   }]
 }
 

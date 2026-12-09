@@ -1608,7 +1608,7 @@ test('backfill scores a date before since and writes its metrics row, with no se
     const rows = readLedger(machine).filter(({ date }) => date === early)
     assert.deepEqual(rows.map(({ kind }) => kind), ['prompt', 'prompt'])
     const row = metricsOf(machine, early)
-    assert.deepEqual([row.eligible_prompts, row.scored_prompts, row.corrections, Object.hasOwn(row, 'escaped')], [2, 2, 1, false])
+    assert.deepEqual([row.eligible_prompts, row.scored_prompts, row.corrections, Object.hasOwn(row, 'escaped'), row.backfilled], [2, 2, 1, false, true])
     const exported = JSON.parse(readFileSync(join(machine.guideRoot, 'analytics-export.json'), 'utf8'))
     assert.deepEqual(exported.days.map(({ date, scoredPrompts }) => [date, scoredPrompts]), [[early, 2]])
     assert.match(readFileSync(join(machine.guideRoot, 'dream', 'dashboard.html'), 'utf8'), /Field Guide/u)
@@ -1632,6 +1632,8 @@ test('backfill keeps within today\'s cap unless --max-dispatches raises it, and 
     spendToday({ machine, night: localDate(new Date()) })
     const raised = json(await dream(machine, ['backfill', '--from', early, '--to', early, '--max-dispatches', '1']))
     assert.deepEqual([raised.dates, classifyRequests(endpoint).length], [[{ date: early, eligible: 2, scored: 2, waiting: 0 }], 1])
+    // The rescore of a backfilled row keeps its mark.
+    assert.deepEqual([metricsOf(machine, early).scored_prompts, metricsOf(machine, early).backfilled], [2, true])
   })
 })
 

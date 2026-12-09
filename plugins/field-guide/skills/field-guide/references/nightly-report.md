@@ -50,9 +50,11 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   batches are filed under today's run folder, and the nightly never sends
   them. A date with a metrics row keeps it, with only its scored fields taken
   again from the ledger; a date without one gets the row the nightly would
-  have written, without escaped fixes. It never writes session, review, or
-  delegate rows, the queue, or a report, so `workflow-analytics.mjs parity
-  --field-guide` prints the same lines for every date it measured before. It
+  have written, without escaped fixes, marked `backfilled: true`. It never
+  writes session, review, or delegate rows, the queue, or a report.
+  `workflow-analytics.mjs parity --field-guide` and its import leave a marked
+  row out, so parity prints the same lines for every date it measured before
+  and still refuses a date no night measured. It
   then rewrites the analytics export and the dashboard, and prints each
   date's eligible, scored, and waiting prompts. Rerun it to send what still
   waits; a date already scored sends nothing. Its dispatches count against
@@ -60,7 +62,9 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   `--max-dispatches` sets its own limit for the run. A larger limit suits a
   one-time backfill, which each dispatch still bounds by the body and
   `max_tokens` caps; run it after the morning report, so the next night has
-  a fresh cap. Store counts on a new row are today's.
+  a fresh cap. Store counts on a new row are today's, not that date's. A
+  backfill of yesterday before tonight's run holds yesterday's prompts in its
+  own batches, which the nightly leaves to the next backfill.
   To score from the first transcripts to the latest night, for example:
   `backfill --from 2026-11-06 --to 2026-12-08 --max-dispatches 80`.
 - `read --print` prints the [wire rows](#wire-rows) of a night's activity date,
@@ -532,7 +536,8 @@ recomputes the scored fields and the `delegation` block of each earlier date
 that still has prompt or delegate rows in the ledger, and writes that date's
 row again when they no longer match, such as after late results or a crash
 between the ledger and metrics writes. A row written before delegation was
-counted gains the block. A date whose ledger rows were pruned keeps its row.
+counted gains the block. A date whose ledger rows were pruned keeps its row. A row
+that `backfill` wrote for a date no night measured carries `backfilled: true`.
 
 The `sessions` block contains counts by kind and token counts by model, split
 into main and child. It gives sessions, typed prompts, and tokens by guidance
