@@ -25,9 +25,9 @@ Deliver the smallest authorized change and prove the requested contract.
 
 Split work that spans several tasks or PRs into tasks, each with a completion signal. Run each task as a loop: plan it, make and verify the change with the steps above, review it at the level its risk needs, and fix agreed findings. Repeat until its signal holds. Do not start a task that depends on an unverified one.
 
-Each PR is a review boundary. Before a PR goes to the user or to a final review, run the independent review that [delegation and review](references/delegation-and-review.md) describes on the whole PR diff and resolve its findings, even when every task passed its checks. A PR that is one routine, bounded change needs only focused checks and diff inspection.
+Each PR is a review boundary. Before a PR goes to the user, run the independent review that [delegation and review](references/delegation-and-review.md) describes on the whole PR diff and resolve its findings, even when every task passed its checks. A PR that is one routine, bounded change needs only focused checks and diff inspection.
 
-When the user asked for a final review, such as `sol-loop`, `full-send`, `full-stop`, or a council, run it on each finished PR after that PR's loop, before the next PR starts. Do not run it on each task, and do not add one the user did not ask for.
+When the user asked for a final review, such as `sol-loop`, `full-send`, `full-stop`, or a council, it counts as the PR's independent review once it has inspected the whole PR diff, so skip the separate independent review pass above. Run it on each finished PR after that PR's loop, before the next PR starts. Do not run it on each task, and do not add one the user did not ask for.
 
 ## Keep the design small
 
