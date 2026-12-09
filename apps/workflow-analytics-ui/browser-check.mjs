@@ -97,15 +97,17 @@ const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelec
   return [...places].filter(([, at]) => at.size > 1).map(([text]) => `${figure.querySelector('h2, h3')?.textContent}: ${text}`)
 }))
 
-// The corrections chart starts at its first plotted day, not at the first day the Overview holds,
-// and names each day before the target themes were frozen as the baseline.
+// The corrections chart has its own window: it starts at its first plotted day, even one older
+// than the Overview's four weeks, and names each day before the target themes were frozen as the
+// baseline.
 const checkCorrectionsChart = async (page) => {
   const chart = page.locator('figure').filter({ has: page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }) })
   const first = firstPlottedFieldGuideDate()
   const day = await page.evaluate((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`)), first)
   const rows = await chart.locator('table tbody tr th').allTextContents()
   assert.equal(rows[0], first < '2026-12-02' ? `${day} (baseline)` : day)
-  assert.ok(rows.every((label) => !label.endsWith('(baseline)') || label === rows[0]), `baseline after the first day: ${rows}`)
+  const baseline = rows.filter((label) => label.endsWith('(baseline)'))
+  assert.deepEqual(rows.slice(0, baseline.length), baseline, `baseline after a later day: ${rows}`)
   await page.getByText(/Days before Dec 2, 2026 are the baseline/u).waitFor({ state: 'attached' })
 }
 
@@ -123,16 +125,16 @@ const checkMachinesTable = async (page) => {
   assert.ok(lines.length > 0 && lines.every((count) => count === 1), `Last push wraps: ${lines}`)
 }
 
-// Field Guide days 10, 8, and 1 days back. Day 10 has too few scored prompts to plot, so the
-// corrections chart starts at day 8, after the first day the Overview holds.
-const fieldGuideOffsets = [10, 8, 1]
-const firstPlottedFieldGuideDate = () => dateBefore({ date: localDate(Date.now()), days: 8 })
+// Field Guide days 41, 40, 8, and 1 days back. Day 41 has too few scored prompts to plot, so the
+// corrections chart starts at day 40, before the four weeks the rest of the Overview holds.
+const fieldGuideOffsets = [41, 40, 8, 1]
+const firstPlottedFieldGuideDate = () => dateBefore({ date: localDate(Date.now()), days: 40 })
 const seedFieldGuide = async (url) => {
   const counts = { eligiblePrompts: 14, scoredPrompts: 12, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
   for (const offset of fieldGuideOffsets) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
     const sync = offset === 1 ? { at: new Date().toISOString(), revision: 42, current: true, projects: true } : null
-    const day = offset === 10 ? { ...counts, scoredPrompts: 3 } : counts
+    const day = offset === 41 ? { ...counts, scoredPrompts: 3 } : counts
     const result = await fetch(`${url}/ingest/v1/integrations/field-guide`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date, day, sync }),
     })
