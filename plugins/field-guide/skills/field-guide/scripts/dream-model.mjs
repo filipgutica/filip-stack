@@ -242,15 +242,24 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
   return entry
 }
 
+// A batch with a purpose gets an ID no earlier batch holds, so a retry of a closed one starts
+// fresh while the closed one keeps its reservations for the day's cap.
+const freshPurposeId = ({ state, host, items, salt }) => {
+  for (let retry = 0; ; retry += 1) {
+    const id = batchIdFor({ host, items, fingerprint: [...salt, ...(retry ? [retry] : [])].join('\n') })
+    if (!state.batches[id]) return id
+  }
+}
+
 /**
  * Stores a new batch: its exact request body under runs/<night>/, and its record in state. A
  * `purpose`, such as `backfill`, and the night join its ID, so its batches never share an ID with
- * the nightly's, or with an earlier night's backfill of the same prompts.
+ * the nightly's, or with any earlier backfill of the same prompts.
  */
 export const createBatch = ({ paths, state, host, kind, date, night, items, body, maxTokens, fingerprint = null, purpose = null }) => {
   // Each probe attempt is its own batch, so it is judged only by its own response.
   const attempt = Object.keys(state.batches).filter((key) => key.startsWith(`probe:${host}:${night}:`)).length + 1
-  const id = kind === 'probe' ? `probe:${host}:${night}:${attempt}` : batchIdFor({ host, items, fingerprint: purpose ? [fingerprint, purpose, night].join('\n') : fingerprint })
+  const id = kind === 'probe' ? `probe:${host}:${night}:${attempt}` : purpose ? freshPurposeId({ state, host, items, salt: [fingerprint, purpose, night] }) : batchIdFor({ host, items, fingerprint })
   const file = id.replace(/[^a-z0-9-]/giu, '-')
   const path = join(paths.runs, night, `${file}.request.json`)
   // The stored request is the body sent, byte for byte, so a retry sends what was reserved.

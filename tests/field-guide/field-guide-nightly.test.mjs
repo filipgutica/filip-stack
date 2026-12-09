@@ -1648,13 +1648,16 @@ test('backfill refuses a range that is not whole past dates in order', async () 
   })
 })
 
-test('backfill scores the prompts a scored batch left without a ledger row', async () => {
+test('backfill scores the prompts a scored batch left without a ledger row, again on a second run the same day', async () => {
   const empty = { body: { choices: [{ message: { role: 'assistant', content: '{"items":[]}' }, finish_reason: 'stop' }], usage: { completion_tokens: 5 } } }
-  await withEndpoint({ respond: ({ index }) => (index === 0 ? empty : null) }, async (endpoint) => {
+  // The nightly's reply and the first backfill's both answer no item.
+  await withEndpoint({ respond: ({ index }) => (index <= 1 ? empty : null) }, async (endpoint) => {
     const { machine } = await simpleNight(endpoint)
     const { date } = nightDates()
     assert.deepEqual(Object.values(readState(machine).batches).map(({ status, scored }) => [status, scored]), [['scored', 0]])
+    assert.deepEqual(json(await dream(machine, ['backfill', '--from', date, '--to', date])).dates, [{ date, eligible: 2, scored: 0, waiting: 0 }])
     const result = json(await dream(machine, ['backfill', '--from', date, '--to', date]))
+    assert.equal(endpoint.requests.length, 3)
     assert.deepEqual(result.dates, [{ date, eligible: 2, scored: 2, waiting: 0 }])
     assert.equal(metricsOf(machine, date).scored_prompts, 2)
   })
