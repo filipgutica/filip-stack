@@ -1,3 +1,10 @@
+## [6.75.1](https://github.com/filipgutica/filip-stack/compare/v6.75.0...v6.75.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **analytics:** freeze each measured day in both readers ([#384](https://github.com/filipgutica/filip-stack/issues/384)) ([f994ec2](https://github.com/filipgutica/filip-stack/commit/f994ec279100efe0de5b2c55c04e9a2d0063baf9)), closes [owner/repo#n](https://github.com/owner/repo/issues/n)
+
 # [6.75.0](https://github.com/filipgutica/filip-stack/compare/v6.74.0...v6.75.0) (2026-12-09)
 
 
