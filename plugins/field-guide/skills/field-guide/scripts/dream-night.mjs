@@ -572,12 +572,14 @@ export const backfillScores = async ({ guideRoot, from, to, maxDispatches = null
         planBatches({ paths, config, state, night: today, date, prompts, ledgerIds, snapshot, themes, purpose: 'backfill', holds: openIds })
         return reading
       })
-      const sentBefore = dispatchesSentOn({ state, day: today })
-      const budget = maxDispatches ?? Math.max(0, caps.dispatchesPerNight - sentBefore)
+      // This run's reservations, whatever date each was sent on.
+      const reservations = () => Object.values(state.batches).reduce((sum, { dispatches }) => sum + dispatches.length, 0)
+      const before = reservations()
+      const sent = () => reservations() - before
       // Only this run's dates, and never a nightly batch or reply.
       const dates = new Set(readings.map(({ date }) => date))
       const owns = (batch) => isBackfill(batch) && dates.has(batch.date)
-      await dispatchOpen({ paths, config, state, night: today, key, keyProblem, owns, canSend: () => dispatchesSentOn({ state, day: today }) - sentBefore < budget })
+      await dispatchOpen({ paths, config, state, night: today, key, keyProblem, owns, canSend: maxDispatches === null ? withinDayCap(state) : () => sent() < maxDispatches })
       scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes, owns })
       const ledger = readJsonl(paths.ledger)
       const rows = readings.flatMap((reading) => backfilledRow({ metrics: readJsonl(paths.metrics), ledger, reading, state, hooks, snapshot }))
@@ -590,7 +592,7 @@ export const backfillScores = async ({ guideRoot, from, to, maxDispatches = null
       const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')
       return {
         status: 'ran',
-        dispatches: dispatchesSentOn({ state, day: today }) - sentBefore,
+        dispatches: sent(),
         dates: readings.map(({ date, day }) => ({
           date,
           eligible: day.prompts.length,

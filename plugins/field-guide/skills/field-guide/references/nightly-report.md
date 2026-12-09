@@ -59,7 +59,7 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   date's eligible, scored, and waiting prompts. Rerun it to send what still
   waits; a date already scored sends nothing. Its dispatches count against
   today's cap, and it sends at most what is left of it unless
-  `--max-dispatches` sets its own limit for the run. A larger limit suits a
+  `--max-dispatches` sets its own limit on the run's requests. A larger limit suits a
   one-time backfill, which each dispatch still bounds by the body and
   `max_tokens` caps; run it after the morning report, so the next night has
   a fresh cap. Store counts on a new row are today's, not that date's. It

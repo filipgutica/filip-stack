@@ -1689,3 +1689,16 @@ test('backfill scores only its own dates, leaves a pending nightly batch and rep
     assert.match(refused.stderr, new RegExp(`before ${daysBack(2)}`, 'u'))
   })
 })
+
+test('backfill counts --max-dispatches by its own requests, even across midnight', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await backfillMachine({ endpoint, since: daysBack(1), date: daysBack(4) })
+    for (const days of [5, 6]) {
+      writeClaudeSession({ machine, id: `early-${days}`, cwd: machine.personal, rows: [claude.user({ text: 'no, explain simply', at: `${daysBack(days)}T10:00:00.000Z` })] })
+    }
+    // No fault root matches the guide, so the preload only moves the clock.
+    const env = { FG_FAULT_ROOT: join(machine.root, 'no-faults'), FG_CLOCK: String(Date.now()), FG_DAY_PER_REQUEST: '1' }
+    const result = json(await dream(machine, ['backfill', '--from', daysBack(6), '--to', daysBack(4), '--max-dispatches', '2'], { preload: faultPreload, env }))
+    assert.deepEqual([classifyRequests(endpoint).length, result.dispatches], [2, 2])
+  })
+})
