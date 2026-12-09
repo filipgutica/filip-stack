@@ -76,8 +76,15 @@ export const fitRecords = (records) => {
   return kept
 }
 
+// The first item of each ID. Two transcript copies of one session, such as a fork, can carry the
+// same prompt, and a batch must ask about it once.
+const uniqueItems = (items) => {
+  const seen = new Set()
+  return items.filter(({ id }) => !seen.has(id) && Boolean(seen.add(id)))
+}
+
 /**
- * Packs items into batches in order. A batch holds at most itemsPerBatch items and its complete
+ * Packs items into batches in order, each ID once. A batch holds at most itemsPerBatch items and its complete
  * body fits bodyBytes; an item that cannot fit even alone is left out and counted.
  */
 export const packBatches = ({ model, records, themes, items }) => {
@@ -85,7 +92,7 @@ export const packBatches = ({ model, records, themes, items }) => {
   let current = []
   let oversized = 0
   const fits = (list) => Buffer.byteLength(batchBody({ model, records, themes, items: list })) <= caps.bodyBytes
-  for (const item of items) {
+  for (const item of uniqueItems(items)) {
     if (!fits([item])) {
       oversized += 1
       continue
@@ -278,7 +285,8 @@ export const createBatch = ({ paths, state, host, kind, date, night, items, body
  */
 export const splitBatch = ({ paths, state, batch }) => {
   const sent = JSON.parse(readFileSync(join(paths.dir, batch.request), 'utf8'))
-  const { records, themes, items } = JSON.parse(sent.messages[1].content)
+  const { records, themes, items: stored } = JSON.parse(sent.messages[1].content)
+  const items = uniqueItems(stored)
   const middle = Math.ceil(items.length / 2)
   batch.status = 'split'
   return [items.slice(0, middle), items.slice(middle)].map((half) => {
