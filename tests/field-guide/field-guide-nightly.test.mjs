@@ -1583,3 +1583,77 @@ test('escaped fixes come from gh for reviewed PRs, and a missing gh leaves them 
   assert.match(readFileSync(machine.stubLog, 'utf8'), /gh pr list -R example\/app --state merged/u)
   assert.ok(statSync(join(machine.guideRoot, 'dream', 'dashboard.html')).size > 0)
 })
+
+// A machine whose config starts at `since`, with one session of two typed prompts on `date`.
+const backfillMachine = async ({ endpoint, since, date }) => {
+  const machine = createMachine()
+  writeConfig({ machine, endpoint: endpoint.url, extra: { since } })
+  await initGuide(machine)
+  markProbed(machine)
+  const at = (minutes) => new Date(Date.parse(`${date}T10:00:00Z`) + minutes * 60000).toISOString()
+  writeClaudeSession({ machine, id: `early-${date}`, cwd: machine.personal, rows: [
+    claude.user({ text: 'Add a button', at: at(0) }), claude.assistant({ text: 'Added.', at: at(1) }), claude.user({ text: 'no, explain simply', at: at(2) }),
+  ] })
+  return machine
+}
+const daysBack = (days) => localDate(new Date(Date.now() - days * 86400000))
+
+test('backfill scores a date before since and writes its metrics row, with no session, delegate, or review rows; a rerun sends nothing', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const early = daysBack(4)
+    const machine = await backfillMachine({ endpoint, since: daysBack(1), date: early })
+    const result = json(await dream(machine, ['backfill', '--from', early, '--to', early]))
+    assert.deepEqual(result.dates, [{ date: early, eligible: 2, scored: 2, waiting: 0 }])
+    assert.equal(classifyRequests(endpoint).length, 1)
+    const rows = readLedger(machine).filter(({ date }) => date === early)
+    assert.deepEqual(rows.map(({ kind }) => kind), ['prompt', 'prompt'])
+    const row = metricsOf(machine, early)
+    assert.deepEqual([row.eligible_prompts, row.scored_prompts, row.corrections, Object.hasOwn(row, 'escaped')], [2, 2, 1, false])
+    const exported = JSON.parse(readFileSync(join(machine.guideRoot, 'analytics-export.json'), 'utf8'))
+    assert.deepEqual(exported.days.map(({ date, scoredPrompts }) => [date, scoredPrompts]), [[early, 2]])
+    assert.match(readFileSync(join(machine.guideRoot, 'dream', 'dashboard.html'), 'utf8'), /Field Guide/u)
+    json(await dream(machine, ['backfill', '--from', early, '--to', early]))
+    assert.equal(endpoint.requests.length, 1, 'a rerun sent a request')
+    assert.equal(readLedger(machine).length, 2)
+  })
+})
+
+test('backfill keeps within today\'s cap unless --max-dispatches raises it, and the nightly leaves its batches to it', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const early = daysBack(4)
+    const machine = await backfillMachine({ endpoint, since: daysBack(1), date: early })
+    spendToday({ machine, night: localDate(new Date()) })
+    const held = json(await dream(machine, ['backfill', '--from', early, '--to', early]))
+    assert.deepEqual([held.dates, endpoint.requests.length], [[{ date: early, eligible: 2, scored: 0, waiting: 2 }], 0])
+    // The nightly never sends a backfill batch, even on a day with room.
+    passADay({ machine })
+    json(await dream(machine, ['run', '--night', nightDates().night]))
+    assert.equal(classifyRequests(endpoint).length, 0)
+    spendToday({ machine, night: localDate(new Date()) })
+    const raised = json(await dream(machine, ['backfill', '--from', early, '--to', early, '--max-dispatches', '1']))
+    assert.deepEqual([raised.dates, classifyRequests(endpoint).length], [[{ date: early, eligible: 2, scored: 2, waiting: 0 }], 1])
+  })
+})
+
+test('backfill refuses a range that is not whole past dates in order', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await backfillMachine({ endpoint, since: daysBack(1), date: daysBack(4) })
+    for (const args of [['--from', daysBack(2), '--to', daysBack(3)], ['--from', daysBack(1), '--to', localDate(new Date())], ['--from', daysBack(2)], ['--from', daysBack(2), '--to', daysBack(1), '--max-dispatches', 'x']]) {
+      const result = await dream(machine, ['backfill', ...args])
+      assert.equal(result.status, 1, args.join(' '))
+    }
+    assert.equal(endpoint.requests.length, 0)
+  })
+})
+
+test('backfill scores the prompts a scored batch left without a ledger row', async () => {
+  const empty = { body: { choices: [{ message: { role: 'assistant', content: '{"items":[]}' }, finish_reason: 'stop' }], usage: { completion_tokens: 5 } } }
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? empty : null) }, async (endpoint) => {
+    const { machine } = await simpleNight(endpoint)
+    const { date } = nightDates()
+    assert.deepEqual(Object.values(readState(machine).batches).map(({ status, scored }) => [status, scored]), [['scored', 0]])
+    const result = json(await dream(machine, ['backfill', '--from', date, '--to', date]))
+    assert.deepEqual(result.dates, [{ date, eligible: 2, scored: 2, waiting: 0 }])
+    assert.equal(metricsOf(machine, date).scored_prompts, 2)
+  })
+})

@@ -16,7 +16,7 @@ import { claudeRoot, codexRoot } from './dream-reader.mjs'
 import { installed, install, uninstall } from './dream-install.mjs'
 import { runningRunner } from './guide-runner.mjs'
 import { nightSpend } from './dream-model.mjs'
-import { importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
+import { backfillScores, importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
 import { previewNight } from './dream-wire.mjs'
 import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, readJsonFile, writeDurably, writeJsonDurably } from './dream-state.mjs'
 import { cutToJsonBytes, jsonBytes, scrubPaths } from './dream-text.mjs'
@@ -278,9 +278,21 @@ const parseArgs = (argv) => {
 
 // The nightly job's commands take no repository; each accepts --guide-root.
 const jobFlags = new Map([['--if-due', 'ifDue'], ['--no-enable', 'noEnable'], ['--if-installed', 'ifInstalled'], ['--print', 'print']])
-const jobValues = new Map([['--guide-root', 'guideRoot'], ['--night', 'night']])
-const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | read --print [--night YYYY-MM-DD] | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
+const jobValues = new Map([['--guide-root', 'guideRoot'], ['--night', 'night'], ['--from', 'from'], ['--to', 'to'], ['--max-dispatches', 'maxDispatches']])
+const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | backfill --from YYYY-MM-DD --to YYYY-MM-DD [--max-dispatches <n>] | read --print [--night YYYY-MM-DD] | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
+const dateValue = /^\d{4}-\d{2}-\d{2}$/u
 const lastScheduled = (guideRoot) => join(dreamPaths(guideRoot).dir, 'last-scheduled.json')
+
+// Only backfill takes a date range and a dispatch limit, and it needs the range.
+const checkBackfillOptions = ({ command, options }) => {
+  const given = ['from', 'to', 'maxDispatches'].some((name) => options[name] !== undefined)
+  if (command !== 'backfill') {
+    if (given) fail(`only backfill takes --from, --to, and --max-dispatches\n${jobUsage}`)
+    return
+  }
+  if (!dateValue.test(options.from ?? '') || !dateValue.test(options.to ?? '')) fail(`backfill needs --from and --to as YYYY-MM-DD dates\n${jobUsage}`)
+  if (options.maxDispatches !== undefined && !/^\d+$/u.test(options.maxDispatches)) fail('--max-dispatches takes a whole number')
+}
 
 const parseJobArgs = (argv) => {
   const [command, ...rest] = argv
@@ -293,7 +305,8 @@ const parseJobArgs = (argv) => {
     else fail(`Invalid argument: ${word}\n${jobUsage}`)
   }
   if (command === 'metrics' && (options.files.shift() !== 'import' || options.files.length === 0)) fail(jobUsage)
-  if (options.night && !/^\d{4}-\d{2}-\d{2}$/u.test(options.night)) fail('--night takes a YYYY-MM-DD date')
+  if (options.night && !dateValue.test(options.night)) fail('--night takes a YYYY-MM-DD date')
+  checkBackfillOptions({ command, options })
   // Until the outbox ships, read only shows what would leave.
   if ((command === 'read') !== Boolean(options.print)) fail(`read needs --print, and only read takes it: read shows what would leave and sends nothing\n${jobUsage}`)
   return { command, options: { ...options, guideRoot: resolve(options.guideRoot ?? join(homedir(), '.field-guide')) } }
@@ -324,6 +337,7 @@ const jobHandlers = {
     }
     return runJob({ guideRoot, ifDue, night: night ?? null })
   },
+  backfill: ({ guideRoot, from, to, maxDispatches }) => backfillScores({ guideRoot, from, to, maxDispatches: maxDispatches === undefined ? null : Number(maxDispatches) }),
   read: ({ guideRoot, night }) => previewNight({ guideRoot, night: night ?? null }),
   probe: ({ guideRoot }) => probeProviders({ guideRoot }),
   status: jobStatus,

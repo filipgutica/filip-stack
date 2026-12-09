@@ -287,7 +287,8 @@ const management = [
         sent yet.
         See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
-        to set it up and install its timer.
+        to set it up and install its timer. Its <code>backfill</code> command
+        scores days from before you set it up, so the trend has a baseline.
       </p>
     </div>
   </section>

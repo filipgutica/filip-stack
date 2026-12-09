@@ -242,11 +242,15 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
   return entry
 }
 
-/** Stores a new batch: its exact request body under runs/<night>/, and its record in state. */
-export const createBatch = ({ paths, state, host, kind, date, night, items, body, maxTokens, fingerprint = null }) => {
+/**
+ * Stores a new batch: its exact request body under runs/<night>/, and its record in state. A
+ * `purpose`, such as `backfill`, and the night join its ID, so its batches never share an ID with
+ * the nightly's, or with an earlier night's backfill of the same prompts.
+ */
+export const createBatch = ({ paths, state, host, kind, date, night, items, body, maxTokens, fingerprint = null, purpose = null }) => {
   // Each probe attempt is its own batch, so it is judged only by its own response.
   const attempt = Object.keys(state.batches).filter((key) => key.startsWith(`probe:${host}:${night}:`)).length + 1
-  const id = kind === 'probe' ? `probe:${host}:${night}:${attempt}` : batchIdFor({ host, items, fingerprint })
+  const id = kind === 'probe' ? `probe:${host}:${night}:${attempt}` : batchIdFor({ host, items, fingerprint: purpose ? [fingerprint, purpose, night].join('\n') : fingerprint })
   const file = id.replace(/[^a-z0-9-]/giu, '-')
   const path = join(paths.runs, night, `${file}.request.json`)
   // The stored request is the body sent, byte for byte, so a retry sends what was reserved.
@@ -254,7 +258,7 @@ export const createBatch = ({ paths, state, host, kind, date, night, items, body
   // A batch built again under the same ID, after it was dropped, keeps its dispatches, so neither
   // the daily cap nor the batch's two dispatches start over.
   const dispatches = state.batches[id]?.dispatches ?? []
-  state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, fingerprint, dispatches, status: 'open' }
+  state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, fingerprint, dispatches, status: 'open', ...(purpose ? { purpose } : {}) }
   return state.batches[id]
 }
 
@@ -272,7 +276,7 @@ export const splitBatch = ({ paths, state, batch }) => {
     const ids = new Set(half.map(({ id }) => id))
     const child = createBatch({
       paths, state, host: batch.host, kind: batch.kind, date: batch.date, night: batch.night, items: half,
-      body: batchBody({ model: sent.model, records, themes, items: half }), maxTokens: caps.maxTokens, fingerprint: batch.fingerprint,
+      body: batchBody({ model: sent.model, records, themes, items: half }), maxTokens: caps.maxTokens, fingerprint: batch.fingerprint, purpose: batch.purpose ?? null,
     })
     return Object.assign(child, { items: batch.items.filter(({ id }) => ids.has(id)), recordRefs: batch.recordRefs, retryOf: batch.id })
   })

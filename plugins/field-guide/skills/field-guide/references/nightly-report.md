@@ -17,6 +17,7 @@ Run them with the same Node that runs the utility. Each accepts
 ```text
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs probe
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs run [--if-due] [--night YYYY-MM-DD]
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs backfill --from YYYY-MM-DD --to YYYY-MM-DD [--max-dispatches <n>]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs read --print [--night YYYY-MM-DD]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs status
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs install [--no-enable] [--if-installed]
@@ -40,6 +41,28 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   delete, the job checks that the real folder of the file, such as
   `runs/<night>` or `claims`, is inside the guide root; a run whose folder
   resolves elsewhere fails.
+- `backfill` scores past dates the nightly did not: dates before `since`, and
+  prompts it left unscored. It reads each date from `--from` to `--to`
+  as the nightly does, with `since` set aside for a date before it, and
+  classifies each eligible prompt that no ledger row or open batch holds,
+  such as one whose batch was skipped or answered without it, with the same
+  classifier, batches, and retry rules. Its
+  batches are filed under today's run folder, and the nightly never sends
+  them. A date with a metrics row keeps it, with only its scored fields taken
+  again from the ledger; a date without one gets the row the nightly would
+  have written, without escaped fixes. It never writes session, review, or
+  delegate rows, the queue, or a report, so `workflow-analytics.mjs parity
+  --field-guide` prints the same lines for every date it measured before. It
+  then rewrites the analytics export and the dashboard, and prints each
+  date's eligible, scored, and waiting prompts. Rerun it to send what still
+  waits; a date already scored sends nothing. Its dispatches count against
+  today's cap, and it sends at most what is left of it unless
+  `--max-dispatches` sets its own limit for the run. A larger limit suits a
+  one-time backfill, which each dispatch still bounds by the body and
+  `max_tokens` caps; run it after the morning report, so the next night has
+  a fresh cap. Store counts on a new row are today's.
+  To score from the first transcripts to the latest night, for example:
+  `backfill --from 2026-11-06 --to 2026-12-08 --max-dispatches 80`.
 - `read --print` prints the [wire rows](#wire-rows) of a night's activity date,
   as they would leave this machine, and the [share rule counts](#share-rule-counts):
   how many of the sessions with prompt rows on that date each shell rule would
@@ -280,9 +303,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   open. Recovery applies the same check to a reply a killed run stored. When a
   run closes a batch of another date after its last failed dispatch, the
   run's report counts its prompts as not scored after two tries.
-- A failed dispatch that got a response keeps its raw body as
+- A failed dispatch whose response was read in full keeps its raw body as
   `<batch>-<n>.reply.txt` next to the batch's request, with the same mode, so
-  the failure can be read later. It is never read as a result.
+  the failure can be read later. It is never read as a result. A timeout, a
+  network error, or a response over the byte ceiling keeps none.
 - Each batch body is stored with a fingerprint of the sources, their kinds and
   deny terms, the `since` date, and the scrub version. When the fingerprint changes, an open
   body with no answer is dropped unsent and deleted; the prompts of the night
