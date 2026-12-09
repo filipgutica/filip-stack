@@ -1,3 +1,11 @@
+# [6.75.0](https://github.com/filipgutica/filip-stack/compare/v6.74.0...v6.75.0) (2026-12-09)
+
+
+### Features
+
+* **field-guide:** send the capture reminder once per session and after compaction ([#389](https://github.com/filipgutica/filip-stack/issues/389)) ([f0f57c7](https://github.com/filipgutica/filip-stack/commit/f0f57c7c9a29efcdc76c4ef0400a3bdd44c78a9f))
+* **skills:** consolidate reviews and bound unattended runs ([#390](https://github.com/filipgutica/filip-stack/issues/390)) ([e96336c](https://github.com/filipgutica/filip-stack/commit/e96336c7064aad5190d36196fae44b9a12e2709f))
+
 # [6.74.0](https://github.com/filipgutica/filip-stack/compare/v6.73.0...v6.74.0) (2026-12-09)
 
 
