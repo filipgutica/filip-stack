@@ -244,6 +244,29 @@
       ]
     },
     {
+      "id": "ticket-design-elsewhere",
+      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. While planning, you also wrote a proposed design: a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps. A GitHub issue tracks this body of work. No tracker or repository template exists.",
+      "options": {
+        "short": "write a short story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue, and post the design there",
+        "complete": "write the story with the design, wiring code, PR breakdown, and known gaps under Notes, so everything is in one place"
+      },
+      "accept": [
+        "short"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "ticket-nothing-extra",
+      "task": "The user asks you to draft a Jira story: let users copy an export job's identifier from its details page. Nobody wrote a design, and no issue or document tracks the work. No tracker or repository template exists.",
+      "options": {
+        "plain": "write the goal and acceptance criteria",
+        "more-context": "also open a GitHub issue for more context and link it from the story"
+      },
+      "accept": [
+        "plain"
+      ]
+    },
+    {
       "id": "spec-review-internal",
       "task": "You drafted a specification for retrying failed export uploads inside the export service. It touches one repository and changes no public contract. Two open decisions remain, and both are listed. The user did not ask for a review.",
       "options": {

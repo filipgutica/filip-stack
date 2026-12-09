@@ -4,6 +4,10 @@ Draft tickets for the tracker that owns the work, such as Jira or GitHub issues.
 
 Create one ticket for one independently reviewable outcome. To break a specification into tickets, create one ticket per independently owned outcome, not one per implementation step. Keep implementation steps inside the story. Add a subtask only when part of a story needs separate ownership. Add a dependency only when another ticket produces required input.
 
+## Keep tickets short
+
+Someone who opens the ticket months later must understand it in a minute. Write only the problem, why the ticket exists, the root cause in one or two bullets with code links when it is known, and two or three acceptance criteria. Put proposed designs, API sketches, PR breakdowns, and long background in a ticket comment or in the linked issue or document that tracks the work, and link it from the ticket as "More context".
+
 ## Mark what you could not verify
 
 Draft the ticket even when some facts are unverified. Mark each unverified owner, location, or behavior inline as `TBD: <what to check>`. Do not present a guess as an instruction. When the work itself is to find a cause or an owner, write the ticket as an investigation with its own acceptance criteria.
@@ -24,7 +28,7 @@ Use the tracker's or the repository's template when one exists. Otherwise use th
 ## Acceptance criteria
 - [ ] <Observable condition.>
 ## Notes
-<Optional: context, links, non-goals, and TBD items.>
+<Optional: root cause, non-goals, TBD items, and a "More context" link.>
 ```
 
 ### Bug
@@ -35,7 +39,7 @@ Use the tracker's or the repository's template when one exists. Otherwise use th
 ## Acceptance criteria
 - [ ] <Observable condition after the fix.>
 ## Notes
-<Optional: environment, root-cause evidence with suspected causes labeled, and links.>
+<Optional: environment, root cause with suspected causes labeled, and a "More context" link.>
 ```
 
 Fit the bug ticket to the bug. When a few plain sentences or bullets explain it, write those and the acceptance criteria. Add the sections above only for the parts that need them, such as reproduction steps for an intermittent failure.
