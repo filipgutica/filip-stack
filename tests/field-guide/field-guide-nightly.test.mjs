@@ -1659,3 +1659,30 @@ test('backfill scores the prompts a scored batch left without a ledger row', asy
     assert.equal(metricsOf(machine, date).scored_prompts, 2)
   })
 })
+
+test('backfill scores only its own dates, leaves a pending nightly batch and reply alone, and refuses dates the nightly still owns', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const early = daysBack(4)
+    const machine = await backfillMachine({ endpoint, since: daysBack(1), date: early })
+    simpleSession({ machine })
+    const { night, date } = nightDates()
+    json(await dream(machine, ['run', '--night', night]))
+    // The nightly's reply is stored but not yet scored, as after a run killed between the two.
+    const state = readState(machine)
+    const nightly = Object.values(state.batches).find((batch) => batch.date === date)
+    nightly.status = 'open'
+    delete nightly.scored
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+    rewriteJsonl({ path: join(machine.guideRoot, 'dream', 'ledger.jsonl'), rows: readLedger(machine).filter(({ kind }) => kind !== 'prompt'), root: machine.guideRoot })
+    json(await dream(machine, ['backfill', '--from', early, '--to', early]))
+    assert.deepEqual([...new Set(readLedger(machine).filter(({ kind }) => kind === 'prompt').map(({ date: day }) => day))], [early])
+    assert.equal(readState(machine).batches[nightly.id].status, 'open')
+    // The latest night the nightly measured is tonight's, so tonight's own date is the nightly's.
+    const latest = JSON.parse(JSON.stringify(readState(machine)))
+    latest.days = { [daysBack(2)]: { status: 'finished' } }
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(latest))
+    const refused = await dream(machine, ['backfill', '--from', daysBack(2), '--to', daysBack(2)])
+    assert.equal(refused.status, 1)
+    assert.match(refused.stderr, new RegExp(`before ${daysBack(2)}`, 'u'))
+  })
+})

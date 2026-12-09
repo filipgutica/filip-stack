@@ -167,12 +167,12 @@ const dispatchOpen = async ({ paths, config, state, night, key, keyProblem, owns
  * Writes ledger rows for every batch with a stored response, then marks it scored. A stored result
  * is never requested again.
  */
-const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes }) => {
+const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes, owns }) => {
   const records = new Map(snapshot.guidance.map((record) => [record.id, record]))
   const targetKeys = new Set(themes.map(({ key }) => key))
   const denyTerms = allDenyTerms(config)
   const scrub = (text) => scrubField({ text, guideRoot: paths.guideRoot, denyTerms })
-  for (const batch of Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')) {
+  for (const batch of Object.values(state.batches).filter((entry) => entry.kind === 'classify' && entry.status === 'open' && owns(entry))) {
     const stored = storedResponse({ paths, batch })
     if (!stored) continue
     const refs = new Map(Object.entries(batch.recordRefs ?? {}))
@@ -349,7 +349,7 @@ export const scoreNight = async ({ paths, config, state, reading, latest, skippe
   planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ host }) => !providerProblem({ config, state, host, keyProblem })), ledgerIds, snapshot, themes })
   // Backfill batches wait for a backfill run, so they never take the nightly's cap.
   await dispatchOpen({ paths, config, state, night, key, keyProblem, owns: (batch) => !isBackfill(batch), canSend: withinDayCap(state) })
-  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
+  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes, owns: (batch) => !isBackfill(batch) })
   const measured = new Set(readJsonl(paths.metrics).filter((entry) => entry.instrument === 'nightly').map((entry) => entry.date))
   const { added, replaced } = delegateUpdates({ rows: measuredRows({ rows: reading.delegates, date, measured }), ledger: readJsonl(paths.ledger) })
   appendJsonl({ path: paths.ledger, rows: [...reading.reviews.filter(({ id }) => !ledgerIds.has(id)), ...added], root: paths.guideRoot })
@@ -550,12 +550,15 @@ export const backfillScores = async ({ guideRoot, from, to, maxDispatches = null
   const paths = dreamPaths(guideRoot)
   const config = readDreamConfig(paths)
   if (!config) return { status: 'not-configured' }
+  if (from > to) throw new Error('backfill takes --from on or before --to')
   const today = localDate(Date.now())
-  if (!(from <= to && to < today)) throw new Error('backfill takes past dates, with --from on or before --to')
   return withRunLock({
     paths,
     action: async () => {
       const state = loadState(paths)
+      // A date at or after the nightly's latest measured night is still the nightly's to read.
+      const limit = Object.keys(state.days).filter((night) => state.days[night].status === 'finished').sort().at(-1) ?? today
+      if (to >= limit) throw new Error(`backfill takes dates before ${limit}, the nightly's latest measured night`)
       recoverDispatches({ paths, state })
       const hooks = hookSessions(readHookLog(paths.hookLog))
       const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })
@@ -571,8 +574,11 @@ export const backfillScores = async ({ guideRoot, from, to, maxDispatches = null
       })
       const sentBefore = dispatchesSentOn({ state, day: today })
       const budget = maxDispatches ?? Math.max(0, caps.dispatchesPerNight - sentBefore)
-      await dispatchOpen({ paths, config, state, night: today, key, keyProblem, owns: isBackfill, canSend: () => dispatchesSentOn({ state, day: today }) - sentBefore < budget })
-      scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
+      // Only this run's dates, and never a nightly batch or reply.
+      const dates = new Set(readings.map(({ date }) => date))
+      const owns = (batch) => isBackfill(batch) && dates.has(batch.date)
+      await dispatchOpen({ paths, config, state, night: today, key, keyProblem, owns, canSend: () => dispatchesSentOn({ state, day: today }) - sentBefore < budget })
+      scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes, owns })
       const ledger = readJsonl(paths.ledger)
       const rows = readings.flatMap((reading) => backfilledRow({ metrics: readJsonl(paths.metrics), ledger, reading, state, hooks, snapshot }))
       appendJsonl({ path: paths.metrics, rows, root: paths.guideRoot })
