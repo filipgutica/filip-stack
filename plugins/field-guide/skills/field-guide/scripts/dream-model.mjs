@@ -3,14 +3,15 @@
 // durable in state.json before it is sent, and counts against the cap of the local date it is
 // sent on, whichever night it serves.
 import { existsSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { cutToJsonBytes, jsonBytes, scrubField, sha256Hex } from './dream-text.mjs'
 import { localDate, readJsonFile, saveState, writeDurably, writeJsonDurably } from './dream-state.mjs'
 
 export const caps = Object.freeze({
   dispatchesPerNight: 4,
   bodyBytes: 192000,
-  maxTokens: 4000,
+  // A classified item takes about 100 output tokens, so a full batch of 40 needs about 4,000.
+  maxTokens: 8000,
   dispatchesPerBatch: 2,
   itemsPerBatch: 40,
   recordBytes: 96000,
@@ -126,6 +127,10 @@ export const nightSpend = ({ state, night }) => {
 
 const responsePath = ({ paths, batch, dispatch }) => join(paths.runs, dispatch.night, `${batch.file}-${dispatch.n}.response.json`)
 
+// The raw reply of a failed dispatch, kept next to the batch's request so the failure can be read
+// later. Its name differs from a stored response, so recovery and scoring never read it as one.
+const failedReplyPath = ({ paths, batch, dispatch }) => join(paths.dir, dirname(batch.request), `${batch.file}-${dispatch.n}.reply.txt`)
+
 /**
  * Settles dispatches a killed run left reserved: one with a stored response is complete, and one
  * without is an unknown outcome that stays charged in full.
@@ -163,9 +168,10 @@ const readLimited = async ({ response, limit }) => {
 
 /**
  * Sends one request and reads at most responseBytes. Returns { ok, content, outputTokens } or
- * { ok: false, status, reason }. A response over the byte ceiling, without usage, with a tool call,
- * or with more output tokens than max_tokens is `over-cap`. A reply cut off at max_tokens or with
- * empty content is `failed`, so its batch stays open for another dispatch.
+ * { ok: false, status, reason }, each with `reply`, the raw response body, when one was read. A
+ * response over the byte ceiling, without usage, with a tool call, or with more output tokens than
+ * max_tokens is `over-cap`. A reply cut off at max_tokens or with empty content is `failed`, so
+ * its batch stays open for another dispatch.
  */
 const postRequest = async ({ endpoint, key, body, maxTokens }) => {
   const controller = new AbortController()
@@ -181,8 +187,8 @@ const postRequest = async ({ endpoint, key, body, maxTokens }) => {
     })
     const text = await readLimited({ response, limit: caps.responseBytes })
     if (text === null) return { ok: false, status: 'over-cap', reason: 'response over the byte ceiling' }
-    if (!response.ok) return { ok: false, status: 'failed', reason: `HTTP ${response.status}` }
-    return checkedResponse({ text, maxTokens })
+    if (!response.ok) return { ok: false, status: 'failed', reason: `HTTP ${response.status}`, reply: text }
+    return { ...checkedResponse({ text, maxTokens }), reply: text }
   } catch (error) {
     return { ok: false, status: 'failed', reason: error.name === 'AbortError' ? 'timed out' : 'request failed' }
   } finally {
@@ -204,7 +210,8 @@ const checkedResponse = ({ text, maxTokens }) => {
   if (outputTokens > maxTokens) return { ok: false, status: 'over-cap', reason: 'output over max_tokens' }
   if (message?.tool_calls?.length || message?.function_call) return { ok: false, status: 'over-cap', reason: 'tool call returned' }
   if (typeof message?.content !== 'string') return { ok: false, status: 'failed', reason: 'no message content' }
-  if (choice.finish_reason === 'length') return { ok: false, status: 'failed', reason: 'reply cut off at max_tokens' }
+  // A reply that used every output token was cut off, whatever finish reason a proxy reports.
+  if (choice.finish_reason === 'length' || outputTokens >= maxTokens) return { ok: false, status: 'failed', reason: 'reply cut off at max_tokens' }
   if (message.content.trim() === '') return { ok: false, status: 'failed', reason: 'empty reply' }
   return { ok: true, content: message.content, outputTokens }
 }
@@ -222,12 +229,13 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
   // A classifier sometimes answers in prose, such as a refusal. Failing that dispatch lets the batch
   // be sent once more instead of being scored with no items.
   if (result.ok && batch.kind === 'classify' && !Array.isArray(jsonFrom(result.content)?.items)) {
-    result = { ok: false, status: 'failed', reason: 'reply is no classification' }
+    result = { ok: false, status: 'failed', reason: 'reply is no classification', reply: result.reply }
   }
   if (result.ok) {
     writeJsonDurably({ path: responsePath({ paths, batch, dispatch: entry }), value: { content: result.content, outputTokens: result.outputTokens }, root: paths.guideRoot })
     Object.assign(entry, { status: 'ok', outputTokens: result.outputTokens })
   } else {
+    if (typeof result.reply === 'string') writeDurably({ path: failedReplyPath({ paths, batch, dispatch: entry }), content: result.reply, root: paths.guideRoot })
     Object.assign(entry, { status: result.status, reason: result.reason })
   }
   saveState({ paths, state })
@@ -249,6 +257,33 @@ export const createBatch = ({ paths, state, host, kind, date, night, items, body
   state.batches[id] = { id, kind, host, date, night, file, request: relative(paths.dir, path), items: items.map(({ id: itemId }) => itemId), maxTokens, fingerprint, dispatches, status: 'open' }
   return state.batches[id]
 }
+
+/**
+ * Replaces a failed classify batch with two batches of half its items each, built from its stored
+ * request, so a smaller batch can succeed where the whole one failed. Each half keeps the parent's
+ * date, night, fingerprint, and record references, and gets one dispatch (see `dispatchLimit`).
+ */
+export const splitBatch = ({ paths, state, batch }) => {
+  const sent = JSON.parse(readFileSync(join(paths.dir, batch.request), 'utf8'))
+  const { records, themes, items } = JSON.parse(sent.messages[1].content)
+  const middle = Math.ceil(items.length / 2)
+  batch.status = 'split'
+  return [items.slice(0, middle), items.slice(middle)].map((half) => {
+    const ids = new Set(half.map(({ id }) => id))
+    const child = createBatch({
+      paths, state, host: batch.host, kind: batch.kind, date: batch.date, night: batch.night, items: half,
+      body: batchBody({ model: sent.model, records, themes, items: half }), maxTokens: caps.maxTokens, fingerprint: batch.fingerprint,
+    })
+    return Object.assign(child, { items: batch.items.filter(({ id }) => ids.has(id)), recordRefs: batch.recordRefs, retryOf: batch.id })
+  })
+}
+
+/**
+ * How many dispatches a batch may have: a half of a split batch gets one, and any other batch two.
+ * A failed batch of two or more prompts is split before its second, so only a batch of one prompt
+ * is sent twice as it is.
+ */
+export const dispatchLimit = (batch) => (batch.retryOf ? 1 : caps.dispatchesPerBatch)
 
 export const storedResponse = ({ paths, batch }) => {
   const done = batch.dispatches.find(({ status }) => status === 'ok')

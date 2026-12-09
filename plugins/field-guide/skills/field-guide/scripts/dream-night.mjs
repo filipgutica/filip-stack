@@ -11,8 +11,8 @@ import {
   checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
-  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
-  recoverDispatches, storedResponse,
+  batchBody, caps, createBatch, dispatch, dispatchesSentOn, dispatchLimit, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
+  recoverDispatches, splitBatch, storedResponse,
 } from './dream-model.mjs'
 import { reviewSummary } from './dream-reviews.mjs'
 import { escapedBugs } from './dream-escaped.mjs'
@@ -51,8 +51,8 @@ const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
 
 
 // A prompt in any batch, open, scored, or skipped, is never batched again; one in a dropped batch
-// may be.
-const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped')
+// may be. A split batch's prompts are held by its halves.
+const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped' && status !== 'split')
   .flatMap(({ items }) => items.map(({ id }) => id)))
 
 // What decides a request body: the sources, their kinds and deny terms, the since date, and the
@@ -122,18 +122,29 @@ const markOverCap = ({ state, host, entry }) => {
   if (entry.status === 'over-cap') state.providers[host] = { ok: false, reason: entry.reason, at: entry.at }
 }
 
-/** Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two dispatches ever. */
+/**
+ * Dispatches open batches, oldest first, within the day's caps. A failed batch of two or more
+ * prompts is sent again as two halves of one dispatch each; a batch of one prompt is sent twice.
+ * A batch out of dispatches is closed as skipped.
+ */
 const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) => {
   const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open').sort((a, b) => a.night.localeCompare(b.night))
+  // The halves join the end of the list, so this loop sends them in turn.
   for (const batch of open) {
     while (batch.status === 'open' && !batch.dispatches.some(({ status }) => status === 'ok')) {
-      if (batch.dispatches.length >= caps.dispatchesPerBatch) {
+      if (batch.dispatches.length >= dispatchLimit(batch)) {
         batch.status = 'skipped'
         batch.skippedOn = night
         saveState({ paths, state })
         break
       }
       if (providerProblem({ config, state, host: batch.host, keyProblem }) || dispatchesSentOn({ state, day: localDate(Date.now()) }) >= caps.dispatchesPerNight) break
+      // Split only when a half can be sent, so a batch waiting for the cap stays open as it is.
+      if (batch.dispatches.length > 0 && batch.items.length > 1) {
+        open.push(...splitBatch({ paths, state, batch }))
+        saveState({ paths, state })
+        break
+      }
       const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
       markOverCap({ state, host: batch.host, entry })
       saveState({ paths, state })

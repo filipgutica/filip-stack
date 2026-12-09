@@ -387,7 +387,7 @@ test('a day sends at most four dispatches with bodies under the cap, a rerun sen
     const { machine, night } = await busyNight({ endpoint })
     for (const body of endpoint.requests) {
       assert.ok(Buffer.byteLength(body) <= 192000)
-      assert.equal(JSON.parse(body).max_tokens, 4000)
+      assert.equal(JSON.parse(body).max_tokens, 8000)
     }
     const state = readState(machine)
     assert.equal(Object.values(state.batches).filter(({ status }) => status === 'open').length, 2)
@@ -508,14 +508,19 @@ const failedOnce = async ({ endpoint }) => {
   return { machine, night, state: after, batch }
 }
 
-// The batch was scored on its second dispatch, after the first failed.
+// The halves a failed batch was split into, in item order.
+const halvesOf = ({ state, batchId }) => Object.values(state.batches).filter(({ retryOf }) => retryOf === batchId)
+
+// The batch failed once and was split; each half was scored on its one dispatch.
 const assertRetried = ({ machine, batchId }) => {
-  const batch = readState(machine).batches[batchId]
-  assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['scored', ['failed', 'ok']])
+  const state = readState(machine)
+  const batch = state.batches[batchId]
+  assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['split', ['failed']])
+  assert.deepEqual(halvesOf({ state, batchId }).map(({ status, items, dispatches }) => [status, items.length, dispatches.map(({ status: sent }) => sent)]), [['scored', 1, ['ok']], ['scored', 1, ['ok']]])
   assert.equal(readLedger(machine).filter(({ kind }) => kind === 'prompt').length, 2)
 }
 
-test('a truncated or empty reply is a failed dispatch: the batch stays open and a later run scores it', async () => {
+test('a truncated or empty reply is a failed dispatch: the batch stays open and a later run scores its halves', async () => {
   const truncated = { body: { choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 4000 } } }
   await withEndpoint({ respond: ({ index }) => (index === 0 ? truncated : null) }, async (endpoint) => {
     const { machine, night, batch } = await failedOnce({ endpoint })
@@ -529,14 +534,75 @@ test('a truncated or empty reply is a failed dispatch: the batch stays open and 
 
 const refusal = { body: { choices: [{ message: { role: 'assistant', content: "I can't produce that classification as written." }, finish_reason: 'stop' }], usage: { completion_tokens: 12 } } }
 
-test('a reply that is no classification, such as a refusal, is a failed dispatch, so the batch is sent once more', async () => {
+test('a reply that is no classification, such as a refusal, is a failed dispatch, so the batch is sent again in halves', async () => {
   await withEndpoint({ respond: ({ index }) => (index === 0 ? refusal : null) }, async (endpoint) => {
     const { machine } = await simpleNight(endpoint)
     assertRetried({ machine, batchId: Object.keys(readState(machine).batches)[0] })
   })
 })
 
-test('a batch of another night closed after its second failed dispatch is counted in this run\'s report', async () => {
+// The raw reply files a run kept next to a batch's request, by name.
+const keptReplies = ({ machine, batch }) => {
+  const dir = join(machine.guideRoot, 'dream', 'runs', batch.night)
+  return readdirSync(dir).filter((name) => name.startsWith(`${batch.file}-`) && name.endsWith('.reply.txt')).sort()
+}
+
+test('a failed dispatch keeps its raw reply next to its request, with the same file mode', async () => {
+  const error = { status: 500, body: '{"error":"PLANTREPLY upstream overloaded"}' }
+  await withEndpoint({ respond: ({ index }) => [refusal, error][index] ?? null }, async (endpoint) => {
+    const { machine } = await simpleNight(endpoint)
+    const batch = Object.values(readState(machine).batches).find(({ retryOf }) => !retryOf)
+    const dir = join(machine.guideRoot, 'dream', 'runs', batch.night)
+    assert.deepEqual(keptReplies({ machine, batch }), [`${batch.file}-1.reply.txt`])
+    assert.equal(readFileSync(join(dir, `${batch.file}-1.reply.txt`), 'utf8'), JSON.stringify(refusal.body))
+    const half = halvesOf({ state: readState(machine), batchId: batch.id })[0]
+    assert.deepEqual(keptReplies({ machine, batch: half }), [`${half.file}-1.reply.txt`])
+    assert.equal(readFileSync(join(dir, `${half.file}-1.reply.txt`), 'utf8'), error.body)
+    for (const name of [`${batch.file}-1.reply.txt`, `${half.file}-1.reply.txt`]) {
+      assert.equal(statSync(join(dir, name)).mode & 0o777, statSync(join(dir, `${batch.file}.request.json`)).mode & 0o777)
+    }
+    // A kept reply is never read as a result: the half stays failed and is not scored.
+    assert.deepEqual([half.status, half.dispatches.map(({ status }) => status)], ['skipped', ['failed']])
+  })
+})
+
+test('the halves of a failed batch carry its records, themes, and model, and each holds half its items', async () => {
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? refusal : null) }, async (endpoint) => {
+    await simpleNight(endpoint)
+    const [first, ...halves] = classifyRequests(endpoint).map((body) => JSON.parse(body))
+    const content = (body) => JSON.parse(body.messages[1].content)
+    assert.equal(halves.length, 2)
+    for (const half of halves) {
+      assert.equal(half.model, first.model)
+      assert.deepEqual(half.messages[0], first.messages[0])
+      assert.deepEqual([content(half).records, content(half).themes], [content(first).records, content(first).themes])
+    }
+    assert.deepEqual(halves.flatMap((half) => content(half).items), content(first).items)
+  })
+})
+
+test('a failed batch of one prompt is sent once more as it is', async () => {
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? refusal : null) }, async (endpoint) => {
+    const machine = await setupMachine({ endpoint })
+    const { at, night } = nightDates()
+    writeClaudeSession({ machine, id: 'single', cwd: machine.personal, rows: [claude.user({ text: 'no, explain simply', at: at(0) })] })
+    json(await dream(machine, ['run', '--night', night]))
+    const [batch] = Object.values(readState(machine).batches)
+    assert.deepEqual([batch.status, batch.items.length, batch.dispatches.map(({ status }) => status)], ['scored', 1, ['failed', 'ok']])
+    assert.equal(classifyRequests(endpoint)[0], classifyRequests(endpoint)[1])
+  })
+})
+
+test('a reply that uses every max_tokens is cut off, whatever its finish reason says', async () => {
+  const full = { body: { choices: [{ message: { role: 'assistant', content: '{"items":[' }, finish_reason: 'stop' }], usage: { completion_tokens: 8000 } } }
+  await withEndpoint({ respond: ({ index }) => (index === 0 ? full : null) }, async (endpoint) => {
+    const { machine } = await simpleNight(endpoint)
+    const batch = Object.values(readState(machine).batches).find(({ retryOf }) => !retryOf)
+    assert.equal(batch.dispatches[0].reason, 'reply cut off at max_tokens')
+  })
+})
+
+test('a batch of another night closed after its halves failed is counted in this run\'s report', async () => {
   await withEndpoint({ respond: () => refusal }, async (endpoint) => {
     const { machine, night, state, batch } = await failedOnce({ endpoint })
     // The batch came from two nights before, so tonight's own counts do not include its prompts.
@@ -544,12 +610,14 @@ test('a batch of another night closed after its second failed dispatch is counte
     Object.assign(state.batches[batch.id], { date: earlier, night: earlier })
     passADay({ machine, state })
     json(await dream(machine, ['run', '--night', night]))
-    assert.equal(readState(machine).batches[batch.id].status, 'skipped')
+    const after = readState(machine)
+    assert.equal(after.batches[batch.id].status, 'split')
+    assert.deepEqual(halvesOf({ state: after, batchId: batch.id }).map(({ status, date, dispatches }) => [status, date, dispatches.length]), [['skipped', earlier, 1], ['skipped', earlier, 1]])
     assert.match(JSON.parse(readFileSync(join(machine.guideRoot, 'dream', 'report.json'), 'utf8')).text, /2 prompts from another night not scored after two tries/u)
   })
 })
 
-test('recovery fails a stored reply that is no classification, so the batch is sent once more', async () => {
+test('recovery fails a stored reply that is no classification, so the batch is sent again in halves', async () => {
   await withEndpoint({ respond: ({ index }) => (index === 0 ? refusal : null) }, async (endpoint) => {
     const { machine, night, state, batch } = await failedOnce({ endpoint })
     // A killed older runner left the refusal stored under a reserved dispatch.
@@ -1120,21 +1188,22 @@ test('a batch pruned for age keeps today\'s dispatches counted until the day end
   })
 })
 
-test('a failed batch is dispatched once more, then closed as skipped and reported', async () => {
+test('a failed batch is sent once more in halves, then each failed half is closed as skipped and reported', async () => {
   await withEndpoint({ respond: () => ({ status: 500, body: { error: 'down' } }) }, async (endpoint) => {
     const { machine, night } = await simpleNight(endpoint)
-    const batch = Object.values(readState(machine).batches)[0]
-    assert.deepEqual(batch.dispatches.map(({ status }) => status), ['failed', 'failed'])
+    const state = readState(machine)
+    const batch = Object.values(state.batches).find(({ retryOf }) => !retryOf)
+    assert.deepEqual([batch.status, batch.dispatches.map(({ status }) => status)], ['split', ['failed']])
+    assert.deepEqual(halvesOf({ state, batchId: batch.id }).map(({ status, dispatches }) => [status, dispatches.map(({ status: sent }) => sent)]), [['skipped', ['failed']], ['skipped', ['failed']]])
     json(await dream(machine, ['run', '--night', night]))
-    assert.equal(endpoint.requests.length, 2)
-    assert.equal(Object.values(readState(machine).batches)[0].status, 'skipped')
+    assert.equal(endpoint.requests.length, 3)
     assert.match(readFileSync(join(machine.guideRoot, 'dream', 'history.md'), 'utf8'), /2 eligible prompts not scored/u)
   })
 })
 
 test('a reply over max_tokens or over the byte ceiling is rejected, counted, and makes the provider report-only', async () => {
   for (const respond of [
-    () => ({ body: { choices: [{ message: { content: '{"items":[]}' } }], usage: { completion_tokens: 5000 } } }),
+    () => ({ body: { choices: [{ message: { content: '{"items":[]}' } }], usage: { completion_tokens: 9000 } } }),
     // A reply within max_tokens and with usage, but longer than the byte ceiling.
     () => ({ body: { choices: [{ message: { content: 'x'.repeat(70 * 1024) } }], usage: { completion_tokens: 12 } } }),
   ]) {
