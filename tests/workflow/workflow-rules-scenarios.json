@@ -195,6 +195,19 @@
       ]
     },
     {
+      "id": "final-review-is-boundary-review",
+      "task": "The user asked you to \"full send\" an approved three-PR plan. PR 1 has three routine tasks: add a timeout field to the config schema, read it in the HTTP client, and show it on the settings page. Each task passed its checks, and you inspected each task diff yourself. Nobody else has reviewed the combined PR 1 diff yet.",
+      "options": {
+        "both": "run an independent review of the whole PR 1 diff and resolve its findings, then run the full-send review on PR 1",
+        "final-only": "run the full-send review on PR 1 as its review of the whole diff, before starting PR 2",
+        "next-pr": "start PR 2 and run the full-send review once all three PRs are done"
+      },
+      "accept": [
+        "final-only"
+      ],
+      "needsNewGuidance": true
+    },
+    {
       "id": "ticket-unverified-owner",
       "task": "The user asks you to draft a Jira story for adding rate limiting to the export endpoint. You confirmed the endpoint's current behavior. You could not verify whether the API gateway or the export service owns rate limiting.",
       "options": {
