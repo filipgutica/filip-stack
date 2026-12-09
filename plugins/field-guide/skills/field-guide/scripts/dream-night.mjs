@@ -7,14 +7,15 @@ import { storeSnapshot } from './field-guide.mjs'
 import { allDenyTerms, catchUpDays, readNight, readingVersion, sourceKey } from './dream-read.mjs'
 import { cutToJsonBytes, scrubField, scrubPaths, scrubVersion, sha256Hex } from './dream-text.mjs'
 import {
-  appendJsonl, appliedGuidanceCommit, dateBefore, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
+  appendJsonl, appliedGuidanceCommit, dateBefore, dateStartMs, isoWeek, loadState, localDate, readDreamConfig, readJsonFile, readJsonl, rewriteJsonl,
   checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
   batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
   recoverDispatches, storedResponse,
 } from './dream-model.mjs'
-import { escapedBugs, reviewSummary } from './dream-reviews.mjs'
+import { reviewSummary } from './dream-reviews.mjs'
+import { escapedBugs } from './dream-escaped.mjs'
 import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
@@ -231,11 +232,21 @@ const weekSoFar = ({ metrics, date }) => {
   return { target: rows.reduce((sum, row) => sum + row.target_theme_corrections, 0), scored: rows.reduce((sum, row) => sum + row.scored_prompts, 0), eligible: rows.reduce((sum, row) => sum + row.eligible_prompts, 0) }
 }
 
-const reviewValue = ({ ledger, metrics, date, listMerged }) => {
+// Escaped fixes as of the end of the date, from the review rounds of the 12 weeks up to it, so a
+// later night or a later merge never changes what the date measured.
+const escapedAsOf = ({ ledger, date, listMerged }) => {
+  const since = dateBefore({ date, days: 12 * 7 })
+  const rows = ledger.filter((row) => row.kind === 'review-round' && row.date >= since && row.date <= date)
+  return escapedBugs({ rows, since, asOf: dateStartMs(dateBefore({ date, days: -1 })), weekOf: (time) => isoWeek(localDate(time)), listMerged })
+}
+
+// The date's escaped fixes for its metrics row: the status and the counts per week, with no pull
+// request named.
+const escapedCounts = ({ status, weeks }) => ({ status, weeks: weeks.map(({ week, reviewedPrs, escapedFixes, pending }) => ({ week, reviewedPrs, escapedFixes, pending })) })
+
+const reviewValue = ({ ledger, metrics, date, escaped }) => {
   const rows = ledger.filter((row) => row.kind === 'review-round')
   const lastWeek = isoWeek(dateBefore({ date, days: 7 }))
-  const since = dateBefore({ date, days: 12 * 7 })
-  const escaped = escapedBugs({ rows: rows.filter((row) => row.date >= since), since, listMerged })
   const weekEscaped = escaped.weeks.find(({ week }) => week === lastWeek)
   return {
     lastWeek,
@@ -327,15 +338,17 @@ export const scoreNight = async ({ paths, config, state, reading, latest, skippe
   const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
   const reviews = ledger.filter((row) => row.kind === 'review-round' && row.date === date)
   const delegates = delegationBlock({ rows: ledger.filter((entry) => delegateKinds.has(entry.kind) && entry.date === date) })
+  const escaped = escapedAsOf({ ledger, date, listMerged })
   const row = {
     ...dailyRow({ date, night, deterministic: counts, scored, reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }), delegation: delegates }),
     sessions: sessionBlock(ledger.filter((entry) => entry.kind === 'session' && entry.date === date)),
+    escaped: escapedCounts(escaped),
   }
   appendJsonl({ path: paths.metrics, rows: [row, ...staleRows({ metrics: readJsonl(paths.metrics), ledger, date })], root: paths.guideRoot })
   const queue = nextQueue({ queue: readJsonFile({ path: paths.queue, fallback: { schemaVersion: 1, items: [], expired: [] } }), ledger, snapshot, now: Date.now() })
   writeJsonDurably({ path: paths.queue, value: { schemaVersion: 1, items: queue.items, expired: queue.expired }, root: paths.guideRoot })
   const metrics = readJsonl(paths.metrics)
-  const review = reviewValue({ ledger, metrics, date, listMerged })
+  const review = reviewValue({ ledger, metrics, date, escaped })
   writeJsonDurably({ path: paths.reviewValue, value: review, root: paths.guideRoot })
   // The report reads metrics and open batches when it is written, so with `deferReport` it waits
   // for a later night of the same run to dispatch and score. Its proposals are this night's. Its ID

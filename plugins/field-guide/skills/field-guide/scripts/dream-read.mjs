@@ -1,9 +1,9 @@
-// The reader half of the nightly job: it reads the transcripts changed in the catch-up window and
-// returns one reading, a plain JSON value that the scoring half (dream-night.mjs) takes as its only
-// transcript input. It writes nothing. Filters on what the scoring half owns, such as the ledger
-// and the measured dates, stay there, so the reading holds every candidate row of its window.
+// The reader half of the nightly job: it reads the transcripts changed in the catch-up window, each
+// as of the end of the night's date, and returns one reading, a plain JSON value that the scoring
+// half (dream-night.mjs) takes as its only transcript input. It writes nothing. Rows written after
+// the date never change the reading, so a measured date stays as measured.
 import { originOf, resolvePaths } from './field-guide.mjs'
-import { childKinds, readSession, realSourceFor, shareOf, transcriptFiles, transcriptSessionHashes } from './dream-reader.mjs'
+import { childKinds, openTranscript, readSession, realSourceFor, shareOf, transcriptFiles, transcriptSessionHashes } from './dream-reader.mjs'
 import { sha256Hex } from './dream-text.mjs'
 import { dateBefore, dateStartMs, localDate } from './dream-state.mjs'
 import { reviewRows } from './dream-reviews.mjs'
@@ -13,7 +13,7 @@ import { sessionRow } from './dream-sessions.mjs'
 /** The reading's shape version. The scoring half refuses any other. */
 export const readingVersion = 1
 
-/** Days before the activity date whose delegate rows a night may still add. */
+/** Days before the activity date whose transcripts a night still reads, and whose nights it catches up. */
 export const catchUpDays = 3
 
 const onDate = ({ at, date }) => typeof at === 'string' && localDate(at) === date
@@ -29,22 +29,31 @@ const unreadableCopyOf = (file) => {
 }
 
 // A transcript that cannot be read is left out of every count; the next night reads it again. It
-// still restricts the sessions it may be a copy of (see sessionShares).
-const readTranscript = (config) => (file) => {
+// still restricts the sessions it may be a copy of (see sessionShares). A readable one gives the
+// session as of the date's end, or null when it had no row by then in the date's window
+// (`activeSince` to the date's end), and the whole session, which
+// only the share rules read.
+const readTranscript = ({ config, date, activeSince }) => (file) => {
   try {
-    return { session: readSession({ ...file, sources: config.sources }) }
+    const transcript = openTranscript(file)
+    return { session: readSession({ transcript, sources: config.sources, date, activeSince }), whole: readSession({ transcript, sources: config.sources }) }
   } catch {
     return { copyOf: unreadableCopyOf(file) }
   }
 }
 
-// Transcripts changed since the oldest date whose delegate rows a night may still add (see
-// windowDelegateRows), and never before `since`. Every count filters its events by date.
+// Transcripts active in the catch-up window before the date, and never before `since`, so a
+// session that delegated earlier still links a later send. Every count filters its events by date.
 const readSessions = ({ date, config }) => {
   const oldest = dateBefore({ date, days: catchUpDays })
   const from = config.since && config.since > oldest ? config.since : oldest
-  const read = transcriptFiles({ minMtimeMs: dateStartMs(from) }).map(readTranscript(config))
-  return { sessions: read.flatMap(({ session }) => (session ? [session] : [])), unreadableCopies: read.filter(({ session }) => !session).map(({ copyOf }) => copyOf) }
+  const read = transcriptFiles({ minMtimeMs: dateStartMs(from) }).map(readTranscript({ config, date, activeSince: from }))
+  const readable = read.filter(({ whole }) => whole)
+  return {
+    sessions: readable.flatMap(({ session }) => (session ? [session] : [])),
+    wholes: readable.map(({ whole }) => whole),
+    unreadableCopies: read.filter(({ whole }) => !whole).map(({ copyOf }) => copyOf),
+  }
 }
 
 // State names a source by a hash of its root, so no file the job writes holds a local path.
@@ -117,25 +126,17 @@ const dateReviewRows = ({ parents, date, night }) => parents
   .flatMap((session) => reviewRows({ session, night }).map((row) => ({ ...row, pr: qualifiedPr({ pr: row.pr, session }) })))
   .filter((row) => row.date === date)
 
-// The delegate rows of the date and of each earlier date in the catch-up window, such as a
-// delegate whose launch result came after midnight, in date order from the newest. No date before
-// `since` gets rows. The scoring half keeps an earlier date's rows only when it measured that date.
-const windowDelegateRows = ({ parents, date, night, config }) => {
-  const delegation = readDelegates(parents)
-  return Array.from({ length: catchUpDays + 1 }, (_, days) => dateBefore({ date, days }))
-    .filter((day) => !(config.since && day < config.since))
-    .flatMap((day) => delegateRows({ ...delegation, date: day, night, sourceOf: (session) => sourceOfSession({ session, config }) }))
-}
+// The delegate rows of the date, as its transcripts stood at its end.
+const dateDelegateRows = ({ parents, date, night, config }) => delegateRows({
+  ...readDelegates(parents), date, night, sourceOf: (session) => sourceOfSession({ session, config }),
+})
 
-// Whole sessions belong to the date they started: a row for each session in a source that started
-// on or before the date, and not before `since`. The scoring half keeps an earlier date's rows only
-// when it measured that date, so rereading a live transcript can update it.
+// A row for each session in a source with rows on the date, holding that date's facts only. Its ID
+// names the session and the date, so a session over midnight has one row per date.
 const sessionRows = ({ sessions, config, date, observations }) => {
   const repos = new Map()
   return sessions.flatMap((session) => {
-    if (!Number.isFinite(session.facts.started) || !session.cwds[0]) return []
-    const day = localDate(session.facts.started)
-    if (day > date || (config.since && day < config.since)) return []
+    if (session.facts.transcriptRows === 0 || !session.cwds[0]) return []
     const source = sourceOfSession({ session, config })
     if (!source) return []
     const [cwd] = session.cwds
@@ -143,8 +144,8 @@ const sessionRows = ({ sessions, config, date, observations }) => {
       const identity = identityOf(cwd)
       repos.set(cwd, identity === null ? null : sha256Hex(identity))
     }
-    const id = `session:${sha256Hex(`${session.host}\0${session.id}`)}`
-    return [sessionRow({ session, date: day, id, source: sourceKind(source), repo: repos.get(cwd), observations })]
+    const id = `session:${sha256Hex(`${session.host}\0${session.id}\0${date}`)}`
+    return [sessionRow({ session, date, id, source: sourceKind(source), repo: repos.get(cwd), observations })]
   })
 }
 
@@ -179,14 +180,14 @@ const sessionShares = ({ sessions, unreadableCopies, config, keyFile }) => {
 }
 
 /**
- * Reads one night's transcripts into a reading: the date's counts and eligible prompts, its review
- * rounds, the delegate rows of the catch-up window, the session rows up to the date, and each
- * session's share verdict. Nothing is read before `since`. `observations` are the
+ * Reads one night's transcripts, as of the end of its date, into a reading: the date's counts and
+ * eligible prompts, its review rounds, delegate rows, and session rows, and each session's share
+ * verdict. Nothing is read before `since`. `observations` are the
  * applied-guidance observations that date each session row; `keyFile` is the wire key, which no
  * session that shares text may touch.
  */
 export const readNight = ({ config, date, night, observations, keyFile }) => {
-  const { sessions, unreadableCopies } = config.since && date < config.since ? { sessions: [], unreadableCopies: [] } : readSessions({ date, config })
+  const { sessions, wholes, unreadableCopies } = config.since && date < config.since ? { sessions: [], wholes: [], unreadableCopies: [] } : readSessions({ date, config })
   const parents = parentSessions({ sessions, config })
   return {
     readingVersion,
@@ -194,8 +195,8 @@ export const readNight = ({ config, date, night, observations, keyFile }) => {
     night,
     day: dayCounts({ sessions, date }),
     reviews: dateReviewRows({ parents, date, night }),
-    delegates: windowDelegateRows({ parents, date, night, config }),
+    delegates: dateDelegateRows({ parents, date, night, config }),
     sessions: sessionRows({ sessions, config, date, observations }),
-    shares: sessionShares({ sessions, unreadableCopies, config, keyFile }),
+    shares: sessionShares({ sessions: wholes, unreadableCopies, config, keyFile }),
   }
 }

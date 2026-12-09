@@ -1,11 +1,12 @@
 import { join } from 'node:path'
-import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
+import { dateBefore, datesBetween, isoWeek, localDate } from './dream-calendar.mjs'
 import { delegateRows, readDelegates } from './dream-delegates.mjs'
-import { childKinds, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
+import { escapedBugs } from './dream-escaped.mjs'
+import { childKinds, openTranscript, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { reviewRows } from './dream-reviews.mjs'
 import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
-import { cutoffDate, pruneDays, writeLedger } from './client-ledger.mjs'
+import { cutoffDate, escapedWindowDays, pruneDays, storeReviewedPrs, writeLedger } from './client-ledger.mjs'
 import { encodeDay, wireKey } from './dream-wire.mjs'
 import { readJson } from './client-files.mjs'
 
@@ -52,19 +53,24 @@ const reviewWithRepo = ({ row, repo }) => row.pr?.startsWith('#') && repo.starts
 
 const parentKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
 
-const openReading = ({ root, config, date }) => {
+// The start of a date's catch-up window, never before `since`, so a session that delegated earlier
+// still links a later send.
+const windowStart = ({ date, since }) => {
   const oldest = dateBefore({ date, days: catchUpDays })
-  const from = config.since && config.since > oldest ? config.since : oldest
-  const sessions = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
-    .map((file) => readSession({ ...file, sources: config.sources }))
+  return since && since > oldest ? since : oldest
+}
+
+// Every session active in the date's window, as of the end of `date`: what was written later
+// never changes the date.
+const readDate = ({ transcripts, config, classifiers, repos, date }) => {
+  const activeSince = windowStart({ date, since: config.since })
+  const sessions = transcripts.map((transcript) => readSession({ transcript, sources: config.sources, date, activeSince })).filter(Boolean)
   const sourceOf = (session) => {
     const [cwd] = session.cwds
     return cwd ? realSourceFor({ path: cwd, sources: config.sources }) : null
   }
   const sources = new Map(sessions.map((session) => [session, sourceOf(session)]))
   const parents = sessions.filter((session) => sources.get(session) && parentKinds.has(session.kind))
-  const classifiers = readClassifiers(root)
-  const repos = new Map()
   const reviews = parents.flatMap((session) => {
     const rows = reviewRows({ session, classifiers })
     if (!rows.some(({ pr }) => pr?.startsWith('#'))) return rows
@@ -79,44 +85,84 @@ const sessionFacts = ({ session, date, source }) => sessionRow({
   session, date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
 })
 
-export const measure = ({ root, key, config, dates, collectorRelease }) => {
-  const reading = openReading({ root, config, date: dates[0] })
-  return dates.map((date) => {
-    const { sessions, reviews, sources, delegation } = reading
+// A day ends at the next local midnight.
+const dayEndMs = (date) => new Date(`${dateBefore({ date, days: -1 })}T00:00:00`).getTime()
+
+// Escaped fixes as of the end of `date`, from the pull requests reviewed in the 12 weeks up to it.
+// When gh fails, the date gets none and `status` says so.
+const escapedFor = ({ reviewed, date, listMerged }) => {
+  const since = dateBefore({ date, days: escapedWindowDays })
+  const rows = reviewed.filter((entry) => entry.date >= since && entry.date <= date)
+  const { status, weeks } = escapedBugs({ rows, since, asOf: dayEndMs(date), weekOf: (time) => isoWeek(localDate(time)), listMerged })
+  return { status, rows: weeks.map(({ week, escapedFixes, reviewedPrs, pending }) => ({ kind: 'escaped-fixes', date, week, fixes: escapedFixes, reviewed: reviewedPrs, pending })) }
+}
+
+/**
+ * Each date's body, from the transcripts changed since the oldest date's catch-up window, each
+ * parsed once. A session has a row on each date it has rows on, with that date's facts only.
+ * Escaped fixes read the reviewed-PR store and the pull requests this reading adds to it.
+ */
+export const measure = ({ root, db, key, config, dates, collectorRelease, listMerged }) => {
+  const from = windowStart({ date: dates.toSorted()[0], since: config.since })
+  const transcripts = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() }).map(openTranscript)
+  const classifiers = readClassifiers(root)
+  const repos = new Map()
+  const readings = dates.map((date) => {
+    const { sessions, reviews, sources, delegation } = readDate({ transcripts, config, classifiers, repos, date })
     const facts = [
-      ...sessions.filter((session) => sources.get(session) && localDate(session.facts.started) === date)
+      ...sessions.filter((session) => sources.get(session) && session.facts.transcriptRows > 0)
         .map((session) => sessionFacts({ session, date, source: sources.get(session) })),
       ...reviews.filter((row) => row.date === date),
       ...delegateRows({ ...delegation, date, sourceOf: (session) => sources.get(session) }),
     ]
-    const day = countDay({ sessions, date, collectorRelease })
-    return { date, text: encodeDay({ key, day, facts }) }
+    const prs = [...new Set(facts.flatMap(({ kind, pr }) => (kind === 'review-round' && pr?.includes('/') ? [pr] : [])))]
+    return { date, day: countDay({ sessions, date, collectorRelease }), facts, prs }
+  })
+  const reviewed = [
+    ...db.prepare('SELECT date, pr FROM reviewed_prs').all(),
+    ...readings.flatMap(({ date, prs }) => prs.map((pr) => ({ date, pr }))),
+  ]
+  return readings.map(({ date, day, facts, prs }) => {
+    const escaped = escapedFor({ reviewed, date, listMerged })
+    return { date, text: encodeDay({ key, day, facts: [...facts, ...escaped.rows] }), prs, escaped: escaped.status }
   })
 }
 
-const daysDue = ({ db, date, since, ifDue }) => {
+// `unmeasured` when gh failed for any measured date.
+const escapedStatus = (readings) => (readings.some(({ escaped }) => escaped !== 'measured') ? 'unmeasured' : 'measured')
+
+// A day is due 30 minutes after it ends, so its reads stay clear of the day's last minutes.
+const dueAfterMs = 30 * 60000
+
+// The hourly run (`ifDue`) fills missing due days only, since a saved day is final. A named night
+// measures its date again unless the date is migrated.
+const daysDue = ({ db, date, since, ifDue, now }) => {
   const owner = db.prepare('SELECT owner FROM days WHERE date = ?')
   const cutoff = cutoffDate()
   const dates = Array.from({ length: ifDue ? catchUpDays + 1 : 1 }, (_, days) => dateBefore({ date, days }))
     .filter((day) => day >= cutoff && (!since || day >= since))
     .map((day) => ({ day, owner: owner.get(day)?.owner }))
-  if (ifDue && dates.every((entry) => entry.owner)) return []
+  if (ifDue) return dates.filter((entry) => !entry.owner && dayEndMs(entry.day) + dueAfterMs <= now).map(({ day }) => day)
   return dates.filter((entry) => entry.owner !== 'migrated').map(({ day }) => day)
 }
 
-export const collectDays = ({ root, db, config, date, collectorRelease, ifDue }) => {
-  const dates = daysDue({ db, date, since: config.since, ifDue })
+export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, now = Date.now() }) => {
+  const dates = daysDue({ db, date, since: config.since, ifDue, now })
   const key = wireKey({ db, root, create: dates.length > 0 })
   pruneDays(db)
   if (config.since && date < config.since) return { status: 'before-since', date }
   if (!dates.length) return { status: 'current', date }
-  const readings = measure({ root, key, config, dates, collectorRelease })
+  const readings = measure({ root, db, key, config, dates, collectorRelease })
+  // The hourly run only fills a missing day, so one that another run saved meanwhile stays as it
+  // was. A named night replaces its native day.
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
-    ON CONFLICT(date) DO UPDATE SET body = excluded.body WHERE days.owner = 'native'`)
+    ON CONFLICT(date) DO ${ifDue ? 'NOTHING' : "UPDATE SET body = excluded.body WHERE days.owner = 'native'"}`)
   writeLedger({ db, action: () => {
-    for (const result of readings) save.run(result.date, result.text)
+    for (const { date: day, text, prs } of readings) {
+      if (save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })
+    }
   } })
-  return { status: 'collected', date }
+  return { status: 'collected', date, escaped: escapedStatus(readings) }
 }
 
 /**
@@ -129,8 +175,12 @@ export const backfillDays = ({ root, db, config, collectorRelease }) => {
   const owned = new Set(db.prepare('SELECT date FROM days').all().map(({ date }) => date))
   const dates = from > yesterday ? [] : datesBetween({ from, to: yesterday }).filter((date) => !owned.has(date))
   if (!dates.length) return { status: 'current', collected: [] }
-  const readings = measure({ root, key: wireKey({ db, root }), config, dates, collectorRelease })
+  const readings = measure({ root, db, key: wireKey({ db, root }), config, dates, collectorRelease })
   const save = db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', ?) ON CONFLICT(date) DO NOTHING")
-  const collected = writeLedger({ db, action: () => readings.filter(({ date, text }) => save.run(date, text).changes).map(({ date }) => date) })
-  return { status: 'collected', collected }
+  const collected = writeLedger({ db, action: () => readings.filter(({ date, text, prs }) => {
+    if (!save.run(date, text).changes) return false
+    storeReviewedPrs({ db, date, prs })
+    return true
+  }).map(({ date }) => date) })
+  return { status: 'collected', collected, escaped: escapedStatus(readings) }
 }

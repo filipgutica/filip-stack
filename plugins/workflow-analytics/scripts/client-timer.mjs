@@ -26,10 +26,11 @@ export const systemdArgument = (value) => systemdQuote(value.replace(/\$/gu, '$$
 const xml = (value) => value.replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char])
 const launchCommand = '"$1" "$2" collect --if-due --root "$3"; exec "$1" "$2" push --root "$3"'
 
-const timerPath = () => {
-  const git = (process.env.PATH ?? '').split(delimiter).find((entry) => isAbsolute(entry) && existsSync(join(entry, 'git')))
-  return [...new Set([dirname(process.execPath), git, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean))].join(delimiter)
-}
+// The first folder on the setup shell's PATH that holds `name`.
+const folderOf = (name) => (process.env.PATH ?? '').split(delimiter).find((entry) => isAbsolute(entry) && existsSync(join(entry, name)))
+
+// Node's folder, git's and gh's (escaped fixes read GitHub through gh), and the system folders.
+const timerPath = () => [...new Set([dirname(process.execPath), folderOf('git'), folderOf('gh'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean))].join(delimiter)
 
 const timerFor = ({ root, enable }) => {
   const node = process.execPath

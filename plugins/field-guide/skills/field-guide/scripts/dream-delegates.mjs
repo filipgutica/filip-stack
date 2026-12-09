@@ -103,11 +103,18 @@ const addDelegate = ({ state, event, result, session }) => {
   for (const key of [...delegate.keys, event.toolUseId]) state.byKey.set(key, delegate)
 }
 
+// A launch's result, when it came on the launch's local date. One that came after midnight is not
+// read, so no date gets a delegate whose launch row is on another date.
+const resultOf = ({ results, event }) => {
+  const result = results.get(event.toolUseId)
+  return result && localDate(result.at) === localDate(event.at) ? result.text : ''
+}
+
 const readToolEvent = ({ state, event: raw, results, session }) => {
   if (state.seen.has(raw.toolUseId)) return
   state.seen.add(raw.toolUseId)
   const event = unwrapToolCall(raw)
-  addDelegate({ state, event, result: results.get(event.toolUseId) ?? '', session })
+  addDelegate({ state, event, result: resultOf({ results, event }), session })
   const send = sendOf(event)
   if (send) state.sends.push({ ...send, event, session })
   const cancel = cancelTargetOf(event)
@@ -171,7 +178,7 @@ export const readDelegates = (sessions) => {
   const state = newState()
   // A call's result may be only in another copy of the transcript, such as a fork made before it
   // came back, so results are gathered from every session before any call is read.
-  const results = new Map(sessions.flatMap((session) => session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event.text])))
+  const results = new Map(sessions.flatMap((session) => session.events.filter(({ kind }) => kind === 'result').map((event) => [event.toolUseId, event])))
   for (const session of sessions) readSessionEvents({ state, session, results })
   link(state)
   markRestarts({ delegates: state.delegates, calls: state.calls })

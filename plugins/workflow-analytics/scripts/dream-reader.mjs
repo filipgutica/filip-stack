@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { claudeUsage, codexUsage } from './dream-sessions.mjs'
+import { claudeUsage, codexUsage, usageSince } from './dream-sessions.mjs'
 import { escapeRegExp, sha256Hex } from './dream-text.mjs'
 import { unwrapToolCall } from './dream-tool-calls.mjs'
 
@@ -201,11 +201,10 @@ const fileStem = (path) => path.split(sep).at(-1).replace(/\.jsonl$/u, '')
 const claudeSessionId = ({ sessionId, path, native }) => (native ? `${sessionId ?? ''}:${fileStem(path)}` : sessionId ?? fileStem(path))
 
 /**
- * Normalizes one Claude transcript after deduplicating repeated row UUIDs.
+ * Normalizes one Claude transcript's rows, already deduplicated by row UUID.
  * plainOpening describes the first user message after any listed host openers.
  */
-const readClaudeSession = ({ path, native }) => {
-  const { rows, unread } = uniqueClaudeRows(path)
+const claudeSession = ({ rows, unread, path, native }) => {
   const session = { host: 'claude', id: null, cwds: [], events: [], calls: [], subagent: native, plainOpening: null }
   if (unread > 0) session.calls.push(unreadableCall(null))
   for (const row of rows) {
@@ -292,11 +291,10 @@ const codexMeta = (rows) => (rows[0]?.type === 'session_meta' ? rows[0].payload 
 const codexSessionId = ({ meta, path }) => (typeof meta.id === 'string' ? meta.id : fileStem(path))
 
 /**
- * Normalizes one Codex rollout. A subagent rollout carries an object source. `plainOpening` says
- * whether the first user message after any listed host openers is plainly typed in every part.
+ * Normalizes one Codex rollout's rows. A subagent rollout carries an object source. `plainOpening`
+ * says whether the first user message after any listed host openers is plainly typed in every part.
  */
-const readCodexSession = (path) => {
-  const { rows, unread } = transcriptRows(path)
+const codexSession = ({ rows, unread, path }) => {
   const meta = codexMeta(rows)
   const session = { host: 'codex', id: null, cwds: [], events: [], subagent: typeof meta.source !== 'string', plainOpening: null }
   if (typeof meta.cwd === 'string') session.cwds.push(meta.cwd)
@@ -737,6 +735,7 @@ const factsOf = ({ session, kind, prompts }) => {
   const ownedPrompts = owned === session ? prompts : sessionPrompts({ session: owned, scope: null, kind: ownedKind })
   return {
     ...facts,
+    wallMinutes: Number.isFinite(facts.started) ? Math.round((facts.ended - facts.started) / 60000) : 0,
     kind: ownedKind,
     typedPrompts: ownedKind === 'subagent' ? 0 : ownedPrompts.length,
     tools: sessionTools(owned.events),
@@ -763,13 +762,94 @@ export const transcriptSessionHashes = ({ host, path, native = false }) => {
   return (named.length > 0 ? named : [null]).map((sessionId) => sessionHash(claudeSessionId({ sessionId, path, native })))
 }
 
-/** Reads one transcript into a session digest: kind, eligibility, and typed prompts. */
-export const readSession = ({ host, path, sources, native = false }) => {
-  const session = host === 'claude' ? readClaudeSession({ path, native }) : readCodexSession(path)
+const digestOf = ({ transcript, count, sources }) => {
+  const { host, path, native, unread } = transcript
+  const rows = transcript.rows.slice(0, count)
+  const session = host === 'claude' ? claudeSession({ rows, unread, path, native }) : codexSession({ rows, unread, path })
   const kind = sessionKind(session)
   const decision = eligibility({ session, kind, sources })
   const scope = decision.eligible ? scopeFor({ sources, source: decision.source }) : null
   const prompts = sessionPrompts({ session, scope, kind })
   const facts = factsOf({ session, kind, prompts })
   return { ...session, kind, hash: sessionHash(session.id), ...decision, prompts, facts }
+}
+
+// A row's time is the latest timestamp at or before it in file order; rows before the first
+// timestamp take that one. Each row's timestamp is set to its time, so a row written late with an
+// older timestamp counts when it was written, and a cut at any time is a prefix of the file.
+const withRowTimes = (rows) => {
+  let latest = rows.find((row) => isRecord(row) && Number.isFinite(Date.parse(row.timestamp)))?.timestamp
+  for (const row of rows) {
+    if (!isRecord(row) || latest === undefined) continue
+    if (Date.parse(row.timestamp) > Date.parse(latest)) latest = row.timestamp
+    else row.timestamp = latest
+  }
+  return rows
+}
+
+/**
+ * Parses one transcript once, so readSession can read it as of several dates without reading the
+ * file again. Pass the same sources to every read of one transcript: digests are kept by cut.
+ */
+export const openTranscript = ({ host, path, native = false }) => {
+  const { rows, unread } = host === 'claude' ? uniqueClaudeRows(path) : transcriptRows(path)
+  return { host, path, native, rows: withRowTimes(rows), unread, digests: new Map() }
+}
+
+// The number of rows before `ms`. A line that is not an object has no time and never ends the
+// cut; a file with no timestamp has no row before any time.
+const rowsBefore = ({ rows }, ms) => {
+  const index = rows.findIndex((row) => isRecord(row) && !(Date.parse(row.timestamp) < ms))
+  return index === -1 ? rows.length : index
+}
+
+const localDayBounds = (date) => {
+  const [year, month, day] = date.split('-').map(Number)
+  return { start: new Date(year, month - 1, day).getTime(), end: new Date(year, month - 1, day + 1).getTime() }
+}
+
+// Each count as of the date's end minus the same count as of its start, so a session's dates sum
+// to its whole facts. A prefix only adds rows, so no count falls; the floor keeps a count valid
+// if a host ever reports a lower cumulative count.
+const since = (after, before = 0) => Math.max(0, after - before)
+const toolsSince = ({ after, before }) => {
+  const left = [...after]
+  for (const name of before) {
+    const index = left.indexOf(name)
+    if (index !== -1) left.splice(index, 1)
+  }
+  return left
+}
+
+const dayFacts = ({ after, before }) => ({
+  ...after,
+  transcriptRows: since(after.transcriptRows, before?.transcriptRows),
+  turns: since(after.turns, before?.turns),
+  typedPrompts: since(after.typedPrompts, before?.typedPrompts),
+  wallMinutes: since(after.wallMinutes, before?.wallMinutes),
+  tools: toolsSince({ after: after.tools, before: before?.tools ?? [] }),
+  models: usageSince({ after: after.models, before: before?.models ?? [] }),
+})
+
+/**
+ * Reads one transcript into a session digest: kind, eligibility, and typed prompts. With `date`
+ * (YYYY-MM-DD), it reads only the rows written by the end of that local date, so later rows never
+ * change it, and its facts count that date's rows only (see dayFacts). It returns null when no row
+ * was written by then, or, with `activeSince` (YYYY-MM-DD), when its last row by then is older than
+ * that date, so whether a file counts for the date never depends on when it was last modified.
+ * `transcript`, from openTranscript, replaces host, path, and native.
+ */
+export const readSession = ({ host, path, sources, native = false, date = null, activeSince = null, transcript = openTranscript({ host, path, native }) }) => {
+  const at = (count) => {
+    if (!transcript.digests.has(count)) transcript.digests.set(count, digestOf({ transcript, count, sources }))
+    return transcript.digests.get(count)
+  }
+  if (date === null) return at(transcript.rows.length)
+  const { start, end } = localDayBounds(date)
+  const [first, last] = [rowsBefore(transcript, start), rowsBefore(transcript, end)]
+  if (last === 0) return null
+  const lastTime = Date.parse(transcript.rows.slice(0, last).findLast(isRecord)?.timestamp)
+  if (activeSince !== null && !(lastTime >= localDayBounds(activeSince).start)) return null
+  const after = at(last)
+  return { ...after, facts: dayFacts({ after: after.facts, before: first > 0 ? at(first).facts : null }) }
 }

@@ -10,10 +10,14 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { readSmallJson } from '../../plugins/workflow-analytics/scripts/client-files.mjs'
 import { dateBefore } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { openLedger } from '../../plugins/workflow-analytics/scripts/client-ledger.mjs'
+import { collectDays } from '../../plugins/workflow-analytics/scripts/dream-collect.mjs'
+import { readDelegates } from '../../plugins/workflow-analytics/scripts/dream-delegates.mjs'
 import { wireKey } from '../../plugins/workflow-analytics/scripts/dream-wire.mjs'
 import { ledgerDays } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
 import { date, listenLocal, night, plugin, scratch, session } from './client-fixture.mjs'
+import privateStrings from './private-strings.json' with { type: 'json' }
 
 const ago = (days) => dateBefore({ date, days })
 const write = (path, value) => writeFileSync(path, JSON.stringify(value))
@@ -156,11 +160,191 @@ test('catch-up fills the gap, ignores a transcript without cwd, and prunes expir
   db.prepare("UPDATE days SET owner = 'migrated' WHERE date = ?").run(former)
   const frozen = db.prepare('SELECT body FROM days WHERE date = ?').get(former).body
   db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', '{}')").run(ago(ledgerDays))
-  await cli('collect', '--if-due')
-  assert.deepEqual(db.prepare('SELECT date FROM days ORDER BY date').all().map((row) => row.date), [ago(3), ago(2), former, date])
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  assert.deepEqual(db.prepare('SELECT date FROM days ORDER BY date').all().map((row) => row.date), [ago(3), ago(2), former])
   assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(former).body, frozen)
   assert.equal((await cli('print', '--night', night)).rows.filter(({ kind }) => kind === 'session').length, 1)
   db.close()
+})
+
+test('the hourly run fills missing days and leaves a saved native day as it was', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', ago(2))
+  await cli('collect', '--night', date)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const saved = db.prepare('SELECT body FROM days WHERE date = ?').get(ago(1)).body
+  writeClaudeSession({ machine, id: 'written-later', cwd: machine.personal, rows: [claude.user({ text: 'A prompt read after the day was saved', at: `${ago(1)}T12:00:00Z` })] })
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  assert.deepEqual(db.prepare('SELECT date FROM days ORDER BY date').all().map((row) => row.date), [ago(2), ago(1)])
+  assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(ago(1)).body, saved)
+})
+
+test('a date reads the same transcripts alone, in a batch, and after an older transcript grows', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  const day = ago(1)
+  const old = `${dateBefore({ date: day, days: 5 })}T12:00:00.000Z`
+  await setup(undefined, '--since', dateBefore({ date: day, days: 6 }))
+  const launch = claude.tool({ name: 'Agent', at: old, input: { subagent_type: 'reviewer', description: 'Review' } })
+  const result = claude.result({ toolUseId: launch.message.content[0].id, at: old, text: 'Started.\nagentId: ag-1' })
+  // The delegate's result is only in the launcher, which was last written five days before `day`.
+  const launcher = writeClaudeSession({ machine, id: 'launcher', cwd: machine.personal, rows: [claude.user({ text: 'Review it', at: old }), launch, result] })
+  const oldMs = Date.parse(old) / 1000
+  fs.utimesSync(launcher, oldMs, oldMs)
+  writeClaudeSession({ machine, id: 'fork', cwd: machine.personal, rows: [
+    claude.user({ text: 'Review it', at: old }), launch,
+    claude.user({ text: 'Check the docs too', at: `${day}T12:00:00.000Z` }),
+    claude.tool({ name: 'SendMessage', at: `${day}T12:01:00.000Z`, input: { to: 'ag-1', message: 'Check the docs too' } }),
+  ] })
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const body = () => db.prepare('SELECT body FROM days WHERE date = ?').get(day).body
+  const batch = body()
+  await cli('collect', '--night', date)
+  assert.equal(body(), batch, 'alone as in a batch')
+  writeFileSync(launcher, `${readFileSync(launcher, 'utf8')}${JSON.stringify({ ...claude.user({ text: 'Later', at: `${date}T12:00:00.000Z` }), sessionId: 'launcher', cwd: machine.personal })}\n`)
+  await cli('collect', '--night', date)
+  assert.equal(body(), batch, 'after a later row in the launcher')
+})
+
+test('the collector drops a delegate whose launch result came after its local midnight', () => {
+  const midnight = new Date(2026, 11, 2).getTime()
+  const event = (kind, seconds, fields) => ({ kind, at: new Date(midnight + seconds * 1000).toISOString(), ...fields })
+  const session = { host: 'claude', id: 'p1', hash: 'h-p1', cwds: [], kind: 'interactive', events: [
+    event('tool', -10, { toolUseId: 'd1', name: 'Agent', input: { subagent_type: 'reviewer', description: 'Review' } }),
+    event('result', 5, { toolUseId: 'd1', text: 'Started.\nagentId: ag-1' }),
+    event('tool', 10, { toolUseId: 's1', name: 'SendMessage', input: { to: 'ag-1', message: 'Check the docs too' } }),
+  ] }
+  const { delegates, otherSends } = readDelegates([session])
+  assert.deepEqual([delegates.length, otherSends.map(({ event: send }) => send.toolUseId)], [0, ['s1']])
+})
+
+test('a day is due for the hourly run 30 minutes after it ends', (t) => {
+  const { machine } = scratch(t)
+  const root = join(machine.root, 'client')
+  mkdirSync(root, { mode: 0o700 })
+  const db = openLedger(root)
+  t.after(() => db.close())
+  for (const [key, value] of Object.entries({ CLAUDE_CONFIG_DIR: machine.env.CLAUDE_CONFIG_DIR, CODEX_HOME: machine.env.CODEX_HOME })) {
+    const previous = process.env[key]
+    process.env[key] = value
+    t.after(() => { process.env[key] = previous })
+  }
+  const config = { sources: [{ root: machine.personal, work: false }], since: date }
+  const collectAt = (time) => collectDays({ root, db, config, date, collectorRelease: 'unknown', ifDue: true, now: Date.parse(`${night}T${time}Z`) })
+  assert.deepEqual(collectAt('00:29:59'), { status: 'current', date })
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM days').get().count, 0)
+  assert.deepEqual(collectAt('00:30:00'), { status: 'collected', date, escaped: 'measured' })
+  assert.deepEqual(db.prepare('SELECT date FROM days').all().map((row) => row.date), [date])
+})
+
+test('the reviewed-PR store keeps each saved date\'s pull requests when the day is measured again, and prunes them 12 weeks after the ledger', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  await cli('collect', '--night', night)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const stored = () => db.prepare('SELECT date, pr FROM reviewed_prs ORDER BY date, pr').all().map((row) => [row.date, row.pr])
+  assert.deepEqual(stored(), [[date, `${privateStrings[2]}#5`]])
+  const kept = [ago(ledgerDays), 'example/kept#1']
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(...kept)
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(ago(ledgerDays + 12 * 7), 'example/expired#1')
+  session({ machine, text: 'Check the workflow again.', rounds: false })
+  await cli('collect', '--night', night)
+  assert.deepEqual(stored(), [kept, [date, `${privateStrings[2]}#5`]])
+  db.prepare("UPDATE days SET owner = 'migrated'").run()
+  db.prepare('DELETE FROM reviewed_prs WHERE date = ?').run(date)
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  await cli('collect', '--night', night)
+  assert.deepEqual(stored(), [kept])
+})
+
+test('a retained day re-measures its escaped fixes from pull requests reviewed before the ledger cutoff', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  const day = ago(ledgerDays - 10)
+  const reviewedOn = ago(ledgerDays + 20)
+  const nightOf = dateBefore({ date: day, days: -1 })
+  await setup(undefined, '--since', day)
+  await cli('collect', '--night', nightOf)
+  const fixture = join(machine.root, 'merged.json')
+  write(fixture, [
+    { number: 7, title: 'feat: export', mergedAt: `${reviewedOn}T12:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 8, title: 'fix: export rows', mergedAt: `${dateBefore({ date: reviewedOn, days: -2 })}T12:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+  ])
+  machine.env.GH_FIXTURE = fixture
+  const db = dbFor(root)
+  t.after(() => db.close())
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(reviewedOn, 'example/app#7')
+  await cli('collect', '--night', nightOf)
+  const escaped = (await cli('print', '--night', nightOf)).rows.filter(({ kind }) => kind === 'escaped-fixes')
+  assert.deepEqual(escaped.map(({ fixes, reviewed, pending }) => [fixes, reviewed, pending]), [[1, 1, 0]])
+})
+
+// A review round on `on` for the pull request `pr`, in the personal checkout.
+const reviewOn = ({ machine, on, pr }) => {
+  const review = claude.tool({ name: 'mcp__t3-code__delegate_task', at: `${on}T09:01:00.000Z`, input: { role: 'review', title: `Round 1 for ${pr}`, task: 'Check the export. Sol-loop round 1.' } })
+  writeClaudeSession({ machine, id: `review-${on}`, cwd: machine.personal, rows: [
+    claude.user({ text: 'Check the export. Sol-loop round 1.', at: `${on}T09:00:00.000Z` }), review,
+    claude.result({ toolUseId: review.message.content[0].id, at: `${on}T09:02:00.000Z`, text: '{"taskId":"review-task","providerInstanceId":"codex"}\nVERDICT: APPROVE' }),
+  ] })
+}
+
+test('measuring a day again after its checkout lost its origin keeps the day\'s reviewed pull request and escaped fixes', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  // The review names its pull request by number only; the checkout's origin qualifies it.
+  reviewOn({ machine, on: date, pr: '#7' })
+  const fixture = join(machine.root, 'merged.json')
+  write(fixture, [
+    { number: 7, title: 'feat: export', mergedAt: `${date}T08:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+    { number: 8, title: 'fix: export rows', mergedAt: `${date}T12:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
+  ])
+  machine.env.GH_FIXTURE = fixture
+  await cli('collect', '--night', night)
+  const db = dbFor(root)
+  t.after(() => db.close())
+  const stored = () => db.prepare('SELECT date, pr FROM reviewed_prs').all().map((row) => [row.date, row.pr])
+  const escaped = async () => (await cli('print', '--night', night)).rows.filter(({ kind }) => kind === 'escaped-fixes')
+  assert.deepEqual(stored(), [[date, 'example/app#7']])
+  const measured = await escaped()
+  assert.equal(measured[0].reviewed, 1)
+  rmSync(join(machine.personal, '.git'), { recursive: true, force: true })
+  await cli('collect', '--night', night)
+  assert.deepEqual(stored(), [[date, 'example/app#7']])
+  assert.deepEqual(await escaped(), measured)
+})
+
+test('an hourly run that loses the race for a missing day writes neither the day nor its pull requests', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  const day = ago(1)
+  await setup(undefined, '--since', day)
+  reviewOn({ machine, on: day, pr: 'example/app#5' })
+  await cli('collect', '--if-due', '--night', ago(2))
+  const db = dbFor(root)
+  t.after(() => db.close())
+  // Another hourly run saves the day between this run's read and its write.
+  db.exec(`CREATE TRIGGER other_run BEFORE INSERT ON days WHEN NEW.date = '${day}' AND NOT EXISTS (SELECT 1 FROM days WHERE date = '${day}')
+    BEGIN INSERT INTO days (date, owner, body) VALUES ('${day}', 'native', 'other run'); END`)
+  // A fixed night keeps every date in the window due, whatever the clock reads.
+  await cli('collect', '--if-due', '--night', date)
+  assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(day).body, 'other run')
+  assert.deepEqual(db.prepare('SELECT pr FROM reviewed_prs WHERE date = ?').all(day), [])
+})
+
+test('when gh fails, the day is saved without escaped fixes and status says they were not measured', async (t) => {
+  const { machine, setup, cli } = scratch(t)
+  await setup(undefined, '--since', date)
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  await cli('collect', '--night', night)
+  const day = await cli('print', '--night', night)
+  assert.ok(day.rows.some(({ kind }) => kind === 'review-round'))
+  assert.equal(day.rows.some(({ kind }) => kind === 'escaped-fixes'), false)
+  assert.equal((await cli('status')).lastCollect.escaped, 'unmeasured')
 })
 
 test('a day that becomes migrated between the read and the write is preserved', async (t) => {
@@ -192,6 +376,9 @@ test('setup previews sources and since, swaps runners, and creates a safe timer 
   assert.equal(readlinkSync(join(root, 'runner')), target)
   const unit = readFileSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service'), 'utf8')
   assert.match(unit, /^Environment="PATH=.+/mu)
+  // The fixture's gh sits in a folder without git; escaped fixes need it on the timer's PATH.
+  assert.equal(existsSync(join(machine.bin, 'git')), false)
+  assert.ok(unit.match(/^Environment="PATH=(.+)"$/mu)[1].split(':').includes(machine.bin), 'the timer PATH lacks gh')
   assert.ok(unit.includes('Environment="CODEX_HOME=' + join(machine.root, '$model%%name') + '"'))
   const bad = { ...withLiteral, env: { ...withLiteral.env, CODEX_HOME: '/synthetic/with\nnewline' } }
   const rejected = await runCli({ machine: bad, script: manifest, args: ['setup', '--root', root, '--no-enable'] })

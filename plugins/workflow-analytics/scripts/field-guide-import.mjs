@@ -3,10 +3,10 @@
 // into whole migrated days. Paraphrases, record IDs, repositories, revisions, and prompt rows
 // are never read into a row, and deny terms are never copied.
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { readJson } from './client-files.mjs'
-import { cutoffDate, writeLedger } from './client-ledger.mjs'
+import { cutoffDate, getState, reviewedCutoffDate, setState, writeLedger } from './client-ledger.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { expandHome } from './dream-reader.mjs'
 import { encodeDay } from './dream-wire.mjs'
@@ -79,17 +79,23 @@ const count = (value) => Number.isSafeInteger(value) && value >= 0
 const validWeek = (entry) => typeof entry?.week === 'string' && /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/u.test(entry.week)
   && count(entry.escapedFixes) && count(entry.reviewedPrs) && count(entry.pending)
 
-// Escaped fixes per week, without the reviewed pull requests, carried on the last measured day.
-// A malformed file or week is left out; nothing from it is echoed.
-const escapedRows = ({ dream, date }) => {
-  let reviewValue
+// Escaped fixes per week, without the reviewed pull requests. A malformed week is left out; nothing
+// from it is echoed.
+const escapedWeekRows = ({ escaped, date }) => {
+  const weeks = escaped?.status === 'measured' && Array.isArray(escaped.weeks) ? escaped.weeks : []
+  return weeks.filter(validWeek).map((week) => ({ kind: 'escaped-fixes', date, week: week.week, fixes: week.escapedFixes, reviewed: week.reviewedPrs, pending: week.pending }))
+}
+
+// A metrics row that holds its date's escaped fixes carries them. Before Field Guide wrote them
+// there, only the last measured date carried review-value.json's; a malformed file gives none.
+const escapedRows = ({ dream, metric, date, latest }) => {
+  if (Object.hasOwn(metric, 'escaped')) return escapedWeekRows({ escaped: metric.escaped, date })
+  if (date !== latest) return []
   try {
-    reviewValue = readJson(join(dream, 'review-value.json'))
+    return escapedWeekRows({ escaped: readJson(join(dream, 'review-value.json'))?.escaped, date })
   } catch {
     return []
   }
-  const weeks = reviewValue?.escaped?.status === 'measured' && Array.isArray(reviewValue.escaped.weeks) ? reviewValue.escaped.weeks : []
-  return weeks.filter(validWeek).map((week) => ({ kind: 'escaped-fixes', date, week: week.week, fixes: week.escapedFixes, reviewed: week.reviewedPrs, pending: week.pending }))
 }
 
 // The measured dates of a guide root and a function that encodes one of them as a wire day.
@@ -103,7 +109,7 @@ const readLegacy = (guideRoot) => {
   const encode = ({ key, date }) => {
     if (invalid.has(date)) throw new Error(invalid.get(date))
     return encodeDay({
-      key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...(date === latest ? escapedRows({ dream, date }) : [])],
+      key, day: dayRow(metrics.get(date)), facts: [...(facts.get(date) ?? []), ...escapedRows({ dream, metric: metrics.get(date), date, latest })],
     })
   }
   return { metrics, encode }
@@ -129,6 +135,27 @@ export const importFieldGuide = ({ db, key, guideRoot, since }) => {
   const insert = db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'migrated', ?) ON CONFLICT(date) DO NOTHING")
   const migrated = writeLedger({ db, action: () => days.filter(({ date, text }) => insert.run(date, text).changes).map(({ date }) => date) })
   return { status: 'imported', migrated, kept: days.length - migrated.length, skipped }
+}
+
+/**
+ * Copies, once, the reviewed pull requests of Field Guide's retained review rounds into the
+ * reviewed-PR store, so escaped fixes have the weeks before native collection. A date that
+ * already has store rows keeps them. The pull requests stay in the local store only. While the
+ * ledger is missing, nothing is marked done, so a later run copies it.
+ */
+export const seedReviewedPrs = ({ db, guideRoot }) => {
+  const name = 'reviewedPrsSeeded'
+  const ledger = join(guideRoot, 'dream', 'ledger.jsonl')
+  if (getState(db, name) || !existsSync(ledger)) return
+  const cutoff = reviewedCutoffDate()
+  const rounds = readJsonl(ledger)
+    .filter((row) => row?.kind === 'review-round' && wireDate(row.date) && row.date >= cutoff && typeof row.pr === 'string' && /^[^/#\s]+\/[^/#\s]+#\d+$/u.test(row.pr))
+  writeLedger({ db, action: () => {
+    const kept = new Set(db.prepare('SELECT DISTINCT date FROM reviewed_prs').all().map(({ date }) => date))
+    const insert = db.prepare('INSERT OR IGNORE INTO reviewed_prs (date, pr) VALUES (?, ?)')
+    for (const { date, pr } of rounds) if (!kept.has(date)) insert.run(date, pr)
+    setState({ db, name, value: { at: new Date().toISOString(), rounds: rounds.length } })
+  } })
 }
 
 /**

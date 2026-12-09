@@ -85,9 +85,11 @@ export const claudeUsage = (rows) => {
     const usage = { input, output, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0 }
     if (!Object.values(usage).every(count)) continue
     const id = message.id ?? uuid ?? Symbol()
-    const previous = calls.get(id)?.usage
-    const highest = Object.fromEntries(tokenFields.map((field) => [field, Math.max(usage[field], previous?.[field] ?? 0)]))
-    calls.set(id, { model: modelOf(message.model), usage: highest })
+    const previous = calls.get(id)
+    const highest = Object.fromEntries(tokenFields.map((field) => [field, Math.max(usage[field], previous?.usage[field] ?? 0)]))
+    // A response keeps the model its first row names, so a later row never moves its usage and a
+    // session's day slices sum to the whole session.
+    calls.set(id, { model: previous?.model ?? modelOf(message.model), usage: highest })
   }
   return usageByModel(calls.values())
 }
@@ -131,6 +133,17 @@ export const codexUsage = (rows) => {
   return usageByModel(calls)
 }
 
+/**
+ * Each model's usage in `after` less its usage in `before`, as one day's share of a session. A
+ * model new in `after` is kept whole; one with nothing new is left out.
+ */
+export const usageSince = ({ after, before }) => after.flatMap((entry) => {
+  const earlier = before.find(({ model }) => model === entry.model)
+  if (!earlier) return [entry]
+  const usage = Object.fromEntries(tokenFields.map((field) => [field, Math.max(0, entry[field] - earlier[field])]))
+  return sumTokens(usage) > 0 ? [{ model: entry.model, ...usage }] : []
+})
+
 const toolCounts = (classes) => {
   const totals = fieldsOf(toolClasses, 0)
   for (const name of classes) totals[name] += 1
@@ -150,7 +163,7 @@ export const sessionRow = ({ session, date: day, id, source, repo, observations 
   typedPrompts: session.facts.typedPrompts,
   turns: session.facts.turns,
   tools: toolCounts(session.facts.tools),
-  wallMinutes: Math.round((session.facts.ended - session.facts.started) / 60000),
+  wallMinutes: session.facts.wallMinutes,
   transcriptRows: session.facts.transcriptRows,
   models: session.facts.models,
 })

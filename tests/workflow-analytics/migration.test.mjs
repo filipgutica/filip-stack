@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -50,8 +50,62 @@ test('import-field-guide migrates measured days through an allowlist and carries
   assert.deepEqual(day.rows.at(-1), { kind: 'escaped-fixes', date: last, week: '2026-W48', fixes: 1, reviewed: 2, pending: 0 })
   assert.equal((await cli('print', '--night', nightOf(first))).rows[0].eligiblePrompts, 2)
   await cli('outbox')
-  const stored = [readFileSync(join(root, 'ledger.db')), readFileSync(join(root, 'config.json')), ...readdirSync(join(root, 'outbox')).map((name) => readFileSync(join(root, 'outbox', name)))]
+  // The raw pull request lives only in the reviewed-PR store, which never leaves the machine.
+  const pr = `${privateStrings[2]}#5`
+  const db = new DatabaseSync(join(root, 'ledger.db'), { readOnly: true })
+  const reviewed = db.prepare('SELECT date, pr FROM reviewed_prs ORDER BY date').all().map((row) => [row.date, row.pr])
+  const otherTables = JSON.stringify([db.prepare('SELECT * FROM days').all(), db.prepare('SELECT * FROM client_state').all()])
+  db.close()
+  assert.deepEqual(reviewed, [[invalid, pr], [first, pr], [last, pr]])
+  const stored = [Buffer.from(otherTables), readFileSync(join(root, 'config.json')), ...readdirSync(join(root, 'outbox')).map((name) => readFileSync(join(root, 'outbox', name)))]
   for (const value of privateStrings) assert.ok(stored.every((bytes) => !bytes.includes(value)), `a private value reached the client: ${value.slice(0, 12)}`)
+  const ledger = readFileSync(join(root, 'ledger.db'))
+  for (const value of privateStrings.filter((value) => value !== privateStrings[2])) assert.ok(!ledger.includes(value), `a private value reached the ledger: ${value.slice(0, 12)}`)
+})
+
+test('the reviewed-PR seed runs once, at the import or the first collect, and keeps a date the collector stored', async (t) => {
+  const { root, cli } = await migrated(t)
+  const pr = `${privateStrings[2]}#5`
+  const db = new DatabaseSync(join(root, 'ledger.db'))
+  t.after(() => db.close())
+  const stored = () => db.prepare('SELECT date, pr FROM reviewed_prs ORDER BY date, pr').all().map((row) => [row.date, row.pr])
+  db.prepare('DELETE FROM reviewed_prs WHERE date = ?').run(first)
+  await cli('import-field-guide')
+  assert.deepEqual(stored(), [[invalid, pr], [last, pr]])
+  // A client that imported before the store existed seeds at its next collect.
+  db.exec("DELETE FROM reviewed_prs; DELETE FROM client_state WHERE name = 'reviewedPrsSeeded'")
+  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(last, 'example/native#1')
+  await cli('collect', '--if-due', '--night', nightOf(last))
+  // The same run then measures the date the import skipped, which keeps its seeded rows.
+  assert.deepEqual(stored(), [[invalid, pr], [first, pr], [last, 'example/native#1']])
+  assert.equal(db.prepare('SELECT owner FROM days WHERE date = ?').get(invalid).owner, 'native')
+})
+
+test('the reviewed-PR seed waits while Field Guide\'s ledger is missing', async (t) => {
+  const { machine, root, cli } = await migrated(t)
+  const db = new DatabaseSync(join(root, 'ledger.db'))
+  t.after(() => db.close())
+  const ledger = join(machine.guideRoot, 'dream/ledger.jsonl')
+  db.exec("DELETE FROM reviewed_prs; DELETE FROM client_state WHERE name = 'reviewedPrsSeeded'")
+  renameSync(ledger, `${ledger}.moved`)
+  await cli('import-field-guide')
+  assert.equal(db.prepare("SELECT value FROM client_state WHERE name = 'reviewedPrsSeeded'").get(), undefined)
+  renameSync(`${ledger}.moved`, ledger)
+  await cli('import-field-guide')
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reviewed_prs').get().n, 3)
+})
+
+test('import takes each date\'s escaped fixes from its metrics row, and the latest older row from review-value.json', async (t) => {
+  const { machine, cli } = scratch(t)
+  writeLegacyGuide({ machine, since: invalid, dates: [first, last], invalid })
+  const metrics = join(machine.guideRoot, 'dream/metrics.jsonl')
+  const [row] = readFileSync(metrics, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === first).slice(-1)
+  appendFileSync(metrics, `${JSON.stringify({ ...row, escaped: { status: 'measured', weeks: [{ week: '2026-W49', reviewedPrs: 3, escapedFixes: 1, pending: 2 }] } })}\n`)
+  await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  await cli('import-field-guide', '--guide-root', machine.guideRoot)
+  const escaped = async (date) => (await cli('print', '--night', nightOf(date))).rows.filter(({ kind }) => kind === 'escaped-fixes')
+  assert.deepEqual(await escaped(first), [{ kind: 'escaped-fixes', date: first, week: '2026-W49', fixes: 1, reviewed: 3, pending: 2 }])
+  assert.deepEqual(await escaped(last), [{ kind: 'escaped-fixes', date: last, week: '2026-W48', fixes: 1, reviewed: 2, pending: 0 }])
 })
 
 test('migrated days are frozen: a rerun keeps them, backfill fills only the skipped day, and collect leaves them', async (t) => {
@@ -115,15 +169,14 @@ test('Field Guide\'s own nightly rows and the native collector print the same pa
   const client = await parity()
   assert.match(client, / entry review-round /u)
   assert.equal(await parity('--field-guide', machine.guideRoot), client)
-  // Field Guide measures escaped fixes through gh; the native collector does not, so a measured
-  // review-value.json makes the reference differ. The parity gate needs a decision on this.
-  const reviewValue = join(machine.guideRoot, 'dream/review-value.json')
-  const unmeasured = readFileSync(reviewValue, 'utf8')
-  writeFileSync(reviewValue, JSON.stringify({ escaped: { status: 'measured', weeks: [{ week: '2026-W48', reviewedPrs: 1, escapedFixes: 1, pending: 0 }] } }))
-  assert.notEqual(await parity('--field-guide', machine.guideRoot), client)
-  writeFileSync(reviewValue, unmeasured)
-  assert.match((await run(['parity', '--from', last, '--to', today, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${today}`, 'u'))
+  // Both readers measure the date's escaped fixes; one Field Guide measured alone makes the reference differ.
   const metrics = join(machine.guideRoot, 'dream/metrics.jsonl')
+  const measured = readFileSync(metrics, 'utf8')
+  const [measuredRow] = measured.trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === last).slice(-1)
+  appendFileSync(metrics, `${JSON.stringify({ ...measuredRow, escaped: { status: 'measured', weeks: [{ week: '2026-W48', reviewedPrs: 1, escapedFixes: 1, pending: 0 }] } })}\n`)
+  assert.notEqual(await parity('--field-guide', machine.guideRoot), client)
+  writeFileSync(metrics, measured)
+  assert.match((await run(['parity', '--from', last, '--to', today, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${today}`, 'u'))
   const [latest] = readFileSync(metrics, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === last).slice(-1)
   appendFileSync(metrics, `\n${JSON.stringify({ ...latest, eligible_prompts: latest.eligible_prompts + 1 })}\n`)
   writeFileSync(join(root, 'client.txt'), client)

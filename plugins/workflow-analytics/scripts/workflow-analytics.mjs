@@ -9,7 +9,7 @@ import { cachedStatus } from './client-status.mjs'
 import { bundleRelease, runnerParts, setupTimer } from './client-timer.mjs'
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { backfillDays, collectDays, measure } from './dream-collect.mjs'
-import { fieldGuideDays, fieldGuideSources, importFieldGuide } from './field-guide-import.mjs'
+import { fieldGuideDays, fieldGuideSources, importFieldGuide, seedReviewedPrs } from './field-guide-import.mjs'
 import { fieldGuideLane, pushFieldGuide } from './field-guide-lane.mjs'
 import { fieldGuideExportIn } from './field-guide-wire.mjs'
 import { exact } from './dream-sessions.mjs'
@@ -125,7 +125,7 @@ const readDay = ({ root, db, config, night }) => {
   const date = activityDate(night)
   const saved = db.prepare('SELECT body FROM days WHERE date = ?').get(date)
   if (!saved && config.since && date < config.since) return { status: 'before-since', date }
-  const text = saved?.body ?? measure({ root, key: wireKey({ db, root }), config, dates: [date], collectorRelease: runningRelease })[0].text
+  const text = saved?.body ?? measure({ root, db, key: wireKey({ db, root }), config, dates: [date], collectorRelease: runningRelease })[0].text
   return { night, ...JSON.parse(serializeEnvelope(JSON.parse(text))) }
 }
 
@@ -155,18 +155,22 @@ const importFrom = ({ config, values }) => {
 const collect = ({ db, root, values }) => {
   const at = new Date().toISOString()
   // A scheduled run records the runner it ran with, so an upgrade can be checked on each machine.
-  const record = (status) => setState({ db, name: 'lastCollect', value: { at, status, release: runningRelease, tree: treeHash({ dir: runningRunner, parts: runnerParts }) } })
+  const record = (status, escaped) => setState({ db, name: 'lastCollect', value: {
+    at, status, release: runningRelease, tree: treeHash({ dir: runningRunner, parts: runnerParts }), ...(escaped ? { escaped } : {}),
+  } })
   try {
     const config = configuredSources(root)
     if (awaitingImport({ db, config })) {
       record('awaiting-import')
       return { status: 'awaiting-import' }
     }
+    // A client that imported before the reviewed-PR store existed seeds it here, once.
+    if (config.fieldGuide) seedReviewedPrs({ db, guideRoot: config.fieldGuide })
     const result = collectDays({
       root, db, config, date: activityDate(values.night ?? localDate(Date.now())),
       collectorRelease: runningRelease, ifDue: values['if-due'],
     })
-    record(result.status)
+    record(result.status, result.escaped)
     return result
   } catch (error) {
     record('failed')
@@ -224,6 +228,7 @@ const commands = {
     const config = configuredSources(root)
     const guideRoot = importFrom({ config, values })
     const result = importFieldGuide({ db, key: wireKey({ db, root }), guideRoot, since: config.since })
+    seedReviewedPrs({ db, guideRoot })
     setState({ db, name: 'fieldGuideImport', value: { at: new Date().toISOString(), guideRoot, migrated: result.migrated.length } })
     return result
   },
