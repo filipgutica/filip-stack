@@ -1,3 +1,15 @@
+# [6.74.0](https://github.com/filipgutica/filip-stack/compare/v6.73.0...v6.74.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* **workflow:** skip the separate review before a requested final review ([#387](https://github.com/filipgutica/filip-stack/issues/387)) ([4af556e](https://github.com/filipgutica/filip-stack/commit/4af556e9579d8c288c330cfc88cac10a2fff8d2d))
+
+
+### Features
+
+* **host-config:** drop the change ledger and narrow mandatory delegation ([#388](https://github.com/filipgutica/filip-stack/issues/388)) ([b581b18](https://github.com/filipgutica/filip-stack/commit/b581b1833ea9784395b828f18bbe17a0c48c1acd))
+
 # [6.73.0](https://github.com/filipgutica/filip-stack/compare/v6.72.1...v6.73.0) (2026-12-08)
 
 
