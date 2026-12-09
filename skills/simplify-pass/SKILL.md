@@ -22,7 +22,7 @@ Obtain one independent, read-only assessment through the host's delegation mecha
 2. **Direct simplification:** Find redundant state, branches, nesting, indirection, comments, and unnecessary work. Favor clear, direct code over shorter code.
 3. **Behavior contract:** Map observable behavior and tests that constrain a refactor. Report specific invariants and risk areas involving validation, errors, type safety, side effects, ordering, timing, security, and public interfaces.
 
-Wait for a usable assessment before editing. Retry a failed or missing assessment once with the same scope. If one is still unavailable, or the host cannot delegate, report the incomplete review and stop before editing.
+Wait for a usable assessment of every assigned file group before editing. Retry a failed or missing assessment once with the same scope. If one is still unavailable, or the host cannot delegate, report the incomplete review and stop before editing.
 
 ## Apply and verify
 

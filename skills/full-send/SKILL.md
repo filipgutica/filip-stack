@@ -190,9 +190,12 @@ the PR as merged. Never use `--admin` or another bypass: it skips the checks the
 Note when you start, and give the elapsed time in the report. Nobody is
 waiting, so take the time correctness needs, but do not loop: after two
 fixes for the same failure have failed, stop and treat it as a merge gate
-you cannot pass. When the task or environment is broken, such as a missing
-tool, failed authentication, or an outage you cannot fix, do not work around
-it: report it with its evidence as the main reason.
+you cannot pass. This stop holds across proof, review, and babysitting, even
+when a nested skill such as `sol-loop` has budget left. When the task or
+environment is broken, such as a missing tool, failed authentication, or an
+outage, and the recovery a skill supplies (such as `babysit-pr`'s REST
+fallback) still leaves required work blocked, report it with its evidence as
+the main reason instead of building your own workaround.
 
 ## Asking the user
 
