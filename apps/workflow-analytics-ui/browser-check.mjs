@@ -1,3 +1,5 @@
+// First, so every date below and in the dev hub follows the same fixed clock.
+import './shifted-clock.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -19,7 +21,7 @@ const { ANALYTICS_CAPTURE_DIR: capture } = process.env
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 const child = spawn(process.execPath, [
-  join(scripts, 'workflow-analytics-hub.mjs'), 'serve', '--dev', '--ui-dir', assets,
+  '--import', fileURLToPath(new URL('shifted-clock.mjs', import.meta.url)), join(scripts, 'workflow-analytics-hub.mjs'), 'serve', '--dev', '--ui-dir', assets,
 ], { stdio: ['ignore', 'pipe', 'inherit'] })
 const exit = once(child, 'exit')
 const ready = async () => {
@@ -100,14 +102,13 @@ const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelec
 // The corrections chart has its own window: it starts at its first plotted day, even one older
 // than the Overview's four weeks, and names each day before the target themes were frozen as the
 // baseline.
+// The fixed clock puts the plotted days on both sides of the baseline's end.
 const checkCorrectionsChart = async (page) => {
   const chart = page.locator('figure').filter({ has: page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }) })
-  const first = firstPlottedFieldGuideDate()
-  const day = await page.evaluate((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`)), first)
-  const rows = await chart.locator('table tbody tr th').allTextContents()
-  assert.equal(rows[0], first < '2026-12-02' ? `${day} (baseline)` : day)
-  const baseline = rows.filter((label) => label.endsWith('(baseline)'))
-  assert.deepEqual(rows.slice(0, baseline.length), baseline, `baseline after a later day: ${rows}`)
+  const dates = fieldGuideOffsets.filter((offset) => offset !== 41).map((days) => dateBefore({ date: localDate(Date.now()), days }))
+  assert.ok(dates.some((date) => date < '2026-12-02') && dates.some((date) => date >= '2026-12-02'), `the fixed clock no longer spans the baseline: ${dates}`)
+  const days = await page.evaluate((list) => list.map((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))), dates)
+  assert.deepEqual(await chart.locator('table tbody tr th').allTextContents(), dates.map((date, index) => (date < '2026-12-02' ? `${days[index]} (baseline)` : days[index])))
   await page.getByText(/Days before Dec 2, 2026 are the baseline/u).waitFor({ state: 'attached' })
   // The key line under the chart names the baseline, as it names a chart's other states.
   assert.match(await chart.locator('.ui-chart-note').textContent(), /^Baseline: days before Dec 2, 2026\. /u)
@@ -130,7 +131,6 @@ const checkMachinesTable = async (page) => {
 // Field Guide days 41, 40, 8, and 1 days back. Day 41 has too few scored prompts to plot, so the
 // corrections chart starts at day 40, before the four weeks the rest of the Overview holds.
 const fieldGuideOffsets = [41, 40, 8, 1]
-const firstPlottedFieldGuideDate = () => dateBefore({ date: localDate(Date.now()), days: 40 })
 const seedFieldGuide = async (url) => {
   const counts = { eligiblePrompts: 14, scoredPrompts: 12, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
   for (const offset of fieldGuideOffsets) {
