@@ -46,7 +46,7 @@ or cap model calls.
    clean`) only after checking nothing else changed scoped or locked files.
    Otherwise the climb stops without restoring.
 4. **Stop and check start vs. final.** Climbs run three rounds by default (ten
-   max). The default cumulative limit for the climb is the larger of 20 lines
+   max), and price their model calls up front unless you set a limit. The default cumulative limit for the climb is the larger of 20 lines
    or 30% of the original change, with exceptions for user limits, rewrites, or
    fresh starts. At the end, start and final are compared (recommending you
    drop the climb if start wins), and guidance climbs compare final against no

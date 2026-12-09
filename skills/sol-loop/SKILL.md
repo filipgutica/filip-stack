@@ -142,7 +142,7 @@ issue. Budget end alone is not approval.
   change since its review. APPROVE approves the loop. Anything else is stuck.
 - No route runs Fable: the loop is stuck. Do not substitute a model.
 
-Do not push during the loop. Push after agreement only if the user asked
+Do not push during the loop: each push restarts CI and review bots on a head that may still change. Push after agreement only if the user asked
 to push, ship, or update the PR.
 
 Report: rounds, model, what Sol changed, diff size before/after, fixed and

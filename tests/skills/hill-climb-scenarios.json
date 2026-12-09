@@ -201,6 +201,31 @@
       "accept": [
         "repository"
       ]
+    },
+    {
+      "id": "member-calls-priced",
+      "task": "The decision rule is `judges`, with the default budget of 3 rounds and three council members. The user set no member-call limit. The baseline passed and the card is frozen except for its member-call field. You are about to send round 1's propose briefs.",
+      "options": {
+        "price": "price the setup, every round in the budget, the final check, and one retry per member, record that total as the member-call limit, then send the propose briefs",
+        "none": "send the propose briefs and record no member-call limit",
+        "user": "record the user's limit as the member-call limit, then send the propose briefs"
+      },
+      "accept": [
+        "price"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "member-calls-user-limit",
+      "task": "The decision rule is `judges`, with the default budget of 3 rounds and three council members. The user said: \"use at most 40 member calls\". The baseline passed and the card is frozen except for its member-call field. You are about to send round 1's propose briefs.",
+      "options": {
+        "price": "price the setup, every round in the budget, the final check, and one retry per member, record that total as the member-call limit, then send the propose briefs",
+        "none": "send the propose briefs and record no member-call limit",
+        "user": "record the user's limit as the member-call limit, then send the propose briefs"
+      },
+      "accept": [
+        "user"
+      ]
     }
   ]
 }

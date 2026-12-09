@@ -112,7 +112,7 @@ Install only the standalone skills you need with the
 | `jira-work-links` | Creates or checks Jira relationships and verifies the PRs and commits behind an issue. |
 | `pr-review-churn` | Finds review objections that recur across your GitHub PRs and proposes guidance to prevent them. |
 | `scroll-story` | Presents a proposal, explainer, or guide as a scroll-driven page with illustrations that act out each section. |
-| `simplify-pass` | Simplifies selected code after three independent reviews, preserving its observable behavior. |
+| `simplify-pass` | Simplifies selected code after an independent review, preserving its observable behavior. |
 | `sol-loop` | Has Sol (currently OpenAI's `gpt-6.2-sol`) review a change in rounds and fixes the findings that are in scope. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `todos` | Keeps the items you defer for later in one list that any agent on any machine can read and clear. |
 | `vue-best-practices` | Guides Vue component, composable, and test work with explicit state ownership and component contracts. |

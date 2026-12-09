@@ -6,7 +6,7 @@ related: [review, test-audit]
 
 Run `/simplify-pass` (or `$simplify-pass` in Codex) on a file, function, or
 change range, or let it target your current edits. Before editing, the agent
-maps behavior to keep and runs three independent read-only reviews for
+maps behavior to keep and gets one independent read-only review covering
 duplication, complexity, and refactor risks. It applies only clear,
 behavior-preserving simplifications and runs focused checks. You get simpler
 code, check results, and a list of skipped proposals.
@@ -26,8 +26,9 @@ asks if none are clear.
 1. **Set a baseline.** The agent reads the target, callers, project guidance,
    and nearest tests, records behavior to keep, and runs an existing check when
    it gives a useful baseline.
-2. **Run three read-only reviews.** Independent reviewers check reuse and
+2. **Run one read-only review.** An independent reviewer checks reuse and
    ownership, direct simplification, and the behavior contract before any edit.
+   A target too large for one reviewer is split by files across several.
    If a review still fails after one retry, or delegation is unavailable, the
    agent stops without editing.
 3. **Apply and verify.** The agent applies only clear simplifications, skips

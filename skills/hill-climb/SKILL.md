@@ -100,8 +100,10 @@ Build the card and freeze it before round 1:
 - **Behavior:** `keep` (the default), or the interactions the climb may
   change, such as "focus order in the settings form". Put the tests that
   assert those interactions in the scope.
-- **Budget:** 3 rounds by default, 10 at most. Member calls: a limit only
-  when the user sets one.
+- **Budget:** 3 rounds by default, 10 at most. Member calls: the limit the user
+  sets. Otherwise, before any call, price the climb with the call accounting
+  in "4. Stop": setup, every round in the budget, the final check, and one
+  retry per member. Record that total as the limit.
 - **Size limit:** the most lines the whole climb may change, measured
   against the starting incumbent. By default, the larger of 30% of the
   original change's changed lines and 20 lines. Use another limit when the

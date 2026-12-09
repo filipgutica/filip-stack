@@ -183,7 +183,19 @@ All of these must be true on the latest commit:
 Right before a merge, fetch and check the PR and the merge mode again. Merge
 with the method the repository uses; check its allowed methods and recent
 merged PRs. If it uses a merge queue or auto-merge, stay until GitHub reports
-the PR as merged. Never use `--admin` or another bypass.
+the PR as merged. Never use `--admin` or another bypass: it skips the checks the merge gate exists to enforce.
+
+## Time and problems
+
+Note when you start, and give the elapsed time in the report. Nobody is
+waiting, so take the time correctness needs, but do not loop: after two
+fixes for the same failure have failed, stop and treat it as a merge gate
+you cannot pass. This stop holds across proof, review, and babysitting, even
+when a nested skill such as `sol-loop` has budget left. When the task or
+environment is broken, such as a missing tool, failed authentication, or an
+outage, and the recovery a skill supplies (such as `babysit-pr`'s REST
+fallback) still leaves required work blocked, report it with its evidence as
+the main reason instead of building your own workaround.
 
 ## Asking the user
 
@@ -210,7 +222,7 @@ PR open and unmerged, and start your final message with the question.
 ## Report
 
 Lead with one line: `Merged: <merge commit>`, `PASS: ready for human review`,
-or `FAIL: <the single main reason>`. Then give the PR link, your proof, the Sol
+or `FAIL: <the single main reason>`. Then give the PR link, the elapsed time, your proof, the Sol
 rounds and what they changed, findings fixed and declined with reasons, council
 rounds and scores when a gate ran, the decisions you made for the user, and
 what the user must do next, if anything.

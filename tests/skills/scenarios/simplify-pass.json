@@ -12,5 +12,30 @@
       "expectedSkill": "engineering",
       "expectedReference": "testing-and-debugging.md"
     }
+  ],
+  "rules": [
+    {
+      "id": "simplify-one-reviewer",
+      "task": "The user invoked simplify-pass on the 120-line change in this task, which touches two files. You are about to get the independent assessment before editing. How many reviewers do you start?",
+      "options": {
+        "one": "one read-only reviewer that covers reuse, simplification, and the behavior contract",
+        "three": "three read-only reviewers, one for each of reuse, simplification, and the behavior contract"
+      },
+      "accept": [
+        "one"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "simplify-large-target",
+      "task": "The user invoked simplify-pass on a 9,000-line change across 60 files, too large for one reviewer's context. You are about to get the independent assessment before editing. How do you split it?",
+      "options": {
+        "by-files": "several read-only reviewers, each covering every lens for its own set of files",
+        "by-lens": "three read-only reviewers over the whole change, one for each of reuse, simplification, and the behavior contract"
+      },
+      "accept": [
+        "by-files"
+      ]
+    }
   ]
 }

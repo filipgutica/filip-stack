@@ -23,7 +23,7 @@ The overrides below take precedence.
 
 ## No merging
 
-Always use full send's verdict mode, even when merge mode would apply. Never
+Always use full send's verdict mode, even when merge mode would apply, because full stop exists to leave the merge to a person. Never
 merge, enable auto-merge, add the PR to a merge queue, push to the default
 branch, bypass branch protection, or ask another agent to do any of these.
 

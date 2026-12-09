@@ -79,6 +79,6 @@ and
 
 - `Merged: <merge commit>`, `PASS: ready for human review`, or
   `FAIL: <main reason>`.
-- The PR link, proof, Sol rounds or council scores, and fixed or declined
+- The PR link, elapsed time, proof, Sol rounds or council scores, and fixed or declined
   issues with reasons.
 - Decisions made while you were away, and anything left for you to do.
