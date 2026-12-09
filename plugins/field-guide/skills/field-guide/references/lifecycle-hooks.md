@@ -403,7 +403,9 @@ the session ID, or of the session ID and agent ID for a subagent prompt. It
 holds only injected guidance IDs, the IDs of shared records the session
 received, SHA-256 hashes of the events and targets already injected, and the
 characters spent on prompt guidance, event guidance, and `retrieve --event`
-echoes. The adapter writes the state before it returns
+echoes, and a `reminded` flag that records the capture reminder is in context.
+A new session, a clear, and a compaction reset the flag; if that reset fails to
+write, the reminder waits for the next successful reset. The adapter writes the state before it returns
 guidance, so a failed write prevents repeated injection. It writes each state
 file to a new temporary file and renames it into place, so it never follows a
 symlink at the state path. If `sessions/` is not a local directory, for example a
