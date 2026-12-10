@@ -105,16 +105,17 @@ const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelec
 // The fixed clock puts the plotted days on both sides of the baseline's end.
 const checkCorrectionsChart = async (page) => {
   const chart = page.locator('figure').filter({ has: page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }) })
-  const dates = fieldGuideOffsets.filter((offset) => offset !== 41).map((days) => dateBefore({ date: localDate(Date.now()), days }))
+  const dates = fieldGuideOffsets.filter((offset) => offset !== 42).map((days) => dateBefore({ date: localDate(Date.now()), days }))
   assert.ok(dates.some((date) => date < '2026-12-02') && dates.some((date) => date >= '2026-12-02'), `the fixed clock no longer spans the baseline: ${dates}`)
   const days = await page.evaluate((list) => list.map((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))), dates)
   assert.deepEqual(await chart.locator('table tbody tr th').allTextContents(), dates.map((date, index) => (date < '2026-12-02' ? `${days[index]} (baseline)` : days[index])))
   await page.getByText(/Days before Dec 2, 2026 are the baseline/u).waitFor({ state: 'attached' })
-  // Each point counts its machine's last seven dates, so day 40 adds day 41's quiet day and day 1
-  // adds day 6's. Day 6 stays out: its seven days reach day 8, but a baseline day never counts after it.
+  // Each point counts its machine's last seven dates, so days 41 and 40 add the quiet days before
+  // them and day 1 adds day 6. Day 6 stays out: its seven days reach day 8, but a baseline day never
+  // counts after it.
   const plotted = await chart.locator('table tbody tr').evaluateAll((rows) => rows.map((row) =>
     [...row.querySelectorAll('td')].map(({ textContent }) => textContent).filter((text) => text !== '\u2013')))
-  assert.deepEqual(plotted, [['26.7'], ['16.7'], [], ['20.0']])
+  assert.deepEqual(plotted, [['27.3'], ['21.7'], ['16.7'], [], ['20.0']])
   // The key line under the chart names the rolling rate and the baseline, as it names a chart's other states.
   assert.match(await chart.locator('.ui-chart-note').textContent(), /^Each point is a 7-day rolling rate\. Baseline: days before Dec 2, 2026, /u)
 }
@@ -133,17 +134,22 @@ const checkMachinesTable = async (page) => {
   assert.ok(lines.length > 0 && lines.every((count) => count === 1), `Last push wraps: ${lines}`)
 }
 
-// Field Guide days 41, 40, 8, 6, and 1 days back. Day 41 has too few scored prompts to plot, so the
-// corrections chart starts at day 40, before the four weeks the rest of the Overview holds. Day 6
-// also has too few, and only day 8, a baseline day, falls in its seven days.
-const fieldGuideOffsets = [41, 40, 8, 6, 1]
-const quietDay = { eligiblePrompts: 3, scoredPrompts: 3, corrections: 1 }
+// Field Guide days 42, 41, 40, 8, 6, and 1 days back. Days 42, 41, and 6 each have fewer than 10
+// scored prompts. Day 42 alone has too few to plot, but days 42 and 41 together have enough, so the
+// corrections chart starts at day 41, before the four weeks the rest of the Overview holds. Day 6
+// stays out: only day 8, a baseline day, falls in its seven days.
+const fieldGuideOffsets = [42, 41, 40, 8, 6, 1]
+const quietDays = {
+  42: { eligiblePrompts: 8, scoredPrompts: 8, corrections: 1 },
+  41: { scoredPrompts: 3 },
+  6: { eligiblePrompts: 3, scoredPrompts: 3, corrections: 1 },
+}
 const seedFieldGuide = async ({ url, offsets = fieldGuideOffsets }) => {
   const counts = { eligiblePrompts: 14, scoredPrompts: 12, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
   for (const offset of offsets) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
     const sync = offset === 1 ? { at: new Date().toISOString(), revision: 42, current: true, projects: true } : null
-    const day = offset === 41 ? { ...counts, scoredPrompts: 3 } : offset === 6 ? { ...counts, ...quietDay } : counts
+    const day = { ...counts, ...quietDays[offset] }
     const result = await fetch(`${url}/ingest/v1/integrations/field-guide`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date, day, sync }),
     })
@@ -153,7 +159,8 @@ const seedFieldGuide = async ({ url, offsets = fieldGuideOffsets }) => {
 
 // Before any machine sends Field Guide rows, no page links to the section and it answers one sentence.
 // With only Field Guide days older than the Overview's four weeks, the Overview still answers the
-// Field Guide question, and only that one.
+// Field Guide question, and only that one. No single day has 10 scored prompts, but two together do,
+// so the chart still shows.
 const checkOldFieldGuideOnly = async ({ browser, url }) => {
   const page = await browser.newPage()
   try {
@@ -282,7 +289,7 @@ try {
   if (capture) mkdirSync(capture, { recursive: true })
   browser = await chromium.launch()
   await checkFieldGuideAbsent({ browser, url: hub.url })
-  await seedFieldGuide({ url: hub.url, offsets: [41, 40] })
+  await seedFieldGuide({ url: hub.url, offsets: [42, 41] })
   await checkOldFieldGuideOnly({ browser, url: hub.url })
   await seedAnalytics(hub.url)
   seedOneWeekMachine(hub.stateDir)
