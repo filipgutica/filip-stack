@@ -27,7 +27,7 @@ Use the tracker's or the repository's template when one exists. Otherwise use th
 ## Why
 - <Why the ticket exists and what goes wrong, in one to three bullets.>
 ## Root cause
-- <One or two bullets with code links. Include only when the cause is known; otherwise mark it TBD or write an investigation ticket.>
+- <One or two bullets with code links. Include only when the cause is known.>
 ## Done when
 - [ ] <Two or three observable conditions.>
 

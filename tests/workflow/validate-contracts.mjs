@@ -126,7 +126,7 @@ const requiredReferenceContracts = {
     'tickets.md': [
       /Mark each unverified owner, location, or behavior inline/u,
       /When asked to review a ticket, check its evidence, ownership, scope, length, and duplication/u,
-      /## Done when/u,
+      /### Story, bug, or issue\n\n```md\n[^`]*## Why\n[^`]*## Done when\n/u,
       /Never put a machine-local path in a ticket/u,
     ],
   },
