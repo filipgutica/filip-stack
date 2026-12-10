@@ -171,13 +171,15 @@ const FirstTimeQuestion = ({ days, chart }: Context) => {
 const rollingDays = 7
 const daysBefore = (date: string, count: number) => new Date(Date.parse(`${date}T12:00:00Z`) - count * 86_400_000).toISOString().slice(0, 10)
 
-// Each machine's corrections and scored prompts over its last seven dates, so a quiet day does not
-// break the line. A window never mixes baseline days with later days.
-const rollingCorrections = (days: Day[]) => days.map(({ machine, date }) => {
+// Each machine's corrections and scored prompts over its last seven dates, on every date any machine
+// sent, so a quiet day or a day without a row does not break the line. A window never mixes baseline
+// days with later days.
+const rollingCorrections = (days: Day[]) => [...new Set(days.map(({ machine }) => machine))].flatMap((machine) =>
+  [...new Set(days.map(({ date }) => date))].map((date) => {
   const window = days.filter((day) => day.machine === machine && day.date <= date && day.date > daysBefore(date, rollingDays)
     && (day.date < themesFrozen) === (date < themesFrozen))
   return { machine, date, scoredPrompts: total(window, 'scoredPrompts'), corrections: total(window, 'corrections') }
-})
+}))
 
 const fieldGuideTodo = ({ hasFieldGuide, scoredShare }: { hasFieldGuide: boolean; scoredShare: number | null }) => {
   if (!hasFieldGuide) return "Turn on the Field Guide section on a client that runs Field Guide's nightly report."
