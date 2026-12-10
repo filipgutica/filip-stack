@@ -289,13 +289,15 @@ export const splitBatch = ({ paths, state, batch }) => {
   const items = uniqueItems(stored)
   const middle = Math.ceil(items.length / 2)
   batch.status = 'split'
-  return [items.slice(0, middle), items.slice(middle)].map((half) => {
+  // Metadata once per ID, and no empty half, which would spend a dispatch on nothing.
+  const meta = uniqueItems(batch.items)
+  return [items.slice(0, middle), items.slice(middle)].filter((half) => half.length > 0).map((half) => {
     const ids = new Set(half.map(({ id }) => id))
     const child = createBatch({
       paths, state, host: batch.host, kind: batch.kind, date: batch.date, night: batch.night, items: half,
       body: batchBody({ model: sent.model, records, themes, items: half }), maxTokens: caps.maxTokens, fingerprint: batch.fingerprint, purpose: batch.purpose ?? null,
     })
-    return Object.assign(child, { items: batch.items.filter(({ id }) => ids.has(id)), recordRefs: batch.recordRefs, retryOf: batch.id })
+    return Object.assign(child, { items: meta.filter(({ id }) => ids.has(id)), recordRefs: batch.recordRefs, retryOf: batch.id })
   })
 }
 
