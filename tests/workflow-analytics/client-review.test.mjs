@@ -235,7 +235,7 @@ const hourlyClient = (t) => {
     process.env[key] = value
     t.after(() => { process.env[key] = previous })
   }
-  return { root, db, config: { sources: [{ root: machine.personal, work: false }], since: date } }
+  return { machine, root, db, config: { sources: [{ root: machine.personal, work: false }], since: date } }
 }
 
 test('a day is due for the hourly run 30 minutes after it ends', (t) => {
@@ -248,10 +248,15 @@ test('a day is due for the hourly run 30 minutes after it ends', (t) => {
 })
 
 test('the hourly run retries a day gh could not measure until the next day ends, then saves it unmeasured', (t) => {
-  const { root, db, config } = hourlyClient(t)
-  db.prepare('INSERT INTO reviewed_prs (date, pr) VALUES (?, ?)').run(date, 'example/app#5')
+  const { machine, root, db, config } = hourlyClient(t)
+  // The review names its pull request by number only; the checkout's origin qualifies it.
+  reviewOn({ machine, on: date, pr: '#7' })
   let ghWorks = false
-  const listMerged = () => (ghWorks ? [{ number: 5, title: 'feat: export', mergedAt: `${date}T08:00:00Z`, files: [], labels: [] }] : null)
+  const listed = []
+  const listMerged = ({ repo }) => {
+    listed.push(repo)
+    return ghWorks ? [{ number: 7, title: 'feat: export', mergedAt: `${date}T08:00:00Z`, files: [], labels: [] }] : null
+  }
   // Local times, as the hourly run reads them: the activity date is the day before the clock's date.
   const collectAt = (at) => {
     const now = Date.parse(at)
@@ -261,8 +266,12 @@ test('the hourly run retries a day gh could not measure until the next day ends,
   const following = dateBefore({ date: night, days: -1 })
   assert.deepEqual(collectAt(`${night}T00:30:00`), { status: 'retrying', date, escaped: 'unmeasured' })
   assert.deepEqual(saved(), [])
+  // A retry after the checkout is gone still measures the pull request the first attempt resolved.
+  rmSync(join(machine.personal, '.git'), { recursive: true, force: true })
   ghWorks = true
+  listed.length = 0
   assert.deepEqual(collectAt(`${night}T01:30:00`), { status: 'collected', date, escaped: 'measured' })
+  assert.deepEqual(listed, ['example/app'])
   assert.deepEqual(saved(), [date])
   db.prepare('DELETE FROM days').run()
   ghWorks = false

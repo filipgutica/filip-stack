@@ -160,17 +160,17 @@ export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, n
   if (!dates.length) return { status: 'current', date }
   const measured = measure({ root, db, key, config, dates, collectorRelease, listMerged })
   const retry = retryEscaped({ readings: measured, ifDue, now })
-  const readings = measured.filter(({ date: day }) => !retry.has(day))
   // The hourly run only fills a missing day, so one that another run saved meanwhile stays as it
   // was. A named night replaces its native day.
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
     ON CONFLICT(date) DO ${ifDue ? 'NOTHING' : "UPDATE SET body = excluded.body WHERE days.owner = 'native'"}`)
   writeLedger({ db, action: () => {
-    for (const { date: day, text, prs } of readings) {
-      if (save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })
+    for (const { date: day, text, prs } of measured) {
+      // A day left for a retry keeps the pull requests it resolved, in case its checkout goes away.
+      if (retry.has(day) || save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })
     }
   } })
-  return { status: readings.length ? 'collected' : 'retrying', date, escaped: escapedStatus(measured) }
+  return { status: retry.size < measured.length ? 'collected' : 'retrying', date, escaped: escapedStatus(measured) }
 }
 
 /**
