@@ -112,3 +112,20 @@ test('hub config display names must name configured machines with unique, single
   }
   assert.doesNotMatch(configCheck(t, { 'machine-a': 'Desk A', 'machine-b': 'Laptop' }), refusal)
 })
+
+test('Overview gives the Field Guide question every retained Field Guide row, while its days keep the four-week window', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db } = hubDb(t)
+  const old = dateBefore({ date: today, days: 40 })
+  for (const [machine, date] of [['machine-b', old], ['machine-a', second], ['machine-b', dateBefore({ date: today, days: 200 })]]) {
+    storeFieldGuide({ db, machine, text: JSON.stringify({ date, day: guide, sync: null }) })
+  }
+  // A sync-only row has no day and no counts.
+  storeFieldGuide({ db, machine: 'machine-a', text: JSON.stringify({ date: first, day: null, sync: { at: new Date(now).toISOString(), revision: 1, current: true, projects: false } }) })
+  const { days, fieldGuide } = hubPages['/overview'](db)
+  assert.deepEqual(days.map(({ machine, date }) => [machine, date]), [['machine-a', second]])
+  assert.deepEqual(fieldGuide, [
+    { machine: 'machine-b', date: old, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
+    { machine: 'machine-a', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
+  ])
+})

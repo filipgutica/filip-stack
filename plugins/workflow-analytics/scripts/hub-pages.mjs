@@ -2,6 +2,7 @@
 // unchanged during the parity freeze; the Overview and Review loops projections live here instead.
 import { dateBefore, localDate } from './dream-calendar.mjs'
 import { analyticsPages } from './hub-analytics.mjs'
+import { ledgerDays } from './dream-wire-schema.mjs'
 
 const overviewDays = 28
 const weekDays = 7
@@ -53,19 +54,26 @@ const prReviews = (rows) => {
   return { prRounds: withPr.length, prs: new Set(withPr.map(({ machine, pr }) => `${machine} ${pr}`)).size }
 }
 
+// Each machine's Field Guide counts from `start` on, by date: scored prompts, corrections, and
+// eligible prompts. A row that carries only a sync has no counts.
+const fieldGuideCounts = ({ db, start }) => db.prepare('SELECT machine, date, body FROM integration_field_guide WHERE date >= ? ORDER BY date, machine').all(start)
+  .map(({ machine, date, body }) => ({ machine, date, day: JSON.parse(body).day }))
+  .filter(({ day }) => day)
+
 /**
  * The Overview's daily counts for the last four weeks, one entry per machine and date that has
  * core or Field Guide rows, plus the window's cache reads, new tokens by model, and PR reviews over
- * the window and over the last seven calendar dates, which start at `weekStart`.
+ * the window and over the last seven calendar dates, which start at `weekStart`. `fieldGuide`
+ * holds every retained Field Guide date, so the Field Guide question can show its baseline.
  */
+const guideFields = (day) => ({ scoredPrompts: day.scoredPrompts, corrections: day.corrections, fieldGuidePrompts: day.eligiblePrompts })
+
 const overview = (db) => {
   const today = localDate(Date.now())
   const start = dateBefore({ date: today, days: overviewDays - 1 })
   const weekStart = dateBefore({ date: today, days: weekDays - 1 })
   const rows = ledgerRows({ db, start, kinds: ['session', 'review-round', 'delegate', 'follow-up', 'delegate-cancel'] })
-  const fieldGuide = db.prepare('SELECT machine, date, body FROM integration_field_guide WHERE date >= ?').all(start)
-    .map(({ machine, date, body }) => ({ machine, date, day: JSON.parse(body).day }))
-    .filter(({ day }) => day)
+  const fieldGuide = fieldGuideCounts({ db, start })
   const key = ({ machine, date }) => `${date} ${machine}`
   const core = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date >= ?').all(start).map(key))
   const guides = new Map(fieldGuide.map((entry) => [key(entry), entry.day]))
@@ -78,13 +86,14 @@ const overview = (db) => {
     return {
       machine, date,
       ...(core.has(day) ? dayCounts({ rows: byDay.get(day) ?? [], later: later.get(machine) ?? new Set() }) : {}),
-      ...(guide ? { scoredPrompts: guide.scoredPrompts, corrections: guide.corrections, fieldGuidePrompts: guide.eligiblePrompts } : {}),
+      ...(guide ? guideFields(guide) : {}),
     }
   })
   const models = Map.groupBy(rows.filter(({ kind }) => kind === 'session').flatMap(({ models }) => models), ({ model }) => model)
   return {
     machines: machineList(db),
     days,
+    fieldGuide: fieldGuideCounts({ db, start: dateBefore({ date: today, days: ledgerDays }) }).map(({ machine, date, day }) => ({ machine, date, ...guideFields(day) })),
     weekStart,
     reviews: { window: prReviews(rows), week: prReviews(rows.filter(({ date }) => date >= weekStart)) },
     tokens: {

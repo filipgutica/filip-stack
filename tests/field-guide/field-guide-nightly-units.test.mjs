@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
-import { batchBody, caps, nightSpend, packBatches, parseClassification, payloadItem, probeBody } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
+import { batchBody, caps, createBatch, nightSpend, packBatches, parseClassification, payloadItem, probeBody, splitBatch } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
 import { findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
 import { escapedBugs } from '../../plugins/field-guide/skills/field-guide/scripts/dream-escaped.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
@@ -519,6 +519,44 @@ test('the endpoint must be on a loopback host', () => {
   for (const url of ['https://api.example.com/v1', 'http://10.0.0.5:8317/v1', 'http://localhost.example.com/v1', 'file:///tmp/x', 'not a url']) {
     assert.throws(() => endpointOf(url), /loopback/u, url)
   }
+})
+
+// Two transcript copies of one session, such as a fork, can carry the same prompt.
+const forkedItems = ['ev:1', 'ev:2', 'ev:1', 'ev:3', 'ev:2'].map((id) => ({ id, prompt: `p ${id}` }))
+
+test('a prompt that two transcript copies carry is packed once', () => {
+  const { batches } = packBatches({ model: 'm', records: [], themes: [], items: forkedItems })
+  assert.deepEqual(batches.flat().map(({ id }) => id), ['ev:1', 'ev:2', 'ev:3'])
+})
+
+// A batch whose stored request holds these items, as the nightly writes it.
+const storedBatch = (items) => {
+  const paths = dreamPaths(mkdtempSync(join(tmpdir(), 'fg-split-')))
+  mkdirSync(paths.dir, { recursive: true })
+  const state = { batches: {} }
+  const parent = createBatch({
+    paths, state, host: 'claude', kind: 'classify', date: '2026-12-02', night: '2026-12-03', items,
+    body: batchBody({ model: 'm', records: [], themes: [], items }), maxTokens: caps.maxTokens, fingerprint: 'f',
+  })
+  return { paths, state, parent }
+}
+
+test('a stored request that holds a prompt twice splits into halves that hold it once', () => {
+  const { paths, state, parent } = storedBatch(forkedItems)
+  parent.items = ['ev:1', 'ev:2', 'ev:3'].map((id) => ({ id }))
+  const halves = splitBatch({ paths, state, batch: parent })
+  const sent = halves.flatMap(({ request }) => JSON.parse(JSON.parse(readFileSync(join(paths.dir, request), 'utf8')).messages[1].content).items.map(({ id }) => id))
+  assert.deepEqual(sent, ['ev:1', 'ev:2', 'ev:3'])
+  assert.deepEqual(halves.flatMap(({ items }) => items.map(({ id }) => id)), ['ev:1', 'ev:2', 'ev:3'])
+})
+
+test('a stored request of one prompt held twice splits into one batch with that prompt once', () => {
+  const { paths, state, parent } = storedBatch([{ id: 'ev:1', prompt: 'p' }, { id: 'ev:1', prompt: 'p' }])
+  // An older runner stored the metadata twice too.
+  parent.items = [{ id: 'ev:1', at: 'a' }, { id: 'ev:1', at: 'a' }]
+  const halves = splitBatch({ paths, state, batch: parent })
+  assert.deepEqual(halves.map(({ items }) => items), [[{ id: 'ev:1', at: 'a' }]])
+  assert.equal(Object.values(state.batches).filter(({ retryOf }) => retryOf === parent.id).length, 1)
 })
 
 test('batches keep every body under the byte cap and at most 40 items', () => {

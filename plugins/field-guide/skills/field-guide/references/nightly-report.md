@@ -17,6 +17,7 @@ Run them with the same Node that runs the utility. Each accepts
 ```text
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs probe
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs run [--if-due] [--night YYYY-MM-DD]
+node <field-guide-skill-directory>/scripts/field-guide-dream.mjs backfill --from YYYY-MM-DD --to YYYY-MM-DD [--max-dispatches <n>]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs read --print [--night YYYY-MM-DD]
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs status
 node <field-guide-skill-directory>/scripts/field-guide-dream.mjs install [--no-enable] [--if-installed]
@@ -40,6 +41,35 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   delete, the job checks that the real folder of the file, such as
   `runs/<night>` or `claims`, is inside the guide root; a run whose folder
   resolves elsewhere fails.
+- `backfill` scores past dates the nightly did not: dates before `since`, and
+  prompts it left unscored. It reads each date from `--from` to `--to`
+  as the nightly does, with `since` set aside for a date before it, and
+  classifies each eligible prompt that no ledger row or open batch holds,
+  such as one whose batch was skipped or answered without it, with the same
+  classifier, batches, and retry rules. Its
+  batches are filed under today's run folder, and the nightly never sends
+  them. A date with a metrics row keeps it, with only its scored fields taken
+  again from the ledger; a date without one gets the row the nightly would
+  have written, without escaped fixes, marked `backfilled: true`. It never
+  writes session, review, or delegate rows, the queue, or a report.
+  `workflow-analytics.mjs parity --field-guide` and its import leave a marked
+  row out, so parity prints the same lines for every date it measured before
+  and still refuses a date no night measured. It
+  then rewrites the analytics export and the dashboard, and prints each
+  date's eligible, scored, and waiting prompts. Rerun it to send what still
+  waits; a date already scored sends nothing. Its dispatches count against
+  today's cap, and it sends at most what is left of it unless
+  `--max-dispatches` sets its own limit on the run's requests. A larger limit suits a
+  one-time backfill, which each dispatch still bounds by the body and
+  `max_tokens` caps; run it after the morning report, so the next night has
+  a fresh cap. Store counts on a new row are today's, not that date's. It
+  refuses a date at or after the nightly's latest finished night, which the
+  nightly still reads, and a date whose night is unfinished, on or after the
+  first night, within the three-day catch-up window, which the nightly may
+  still catch up. It sends and scores only its own batches for the
+  dates asked; the nightly likewise leaves backfill batches alone.
+  To score from the first transcripts to the latest night, for example:
+  `backfill --from 2026-11-06 --to 2026-12-08 --max-dispatches 80`.
 - `read --print` prints the [wire rows](#wire-rows) of a night's activity date,
   as they would leave this machine, and the [share rule counts](#share-rule-counts):
   how many of the sessions with prompt rows on that date each shell rule would
@@ -259,25 +289,31 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 ## Model path and spend
 
 - One request path: an HTTP POST with no `tools` field, `temperature` 0,
-  `max_tokens` 4,000, and `reasoning_effort` `none`, for classify and probe
-  bodies alike. A model that reasons by default can otherwise spend the whole
+  `max_tokens` 8,000 for a classify body and 16 for a probe, and
+  `reasoning_effort` `none`, for classify and probe bodies alike. A classified
+  prompt takes about 100 output tokens. A model that reasons by default can otherwise spend the whole
   output budget thinking and return no content.
 - Per local day: at most 4 dispatches, probes included, each with a complete
   body of at most 192,000 bytes. A dispatch counts on the day it is sent, so
   a catch-up night or another `--night` run that day shares the same 4; a
   batch old enough to prune stays until the day ends when it has a dispatch
   from that day. A batch holds at most 40 prompts. A batch built again under the same ID, after a config change dropped it, keeps its earlier dispatches, so
-  neither the day's cap nor the batch's two dispatches start over.
+  neither the day's cap nor the batch's dispatches start over.
 - The response is read through a 64 KiB ceiling. A response over it, without
   usage or with negative usage, with a tool call, or with more output tokens than `max_tokens` is
   `over-cap`: it is not used, it is counted, and its provider becomes
   report-only until a probe passes.
-- A reply cut off at `max_tokens` (`finish_reason` `length`), with empty
+- A reply cut off at `max_tokens` (`finish_reason` `length`, or output tokens
+  equal to `max_tokens`), with empty
   content, or, for a classify batch, with no JSON `items` list, such as a
   refusal in prose, is a failed dispatch: it is not used, and its batch stays
   open. Recovery applies the same check to a reply a killed run stored. When a
-  run closes a batch of another date after its second failed dispatch, the
+  run closes a batch of another date after its last failed dispatch, the
   run's report counts its prompts as not scored after two tries.
+- A failed dispatch whose response was read in full keeps its raw body as
+  `<batch>-<n>.reply.txt` next to the batch's request, with the same mode, so
+  the failure can be read later. It is never read as a result. A timeout, a
+  network error, or a response over the byte ceiling keeps none.
 - Each batch body is stored with a fingerprint of the sources, their kinds and
   deny terms, the `since` date, and the scrub version. When the fingerprint changes, an open
   body with no answer is dropped unsent and deleted; the prompts of the night
@@ -287,10 +323,13 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   removed. `state.json` is written to a flushed temporary file and renamed.
 - A dispatch is sent only after its reservation is in `state.json`. A
   reservation with no stored result is `unknown` and stays charged in full.
-- A batch whose dispatch failed or is unknown may be dispatched once more, as a
-  new reservation charged to the night it is sent: in the same run while the
-  day's cap allows, otherwise on a later run. After two dispatches it is
-  closed as skipped and reported. The report names the date's prompts still
+- A batch whose dispatch failed or is unknown is sent once more, as new
+  reservations charged to the night they are sent: in the same run while the
+  day's cap allows, otherwise on a later run. A batch of two or more prompts is
+  split for this retry into two halves, built from its stored request, each a
+  batch with one dispatch, so a smaller batch can succeed where the whole one
+  failed; a batch of one prompt is sent once more as it is. A batch out of
+  dispatches is closed as skipped and reported. The report names the date's prompts still
   in open batches as waiting for a later run. A prompt in any batch is never batched
   again, and a stored result is never requested again.
 - The reply is schema-checked. An item whose ID was not sent, a second answer
@@ -500,7 +539,8 @@ recomputes the scored fields and the `delegation` block of each earlier date
 that still has prompt or delegate rows in the ledger, and writes that date's
 row again when they no longer match, such as after late results or a crash
 between the ledger and metrics writes. A row written before delegation was
-counted gains the block. A date whose ledger rows were pruned keeps its row.
+counted gains the block. A date whose ledger rows were pruned keeps its row. A row
+that `backfill` wrote for a date no night measured carries `backfilled: true`.
 
 The `sessions` block contains counts by kind and token counts by model, split
 into main and child. It gives sessions, typed prompts, and tokens by guidance
@@ -618,7 +658,7 @@ when sent later. Tokens per session uses sessions with recorded token counts.
 | --- | --- | --- |
 | `dream/state.json` | Nights, batches with their dispatches, provider probes, and guidance revision observations | Batches 14 days |
 | `dream/run.lock` | The runner lock, while a run holds it | During a run |
-| `dream/runs/<night>/` | Request bodies, model responses, and `excluded.json` | 14 days |
+| `dream/runs/<night>/` | Request bodies, model responses, raw replies of failed dispatches, and `excluded.json` | 14 days |
 | `dream/ledger.jsonl` | Prompt, review, delegate, and session rows | 180 days |
 | `dream/metrics.jsonl` | Daily rows and imported audit rows | Kept |
 | `dream/queue.json` | Open and expired proposals | Current |

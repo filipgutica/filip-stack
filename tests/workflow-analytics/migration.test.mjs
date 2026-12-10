@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,8 +8,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { analyticsSchema, parityLines, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
-import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
-import { plugin, scratch, scratchWithFieldGuide } from './client-fixture.mjs'
+import { claude, runCli, startEndpoint, writeClaudeSession, writeConfig } from '../field-guide/nightly-fixture.mjs'
+import { plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
 import { writeLegacyGuide } from './legacy-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
@@ -238,4 +238,56 @@ test('a malformed review-value.json or identifier leaves only what it touches ou
   assert.deepEqual(result.skipped.map(({ date, reason }) => [date, reason]), [[invalid, 'wire row delegate fails at provider'], [first, 'a legacy delegate row has an invalid identifier']])
   assert.ok(!JSON.stringify(result).includes(privateStrings[5]))
   assert.equal((await cli('print', '--night', nightOf(last))).rows.some(({ kind }) => kind === 'escaped-fixes'), false)
+})
+
+test('a Field Guide backfill of a measured date with a skipped batch scores it and leaves every parity line unchanged', async (t) => {
+  const { machine, run, setup } = scratch(t)
+  let refuse = true
+  const refusal = { body: { choices: [{ message: { role: 'assistant', content: 'I cannot classify these.' }, finish_reason: 'stop' }], usage: { completion_tokens: 5 } } }
+  const endpoint = await startEndpoint({ respond: () => (refuse ? refusal : null) })
+  t.after(endpoint.close)
+  writeConfig({ machine, endpoint: endpoint.url, extra: { reportHour: 0 } })
+  mkdirSync(join(machine.guideRoot, 'dream'), { recursive: true })
+  writeFileSync(join(machine.guideRoot, 'dream/state.json'), JSON.stringify({ schemaVersion: 1, days: {}, batches: {}, providers: { claude: { ok: true }, codex: { ok: true } } }))
+  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  session({ machine, text: 'no, implement the workflow change.', role: 'implementation' })
+  const fieldGuide = (...args) => runCli({ machine, args: [...args, '--guide-root', machine.guideRoot] })
+  assert.equal((await fieldGuide('run', '--night', nightOf(last))).status, 0)
+  const state = JSON.parse(readFileSync(join(machine.guideRoot, 'dream/state.json'), 'utf8'))
+  assert.ok(Object.values(state.batches).some(({ status }) => status === 'skipped'), 'no batch was skipped')
+  await setup()
+  const ledger = () => readFileSync(join(machine.guideRoot, 'dream/ledger.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+  const facts = () => ledger().filter(({ kind }) => kind !== 'prompt')
+  const parity = async () => {
+    const result = await run(['parity', '--from', last, '--to', last, '--field-guide', machine.guideRoot])
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  const [before, factsBefore] = [await parity(), facts()]
+  assert.match(before, / entry review-round /u)
+  assert.equal(ledger().filter(({ kind }) => kind === 'prompt').length, 0)
+  refuse = false
+  const backfill = await fieldGuide('backfill', '--from', last, '--to', last)
+  assert.equal(backfill.status, 0, backfill.stderr)
+  assert.deepEqual(JSON.parse(backfill.stdout).dates, [{ date: last, eligible: 2, scored: 2, waiting: 0 }])
+  assert.equal(ledger().filter(({ kind, date }) => kind === 'prompt' && date === last).length, 2)
+  assert.deepEqual(facts(), factsBefore)
+  assert.equal(await parity(), before)
+})
+
+test('parity --field-guide still refuses a date only a Field Guide backfill scored', async (t) => {
+  const { machine, run, setup } = scratch(t)
+  const endpoint = await startEndpoint()
+  t.after(endpoint.close)
+  writeConfig({ machine, endpoint: endpoint.url, extra: { since: last } })
+  mkdirSync(join(machine.guideRoot, 'dream'), { recursive: true })
+  writeFileSync(join(machine.guideRoot, 'dream/state.json'), JSON.stringify({ schemaVersion: 1, days: {}, batches: {}, providers: { claude: { ok: true }, codex: { ok: true } } }))
+  writeClaudeSession({ machine, id: 'synthetic-early', cwd: machine.personal, rows: [claude.user({ text: 'no, explain simply', at: `${first}T10:00:00.000Z` })] })
+  const backfill = await runCli({ machine, args: ['backfill', '--from', first, '--to', first, '--guide-root', machine.guideRoot] })
+  assert.equal(backfill.status, 0, backfill.stderr)
+  assert.deepEqual(JSON.parse(backfill.stdout).dates, [{ date: first, eligible: 1, scored: 1, waiting: 0 }])
+  await setup()
+  const parity = await run(['parity', '--from', first, '--to', first, '--field-guide', machine.guideRoot])
+  assert.notEqual(parity.status, 0)
+  assert.match(parity.stderr, new RegExp(`did not measure ${first}`, 'u'))
 })

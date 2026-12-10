@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { basename, dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const { FG_FAULT_ROOT: root, FG_CRASH_AFTER, FG_CRASH_AFTER_RENAME, FG_CRASH_AFTER_RENAME_IN, FG_DENY_JOURNAL, FG_CLOCK } = process.env
+const { FG_FAULT_ROOT: root, FG_CRASH_AFTER, FG_CRASH_AFTER_RENAME, FG_CRASH_AFTER_RENAME_IN, FG_DENY_JOURNAL, FG_CLOCK, FG_DAY_PER_REQUEST } = process.env
 const crashAfter = Number(FG_CRASH_AFTER)
 const storePath = (input) => {
   const path = input instanceof URL ? fileURLToPath(input) : input
@@ -48,9 +48,20 @@ syncBuiltinESMExports()
 // Advance proposal/undo time without editing a run report, journal, or proposal on disk.
 if (FG_CLOCK) {
   const RealDate = Date
-  const now = Number(FG_CLOCK)
+  let now = Number(FG_CLOCK)
   globalThis.Date = class extends RealDate {
     constructor(...args) { super(...(args.length ? args : [now])) }
     static now() { return now }
+  }
+  // A run that crosses midnight: each model request moves the clock a day forward.
+  if (FG_DAY_PER_REQUEST) {
+    const realFetch = globalThis.fetch
+    globalThis.fetch = async (...args) => {
+      try {
+        return await realFetch(...args)
+      } finally {
+        now += 24 * 60 * 60 * 1000
+      }
+    }
   }
 }

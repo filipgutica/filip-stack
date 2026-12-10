@@ -1,3 +1,5 @@
+// First, so every date below and in the dev hub follows the same fixed clock.
+import './shifted-clock.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -19,7 +21,7 @@ const { ANALYTICS_CAPTURE_DIR: capture } = process.env
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 const child = spawn(process.execPath, [
-  join(scripts, 'workflow-analytics-hub.mjs'), 'serve', '--dev', '--ui-dir', assets,
+  '--import', fileURLToPath(new URL('shifted-clock.mjs', import.meta.url)), join(scripts, 'workflow-analytics-hub.mjs'), 'serve', '--dev', '--ui-dir', assets,
 ], { stdio: ['ignore', 'pipe', 'inherit'] })
 const exit = once(child, 'exit')
 const ready = async () => {
@@ -97,6 +99,21 @@ const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelec
   return [...places].filter(([, at]) => at.size > 1).map(([text]) => `${figure.querySelector('h2, h3')?.textContent}: ${text}`)
 }))
 
+// The corrections chart has its own window: it starts at its first plotted day, even one older
+// than the Overview's four weeks, and names each day before the target themes were frozen as the
+// baseline.
+// The fixed clock puts the plotted days on both sides of the baseline's end.
+const checkCorrectionsChart = async (page) => {
+  const chart = page.locator('figure').filter({ has: page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }) })
+  const dates = fieldGuideOffsets.filter((offset) => offset !== 41).map((days) => dateBefore({ date: localDate(Date.now()), days }))
+  assert.ok(dates.some((date) => date < '2026-12-02') && dates.some((date) => date >= '2026-12-02'), `the fixed clock no longer spans the baseline: ${dates}`)
+  const days = await page.evaluate((list) => list.map((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))), dates)
+  assert.deepEqual(await chart.locator('table tbody tr th').allTextContents(), dates.map((date, index) => (date < '2026-12-02' ? `${days[index]} (baseline)` : days[index])))
+  await page.getByText(/Days before Dec 2, 2026 are the baseline/u).waitFor({ state: 'attached' })
+  // The key line under the chart names the baseline, as it names a chart's other states.
+  assert.match(await chart.locator('.ui-chart-note').textContent(), /^Baseline: days before Dec 2, 2026\. /u)
+}
+
 const overviewQuestions = [
   'Where do my tokens go?', 'Is review costing too much?', 'Do sub-agents get it right the first time?',
   'Is Field Guide working?', 'Is guidance costing more than it buys?', 'What should I change this week?',
@@ -111,19 +128,37 @@ const checkMachinesTable = async (page) => {
   assert.ok(lines.length > 0 && lines.every((count) => count === 1), `Last push wraps: ${lines}`)
 }
 
-const seedFieldGuide = async (url) => {
+// Field Guide days 41, 40, 8, and 1 days back. Day 41 has too few scored prompts to plot, so the
+// corrections chart starts at day 40, before the four weeks the rest of the Overview holds.
+const fieldGuideOffsets = [41, 40, 8, 1]
+const seedFieldGuide = async ({ url, offsets = fieldGuideOffsets }) => {
   const counts = { eligiblePrompts: 14, scoredPrompts: 12, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
-  for (const offset of [8, 1]) {
+  for (const offset of offsets) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
     const sync = offset === 1 ? { at: new Date().toISOString(), revision: 42, current: true, projects: true } : null
+    const day = offset === 41 ? { ...counts, scoredPrompts: 3 } : counts
     const result = await fetch(`${url}/ingest/v1/integrations/field-guide`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date, day: counts, sync }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date, day, sync }),
     })
     assert.equal(result.status, 200, await result.text())
   }
 }
 
 // Before any machine sends Field Guide rows, no page links to the section and it answers one sentence.
+// With only Field Guide days older than the Overview's four weeks, the Overview still answers the
+// Field Guide question, and only that one.
+const checkOldFieldGuideOnly = async ({ browser, url }) => {
+  const page = await browser.newPage()
+  try {
+    await page.goto(`${url}/overview`)
+    await page.getByRole('heading', { name: 'Is Field Guide working?', level: 2 }).waitFor({ timeout: 5000 })
+    await page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }).waitFor()
+    assert.equal(await page.getByRole('heading', { name: 'Where do my tokens go?', level: 2 }).count(), 0)
+  } finally {
+    await page.close()
+  }
+}
+
 const checkFieldGuideAbsent = async ({ browser, url }) => {
   const page = await browser.newPage()
   try {
@@ -150,6 +185,7 @@ const pageChecks = {
     await page.getByText(/^Cache reads are left out/u).waitFor()
     await page.getByRole('list', { name: 'Top models by new tokens' }).getByText('claude-sonnet-5-5').waitFor()
     await page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }).waitFor()
+    await checkCorrectionsChart(page)
     assert.deepEqual(await repeatedTickLabels(page), [])
     // Positive control: a chart over several days names its first and last day.
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
@@ -237,11 +273,13 @@ try {
   const hub = await ready()
   stateDir = hub.stateDir
   if (capture) mkdirSync(capture, { recursive: true })
-  await seedAnalytics(hub.url)
-  seedOneWeekMachine(hub.stateDir)
   browser = await chromium.launch()
   await checkFieldGuideAbsent({ browser, url: hub.url })
-  await seedFieldGuide(hub.url)
+  await seedFieldGuide({ url: hub.url, offsets: [41, 40] })
+  await checkOldFieldGuideOnly({ browser, url: hub.url })
+  await seedAnalytics(hub.url)
+  seedOneWeekMachine(hub.stateDir)
+  await seedFieldGuide({ url: hub.url })
   for (const [width, scheme] of [[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark']]) {
     await checkAnalytics({ browser, url: hub.url, width, scheme })
   }

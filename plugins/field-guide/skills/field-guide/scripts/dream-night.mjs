@@ -11,8 +11,8 @@ import {
   checkDirInside, ensureDreamFolder, saveState, withRunLock, writeJsonDurably,
 } from './dream-state.mjs'
 import {
-  batchBody, caps, createBatch, dispatch, dispatchesSentOn, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
-  recoverDispatches, storedResponse,
+  batchBody, caps, createBatch, dispatch, dispatchesSentOn, dispatchLimit, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
+  recoverDispatches, splitBatch, storedResponse,
 } from './dream-model.mjs'
 import { reviewSummary } from './dream-reviews.mjs'
 import { escapedBugs } from './dream-escaped.mjs'
@@ -51,9 +51,16 @@ const recordIndex = ({ snapshot, identities, guideRoot, denyTerms }) => {
 
 
 // A prompt in any batch, open, scored, or skipped, is never batched again; one in a dropped batch
-// may be.
-const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped')
+// may be. A split batch's prompts are held by its halves.
+const queuedIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status !== 'dropped' && status !== 'split')
   .flatMap(({ items }) => items.map(({ id }) => id)))
+
+// The prompts a backfill leaves to their batch: those in an open one. A prompt whose batch was
+// skipped, or scored without a row for it, may be batched again by a backfill.
+const openIds = (state) => new Set(Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')
+  .flatMap(({ items }) => items.map(({ id }) => id)))
+
+const isBackfill = (batch) => batch.purpose === 'backfill'
 
 // What decides a request body: the sources, their kinds and deny terms, the since date, and the
 // scrub version.
@@ -76,11 +83,11 @@ const dropStaleBatches = ({ paths, state, fingerprint }) => {
   }
 }
 
-/** Creates batches for the day's prompts that no ledger row or live batch holds. */
-const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, snapshot, themes }) => {
+/** Creates batches for the day's prompts that no ledger row holds and `holds` does not name. */
+const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, snapshot, themes, purpose = null, holds = queuedIds }) => {
   const fingerprint = payloadFingerprint(config)
   dropStaleBatches({ paths, state, fingerprint })
-  const held = queuedIds(state)
+  const held = holds(state)
   for (const host of hosts) {
     const pending = prompts.filter((prompt) => prompt.host === host && !ledgerIds.has(prompt.eventId) && !held.has(prompt.eventId))
     if (pending.length === 0) continue
@@ -91,7 +98,7 @@ const planBatches = ({ paths, config, state, night, date, prompts, ledgerIds, sn
     const meta = new Map(pending.map((prompt) => [prompt.eventId, { id: prompt.eventId, at: prompt.at, session: prompt.session, source: prompt.sourceKey, date }]))
     const { batches } = packBatches({ model: config.models[host], records, themes, items })
     for (const list of batches) {
-      const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: batchBody({ model: config.models[host], records, themes, items: list }), maxTokens: caps.maxTokens, fingerprint })
+      const batch = createBatch({ paths, state, host, kind: 'classify', date, night, items: list, body: batchBody({ model: config.models[host], records, themes, items: list }), maxTokens: caps.maxTokens, fingerprint, purpose })
       batch.items = list.map(({ id }) => meta.get(id))
       batch.recordRefs = Object.fromEntries(byRef)
     }
@@ -122,18 +129,32 @@ const markOverCap = ({ state, host, entry }) => {
   if (entry.status === 'over-cap') state.providers[host] = { ok: false, reason: entry.reason, at: entry.at }
 }
 
-/** Dispatches open batches, oldest first, within the day's caps. Each batch gets at most two dispatches ever. */
-const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) => {
-  const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open').sort((a, b) => a.night.localeCompare(b.night))
+// The nightly's own dispatch budget: the day's cap.
+const withinDayCap = (state) => () => dispatchesSentOn({ state, day: localDate(Date.now()) }) < caps.dispatchesPerNight
+
+/**
+ * Dispatches the open batches that `owns` selects, oldest first, while `canSend` allows. A failed
+ * batch of two or more prompts is sent again as two halves of one dispatch each; a batch of one
+ * prompt is sent twice. A batch out of dispatches is closed as skipped.
+ */
+const dispatchOpen = async ({ paths, config, state, night, key, keyProblem, owns, canSend }) => {
+  const open = Object.values(state.batches).filter((batch) => batch.kind === 'classify' && batch.status === 'open' && owns(batch)).sort((a, b) => a.night.localeCompare(b.night))
+  // The halves join the end of the list, so this loop sends them in turn.
   for (const batch of open) {
     while (batch.status === 'open' && !batch.dispatches.some(({ status }) => status === 'ok')) {
-      if (batch.dispatches.length >= caps.dispatchesPerBatch) {
+      if (batch.dispatches.length >= dispatchLimit(batch)) {
         batch.status = 'skipped'
         batch.skippedOn = night
         saveState({ paths, state })
         break
       }
-      if (providerProblem({ config, state, host: batch.host, keyProblem }) || dispatchesSentOn({ state, day: localDate(Date.now()) }) >= caps.dispatchesPerNight) break
+      if (providerProblem({ config, state, host: batch.host, keyProblem }) || !canSend()) break
+      // Split only when a half can be sent, so a batch waiting for the cap stays open as it is.
+      if (batch.dispatches.length > 0 && batch.items.length > 1) {
+        open.push(...splitBatch({ paths, state, batch }))
+        saveState({ paths, state })
+        break
+      }
       const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
       markOverCap({ state, host: batch.host, entry })
       saveState({ paths, state })
@@ -146,12 +167,12 @@ const dispatchOpen = async ({ paths, config, state, night, key, keyProblem }) =>
  * Writes ledger rows for every batch with a stored response, then marks it scored. A stored result
  * is never requested again.
  */
-const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes }) => {
+const scoreBatches = ({ paths, config, state, ledgerIds, snapshot, hooks, themes, owns }) => {
   const records = new Map(snapshot.guidance.map((record) => [record.id, record]))
   const targetKeys = new Set(themes.map(({ key }) => key))
   const denyTerms = allDenyTerms(config)
   const scrub = (text) => scrubField({ text, guideRoot: paths.guideRoot, denyTerms })
-  for (const batch of Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')) {
+  for (const batch of Object.values(state.batches).filter((entry) => entry.kind === 'classify' && entry.status === 'open' && owns(entry))) {
     const stored = storedResponse({ paths, batch })
     if (!stored) continue
     const refs = new Map(Object.entries(batch.recordRefs ?? {}))
@@ -326,8 +347,9 @@ export const scoreNight = async ({ paths, config, state, reading, latest, skippe
   writeJsonDurably({ path: join(paths.runs, night, 'excluded.json'), value: counts.exclusions, root: paths.guideRoot })
   const { key, problem: keyProblem } = readKey(config)
   planBatches({ paths, config, state, night, date, prompts: counts.prompts.filter(({ host }) => !providerProblem({ config, state, host, keyProblem })), ledgerIds, snapshot, themes })
-  await dispatchOpen({ paths, config, state, night, key, keyProblem })
-  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes })
+  // Backfill batches wait for a backfill run, so they never take the nightly's cap.
+  await dispatchOpen({ paths, config, state, night, key, keyProblem, owns: (batch) => !isBackfill(batch), canSend: withinDayCap(state) })
+  scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes, owns: (batch) => !isBackfill(batch) })
   const measured = new Set(readJsonl(paths.metrics).filter((entry) => entry.instrument === 'nightly').map((entry) => entry.date))
   const { added, replaced } = delegateUpdates({ rows: measuredRows({ rows: reading.delegates, date, measured }), ledger: readJsonl(paths.ledger) })
   appendJsonl({ path: paths.ledger, rows: [...reading.reviews.filter(({ id }) => !ledgerIds.has(id)), ...added], root: paths.guideRoot })
@@ -484,6 +506,113 @@ export const runJob = async ({ guideRoot, ifDue = false, night: forced = null, n
       saveState({ paths, state })
       const results = await runNights({ paths, config, state, today, catchUp, skipped, listMerged })
       return { status: 'ran', results, analyticsExport: refreshAnalyticsExport({ guideRoot }) }
+    },
+  })
+}
+
+// A past date's metrics row after a backfill. A measured date keeps its row with the scored fields
+// taken again from the ledger, so its session, review, and delegate counts stay as measured. A
+// date with no row gets the row the nightly would have written from the reading, without escaped
+// fixes, while its session, review, and delegate rows stay out of the ledger. That row is marked
+// `backfilled`, which later rescores keep, so a reader of measured dates can leave it out.
+const backfilledRow = ({ metrics, ledger, reading, state, hooks, snapshot }) => {
+  const { date, night } = reading
+  const scored = ledger.filter((row) => row.kind === 'prompt' && row.date === date)
+  const [latest] = latestRows(metrics.filter((row) => row.instrument === 'nightly' && row.date === date))
+  if (latest) {
+    const fresh = scored.length > 0 ? rescoredRow({ row: latest, scored }) : latest
+    return JSON.stringify(fresh) === JSON.stringify(latest) ? [] : [fresh]
+  }
+  return [{
+    ...dailyRow({ date, night, deterministic: dayCounts({ day: reading.day, hooks }), scored, reviews: reading.reviews, hooks, store: storeCounts(snapshot), model: modelNumbers({ state, night }), delegation: delegationBlock({ rows: reading.delegates }) }),
+    sessions: sessionBlock(reading.sessions),
+    backfilled: true,
+  }]
+}
+
+const datesFrom = ({ from, to }) => {
+  const dates = []
+  for (let date = from; date <= to; date = dateBefore({ date, days: -1 })) dates.push(date)
+  return dates
+}
+
+/**
+ * Scores the eligible prompts of each past date from `from` to `to` that no ledger row or open
+ * batch holds: dates before `since`, read as the nightly would have read them, and prompts whose
+ * batch was skipped or scored without a row for them. It uses the nightly's classifier, eligibility, batches,
+ * and ledger rows, and files its batches under today. It sends at most `maxDispatches` requests,
+ * or what is left of today's cap, and leaves the rest open for a later backfill. Then it writes
+ * each date's metrics row (see `backfilledRow`), the analytics export, and the dashboard. It never
+ * writes session, review, or delegate rows, the queue, or a report, and a rerun sends nothing for
+ * a date already scored.
+ */
+export const backfillScores = async ({ guideRoot, from, to, maxDispatches = null }) => {
+  const paths = dreamPaths(guideRoot)
+  const config = readDreamConfig(paths)
+  if (!config) return { status: 'not-configured' }
+  if (from > to) throw new Error('backfill takes --from on or before --to')
+  const today = localDate(Date.now())
+  // A forced run can record a future night, so the finished-night check alone does not hold this.
+  if (to >= today) throw new Error('backfill takes past dates, with --to before today')
+  return withRunLock({
+    paths,
+    action: async () => {
+      const state = loadState(paths)
+      // A date at or after the nightly's latest measured night is still the nightly's to read.
+      const limit = Object.keys(state.days).filter((night) => state.days[night].status === 'finished').sort().at(-1) ?? today
+      if (to >= limit) throw new Error(`backfill takes dates before ${limit}, the nightly's latest measured night`)
+      // Tonight and each unfinished night of the catch-up window, from the first night on, may still
+      // run; their dates stay the nightly's, so no backfill batch holds a prompt the catch-up would
+      // score. With no first night yet, the nightly's first run will be tonight.
+      const first = state.firstNight ?? today
+      const windowStart = [dateBefore({ date: today, days: catchUpDays }), first].sort().at(-1)
+      const pending = datesFrom({ from, to }).filter((date) => {
+        const night = dateBefore({ date, days: -1 })
+        return night >= windowStart && state.days[night]?.status !== 'finished'
+      })
+      if (pending.length) throw new Error(`backfill leaves ${pending.join(', ')} to the nightly, which may still run or catch up its night`)
+      recoverDispatches({ paths, state })
+      const hooks = hookSessions(readHookLog(paths.hookLog))
+      const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })
+      const themes = readThemes({ config, guideRoot: paths.guideRoot })
+      const ledgerIds = new Set(readJsonl(paths.ledger).filter(({ kind }) => kind !== 'session').map(({ id }) => id))
+      const { key, problem: keyProblem } = readKey(config)
+      const readings = datesFrom({ from, to }).map((date) => {
+        // `since` holds back only the nightly; a date before it is read as if `since` were earlier.
+        const reading = readNight({ config: config.since && date < config.since ? { ...config, since: null } : config, date, night: dateBefore({ date, days: -1 }), observations: state.guidanceObservations ?? [], keyFile: paths.wireKey })
+        const prompts = reading.day.prompts.filter(({ host }) => !providerProblem({ config, state, host, keyProblem }))
+        planBatches({ paths, config, state, night: today, date, prompts, ledgerIds, snapshot, themes, purpose: 'backfill', holds: openIds })
+        return reading
+      })
+      // This run's reservations, whatever date each was sent on.
+      const reservations = () => Object.values(state.batches).reduce((sum, { dispatches }) => sum + dispatches.length, 0)
+      const before = reservations()
+      const sent = () => reservations() - before
+      // Only this run's dates, and never a nightly batch or reply.
+      const dates = new Set(readings.map(({ date }) => date))
+      const owns = (batch) => isBackfill(batch) && dates.has(batch.date)
+      await dispatchOpen({ paths, config, state, night: today, key, keyProblem, owns, canSend: maxDispatches === null ? withinDayCap(state) : () => sent() < maxDispatches })
+      scoreBatches({ paths, config, state, ledgerIds, snapshot, hooks, themes, owns })
+      const ledger = readJsonl(paths.ledger)
+      const rows = readings.flatMap((reading) => backfilledRow({ metrics: readJsonl(paths.metrics), ledger, reading, state, hooks, snapshot }))
+      appendJsonl({ path: paths.metrics, rows, root: paths.guideRoot })
+      saveState({ paths, state })
+      renderDashboard({
+        paths, state, metrics: readJsonl(paths.metrics), ledger,
+        queue: readJsonFile({ path: paths.queue, fallback: null }), review: readJsonFile({ path: paths.reviewValue, fallback: null }),
+      })
+      const open = Object.values(state.batches).filter(({ kind, status }) => kind === 'classify' && status === 'open')
+      return {
+        status: 'ran',
+        dispatches: sent(),
+        dates: readings.map(({ date, day }) => ({
+          date,
+          eligible: day.prompts.length,
+          scored: ledger.filter((row) => row.kind === 'prompt' && row.date === date).length,
+          waiting: open.filter((batch) => batch.date === date).reduce((sum, { items }) => sum + items.length, 0),
+        })),
+        analyticsExport: refreshAnalyticsExport({ guideRoot }),
+      }
     },
   })
 }

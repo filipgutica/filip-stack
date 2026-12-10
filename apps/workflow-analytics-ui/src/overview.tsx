@@ -26,6 +26,8 @@ export type OverviewData = {
   names: Names
   machines: { label: string; pushedAt: string; collectorRelease: string }[]
   days: Day[]
+  // Every retained Field Guide date, which the Field Guide question reads instead of `days`.
+  fieldGuide: Day[]
   // The first of the last seven calendar dates, by the hub's clock.
   weekStart: string
   // PR reviews with each PR counted once per window, even when it was reviewed on several dates.
@@ -39,6 +41,10 @@ const maxRoundsPerPr = 3
 const minFirstTime = 70
 const minScoredShare = 80
 const minScored = 10
+// The target correction themes were frozen on this date from the corrections seen before it, so
+// earlier days score those themes high and serve only as the baseline.
+const themesFrozen = '2026-12-02'
+const frozenDay = `${showDate(themesFrozen)}, ${themesFrozen.slice(0, 4)}`
 
 const ratio = (part: number, whole: number) => (whole ? part / whole : null)
 const percent = (part: number, whole: number) => (whole ? (100 * part) / whole : null)
@@ -60,7 +66,7 @@ const seriesKeys = ['first', 'second', 'third'] as const
 type SeriesKey = typeof seriesKeys[number]
 
 // A line chart holds three series, so more machines split into charts of three.
-const MachineChart = ({ title, days, dates, labels, names, value, unit, format = oneDecimal, note }: {
+const MachineChart = ({ title, days, dates, labels, names, value, unit, format = oneDecimal, note, dateLabel = showDate }: {
   title: string
   days: Day[]
   dates: string[]
@@ -70,11 +76,12 @@ const MachineChart = ({ title, days, dates, labels, names, value, unit, format =
   unit: string
   format?: (value: number) => string
   note?: ReactNode
+  dateLabel?: (date: string) => string
 }) => <>
   {labels.filter((_, index) => index % 3 === 0).map((first, group) => {
     const machines = labels.slice(group * 3, group * 3 + 3)
     const rows: ChartRow<SeriesKey>[] = dates.map((date) => ({
-      label: showDate(date),
+      label: dateLabel(date),
       ...Object.fromEntries(machines.map((machine, index) => {
         const day = days.find((entry) => entry.machine === machine && entry.date === date)
         return [seriesKeys[index], day ? value(day) : null]
@@ -111,7 +118,7 @@ const weeklyChanges = (week: Day[], reviews: PrReviews): Change[] => {
 }
 
 // What each question component reads: the window's days, the chart inputs, and the token totals.
-type Context = Pick<OverviewData, 'days' | 'tokens' | 'reviews' | 'weekStart'> & { chart: { days: Day[]; dates: string[]; labels: string[]; names: Names } }
+type Context = Pick<OverviewData, 'days' | 'fieldGuide' | 'tokens' | 'reviews' | 'weekStart'> & { chart: { days: Day[]; dates: string[]; labels: string[]; names: Names } }
 
 const TokensQuestion = ({ days, chart, tokens }: Context) => {
   const allNew = tokens.models.reduce((sum, { newTokens }) => sum + newTokens, 0)
@@ -167,18 +174,23 @@ const fieldGuideTodo = ({ hasFieldGuide, scoredShare }: { hasFieldGuide: boolean
   return 'Nothing to change. Lower is better: watch whether this line falls.'
 }
 
-const FieldGuideQuestion = ({ days, chart }: Context) => {
+// Its own window: every retained Field Guide date, so the baseline stays in view.
+const FieldGuideQuestion = ({ fieldGuide: days, chart }: Context) => {
   const trusted = days.filter((day) => (day.scoredPrompts ?? 0) >= minScored)
   const corrections = percent(total(trusted, 'corrections'), total(trusted, 'scoredPrompts'))
-  const hasFieldGuide = days.some((day) => day.fieldGuidePrompts !== undefined)
+  const hasFieldGuide = days.length > 0
   const scoredShare = percent(total(days, 'scoredPrompts'), total(days, 'fieldGuidePrompts'))
   const answer = !hasFieldGuide ? 'No machine has sent Field Guide counts.' : corrections === null
     ? `No day has ${minScored} scored prompts yet, too few to read.`
     : <>On days with at least {minScored} scored prompts, you corrected the agent <strong>{oneDecimal(corrections)}</strong> times per 100 scored prompts.</>
+  // The chart starts at its first plotted day, not at the first day the Overview holds.
+  const first = trusted.map(({ date }) => date).sort()[0]
   return <Question title="Is Field Guide working?" answer={answer} todo={fieldGuideTodo({ hasFieldGuide, scoredShare })}
-    how="A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day.">
-    {corrections !== null && <MachineChart {...chart} title="Corrections per 100 scored prompts" unit="Corrections per 100 prompts"
-      value={daily.corrections} note={`Days with fewer than ${minScored} scored prompts are left out.`} />}
+    how={`A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day. Days before ${frozenDay} are the baseline: the target correction themes were frozen that day from the corrections seen before it, so those days are selected high.`}>
+    {corrections !== null && <MachineChart {...chart} days={days} dates={[...new Set(days.map(({ date }) => date))].sort().filter((date) => date >= first)}
+      labels={[...new Set([...chart.labels, ...days.map(({ machine }) => machine)])]} title="Corrections per 100 scored prompts"
+      unit="Corrections per 100 prompts" value={daily.corrections} dateLabel={(date) => (date < themesFrozen ? `${showDate(date)} (baseline)` : showDate(date))}
+      note={`${first < themesFrozen ? `Baseline: days before ${frozenDay}. ` : ''}Days with fewer than ${minScored} scored prompts are left out.`} />}
   </Question>
 }
 
@@ -206,11 +218,11 @@ const WeeklyChanges = ({ days, reviews, weekStart }: Context) => {
 
 const questions = [TokensQuestion, ReviewQuestion, FirstTimeQuestion, FieldGuideQuestion, GuidanceQuestion, WeeklyChanges]
 
-export const Overview = ({ data: { names, machines, days, tokens, reviews, weekStart } }: { data: OverviewData }) => {
+export const Overview = ({ data: { names, machines, days, fieldGuide, tokens, reviews, weekStart } }: { data: OverviewData }) => {
   const dates = [...new Set(days.map(({ date }) => date))].sort()
   // A machine that sends only Field Guide rows has no pushed core days, so it is not in `machines`.
   const labels = [...new Set([...machines.map(({ label }) => label), ...days.map(({ machine }) => machine)])]
-  const context = { days, tokens, reviews, weekStart, chart: { days, dates, labels, names } }
+  const context = { days, fieldGuide, tokens, reviews, weekStart, chart: { days, dates, labels, names } }
   return <>
     <SectionHeader level={1} title="Overview">
       <StatusLine tone={dates.length ? 'info' : 'warning'}>
@@ -219,7 +231,9 @@ export const Overview = ({ data: { names, machines, days, tokens, reviews, weekS
           : 'Waiting for the first push.'}
       </StatusLine>
     </SectionHeader>
-    {dates.length > 0 && questions.map((Section, index) => <Section key={index} {...context} />)}
+    {/* The Field Guide question has its own window, so its retained days alone are enough to show it. */}
+    {questions.filter((Section) => dates.length > 0 || (Section === FieldGuideQuestion && fieldGuide.length > 0))
+      .map((Section, index) => <Section key={index} {...context} />)}
     <HubTable title="Machines" empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
       columns={['Machine', 'Collector release', 'Last push']}>
       {machines.map(({ label, pushedAt, collectorRelease }) => <TableRow key={label}>
