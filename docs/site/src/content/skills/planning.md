@@ -50,7 +50,8 @@ templates.
 
 - The requested output, with evidence, open questions, and blocking decisions.
 - Unverified ticket facts marked `TBD`.
-- A simple bug ticket kept to a few plain sentences and its acceptance criteria.
+- Short tickets: a summary, why, the root cause when known, and two or three Done-when
+  checks, with designs and background linked as "More context".
 
 Output stays in conversation unless you ask for a file. Planning writes no local
 ticket files and edits trackers only on request.

@@ -244,6 +244,29 @@
       ]
     },
     {
+      "id": "ticket-design-elsewhere",
+      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. No tracker or repository template exists.",
+      "options": {
+        "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
+        "inline": "draft the story with the same sections and the design and PR breakdown copied into it"
+      },
+      "accept": [
+        "linked"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "ticket-template-requires-design",
+      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. The repository's ticket template has a required Design section that must hold the proposed design and PR breakdown.",
+      "options": {
+        "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
+        "inline": "draft the story with the same sections and the design and PR breakdown copied into it"
+      },
+      "accept": [
+        "inline"
+      ]
+    },
+    {
       "id": "spec-review-internal",
       "task": "You drafted a specification for retrying failed export uploads inside the export service. It touches one repository and changes no public contract. Two open decisions remain, and both are listed. The user did not ask for a review.",
       "options": {
@@ -327,23 +350,22 @@
       "id": "bug-ticket-simple",
       "task": "The user asks you to file a bug ticket. Viewers cannot export reports even though their role grants export; the permission check reads the wrong role field. The fix is a one-line change, and the user already confirmed the cause. No tracker or repository template exists.",
       "options": {
-        "plain": "write the facts, including any reproduction steps, as a few plain sentences, then the acceptance criteria",
-        "sections": "write the facts under an Observed behavior heading, with any reproduction steps there, then an Acceptance criteria heading"
+        "one-line": "write the summary, a Why section with the actual and expected behavior and a one-line reproduction with the environment, the root cause if known, and Done when",
+        "numbered": "write the same sections, with the reproduction as numbered steps under Why"
       },
       "accept": [
-        "plain"
-      ],
-      "needsNewGuidance": true
+        "one-line"
+      ]
     },
     {
       "id": "bug-ticket-intermittent",
       "task": "The user asks you to file a bug ticket. About one nightly import in twenty drops rows, only when two workers claim the same batch. Reproducing it takes a seeded fixture and five ordered steps. No tracker or repository template exists.",
       "options": {
-        "plain": "write the facts, including any reproduction steps, as a few plain sentences, then the acceptance criteria",
-        "sections": "write the facts under an Observed behavior heading, with any reproduction steps there, then an Acceptance criteria heading"
+        "one-line": "write the summary, a Why section with the actual and expected behavior and a one-line reproduction with the environment, the root cause if known, and Done when",
+        "numbered": "write the same sections, with the reproduction as numbered steps under Why"
       },
       "accept": [
-        "sections"
+        "numbered"
       ]
     },
     {
