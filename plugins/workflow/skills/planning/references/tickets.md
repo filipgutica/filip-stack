@@ -34,7 +34,7 @@ Use the tracker's or the repository's template when one exists. Otherwise use th
 More context: <link, only when designs or background exist elsewhere>
 ```
 
-For a bug, put the actual and expected behavior under Why. Add numbered reproduction steps only when the bug does not reproduce from that description, such as an intermittent failure.
+For a bug, put the actual and expected behavior and how to reproduce it under Why: one line with the environment when that is enough, or numbered steps when it takes more, such as an intermittent failure. Put long logs behind "More context".
 
 ### Epic or parent
 
