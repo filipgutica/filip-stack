@@ -350,11 +350,11 @@
       "id": "bug-ticket-simple",
       "task": "The user asks you to file a bug ticket. Viewers cannot export reports even though their role grants export; the permission check reads the wrong role field. The fix is a one-line change, and the user already confirmed the cause. No tracker or repository template exists.",
       "options": {
-        "plain": "write the facts, including any reproduction steps, as a few plain sentences, then the acceptance criteria",
-        "sections": "write the facts under an Observed behavior heading, with any reproduction steps there, then an Acceptance criteria heading"
+        "short": "write the summary, a Why section with the actual and expected behavior, the root cause if known, and Done when",
+        "repro": "write the summary, a Why section, a numbered Reproduction steps section, the root cause if known, and Done when"
       },
       "accept": [
-        "plain"
+        "short"
       ],
       "needsNewGuidance": true
     },
@@ -362,11 +362,11 @@
       "id": "bug-ticket-intermittent",
       "task": "The user asks you to file a bug ticket. About one nightly import in twenty drops rows, only when two workers claim the same batch. Reproducing it takes a seeded fixture and five ordered steps. No tracker or repository template exists.",
       "options": {
-        "plain": "write the facts, including any reproduction steps, as a few plain sentences, then the acceptance criteria",
-        "sections": "write the facts under an Observed behavior heading, with any reproduction steps there, then an Acceptance criteria heading"
+        "short": "write the summary, a Why section with the actual and expected behavior, the root cause if known, and Done when",
+        "repro": "write the summary, a Why section, a numbered Reproduction steps section, the root cause if known, and Done when"
       },
       "accept": [
-        "sections"
+        "repro"
       ]
     },
     {

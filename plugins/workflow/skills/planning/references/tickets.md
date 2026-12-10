@@ -2,11 +2,11 @@
 
 Draft tickets for the tracker that owns the work, such as Jira or GitHub issues. Return the draft in conversation, or write it to the tracker when the user asks. Do not create local ticket files or mirror tracker status.
 
-Create one ticket for one independently reviewable outcome. To break a specification into tickets, create one ticket per independently owned outcome, not one per implementation step. Keep implementation steps inside the story. Add a subtask only when part of a story needs separate ownership. Add a dependency only when another ticket produces required input.
+Create one ticket for one independently reviewable outcome. To break a specification into tickets, create one ticket per independently owned outcome, not one per implementation step. Add a subtask only when part of a story needs separate ownership. Add a dependency only when another ticket produces required input.
 
 ## Keep tickets short
 
-Someone who opens the ticket months later must understand it in a minute. Write only the problem, why the ticket exists, the root cause in one or two bullets with code links when it is known, and two or three acceptance criteria. Put proposed designs, API sketches, PR breakdowns, and long background in a ticket comment or in the linked issue or document that tracks the work, and link it from the ticket as "More context".
+Someone who opens the ticket months later must understand it in a minute. A ticket holds only the summary, why it exists, the root cause when it is known, and two or three acceptance criteria. Put designs, API sketches, implementation steps, PR breakdowns, and long background in a ticket comment or in the issue or document that tracks the work, and link it from the ticket as "More context". Add the link only when that material exists.
 
 ## Mark what you could not verify
 
@@ -14,57 +14,47 @@ Draft the ticket even when some facts are unverified. Mark each unverified owner
 
 Include a ticket key, parent, relationship, or code link only when you verified it. Link code with a repository URL, ref, and path, and add a line anchor only when you verified it. Never put a machine-local path in a ticket.
 
-When asked to review a ticket, check its evidence, ownership, scope, and duplication, and check that each acceptance criterion is observable.
+When asked to review a ticket, check its evidence, ownership, scope, length, and duplication, and check that each acceptance criterion is observable.
 
 ## Default formats
 
-Use the tracker's or the repository's template when one exists. Otherwise use these. Acceptance criteria describe behavior that someone can observe. Do not repeat a criterion in Notes.
+Use the tracker's or the repository's template when one exists. Otherwise use these. Acceptance criteria describe behavior that someone can observe.
 
-### Story or issue
-
-```md
-## Goal
-<One outcome, in one or two sentences.>
-## Acceptance criteria
-- [ ] <Observable condition.>
-## Notes
-<Optional: root cause, non-goals, TBD items, and a "More context" link.>
-```
-
-### Bug
+### Story, bug, or issue
 
 ```md
-## Observed behavior
-<Actual and expected behavior, with reproduction steps.>
-## Acceptance criteria
-- [ ] <Observable condition after the fix.>
-## Notes
-<Optional: environment, root cause with suspected causes labeled, and a "More context" link.>
+<One-line summary of the problem or the outcome.>
+## Why
+- <Why the ticket exists and what goes wrong, in one to three bullets.>
+## Root cause
+- <One or two bullets with code links. Omit when there is no cause to find, as for a new feature.>
+## Done when
+- [ ] <Two or three observable conditions.>
+
+More context: <link, only when designs or background exist elsewhere>
 ```
 
-Fit the bug ticket to the bug. When a few plain sentences or bullets explain it, write those and the acceptance criteria. Add the sections above only for the parts that need them, such as reproduction steps for an intermittent failure.
+For a bug, put the actual and expected behavior under Why. Add numbered reproduction steps only when the bug does not reproduce from that description, such as an intermittent failure.
 
 ### Epic or parent
 
 ```md
-## Goal
-<Shared outcome.>
+<Shared outcome, in one line.>
 ## Children
 | Story | Repository | Depends on |
 | --- | --- | --- |
 | <Short descriptive name, linked when it exists> | <repository> | <story or none> |
-## Acceptance criteria
+## Done when
 - [ ] <Condition for the overall outcome.>
 ```
 
 ### Example story
 
 ```md
-## Goal
-Let users copy an export job's identifier from its details page.
-## Acceptance criteria
+Users cannot copy an export job's identifier from its details page.
+## Why
+- Support asks for the identifier, and users retype it by hand.
+## Done when
 - [ ] The copy action beside the identifier copies it and confirms success.
 - [ ] A clipboard failure shows an error and leaves the identifier selectable.
-## Notes
-Out of scope: export creation and identifier format.
 ```
