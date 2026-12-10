@@ -1,3 +1,10 @@
+# [6.76.0](https://github.com/filipgutica/filip-stack/compare/v6.75.1...v6.76.0) (2026-12-10)
+
+
+### Features
+
+* **field-guide:** retry failed scoring in halves and backfill past dates ([#394](https://github.com/filipgutica/filip-stack/issues/394)) ([851f93a](https://github.com/filipgutica/filip-stack/commit/851f93a801702593bc54295d7dc4409d329eb8a7)), closes [#377](https://github.com/filipgutica/filip-stack/issues/377) [filipgutica/filip-stack#377](https://github.com/filipgutica/filip-stack/issues/377)
+
 ## [6.75.1](https://github.com/filipgutica/filip-stack/compare/v6.75.0...v6.75.1) (2026-12-09)
 
 
