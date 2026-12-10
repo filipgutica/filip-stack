@@ -168,6 +168,17 @@ const FirstTimeQuestion = ({ days, chart }: Context) => {
   </Question>
 }
 
+const rollingDays = 7
+const daysBefore = (date: string, count: number) => new Date(Date.parse(`${date}T12:00:00Z`) - count * 86_400_000).toISOString().slice(0, 10)
+
+// Each machine's corrections and scored prompts over its last seven dates, so a quiet day does not
+// break the line. A window never mixes baseline days with later days.
+const rollingCorrections = (days: Day[]) => days.map(({ machine, date }) => {
+  const window = days.filter((day) => day.machine === machine && day.date <= date && day.date > daysBefore(date, rollingDays)
+    && (day.date < themesFrozen) === (date < themesFrozen))
+  return { machine, date, scoredPrompts: total(window, 'scoredPrompts'), corrections: total(window, 'corrections') }
+})
+
 const fieldGuideTodo = ({ hasFieldGuide, scoredShare }: { hasFieldGuide: boolean; scoredShare: number | null }) => {
   if (!hasFieldGuide) return "Turn on the Field Guide section on a client that runs Field Guide's nightly report."
   if (scoredShare !== null && scoredShare < minScoredShare) return `Nightly scoring covered only ${Math.round(scoredShare)}% of prompts. Fix scoring before you read this trend.`
@@ -183,14 +194,15 @@ const FieldGuideQuestion = ({ fieldGuide: days, chart }: Context) => {
   const answer = !hasFieldGuide ? 'No machine has sent Field Guide counts.' : corrections === null
     ? `No day has ${minScored} scored prompts yet, too few to read.`
     : <>On days with at least {minScored} scored prompts, you corrected the agent <strong>{oneDecimal(corrections)}</strong> times per 100 scored prompts.</>
+  const rolling = rollingCorrections(days)
   // The chart starts at its first plotted day, not at the first day the Overview holds.
-  const first = trusted.map(({ date }) => date).sort()[0]
+  const first = rolling.filter((day) => day.scoredPrompts >= minScored).map(({ date }) => date).sort()[0]
   return <Question title="Is Field Guide working?" answer={answer} todo={fieldGuideTodo({ hasFieldGuide, scoredShare })}
     how={`A correction is a prompt where you corrected the agent, as a model scores it each night. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day. Days before ${frozenDay} are the baseline: the target correction themes were frozen that day from the corrections seen before it, so those days are selected high.`}>
-    {corrections !== null && <MachineChart {...chart} days={days} dates={[...new Set(days.map(({ date }) => date))].sort().filter((date) => date >= first)}
+    {corrections !== null && <MachineChart {...chart} days={rolling} dates={[...new Set(days.map(({ date }) => date))].sort().filter((date) => date >= first)}
       labels={[...new Set([...chart.labels, ...days.map(({ machine }) => machine)])]} title="Corrections per 100 scored prompts"
       unit="Corrections per 100 prompts" value={daily.corrections} dateLabel={(date) => (date < themesFrozen ? `${showDate(date)} (baseline)` : showDate(date))}
-      note={`${first < themesFrozen ? `Baseline: days before ${frozenDay}. ` : ''}Days with fewer than ${minScored} scored prompts are left out.`} />}
+      note={`Each point is a 7-day rolling rate. ${first < themesFrozen ? `Baseline: days before ${frozenDay}, never mixed with later days. ` : ''}A point with fewer than ${minScored} scored prompts in its 7 days is left out.`} />}
   </Question>
 }
 

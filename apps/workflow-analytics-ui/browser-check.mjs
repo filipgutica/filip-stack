@@ -110,8 +110,13 @@ const checkCorrectionsChart = async (page) => {
   const days = await page.evaluate((list) => list.map((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))), dates)
   assert.deepEqual(await chart.locator('table tbody tr th').allTextContents(), dates.map((date, index) => (date < '2026-12-02' ? `${days[index]} (baseline)` : days[index])))
   await page.getByText(/Days before Dec 2, 2026 are the baseline/u).waitFor({ state: 'attached' })
-  // The key line under the chart names the baseline, as it names a chart's other states.
-  assert.match(await chart.locator('.ui-chart-note').textContent(), /^Baseline: days before Dec 2, 2026\. /u)
+  // Each point counts its machine's last seven dates, so day 40 adds day 41's quiet day and day 1
+  // adds day 6's. Day 6 stays out: its seven days reach day 8, but a baseline day never counts after it.
+  const plotted = await chart.locator('table tbody tr').evaluateAll((rows) => rows.map((row) =>
+    [...row.querySelectorAll('td')].map(({ textContent }) => textContent).filter((text) => text !== '\u2013')))
+  assert.deepEqual(plotted, [['26.7'], ['16.7'], [], ['20.0']])
+  // The key line under the chart names the rolling rate and the baseline, as it names a chart's other states.
+  assert.match(await chart.locator('.ui-chart-note').textContent(), /^Each point is a 7-day rolling rate\. Baseline: days before Dec 2, 2026, /u)
 }
 
 const overviewQuestions = [
@@ -128,15 +133,17 @@ const checkMachinesTable = async (page) => {
   assert.ok(lines.length > 0 && lines.every((count) => count === 1), `Last push wraps: ${lines}`)
 }
 
-// Field Guide days 41, 40, 8, and 1 days back. Day 41 has too few scored prompts to plot, so the
-// corrections chart starts at day 40, before the four weeks the rest of the Overview holds.
-const fieldGuideOffsets = [41, 40, 8, 1]
+// Field Guide days 41, 40, 8, 6, and 1 days back. Day 41 has too few scored prompts to plot, so the
+// corrections chart starts at day 40, before the four weeks the rest of the Overview holds. Day 6
+// also has too few, and only day 8, a baseline day, falls in its seven days.
+const fieldGuideOffsets = [41, 40, 8, 6, 1]
+const quietDay = { eligiblePrompts: 3, scoredPrompts: 3, corrections: 1 }
 const seedFieldGuide = async ({ url, offsets = fieldGuideOffsets }) => {
   const counts = { eligiblePrompts: 14, scoredPrompts: 12, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
   for (const offset of offsets) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
     const sync = offset === 1 ? { at: new Date().toISOString(), revision: 42, current: true, projects: true } : null
-    const day = offset === 41 ? { ...counts, scoredPrompts: 3 } : counts
+    const day = offset === 41 ? { ...counts, scoredPrompts: 3 } : offset === 6 ? { ...counts, ...quietDay } : counts
     const result = await fetch(`${url}/ingest/v1/integrations/field-guide`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date, day, sync }),
     })
