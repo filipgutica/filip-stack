@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync, lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
@@ -140,6 +140,11 @@ const sendDocument = ({ response, ui, db, path, names }) => {
 }
 
 const servePage = ({ request, response, headers, ui, db, origin, names }) => {
+  if (request.url === '/') {
+    checkPageRead({ request, headers, origin })
+    response.writeHead(302, { ...pageHeaders, location: '/overview', 'cache-control': 'no-store', 'content-length': 0 }).end()
+    return true
+  }
   const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
   if (!asset && !pagePaths.has(request.url)) return false
   checkPageRead({ request, headers, origin })
@@ -224,6 +229,8 @@ const openDatabase = (path) => {
   const db = new DatabaseSync(path, { timeout: 5000 })
   try {
     db.exec('PRAGMA journal_mode = WAL')
+    // SQLite gives the WAL files the database's mode, so an owner-only database keeps them private too.
+    for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600)
     db.exec(analyticsSchema)
     return db
   } catch (error) {

@@ -1,6 +1,6 @@
 // The session ledger contract and token accounting. Transcript labels enter it only as model
 // names in the allowlist, with other names grouped under "unknown".
-const models = /^(?:claude-(?:opus|sonnet|haiku|fable)-[345]-[0-9]|gpt-[56](?:\.[0-9])?(?:-(?:astra|sol|terra|luna|codex|mini|nano|pro))?)$/u
+const models = /^(?:codex-auto-review|claude-(?:opus|sonnet|haiku|fable)-[345]-[0-9]|gpt-[56](?:\.[0-9])?(?:-(?:astra|sol|terra|luna|codex|mini|nano|pro))?)$/u
 const modelOf = (value) => {
   const model = typeof value === 'string' ? value.replace(/\[1m\]$/u, '').replace(/^(claude-.+)-\d{8}$/u, '$1') : ''
   return models.test(model) ? model : 'unknown'
