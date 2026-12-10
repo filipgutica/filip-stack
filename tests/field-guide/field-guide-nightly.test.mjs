@@ -1702,3 +1702,22 @@ test('backfill counts --max-dispatches by its own requests, even across midnight
     assert.deepEqual([classifyRequests(endpoint).length, result.dispatches], [2, 2])
   })
 })
+
+test('backfill leaves a date whose night the nightly may still catch up, and the catch-up scores it', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const early = daysBack(3)
+    const machine = await backfillMachine({ endpoint, since: early, date: early })
+    json(await dream(machine, ['run', '--night', localDate(new Date())]))
+    // The nights two days back and yesterday are unfinished, inside the catch-up window.
+    const state = readState(machine)
+    state.firstNight = daysBack(2)
+    writeFileSync(join(machine.guideRoot, 'dream', 'state.json'), JSON.stringify(state))
+    const refused = await dream(machine, ['backfill', '--from', early, '--to', early])
+    assert.equal(refused.status, 1)
+    assert.match(refused.stderr, new RegExp(`leaves ${early} to the nightly`, 'u'))
+    assert.equal(classifyRequests(endpoint).length, 0)
+    json(await dream(machine, ['run']))
+    assert.equal(readState(machine).days[daysBack(2)].status, 'finished')
+    assert.deepEqual(readLedger(machine).filter(({ kind, date }) => kind === 'prompt' && date === early).length, 2)
+  })
+})

@@ -559,6 +559,16 @@ export const backfillScores = async ({ guideRoot, from, to, maxDispatches = null
       // A date at or after the nightly's latest measured night is still the nightly's to read.
       const limit = Object.keys(state.days).filter((night) => state.days[night].status === 'finished').sort().at(-1) ?? today
       if (to >= limit) throw new Error(`backfill takes dates before ${limit}, the nightly's latest measured night`)
+      // Tonight and each unfinished night of the catch-up window, from the first night on, may still
+      // run; their dates stay the nightly's, so no backfill batch holds a prompt the catch-up would
+      // score. With no first night yet, the nightly's first run will be tonight.
+      const first = state.firstNight ?? today
+      const windowStart = [dateBefore({ date: today, days: catchUpDays }), first].sort().at(-1)
+      const pending = datesFrom({ from, to }).filter((date) => {
+        const night = dateBefore({ date, days: -1 })
+        return night >= windowStart && state.days[night]?.status !== 'finished'
+      })
+      if (pending.length) throw new Error(`backfill leaves ${pending.join(', ')} to the nightly, which may still run or catch up its night`)
       recoverDispatches({ paths, state })
       const hooks = hookSessions(readHookLog(paths.hookLog))
       const snapshot = storeSnapshot({ guideRoot: paths.guideRoot })

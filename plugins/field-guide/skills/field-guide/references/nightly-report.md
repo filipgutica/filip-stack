@@ -64,7 +64,9 @@ node <field-guide-skill-directory>/scripts/field-guide-dream.mjs metrics import 
   `max_tokens` caps; run it after the morning report, so the next night has
   a fresh cap. Store counts on a new row are today's, not that date's. It
   refuses a date at or after the nightly's latest finished night, which the
-  nightly still reads, and it sends and scores only its own batches for the
+  nightly still reads, and a date whose night is unfinished, on or after the
+  first night, within the three-day catch-up window, which the nightly may
+  still catch up. It sends and scores only its own batches for the
   dates asked; the nightly likewise leaves backfill batches alone.
   To score from the first transcripts to the latest night, for example:
   `backfill --from 2026-11-06 --to 2026-12-08 --max-dispatches 80`.
