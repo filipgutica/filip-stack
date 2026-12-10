@@ -231,7 +231,9 @@ export const Overview = ({ data: { names, machines, days, fieldGuide, tokens, re
           : 'Waiting for the first push.'}
       </StatusLine>
     </SectionHeader>
-    {dates.length > 0 && questions.map((Section, index) => <Section key={index} {...context} />)}
+    {/* The Field Guide question has its own window, so its retained days alone are enough to show it. */}
+    {questions.filter((Section) => dates.length > 0 || (Section === FieldGuideQuestion && fieldGuide.length > 0))
+      .map((Section, index) => <Section key={index} {...context} />)}
     <HubTable title="Machines" empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
       columns={['Machine', 'Collector release', 'Last push']}>
       {machines.map(({ label, pushedAt, collectorRelease }) => <TableRow key={label}>

@@ -131,9 +131,9 @@ const checkMachinesTable = async (page) => {
 // Field Guide days 41, 40, 8, and 1 days back. Day 41 has too few scored prompts to plot, so the
 // corrections chart starts at day 40, before the four weeks the rest of the Overview holds.
 const fieldGuideOffsets = [41, 40, 8, 1]
-const seedFieldGuide = async (url) => {
+const seedFieldGuide = async ({ url, offsets = fieldGuideOffsets }) => {
   const counts = { eligiblePrompts: 14, scoredPrompts: 12, corrections: 2, captures: 1, misses: { shown: 1, notShown: 1, unknown: 0 }, store: { active: 9, candidate: 1, standing: 1, suppressed: 0 } }
-  for (const offset of fieldGuideOffsets) {
+  for (const offset of offsets) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
     const sync = offset === 1 ? { at: new Date().toISOString(), revision: 42, current: true, projects: true } : null
     const day = offset === 41 ? { ...counts, scoredPrompts: 3 } : counts
@@ -145,6 +145,20 @@ const seedFieldGuide = async (url) => {
 }
 
 // Before any machine sends Field Guide rows, no page links to the section and it answers one sentence.
+// With only Field Guide days older than the Overview's four weeks, the Overview still answers the
+// Field Guide question, and only that one.
+const checkOldFieldGuideOnly = async ({ browser, url }) => {
+  const page = await browser.newPage()
+  try {
+    await page.goto(`${url}/overview`)
+    await page.getByRole('heading', { name: 'Is Field Guide working?', level: 2 }).waitFor({ timeout: 5000 })
+    await page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }).waitFor()
+    assert.equal(await page.getByRole('heading', { name: 'Where do my tokens go?', level: 2 }).count(), 0)
+  } finally {
+    await page.close()
+  }
+}
+
 const checkFieldGuideAbsent = async ({ browser, url }) => {
   const page = await browser.newPage()
   try {
@@ -259,11 +273,13 @@ try {
   const hub = await ready()
   stateDir = hub.stateDir
   if (capture) mkdirSync(capture, { recursive: true })
-  await seedAnalytics(hub.url)
-  seedOneWeekMachine(hub.stateDir)
   browser = await chromium.launch()
   await checkFieldGuideAbsent({ browser, url: hub.url })
-  await seedFieldGuide(hub.url)
+  await seedFieldGuide({ url: hub.url, offsets: [41, 40] })
+  await checkOldFieldGuideOnly({ browser, url: hub.url })
+  await seedAnalytics(hub.url)
+  seedOneWeekMachine(hub.stateDir)
+  await seedFieldGuide({ url: hub.url })
   for (const [width, scheme] of [[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark']]) {
     await checkAnalytics({ browser, url: hub.url, width, scheme })
   }
