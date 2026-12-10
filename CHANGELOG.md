@@ -1,3 +1,11 @@
+# [6.77.0](https://github.com/filipgutica/filip-stack/compare/v6.76.0...v6.77.0) (2026-12-10)
+
+
+### Features
+
+* **workflow-analytics:** plot Field Guide corrections as a 7-day rolling rate ([#399](https://github.com/filipgutica/filip-stack/issues/399)) ([7897dce](https://github.com/filipgutica/filip-stack/commit/7897dce3078b0c94017056857d5f0915592ebb63))
+* **workflow:** make short tickets the default format ([#392](https://github.com/filipgutica/filip-stack/issues/392)) ([645648e](https://github.com/filipgutica/filip-stack/commit/645648e36f6ac86b60e563f8873a3c4ff1ff0d09))
+
 # [6.76.0](https://github.com/filipgutica/filip-stack/compare/v6.75.1...v6.76.0) (2026-12-10)
 
 
