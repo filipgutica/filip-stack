@@ -248,7 +248,7 @@
       "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. No tracker or repository template exists.",
       "options": {
         "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
-        "inline": "draft the story with the same sections and the design, wiring code, PR breakdown, and known gaps copied into it"
+        "inline": "draft the story with the same sections and the design and PR breakdown copied into it"
       },
       "accept": [
         "linked"
@@ -260,7 +260,7 @@
       "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. The repository's ticket template has a required Design section that must hold the proposed design and PR breakdown.",
       "options": {
         "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
-        "inline": "draft the story with the same sections and the design, wiring code, PR breakdown, and known gaps copied into it"
+        "inline": "draft the story with the same sections and the design and PR breakdown copied into it"
       },
       "accept": [
         "inline"

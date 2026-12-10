@@ -6,7 +6,7 @@ Create one ticket for one independently reviewable outcome. To break a specifica
 
 ## Keep tickets short
 
-Someone who opens the ticket months later must understand it in a minute. Keep the body to what the default format below holds, or what the tracker's template requires. Put designs, API sketches, implementation steps, PR breakdowns, and long background in a ticket comment or in the issue or document that tracks the work, and link it from the ticket as "More context". Add the link only when that material exists.
+Someone who opens the ticket months later must understand it in a minute. Keep the body to what the default format below holds, or what the tracker's template requires. In the default format, put designs, API sketches, implementation steps, PR breakdowns, and long background in a ticket comment or in the issue or document that tracks the work, and link it from the ticket as "More context". Add the link only when that material exists.
 
 ## Mark what you could not verify
 
@@ -27,7 +27,7 @@ Use the tracker's or the repository's template when one exists. Otherwise use th
 ## Why
 - <Why the ticket exists and what goes wrong, in one to three bullets.>
 ## Root cause
-- <One or two bullets with code links. Omit when there is no cause to find, as for a new feature.>
+- <One or two bullets with code links. Include only when the cause is known; otherwise mark it TBD or write an investigation ticket.>
 ## Done when
 - [ ] <Two or three observable conditions.>
 
