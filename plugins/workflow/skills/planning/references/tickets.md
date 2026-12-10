@@ -6,7 +6,7 @@ Create one ticket for one independently reviewable outcome. To break a specifica
 
 ## Keep tickets short
 
-Someone who opens the ticket months later must understand it in a minute. A ticket holds only the summary, why it exists, the root cause when it is known, and two or three acceptance criteria. Put designs, API sketches, implementation steps, PR breakdowns, and long background in a ticket comment or in the issue or document that tracks the work, and link it from the ticket as "More context". Add the link only when that material exists.
+Someone who opens the ticket months later must understand it in a minute. Keep the body to what the default format below holds, or what the tracker's template requires. Put designs, API sketches, implementation steps, PR breakdowns, and long background in a ticket comment or in the issue or document that tracks the work, and link it from the ticket as "More context". Add the link only when that material exists.
 
 ## Mark what you could not verify
 

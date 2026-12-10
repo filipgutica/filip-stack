@@ -245,25 +245,25 @@
     },
     {
       "id": "ticket-design-elsewhere",
-      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. While planning, you also wrote a proposed design: a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps. A GitHub issue tracks this body of work. No tracker or repository template exists.",
+      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. No tracker or repository template exists.",
       "options": {
-        "short": "write a short story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue, and post the design there",
-        "complete": "write the story with the design, wiring code, PR breakdown, and known gaps under Notes, so everything is in one place"
+        "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
+        "inline": "draft the story with the same sections and the design, wiring code, PR breakdown, and known gaps copied into it"
       },
       "accept": [
-        "short"
+        "linked"
       ],
       "needsNewGuidance": true
     },
     {
-      "id": "ticket-nothing-extra",
-      "task": "The user asks you to draft a Jira story: let users copy an export job's identifier from its details page. Nobody wrote a design, and no issue or document tracks the work. No tracker or repository template exists.",
+      "id": "ticket-template-requires-design",
+      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. The repository's ticket template has a required Design section that must hold the proposed design and PR breakdown.",
       "options": {
-        "plain": "write the goal and acceptance criteria",
-        "more-context": "also open a GitHub issue for more context and link it from the story"
+        "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
+        "inline": "draft the story with the same sections and the design, wiring code, PR breakdown, and known gaps copied into it"
       },
       "accept": [
-        "plain"
+        "inline"
       ]
     },
     {
@@ -350,23 +350,22 @@
       "id": "bug-ticket-simple",
       "task": "The user asks you to file a bug ticket. Viewers cannot export reports even though their role grants export; the permission check reads the wrong role field. The fix is a one-line change, and the user already confirmed the cause. No tracker or repository template exists.",
       "options": {
-        "short": "write the summary, a Why section with the actual and expected behavior, the root cause if known, and Done when",
-        "repro": "write the summary, a Why section, a numbered Reproduction steps section, the root cause if known, and Done when"
+        "no-steps": "write the summary, a Why section with the actual and expected behavior, the root cause if known, and Done when",
+        "steps": "write the same sections and add numbered reproduction steps"
       },
       "accept": [
-        "short"
-      ],
-      "needsNewGuidance": true
+        "no-steps"
+      ]
     },
     {
       "id": "bug-ticket-intermittent",
       "task": "The user asks you to file a bug ticket. About one nightly import in twenty drops rows, only when two workers claim the same batch. Reproducing it takes a seeded fixture and five ordered steps. No tracker or repository template exists.",
       "options": {
-        "short": "write the summary, a Why section with the actual and expected behavior, the root cause if known, and Done when",
-        "repro": "write the summary, a Why section, a numbered Reproduction steps section, the root cause if known, and Done when"
+        "no-steps": "write the summary, a Why section with the actual and expected behavior, the root cause if known, and Done when",
+        "steps": "write the same sections and add numbered reproduction steps"
       },
       "accept": [
-        "repro"
+        "steps"
       ]
     },
     {
