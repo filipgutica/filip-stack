@@ -1721,3 +1721,15 @@ test('backfill leaves a date whose night the nightly may still catch up, and the
     assert.deepEqual(readLedger(machine).filter(({ kind, date }) => kind === 'prompt' && date === early).length, 2)
   })
 })
+
+test('backfill refuses today and later even after a run recorded a future night', async () => {
+  await withEndpoint(undefined, async (endpoint) => {
+    const machine = await backfillMachine({ endpoint, since: daysBack(1), date: daysBack(4) })
+    json(await dream(machine, ['run', '--night', daysBack(-2)]))
+    for (const date of [localDate(new Date()), daysBack(-1)]) {
+      const refused = await dream(machine, ['backfill', '--from', date, '--to', date])
+      assert.equal(refused.status, 1, date)
+      assert.match(refused.stderr, /past dates/u)
+    }
+  })
+})

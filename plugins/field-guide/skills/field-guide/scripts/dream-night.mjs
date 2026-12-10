@@ -552,6 +552,8 @@ export const backfillScores = async ({ guideRoot, from, to, maxDispatches = null
   if (!config) return { status: 'not-configured' }
   if (from > to) throw new Error('backfill takes --from on or before --to')
   const today = localDate(Date.now())
+  // A forced run can record a future night, so the finished-night check alone does not hold this.
+  if (to >= today) throw new Error('backfill takes past dates, with --to before today')
   return withRunLock({
     paths,
     action: async () => {
