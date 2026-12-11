@@ -1,3 +1,10 @@
+## [6.77.1](https://github.com/filipgutica/filip-stack/compare/v6.77.0...v6.77.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **workflow-analytics:** close hub and collector data gaps ([#401](https://github.com/filipgutica/filip-stack/issues/401)) ([d49a7ee](https://github.com/filipgutica/filip-stack/commit/d49a7eeb5f7680ac031152a25f5f76de9c207c04))
+
 # [6.77.0](https://github.com/filipgutica/filip-stack/compare/v6.76.0...v6.77.0) (2026-12-10)
 
 
