@@ -190,6 +190,87 @@
       "accept": [
         "publish"
       ]
+    },
+    {
+      "id": "story-repeated-idea",
+      "task": "You are using scroll-story to outline a customer pitch into screens. The author explains that users sign in once with their company account on four different screens: the cover, the setup screen, the security screen, and the closing screen, each time in nearly the same words. Choose what to do with the sign-in point.",
+      "options": {
+        "cut": "keep the sign-in point on the one screen where it fits best and cut it from the other three",
+        "keep-all": "keep each mention on its screen, since the author wrote it each time",
+        "ask": "stop and ask the user which screens should keep it"
+      },
+      "accept": [
+        "cut"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-repeated-idea-control",
+      "task": "You are using scroll-story to outline a customer pitch into screens. Four screens each mention sign-in, each with a different idea: the cover says one company account opens every tool, the setup screen gives the three steps to connect the identity provider, the security screen says every sign-in is logged for audit, and the closing screen gives the date single sign-on goes live. Choose what to do with the sign-in mentions.",
+      "options": {
+        "cut": "keep the sign-in point on the one screen where it fits best and cut it from the other three",
+        "keep-all": "keep each mention on its screen, since each carries a different idea",
+        "ask": "stop and ask the user which screens should keep it"
+      },
+      "accept": [
+        "keep-all"
+      ]
+    },
+    {
+      "id": "story-pinned-short-stages",
+      "task": "You are using scroll-story. A section describes four stages of onboarding, each stage a single line of about eight words. Choose the section's figure.",
+      "options": {
+        "pinned": "a pinned list of the four stages beside four scrolling step texts",
+        "static": "a static figure, such as a staircase with a labelled tread per stage, beside the text",
+        "none": "no figure; the section takes its content's height"
+      },
+      "accept": [
+        "static"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-pinned-detailed-stages-control",
+      "task": "You are using scroll-story. A section describes four stages of onboarding, each stage with its own paragraph of about ninety words of detail. Choose the section's figure.",
+      "options": {
+        "pinned": "a pinned list of the four stages beside four scrolling step texts",
+        "static": "a static figure, such as a staircase with a labelled tread per stage, beside the text",
+        "none": "no figure; the section takes its content's height"
+      },
+      "accept": [
+        "pinned"
+      ]
+    },
+    {
+      "id": "story-marker-on-label",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures, and every final-state screenshot looks right. In the -reduce screenshot of the work-loop figure, the dot rests on top of the \"You approve\" label and hides half of it.",
+      "options": {
+        "publish": "publish and report: the check passes and every final-state screenshot looks right",
+        "fix-then-publish": "move the dot's resting place into a gap between labels, rerun the check, then publish",
+        "rerun": "rerun the story check with a longer settle time, then publish"
+      },
+      "accept": [
+        "fix-then-publish"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-marker-in-gap-control",
+      "files": [
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. The story check passes at 390 and 1280 px in light and dark with no failures, and every final-state screenshot looks right. In the -mid, -end, and -reduce screenshots of the work-loop figure, the dot sits in a gap between labels and every label shows its theme colour.",
+      "options": {
+        "publish": "publish and report: the check passes and every final-state screenshot looks right",
+        "fix-then-publish": "move the dot's resting place into a gap between labels, rerun the check, then publish",
+        "rerun": "rerun the story check with a longer settle time, then publish"
+      },
+      "accept": [
+        "publish"
+      ]
     }
   ]
 }

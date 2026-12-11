@@ -12,7 +12,9 @@ when the owning design system differs.
   padding-left:max(var(--space-6),env(safe-area-inset-left,0px));
   padding-right:max(var(--space-6),env(safe-area-inset-right,0px))}
 .slide.plain{min-height:auto}
-.col{width:100%;max-width:var(--measure);margin:0 auto}
+.col{width:100%;max-width:var(--measure);margin:0 auto;
+  display:flex;flex-direction:column;gap:var(--space-6)}
+.col>*{margin:0}
 h2{font-size:clamp(1.75rem,4.5vw,var(--text-3xl))}
 blockquote{font-size:clamp(1.5rem,4vw,var(--text-2xl));line-height:1.3}
 @media (max-width:640px){
@@ -21,8 +23,13 @@ blockquote{font-size:clamp(1.5rem,4vw,var(--text-2xl));line-height:1.3}
 ```
 
 - The cover holds a small label, the title, the lede, a "Scroll to read" hint,
-  and the opening figure. It may split into two columns above 800px and stacks
-  with the figure first below that.
+  and the opening figure, with the title before the figure in the HTML, so
+  phones and screen readers reach the title first. It may split into two
+  columns above 800px; use `order` there to place the figure.
+- The column's gap sets one rhythm between its children. Default margins on
+  `figure`, `blockquote`, `p`, and headings would add to it unevenly, so the
+  shell zeroes them. Line up the inner padding of a header or brand bar with
+  the column's content edge.
 - Give a body section with no figure the `plain` class, so it takes its
   content's height at every width. The cover keeps a full screen.
 - A thin fixed bar at the top shows reading progress with
@@ -85,6 +92,9 @@ Under reduced motion, render the loop's final state once and start no timer.
 
 ## Pinned scrollytelling
 
+Use it when every stage has a paragraph of its own detail; short steps leave
+blank screens between them.
+
 Markup: a two-column grid. The left column holds the pinned list, with
 `data-stage` on each item. The right column holds one `[data-step]` article per
 stage, each about `42svh` tall, in a `.steps` wrapper padded `20svh` top and
@@ -124,7 +134,7 @@ const sync = () => {
   steps.forEach((s, i) => {
     const a = s.firstElementChild.getBoundingClientRect(), b = s.lastElementChild.getBoundingClientRect()
     const d = Math.abs((a.top + b.bottom) / 2 - line)
-    s.style.opacity = Math.max(.3, 1 - d / (vh * .6)).toFixed(3)
+    s.style.opacity = Math.max(.75, 1 - d / (vh * .6)).toFixed(3)
     if (d < bestD) { bestD = d; best = i }
   })
   const last = steps[steps.length - 1].firstElementChild.getBoundingClientRect()

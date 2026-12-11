@@ -8,7 +8,7 @@
 // PNG per URL and mode. Prints the passed count as the last line. Exits 1 when any task or overflow
 // check fails in any mode, and 2 when it cannot run.
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -146,7 +146,8 @@ const run = async (opts) => {
   return summary.failed ? 1 : 0
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node runs a script reached through a symlink, such as ~/.claude/skills/..., from its real path.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     process.exitCode = await run(parseArgs(process.argv.slice(2)))
   } catch (err) {

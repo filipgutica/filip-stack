@@ -19,6 +19,9 @@ section without a figure takes its content's height.
 | Many signals build one picture | Labelled chips on the left, a ring on the right | Chips slide in one by one, curves draw to the ring, the ring fills | Ring three-quarters full |
 | A process the reader should see work | A live miniature of the process, such as bars an insertion sort reorders | Runs step by step with the compared items in the accent, reshuffles, repeats | Sorted, in the text colour |
 | A request passes through layers | Stacked layers with a wire beside them | A dot travels down and back, the governing layer glows as it passes | Dot beside the governing layer |
+| A cycle that repeats, such as a work loop | Labelled stops round a loop, with a dot | The dot circles; each stop lights as the dot reaches it, then dims ([lit loop](#lit-loop)) | Every stop plain, the dot in a gap between two stops |
+| Two options compared | A table: one row per question, one column per option. On phones each row stacks its answers under its question, each answer labelled with its option | Rows stagger in from the top | Every row shown |
+| Same parts, different brand | The shared shapes, then each brand's own parts | The shared shapes draw in first, then only the parts that differ pop in | Each brand's version complete |
 | Doing the work versus directing it | Two small panels | A pen line draws in one; an arrow draws from a figure to a block in the other | Both drawn |
 | Staged steps with detail per stage | A pinned list of stages beside the text | The stage nearest the list's centre fills with the accent; other text fades by distance | Every stage readable |
 | The closing line | The opening figure again, small | Draws in once | Same as its final state |
@@ -30,7 +33,36 @@ section without a figure takes its content's height.
 - One idea per figure. A legend or a paragraph inside the drawing means the
   figure is doing two jobs; move the words to the text.
 - Text in SVG uses `font-family: var(--font-ui)` and `fill: var(--color-text)`
-  or the muted token, so it follows the theme.
+  or the muted token, so it follows the theme. Scope that rule to the
+  figure's class, and give a label with a fixed colour, such as white on the
+  accent, `style="fill:#fff"`: any CSS rule, page-wide `svg text` included,
+  beats a `fill="#fff"` attribute.
+- A moving marker passes behind labels, never over them: draw it before the
+  boxes and labels in the SVG. Wherever it rests, under reduced motion
+  included, it sits in a gap, clear of every label.
+- A dashed line keeps its dashes only without `.draw`: the draw-in's
+  `stroke-dasharray:1` replaces the dash pattern. Fade a dashed line in.
+- Page CSS selectors miss the shapes inside a `<use>` copy, so a class that
+  colours them stops working there, in dark mode too. Inherited values still
+  reach them: colour the copied shapes with `fill="currentColor"` or
+  `style="fill:var(--color-text)"`, or draw the shapes again in place.
 - Give a figure that carries meaning `role="img"` and an `aria-label` that
   states its point. Mark a decorative figure `aria-hidden="true"`.
 - Use the author's own words for labels.
+
+## Lit loop
+
+Each stop runs one animation lasting a full lap, offset by its share of the
+lap, so it lights as the dot arrives on every lap, not only the first. Its
+first keyframe is the stop's plain look, and `backwards` fill holds that look
+through the delay, so no stop flashes before its turn. The dot runs the same
+lap from stop 0, and the stops sit evenly round the loop from there.
+
+```css
+.loop{--lap:6s;--stops:4}
+.js .live .loop .stop{animation:light var(--lap) linear infinite backwards;
+  animation-delay:calc(var(--k) * var(--lap) / var(--stops))}
+@keyframes light{0%,25%,100%{fill:var(--color-surface)}3%,15%{fill:var(--color-accent)}}
+```
+
+Set `--k` to each stop's index, 0 for the first.

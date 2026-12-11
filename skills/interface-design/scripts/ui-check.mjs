@@ -8,7 +8,7 @@
 // Writes <out>/results.json and one PNG per combination. Prints the accessibility violation count as
 // the last line. Exits 1 when a check fails and 2 when a check cannot run.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -241,7 +241,8 @@ const run = async (opts) => {
   return summary.failed ? 1 : 0
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node runs a script reached through a symlink, such as ~/.claude/skills/..., from its real path.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     process.exitCode = await run(parseArgs(process.argv.slice(2)))
   } catch (err) {

@@ -30,7 +30,10 @@ For each width and theme it:
 1. loads the page and records script errors;
 2. checks that the page is no wider than the viewport;
 3. scrolls each `.slide` and each `[data-step]` into view, waits for motion to
-   settle, and saves a screenshot;
+   settle, and saves a screenshot. When the section still has animations,
+   such as a finished one-shot motion or a loop, it pauses them half-way
+   (`-mid`) and at the end of the longest one (`-end`, a loop's first lap)
+   and saves those too;
 4. when the page has a `[data-step]` sequence, sweeps through it in 40px steps
    and, at every position where the list is pinned, checks that exactly one
    stage is active, that it is the step nearest the reading line, and that
@@ -40,7 +43,8 @@ For each width and theme it:
 than the page's longest one-shot motion, delay included; the default fits a
 3-second motion with a 1-second delay.
 
-It prints one line per failure and exits 1 when any check fails.
+Each width also runs once with reduced motion, tagged `-reduce`, in the first
+theme. It prints one line per failure and exits 1 when any check fails.
 
 ## Read the screenshots
 
@@ -48,6 +52,10 @@ Open every slide's screenshot at laptop width, and the screenshots for the
 cover, each figure, and the pinned section at phone width. Check that:
 
 - each figure shows its final state and its labels do not overlap;
+- in each `-mid`, `-end`, and `-reduce` screenshot, no moving marker covers a
+  label, and every label has its theme's colour. These catch
+  what a final-state screenshot hides: a dot resting on a label, or a label
+  coloured for the wrong theme;
 - at laptop width, no body section is mostly empty. Judge the height
   between each body section's top and bottom padding, with or without a
   figure: not the padding itself, and not the blank screen around a short
@@ -61,8 +69,8 @@ cover, each figure, and the pinned section at phone width. Check that:
   a larger one, or remove a figure that does not help and let the section
   take its content's height. Then rerun these checks;
 - text stays readable on its background in both themes;
-- the phone layout stacks into one column with the figure above or inside the
-  text, not beside it.
+- the phone layout stacks into one column with the figure inside or below the
+  text, not beside it, and the cover shows its title before its figure.
 
 ## Account for interface checks
 

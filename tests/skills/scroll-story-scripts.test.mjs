@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { loadFailure, markPinned, pageUrl, parseArgs, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
+import { loadFailure, markPinned, pageUrl, parseArgs, passes, seekTimes, sweepFailures } from '../../skills/scroll-story/scripts/story-check.mjs'
 
 test('requires a file and checks phone and laptop widths in both themes by default', () => {
   assert.throws(() => parseArgs([]), /--file/)
@@ -45,4 +49,24 @@ test('counts a list as pinned only when it holds its sticky position across scro
   // Crossing the sticky line once on the way past is not pinning.
   assert.deepEqual(markPinned([at(0, 40, false), at(40, 0, true), at(80, -40, false)]).map((s) => s.pinned), [false, false, false])
   assert.deepEqual(markPinned([at(0, 0, true), at(40, 0, true)]).map((s) => s.pinned), [true, true])
+})
+
+test('runs when reached through a symlinked skill folder, as ~/.claude/skills links to ~/.agents/skills', () => {
+  const link = join(mkdtempSync(join(tmpdir(), 'story-check-')), 'scroll-story')
+  symlinkSync(resolve('skills/scroll-story'), link)
+  const run = spawnSync(process.execPath, [join(link, 'scripts/story-check.mjs')], { encoding: 'utf8' })
+  assert.deepEqual([run.status, run.stderr.trim()], [2, 'Pass --file'])
+})
+
+test('adds one reduced-motion pass per width, in the first theme', () => {
+  assert.deepEqual(passes([390], ['light', 'dark']), [
+    { width: 390, theme: 'light', reduce: false },
+    { width: 390, theme: 'dark', reduce: false },
+    { width: 390, theme: 'light', reduce: true },
+  ])
+})
+
+test('pauses a section half-way and at the end of its longest animation, counting one lap of a loop', () => {
+  assert.deepEqual(seekTimes([{ delay: 1000, duration: 3000, endTime: 4000 }, { delay: 0, duration: 6000, endTime: Infinity }]), { mid: 3000, end: 6000 })
+  assert.equal(seekTimes([]), null)
 })
