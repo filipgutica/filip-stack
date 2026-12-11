@@ -49,8 +49,9 @@ Full stop follows [full-send](../full-send/)'s rules, with four overrides:
    once the fix is pushed.
 4. **Check readiness at handoff.** Before stopping, it checks full send's gate
    on the final diff, where approval from Sol or the sol-loop's arbiter
-   counts, and confirms the live PR is open, not a draft, and not
-   set to merge automatically (including via auto-merge or a merge queue).
+   counts, and confirms the live PR is open and not set to merge
+   automatically (including via auto-merge or a merge queue). It passes only
+   a PR that is not a draft and has no open pushback.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/full-stop/SKILL.md)
 lists every override over full send.

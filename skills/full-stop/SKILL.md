@@ -40,8 +40,9 @@ convert the PR to a draft before you investigate, edit, or reply, and confirm
 that auto-merge is off and the PR is in no merge queue. If it already merged
 or closed, stop and report that. If you cannot make it a draft, disable
 auto-merge and warn the user that the PR can still merge. Keep it a draft
-while the pushback is open. Once it is resolved and the fix is pushed, mark the
-PR ready, so checks and review bots run on the new head before the gate.
+while the pushback is open. Once it is resolved and any changes it led to are
+pushed, mark the PR ready, so checks and review bots run on the final head
+before the gate.
 Report each change. In review-only mode, do not change the PR.
 
 ## Stop at the gate
@@ -53,10 +54,11 @@ the handoff. With
 a council gate, never report the PR as ready until the gate passes.
 
 Before the handoff, fetch the default branch and check the live PR's head,
-base, checks, reviews, and mergeability. Confirm that it is open, not a draft,
-and not set to merge without the user. If someone else merged it, report that
-instead.
-If pushback is still open, leave the PR a draft and report `FAIL`.
+base, checks, reviews, and mergeability. Confirm that it is open and not set
+to merge without the user. If someone else merged it, report that instead.
+Report `PASS` only when the PR is not a draft and no pushback is open.
+Otherwise report `FAIL` with the PR's draft state; in fix mode, keep it a
+draft while pushback is open.
 
 ## Report
 
