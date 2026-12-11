@@ -235,7 +235,9 @@ any configured path with a `..` segment. When the Serve route is
 missing, setup reports `route: missing` and prints the command to run once on
 the hub host, for example
 `sudo tailscale serve --bg --https=8443 unix:<socket>`. Setup never runs it.
-Rerun setup until it reports `route: ready`.
+Rerun setup until it reports `route: ready`. The hub makes its database and
+WAL files owner-only each time it starts, and its bare address redirects to
+`/overview`.
 
 ### Set up a client
 
@@ -350,11 +352,13 @@ or on it. A session that runs past midnight gets a row on each day it has
 rows on, holding that day's tokens, turns, and prompts. A review result or a
 delegate's launch result written after midnight is not counted, on either day,
 and a later send to that delegate counts as a send to another thread.
-Each day carries the escaped fixes of the 12 weeks up to it; when `gh` fails,
-the day has none, and `lastCollect` in the client's `status` shows
-`escaped: unmeasured`. The hourly run does not retry that day, so once `gh`
-works again, run `workflow-analytics.mjs collect --night <the day after the date>`
-to measure it again; the next push sends the new body. Days that either reader saved before this rule keep their
+Each day carries the escaped fixes of the 12 weeks up to it. When `gh` fails,
+`lastCollect` in the client's `status` shows `escaped: unmeasured`, and the
+hourly run leaves the day unsaved and measures it again each hour until the
+day after it ends. Then it saves the day without escaped fixes. To measure
+such a day once `gh` works again, run
+`workflow-analytics.mjs collect --night <the day after the date>`; the next
+push sends the new body. Days that either reader saved before this rule keep their
 numbers, so compare dates that both readers measured under it.
 
 After Field Guide misses a night, its next run scores the newest date before

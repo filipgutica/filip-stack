@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -204,6 +204,28 @@ test('the hub opens only a regular database file in a private folder', async (t)
   symlinkSync(target, config.database)
   // A hub that starts anyway is closed, so the failure is reported instead of hanging the run.
   await assert.rejects(startTestHub(t, { config, whois: () => ({}) }), /must exist as a regular file/u)
+})
+
+test('the hub makes a world-readable database and its WAL files owner-only', async (t) => {
+  const config = hubConfig(t)
+  const existing = new DatabaseSync(config.database)
+  existing.exec('PRAGMA journal_mode = WAL; CREATE TABLE kept (id INTEGER)')
+  const sidecars = [config.database + '-wal', config.database + '-shm']
+  for (const file of [config.database, ...sidecars]) chmodSync(file, 0o644)
+  await startTestHub(t, { config, whois: () => ({}) })
+  existing.close()
+  for (const file of [config.database, ...sidecars]) assert.equal(statSync(file).mode & 0o777, 0o600, file)
+})
+
+test('the bare root redirects to the overview behind the page checks', async (t) => {
+  const config = hubConfig(t)
+  await startTestHub(t, { config, whois: () => ({ Node: { StableID: 'nodeA' } }) })
+  const root = await send({ socketPath: config.socket, path: '/' })
+  assert.equal(root.status, 302)
+  assert.equal(root.headers.location, '/overview')
+  assert.equal((await send({ socketPath: config.socket, path: '/', extra: { 'tailscale-user-login': 'other@example.invalid' } })).status, 403)
+  assert.equal((await send({ socketPath: config.socket, path: '/', extra: { 'sec-fetch-site': 'cross-site' } })).status, 403)
+  assert.equal((await send({ socketPath: config.socket, method: 'POST', path: '/' })).status, 405)
 })
 
 // A hub at a fixed time that sees two machines: the default peer and `machineBHeaders`.

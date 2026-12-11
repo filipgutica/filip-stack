@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { readSmallJson } from '../../plugins/workflow-analytics/scripts/client-files.mjs'
-import { dateBefore } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
+import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { openLedger } from '../../plugins/workflow-analytics/scripts/client-ledger.mjs'
 import { collectDays } from '../../plugins/workflow-analytics/scripts/dream-collect.mjs'
 import { readDelegates } from '../../plugins/workflow-analytics/scripts/dream-delegates.mjs'
@@ -223,7 +223,8 @@ test('the collector drops a delegate whose launch result came after its local mi
   assert.deepEqual([delegates.length, otherSends.map(({ event: send }) => send.toolUseId)], [0, ['s1']])
 })
 
-test('a day is due for the hourly run 30 minutes after it ends', (t) => {
+// A client ledger and the transcript folders that an in-process collect reads.
+const hourlyClient = (t) => {
   const { machine } = scratch(t)
   const root = join(machine.root, 'client')
   mkdirSync(root, { mode: 0o700 })
@@ -234,12 +235,61 @@ test('a day is due for the hourly run 30 minutes after it ends', (t) => {
     process.env[key] = value
     t.after(() => { process.env[key] = previous })
   }
-  const config = { sources: [{ root: machine.personal, work: false }], since: date }
+  return { machine, root, db, config: { sources: [{ root: machine.personal, work: false }], since: date } }
+}
+
+test('a day is due for the hourly run 30 minutes after it ends', (t) => {
+  const { root, db, config } = hourlyClient(t)
   const collectAt = (time) => collectDays({ root, db, config, date, collectorRelease: 'unknown', ifDue: true, now: Date.parse(`${night}T${time}Z`) })
   assert.deepEqual(collectAt('00:29:59'), { status: 'current', date })
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM days').get().count, 0)
   assert.deepEqual(collectAt('00:30:00'), { status: 'collected', date, escaped: 'measured' })
   assert.deepEqual(db.prepare('SELECT date FROM days').all().map((row) => row.date), [date])
+})
+
+test('the hourly run retries a day gh could not measure until the next day ends, then saves it unmeasured', (t) => {
+  const { machine, root, db, config } = hourlyClient(t)
+  // The review names its pull request by number only; the checkout's origin qualifies it.
+  reviewOn({ machine, on: date, pr: '#7' })
+  let ghWorks = false
+  const listed = []
+  const ghList = ({ repo }) => {
+    listed.push(repo)
+    return ghWorks ? [{ number: 7, title: 'feat: export', mergedAt: `${date}T08:00:00Z`, files: [], labels: [] }] : null
+  }
+  let listMerged = ghList
+  // Local times, as the hourly run reads them: the activity date is the day before the clock's date.
+  const collectAt = (at) => {
+    const now = Date.parse(at)
+    return collectDays({ root, db, config, date: dateBefore({ date: localDate(now), days: 1 }), collectorRelease: 'unknown', ifDue: true, now, listMerged })
+  }
+  const saved = () => db.prepare('SELECT date FROM days').all().map((row) => row.date)
+  const following = dateBefore({ date: night, days: -1 })
+  // A day that another run saves while this one waits on gh keeps that run's pull requests only.
+  listMerged = (args) => {
+    db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', 'other run')").run(date)
+    return ghList(args)
+  }
+  assert.equal(collectAt(`${night}T00:30:00`).status, 'retrying')
+  assert.deepEqual(db.prepare('SELECT pr FROM reviewed_prs').all(), [])
+  db.prepare('DELETE FROM days').run()
+  listMerged = ghList
+  assert.deepEqual(collectAt(`${night}T00:30:00`), { status: 'retrying', date, escaped: 'unmeasured' })
+  assert.deepEqual(saved(), [])
+  // A retry after the checkout is gone still measures the pull request the first attempt resolved.
+  rmSync(join(machine.personal, '.git'), { recursive: true, force: true })
+  ghWorks = true
+  listed.length = 0
+  assert.deepEqual(collectAt(`${night}T01:30:00`), { status: 'collected', date, escaped: 'measured' })
+  assert.deepEqual(listed, ['example/app'])
+  assert.deepEqual(saved(), [date])
+  db.prepare('DELETE FROM days').run()
+  ghWorks = false
+  assert.deepEqual(collectAt(`${night}T23:59:59`), { status: 'retrying', date, escaped: 'unmeasured' })
+  assert.deepEqual(saved(), [])
+  // Once the day after it has ended, the day is saved without escaped fixes.
+  assert.deepEqual(collectAt(`${following}T00:00:00`), { status: 'collected', date: night, escaped: 'unmeasured' })
+  assert.deepEqual(saved(), [date])
 })
 
 test('the reviewed-PR store keeps each saved date\'s pull requests when the day is measured again, and prunes them 12 weeks after the ledger', async (t) => {

@@ -146,23 +146,34 @@ const daysDue = ({ db, date, since, ifDue, now }) => {
   return dates.filter((entry) => entry.owner !== 'migrated').map(({ day }) => day)
 }
 
-export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, now = Date.now() }) => {
+// The hourly run leaves a day gh could not measure unsaved, so a later run measures it again, until
+// the day after it ends. Then it saves the day without escaped fixes, so a broken gh holds nothing back.
+const retryEscaped = ({ readings, ifDue, now }) => new Set(ifDue
+  ? readings.filter(({ date, escaped }) => escaped !== 'measured' && now < dayEndMs(dateBefore({ date, days: -1 }))).map(({ date }) => date)
+  : [])
+
+export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, now = Date.now(), listMerged }) => {
   const dates = daysDue({ db, date, since: config.since, ifDue, now })
   const key = wireKey({ db, root, create: dates.length > 0 })
   pruneDays(db)
   if (config.since && date < config.since) return { status: 'before-since', date }
   if (!dates.length) return { status: 'current', date }
-  const readings = measure({ root, db, key, config, dates, collectorRelease })
+  const measured = measure({ root, db, key, config, dates, collectorRelease, listMerged })
+  const retry = retryEscaped({ readings: measured, ifDue, now })
   // The hourly run only fills a missing day, so one that another run saved meanwhile stays as it
   // was. A named night replaces its native day.
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
     ON CONFLICT(date) DO ${ifDue ? 'NOTHING' : "UPDATE SET body = excluded.body WHERE days.owner = 'native'"}`)
+  const missing = db.prepare('SELECT NOT EXISTS (SELECT 1 FROM days WHERE date = ?) AS missing')
   writeLedger({ db, action: () => {
-    for (const { date: day, text, prs } of readings) {
-      if (save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })
+    for (const { date: day, text, prs } of measured) {
+      // A day left for a retry keeps the pull requests it resolved, in case its checkout goes away,
+      // unless another run saved it meanwhile.
+      const stored = retry.has(day) ? missing.get(day).missing : save.run(day, text).changes
+      if (stored) storeReviewedPrs({ db, date: day, prs })
     }
   } })
-  return { status: 'collected', date, escaped: escapedStatus(readings) }
+  return { status: retry.size < measured.length ? 'collected' : 'retrying', date, escaped: escapedStatus(measured) }
 }
 
 /**

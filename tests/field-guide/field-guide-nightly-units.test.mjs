@@ -855,6 +855,10 @@ test('a Codex turn context without a model keeps the last named model', () => {
   assert.equal(codexUsage([codexModel('gpt-6.2-sol'), codexModel(undefined), codexSnapshot({ input: 42 })])[0]?.model, 'gpt-6.2-sol')
 })
 
+test('Codex auto-review turns keep their model name', () => {
+  assert.equal(codexUsage([codexModel('codex-auto-review'), codexSnapshot({ input: 42 })])[0]?.model, 'codex-auto-review')
+})
+
 const claudeUsageRow = ({ id, model = 'claude-opus-5-5', input, output = 2, cache = 0 }) => ({
   type: 'assistant',
   message: { id, model, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cache, cache_creation_input_tokens: cache } },
