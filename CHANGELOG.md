@@ -1,3 +1,10 @@
+# [6.79.0](https://github.com/filipgutica/filip-stack/compare/v6.78.1...v6.79.0) (2026-12-11)
+
+
+### Features
+
+* **full-stop:** upstream sync, draft the PR on user pushback ([#407](https://github.com/filipgutica/filip-stack/issues/407)) ([b1fb9de](https://github.com/filipgutica/filip-stack/commit/b1fb9ded58c90f4b72d32cb5d19c5a55728489c8))
+
 ## [6.78.1](https://github.com/filipgutica/filip-stack/compare/v6.78.0...v6.78.1) (2026-12-11)
 
 
