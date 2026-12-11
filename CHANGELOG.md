@@ -1,3 +1,10 @@
+# [6.78.0](https://github.com/filipgutica/filip-stack/compare/v6.77.1...v6.78.0) (2026-12-11)
+
+
+### Features
+
+* **field-guide:** hand workflow metrics to Workflow Analytics and drop the Memory page ([#402](https://github.com/filipgutica/filip-stack/issues/402)) ([c374082](https://github.com/filipgutica/filip-stack/commit/c374082d709f322eaceabb88057670112260ccb9))
+
 ## [6.77.1](https://github.com/filipgutica/filip-stack/compare/v6.77.0...v6.77.1) (2026-12-11)
 
 
