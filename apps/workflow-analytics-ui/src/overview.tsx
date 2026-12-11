@@ -249,7 +249,7 @@ export const Overview = ({ data: { names, machines, days, fieldGuide, tokens, re
     {questions.filter((Section) => dates.length > 0 || (Section === FieldGuideQuestion && fieldGuide.length > 0))
       .map((Section, index) => <Section key={index} {...context} />)}
     <HubTable title="Machines" empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
-      columns={['Machine', 'Collector release', 'Last push']}>
+      columns={['Machine', 'Release (newest day)', 'Last push']}>
       {machines.map(({ label, pushedAt, collectorRelease }) => <TableRow key={label}>
         <TableCell>{machineName(names, label)}</TableCell>
         <TableCell>{collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</TableCell>
