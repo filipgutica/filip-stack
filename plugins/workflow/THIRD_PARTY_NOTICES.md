@@ -40,7 +40,7 @@ SOFTWARE.
 ## Ponytail
 
 Source: https://github.com/DietrichGebert/ponytail
-Baseline: `7820327f17ef` (default branch, reviewed 2026-12-10)
+Baseline: `14f133a35df6` (default branch, reviewed 2026-12-11)
 Adapted in: `engineering`
 
 Workflow adapts Ponytail's decision order: avoid an unnecessary change, reuse

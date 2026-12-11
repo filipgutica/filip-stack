@@ -36,7 +36,7 @@ merging, auto-merge, merge queues, or pushes to the default branch.
 
 ## How it works
 
-Full stop follows [full-send](../full-send/)'s rules, with three overrides:
+Full stop follows [full-send](../full-send/)'s rules, with four overrides:
 
 1. **Always return a verdict.** It stays in verdict mode even when you can
    merge, never merging, enabling auto-merge, or queuing a merge.
@@ -44,10 +44,14 @@ Full stop follows [full-send](../full-send/)'s rules, with three overrides:
    the PR from any merge queue before starting and before each push. In
    review-only mode, it reports those settings unchanged. Whenever it cannot
    stop the PR from merging without you, it asks before continuing.
-3. **Check readiness at handoff.** Before stopping, it checks full send's gate
+3. **Draft on pushback.** In fix mode, when you push back on the PR, it turns
+   the PR into a draft before it does anything else, and marks it ready again
+   once the pushback is resolved and any changes it led to are pushed.
+4. **Check readiness at handoff.** Before stopping, it checks full send's gate
    on the final diff, where approval from Sol or the sol-loop's arbiter
-   counts, and confirms the live PR is open, not a draft, and not
-   set to merge automatically (including via auto-merge or a merge queue).
+   counts, and confirms the live PR is open and not set to merge
+   automatically (including via auto-merge or a merge queue). It passes only
+   a PR that is not a draft and has no open pushback.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/full-stop/SKILL.md)
 lists every override over full send.
