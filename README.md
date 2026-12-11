@@ -165,8 +165,9 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
   prompt in a main thread; to approve a proposed merge of confirmed records,
   send `confirm fg:proposal:<id>`.
 - An optional nightly report reads sessions in folders you opt in, counts
-  corrections, review loops, and delegate follow-ups, and offers a short report on your next prompt,
-  with a local dashboard for token use and guidance revisions. See
+  corrections and repeated preferences, and offers a short report on your next
+  prompt, with a local dashboard of those counts. Workflow Analytics counts
+  review loops, delegates, and token use. See
   [nightly-report.md](plugins/field-guide/skills/field-guide/references/nightly-report.md).
 - To share guidance between machines, run `field-guide-hub.mjs setup` on one
   always-on Linux host and `field-guide.mjs hub join --url <hub>` on each
@@ -288,7 +289,8 @@ timer or by hand, until the import has run, so no day Field Guide measured is
 claimed first. A day with a malformed identifier is skipped and reported. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
 `dream/review-value.json`, and writes each measured day whole, with
 `collectorRelease: unknown`. A day that a Field Guide release without
-workflow counts measured imports with its prompt counts only. It also copies, once, the pull requests of Field
+workflow counts measured imports as its day totals alone, with no session,
+review, or delegate rows. It also copies, once, the pull requests of Field
 Guide's review rounds into `ledger.db`, where escaped fixes read them; a client
 that imported before this store existed copies them at its next collection.
 They stay in that local table, 12 weeks longer than the days, so a kept day
@@ -343,7 +345,7 @@ collected, and an empty diff with Field Guide means the new collector counts
 what Field Guide counted. Field Guide no longer counts review rounds,
 delegates, or sessions, so compare only dates an earlier Field Guide release
 measured; for a later date, Field Guide's side lacks those lines and the diff
-fails. The hub prints the summary it stored for its pages,
+shows them. The hub prints the summary it stored for its pages,
 so a stored figure that differs from the stored rows also fails the diff.
 
 Both readers measure a day from the transcript rows written by its end, and

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { analyticsSchema, parityLines, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
 import { claude, runCli, startEndpoint, writeClaudeSession, writeConfig } from '../field-guide/nightly-fixture.mjs'
-import { measuringFieldGuide, plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
+import { date, measuringFieldGuide, night, plugin, reviewRoundOn, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
 import { writeLegacyGuide } from './legacy-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
@@ -290,4 +290,54 @@ test('parity --field-guide still refuses a date only a Field Guide backfill scor
   const parity = await run(['parity', '--from', first, '--to', first, '--field-guide', machine.guideRoot])
   assert.notEqual(parity.status, 0)
   assert.match(parity.stderr, new RegExp(`did not measure ${first}`, 'u'))
+})
+
+// A machine that upgrades from the last release that measured workflow keeps that release's rows.
+// Parity and the import then show each date as the release that measured it saw it.
+test('after an upgrade, Field Guide keeps the earlier release\'s rows and export; parity and import show which release measured each date', async (t) => {
+  const { machine, run, setup } = await scratchWithFieldGuide(t)
+  const before = dateBefore({ date, days: 1 })
+  reviewRoundOn({ machine, on: before })
+  const current = fileURLToPath(new URL('../../plugins/field-guide/skills/field-guide/scripts/field-guide-dream.mjs', import.meta.url))
+  const fieldGuide = async (script, ...args) => {
+    const result = await runCli({ machine, script, args: [...args, '--guide-root', machine.guideRoot] })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  const ledger = () => readFileSync(join(machine.guideRoot, 'dream/ledger.jsonl'), 'utf8').split('\n').filter(Boolean)
+  const facts = () => ledger().filter((line) => JSON.parse(line).kind !== 'prompt')
+  const exported = () => JSON.parse(readFileSync(join(machine.guideRoot, 'analytics-export.json'), 'utf8')).days
+
+  await fieldGuide(measuringFieldGuide(), 'run', '--night', date)
+  const measured = facts()
+  assert.ok(['review-round', 'delegate'].every((kind) => measured.some((line) => JSON.parse(line).kind === kind)))
+  const [earlier] = exported()
+  await fieldGuide(current, 'run', '--night', night)
+  await fieldGuide(current, 'backfill', '--from', before, '--to', before)
+  assert.deepEqual(facts(), measured)
+  const days = exported()
+  assert.deepEqual(days.map(({ date: on }) => on), [before, date])
+  assert.deepEqual(days[0], earlier)
+  assert.deepEqual(Object.keys(days[1]), Object.keys(earlier))
+  assert.equal(days[1].eligiblePrompts, 2)
+  assert.match(readFileSync(join(machine.guideRoot, 'dream/dashboard.html'), 'utf8'), /on the workflow-analytics hub/u)
+
+  await setup(undefined, '--since', before)
+  for (const on of [date, night]) assert.equal((await run(['collect', '--night', on])).status, 0)
+  const parity = async (on, ...flags) => {
+    const result = await run(['parity', '--from', on, '--to', on, ...flags])
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  assert.equal(await parity(before, '--field-guide', machine.guideRoot), await parity(before))
+  const slim = await parity(date, '--field-guide', machine.guideRoot)
+  assert.match(await parity(date), / entry review-round /u)
+  assert.doesNotMatch(slim, / entry /u)
+
+  const other = join(machine.home, '.workflow-analytics-import')
+  const wa = (...args) => runCli({ machine, script: fileURLToPath(new URL('scripts/workflow-analytics.mjs', plugin)), args: [...args, '--root', other] })
+  assert.equal((await wa('setup', '--hub', 'https://hub.example.ts.net', '--sources-from-field-guide', machine.guideRoot, '--no-enable')).status, 0)
+  assert.deepEqual(JSON.parse((await wa('import-field-guide')).stdout).migrated, [before, date])
+  const kinds = async (on) => JSON.parse((await wa('print', '--night', nightOf(on))).stdout).rows.map(({ kind }) => kind)
+  assert.ok((await kinds(before)).includes('review-round'))
+  assert.deepEqual(await kinds(date), ['day'])
 })
