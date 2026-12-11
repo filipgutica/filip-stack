@@ -11,7 +11,8 @@ reader scrolls; the page does the presenting.
 
 The writing is the content. Keep the author's facts, wording, order, and
 caveats. Tighten sentences only where a screen needs it, and cut repeats as
-step 1 says. Add no examples, quotes, tables, or data the author did not give.
+step 1 says. Add no examples, quotes, or data the author did not give, and no
+table beyond one that lays out a comparison the author makes.
 
 ## Precedence
 

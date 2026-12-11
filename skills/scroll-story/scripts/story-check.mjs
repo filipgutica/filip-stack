@@ -137,8 +137,9 @@ const run = async (opts) => {
       const page = await context.newPage()
       page.on('pageerror', (err) => failures.push(`${tag}: script error: ${err.message}`))
       const response = await page.goto(url, { waitUntil: 'load' })
-      // Count after the settle wait: a page may render its sections from script after load.
-      await page.waitForTimeout(settle)
+      // A page may render its sections from script after load, so wait for the first one, up to the
+      // settle time. Waiting the full settle here would let the opening reveal finish uncaptured.
+      await page.waitForFunction(() => document.querySelector('.slide, [data-step]'), null, { timeout: settle }).catch(() => {})
       const count = await page.evaluate(() => document.querySelectorAll('.slide, [data-step]').length)
       const notLoaded = loadFailure({ status: response?.status() ?? 0, sections: count })
       if (notLoaded) {

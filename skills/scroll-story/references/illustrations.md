@@ -20,7 +20,7 @@ section without a figure takes its content's height.
 | A process the reader should see work | A live miniature of the process, such as bars an insertion sort reorders | Runs step by step with the compared items in the accent, reshuffles, repeats | Sorted, in the text colour |
 | A request passes through layers | Stacked layers with a wire beside them | A dot travels down and back, the governing layer glows as it passes | Dot beside the governing layer |
 | A cycle that repeats, such as a work loop | Labelled stops round a loop, with a dot | The dot circles; each stop lights as the dot reaches it, then dims ([lit loop](#lit-loop)) | Every stop plain, the dot in a gap between two stops |
-| Two options compared | A table of the author's own comparison: one row per question, one column per option. On phones each row stacks its answers under its question, each answer labelled with its option | Rows stagger in from the top | Every row shown |
+| Two options compared | A table that lays out a comparison the author makes: one row per question, one column per option. On phones each row stacks its answers under its question, each answer labelled with its option | Rows stagger in from the top | Every row shown |
 | Same parts, different brand | The shared shapes, then each brand's own parts | The shared shapes draw in first, then only the parts that differ pop in | Each brand's version complete |
 | Doing the work versus directing it | Two small panels | A pen line draws in one; an arrow draws from a figure to a block in the other | Both drawn |
 | Staged steps with detail per stage | A pinned list of stages beside the text | The stage nearest the list's centre fills with the accent; other text fades by distance | Every stage readable |
@@ -42,11 +42,11 @@ section without a figure takes its content's height.
   included, it sits in a gap, clear of every label.
 - A dashed line keeps its dashes only without `.draw`: the draw-in's
   `stroke-dasharray:1` replaces the dash pattern. Fade a dashed line in.
-- A `<use>` copy takes the rules that match its source shapes where the
-  source sits, never rules that match through the `<use>`'s own ancestors:
-  `.figure-b .shape` misses a copy placed in `.figure-b` from a source in
-  `<defs>` elsewhere, in dark mode too. Style the source shapes where they
-  sit, colour them with `fill="currentColor"` or
+- A CSS rule reaches a `<use>` copy only when its whole selector matches
+  inside the referenced shapes, such as `.shape` or `#icon .shape`. A
+  selector that needs an ancestor outside them, such as `.figure-b .shape`
+  or a theme class, colours the source and leaves the copy black. To style a
+  copy from outside, colour the source shapes with `fill="currentColor"` or
   `style="fill:var(--color-text)"` so they inherit from the `<use>`, or draw
   the shapes again in place.
 - Give a figure that carries meaning `role="img"` and an `aria-label` that
@@ -75,9 +75,12 @@ round the loop from there.
 .js .loop.live .stop{animation:light var(--lap) linear infinite backwards;
   animation-delay:calc((var(--k) / var(--stops) - .02) * var(--lap))}
 @keyframes light{0%,24%,100%{fill:var(--color-surface)}2%,14%{fill:var(--color-accent)}}
+.spin{transform-box:view-box;transform-origin:160px 120px}
 .js .loop.live .spin{animation:spin var(--lap) linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 ```
 
 `live` lands on the `data-loop` element itself, so the selector is
-`.loop.live`. Set `--k` to each stop's index, 0 for the first; its negative
+`.loop.live`. The dot starts at stop 0 and the group turns about the loop's
+centre, here `160px 120px` in the `viewBox`. Set `--k` to each stop's index, 0 for the first; its negative
 delay starts the first stop already on its way.
