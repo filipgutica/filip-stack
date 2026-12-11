@@ -102,12 +102,13 @@ const escapedRows = ({ dream, metric, date, latest }) => {
 const readLegacy = (guideRoot) => {
   const dream = join(guideRoot, 'dream')
   // A date is measured when it has a nightly metrics row with workflow counts; a rescored night
-  // appends a newer one. Every release from v6.56.0 to v6.77.1 wrote `sol_loop_runs`, and from
-  // v6.57.0 `delegation`. A row a backfill wrote for a date no night measured has no session,
-  // review, or delegate rows. From the release that handed workflow counts to this plugin, Field
-  // Guide writes rows with neither field: such a date is left to native collection, and a
-  // replayed night's row leaves the earlier measured row in place.
-  const workflowMeasured = (row) => Object.hasOwn(row, 'delegation') || Object.hasOwn(row, 'sol_loop_runs')
+  // appends a newer one. Every release from v6.56.0 to v6.77.1 wrote `sol_loop_runs` on such a
+  // row. `delegation` is no marker: after a rollback, an earlier release rewrites a row the
+  // cutover release replayed with `delegation` but no review counts. A row a backfill wrote for a
+  // date no night measured has no session, review, or delegate rows. From the release that handed
+  // workflow counts to this plugin, Field Guide writes rows without `sol_loop_runs`: such a date is
+  // left to native collection, and a replayed night's row leaves the earlier measured row in place.
+  const workflowMeasured = (row) => Object.hasOwn(row, 'sol_loop_runs')
   const metrics = new Map(readJsonl(join(dream, 'metrics.jsonl'))
     .filter((row) => row?.instrument === 'nightly' && row.backfilled !== true && workflowMeasured(row) && wireDate(row.date))
     .map((row) => [row.date, row]))

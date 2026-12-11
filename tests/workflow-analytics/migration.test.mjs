@@ -110,7 +110,7 @@ test('import takes each date\'s escaped fixes from its metrics row, and the late
 })
 
 // From the cutover release on, Field Guide's nightly rows carry no workflow counts (no `delegation`).
-const guidanceOnly = ({ delegation, escaped, ...row }) => row
+const guidanceOnly = ({ delegation, escaped, sol_loop_runs, ...row }) => row
 const metricsOf = (machine) => join(machine.guideRoot, 'dream/metrics.jsonl')
 const lastMetric = (machine, on) => readFileSync(metricsOf(machine), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === on).at(-1)
 
@@ -159,6 +159,34 @@ test('a replayed night or a later guidance-only date leaves each measured date i
   assert.deepEqual(await escaped(first), [['2026-W49', 1]])
   // review-value.json belongs to the last date an earlier release measured, not the later one.
   assert.deepEqual(await escaped(skipped), [['2026-W48', 1]])
+})
+
+test('a night replayed by the cutover release and then rolled back keeps its escaped fixes', async (t) => {
+  const { machine, cli, run } = scratch(t)
+  const before = dateBefore({ date, days: 1 })
+  writeConfig({ machine, extra: { since: before, reportHour: 0 } })
+  reviewRoundOn({ machine, on: before })
+  machine.env.GH_FIXTURE = join(machine.root, 'gh.json')
+  writeFileSync(machine.env.GH_FIXTURE, JSON.stringify([
+    { number: 7, title: 'feat: change a file', mergedAt: `${before}T12:00:00Z`, files: [{ path: 'src/main.js' }] },
+    { number: 8, title: 'fix: repair the change', mergedAt: `${before}T13:00:00Z`, files: [{ path: 'src/main.js' }] },
+  ]))
+  const fieldGuide = async (script, on) => {
+    const result = await runCli({ machine, script, args: ['run', '--night', on, '--guide-root', machine.guideRoot] })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  // v6.77.1 measures the night, the cutover release replays it, and after a rollback v6.77.1
+  // runs the next night, which rewrites the replayed row with `delegation` but no review counts.
+  await fieldGuide(measuringFieldGuide(), date)
+  await fieldGuide(undefined, date)
+  await fieldGuide(measuringFieldGuide(), night)
+  await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  const parity = await run(['parity', '--from', before, '--to', before, '--field-guide', machine.guideRoot])
+  assert.equal(parity.status, 0, parity.stderr)
+  assert.match(parity.stdout, /^\S+ summary .*"escaped":\[\{[^\]]*"fixes":1/mu)
+  assert.ok((await cli('import-field-guide')).migrated.includes(before))
+  const escaped = (await cli('print', '--night', date)).rows.filter(({ kind }) => kind === 'escaped-fixes')
+  assert.deepEqual(escaped.map(({ fixes }) => fixes), [1])
 })
 
 test('migrated days are frozen: a rerun keeps them, backfill fills only the skipped day, and collect leaves them', async (t) => {
