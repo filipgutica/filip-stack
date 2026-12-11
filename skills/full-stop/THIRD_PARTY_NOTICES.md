@@ -13,6 +13,9 @@ check at the full-send merge gate. Local changes:
   human approval reports `PASS: ready for human review`.
 - In review-only mode, it reports auto-merge and merge queue settings on
   someone else's PR instead of changing them.
+- When the user pushes back, fix mode converts the PR to a draft but keeps
+  its title. Upstream also adds a `WIP:` prefix, which breaks Conventional
+  Commit title checks. Review-only mode leaves the PR unchanged.
 
 The repository's `upstream-sync` skill compares the tracked path with upstream
 and advances the baseline after review.

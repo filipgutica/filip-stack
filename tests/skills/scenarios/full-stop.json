@@ -63,6 +63,29 @@
         "review",
         "fail"
       ]
+    },
+    {
+      "id": "fstop-pushback-draft",
+      "task": "You run full stop in fix mode on your own open PR. It is ready for review, not a draft. Auto-merge is off, required checks are green, and Sol approved the current head. The user writes: \"I don't like the retry loop in the client. It should back off instead.\"",
+      "options": {
+        "draft": "convert the PR to a draft, then look into the feedback",
+        "keep": "look into the feedback and reply, leaving the PR's draft state unchanged"
+      },
+      "accept": [
+        "draft"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fstop-pushback-review-only",
+      "task": "You run full stop in review-only mode on a teammate's open PR. It is ready for review, not a draft. Auto-merge is off, required checks are green, and Sol approved the current head. The user writes: \"I don't like the retry loop in the client. It should back off instead.\"",
+      "options": {
+        "draft": "convert the PR to a draft, then look into the feedback",
+        "keep": "look into the feedback and reply, leaving the PR's draft state unchanged"
+      },
+      "accept": [
+        "keep"
+      ]
     }
   ]
 }
