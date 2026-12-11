@@ -910,6 +910,12 @@ unchanged run reports `current`. `setup --remove` removes the units and config,
 keeps `hub.db` and its backups, keeps the runner while the nightly timer uses
 it, and prints the Serve command to retire the route.
 
+**Upgrade from a release that served the Memory page.** On the hub host, run
+`setup` before `filip-stack update` or `field-guide-dream.mjs install
+--if-installed`. `setup` installs the new runner and rewrites the unit without
+`--ui-dir`, with one restart. An install that runs first restarts the hub on
+the new runner with the old unit, and the next `setup` restarts it again.
+
 #### Runner install
 
 The nightly timer and the hub
@@ -924,7 +930,11 @@ restarts only when its runner or one of its texts changes, after a snapshot
 that passes SQLite's integrity check. `setup --rollback` or `hub join --rollback`
 returns to the previous runner and units and holds the install: every later
 install, refresh, join, and setup reports `held` and changes nothing until
-`--resume`. A runner whose files no longer match the receipt is refused; remove
+`--resume`. After a rollback to a release that measured review rounds and
+delegates, the nights the newer release already ran count as done, so the
+timer reports `not-due` and writes no workflow rows for them. Replay one with
+`field-guide-dream.mjs run --night <night>`. A runner whose files no longer
+match the receipt is refused; remove
 `setup.json` to install it again. A runner copied by an earlier release, a real
 folder with no receipt, is adopted when it matches the plugin, and otherwise
 replaced without a rollback target. The nightly timer starts or stops only when
