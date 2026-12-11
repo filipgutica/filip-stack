@@ -253,10 +253,11 @@ test('the hourly run retries a day gh could not measure until the next day ends,
   reviewOn({ machine, on: date, pr: '#7' })
   let ghWorks = false
   const listed = []
-  const listMerged = ({ repo }) => {
+  const ghList = ({ repo }) => {
     listed.push(repo)
     return ghWorks ? [{ number: 7, title: 'feat: export', mergedAt: `${date}T08:00:00Z`, files: [], labels: [] }] : null
   }
+  let listMerged = ghList
   // Local times, as the hourly run reads them: the activity date is the day before the clock's date.
   const collectAt = (at) => {
     const now = Date.parse(at)
@@ -264,6 +265,15 @@ test('the hourly run retries a day gh could not measure until the next day ends,
   }
   const saved = () => db.prepare('SELECT date FROM days').all().map((row) => row.date)
   const following = dateBefore({ date: night, days: -1 })
+  // A day that another run saves while this one waits on gh keeps that run's pull requests only.
+  listMerged = (args) => {
+    db.prepare("INSERT INTO days (date, owner, body) VALUES (?, 'native', 'other run')").run(date)
+    return ghList(args)
+  }
+  assert.equal(collectAt(`${night}T00:30:00`).status, 'retrying')
+  assert.deepEqual(db.prepare('SELECT pr FROM reviewed_prs').all(), [])
+  db.prepare('DELETE FROM days').run()
+  listMerged = ghList
   assert.deepEqual(collectAt(`${night}T00:30:00`), { status: 'retrying', date, escaped: 'unmeasured' })
   assert.deepEqual(saved(), [])
   // A retry after the checkout is gone still measures the pull request the first attempt resolved.

@@ -164,10 +164,13 @@ export const collectDays = ({ root, db, config, date, collectorRelease, ifDue, n
   // was. A named night replaces its native day.
   const save = db.prepare(`INSERT INTO days (date, owner, body) VALUES (?, 'native', ?)
     ON CONFLICT(date) DO ${ifDue ? 'NOTHING' : "UPDATE SET body = excluded.body WHERE days.owner = 'native'"}`)
+  const missing = db.prepare('SELECT NOT EXISTS (SELECT 1 FROM days WHERE date = ?) AS missing')
   writeLedger({ db, action: () => {
     for (const { date: day, text, prs } of measured) {
-      // A day left for a retry keeps the pull requests it resolved, in case its checkout goes away.
-      if (retry.has(day) || save.run(day, text).changes) storeReviewedPrs({ db, date: day, prs })
+      // A day left for a retry keeps the pull requests it resolved, in case its checkout goes away,
+      // unless another run saved it meanwhile.
+      const stored = retry.has(day) ? missing.get(day).missing : save.run(day, text).changes
+      if (stored) storeReviewedPrs({ db, date: day, prs })
     }
   } })
   return { status: retry.size < measured.length ? 'collected' : 'retrying', date, escaped: escapedStatus(measured) }
