@@ -288,9 +288,11 @@ root, and `import-field-guide` reads only that root, so a mistyped
 timer or by hand, until the import has run, so no day Field Guide measured is
 claimed first. A day with a malformed identifier is skipped and reported. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
 `dream/review-value.json`, and writes each measured day whole, with
-`collectorRelease: unknown`. A day that a Field Guide release without
-workflow counts measured imports as its day totals alone, with no session,
-review, or delegate rows. It also copies, once, the pull requests of Field
+`collectorRelease: unknown`. Only a metrics row with workflow counts
+makes a date measured. A date that only a Field Guide release without them
+measured is not imported, so `backfill` and `collect` measure it natively, and
+a night such a release replays leaves the earlier release's row for its date in
+place. It also copies, once, the pull requests of Field
 Guide's review rounds into `ledger.db`, where escaped fixes read them; a client
 that imported before this store existed copies them at its next collection.
 They stay in that local table, 12 weeks longer than the days, so a kept day
@@ -343,9 +345,8 @@ print Field Guide's own numbers for the same dates. Compare the outputs with
 `diff -u`: an empty diff with the hub means the hub shows what the client
 collected, and an empty diff with Field Guide means the new collector counts
 what Field Guide counted. Field Guide no longer counts review rounds,
-delegates, or sessions, so compare only dates an earlier Field Guide release
-measured; for a later date, Field Guide's side lacks those lines and the diff
-shows them. The hub prints the summary it stored for its pages,
+delegates, or sessions, so `--field-guide` refuses a date only a later release
+measured; compare the dates an earlier release measured. The hub prints the summary it stored for its pages,
 so a stored figure that differs from the stored rows also fails the diff.
 
 Both readers measure a day from the transcript rows written by its end, and

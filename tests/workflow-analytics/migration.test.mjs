@@ -108,6 +108,41 @@ test('import takes each date\'s escaped fixes from its metrics row, and the late
   assert.deepEqual(await escaped(last), [{ kind: 'escaped-fixes', date: last, week: '2026-W48', fixes: 1, reviewed: 2, pending: 0 }])
 })
 
+// From the cutover release on, Field Guide's nightly rows carry no workflow counts (no `delegation`).
+const guidanceOnly = ({ delegation, escaped, ...row }) => row
+const metricsOf = (machine) => join(machine.guideRoot, 'dream/metrics.jsonl')
+const lastMetric = (machine, on) => readFileSync(metricsOf(machine), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter(({ date }) => date === on).at(-1)
+
+test('import leaves a date Field Guide measured without workflow counts to native collection', async (t) => {
+  const { machine, root, cli } = scratch(t)
+  writeLegacyGuide({ machine, since: invalid, dates: [first, last], invalid })
+  writeClaudeSession({ machine, id: 'synthetic-backfill', cwd: machine.personal, rows: [claude.user({ text: 'Collect the guidance-only day.', at: `${skipped}T10:00:00.000Z` })] })
+  appendFileSync(metricsOf(machine), `${JSON.stringify({ ...guidanceOnly(lastMetric(machine, last)), date: skipped, night: nightOf(skipped) })}\n`)
+  await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  assert.deepEqual((await cli('import-field-guide', '--guide-root', machine.guideRoot)).migrated, [first, last])
+  assert.deepEqual((await cli('backfill')).collected, [invalid, skipped])
+  assert.equal(bodies(root)[skipped].owner, 'native')
+})
+
+test('a replayed night or a later guidance-only date leaves each measured date its escaped fixes', async (t) => {
+  const { machine, cli, run } = scratch(t)
+  writeLegacyGuide({ machine, since: invalid, dates: [first, skipped], invalid })
+  const [early, later] = [lastMetric(machine, first), lastMetric(machine, skipped)]
+  const measured = { ...early, escaped: { status: 'measured', weeks: [{ week: '2026-W49', reviewedPrs: 3, escapedFixes: 1, pending: 2 }] } }
+  // The cutover release replays the first night, then measures a later date.
+  const rows = [measured, guidanceOnly(early), { ...guidanceOnly(later), date: last, night: nightOf(last) }]
+  appendFileSync(metricsOf(machine), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`)
+  await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  const parity = async (on) => run(['parity', '--from', on, '--to', on, '--field-guide', machine.guideRoot])
+  assert.match((await parity(first)).stdout, /^\S+ summary .*"escaped":\[\{/mu)
+  assert.match((await parity(last)).stderr, new RegExp(`did not measure ${last}`, 'u'))
+  assert.deepEqual((await cli('import-field-guide', '--guide-root', machine.guideRoot)).migrated, [first, skipped])
+  const escaped = async (on) => (await cli('print', '--night', nightOf(on))).rows.filter(({ kind }) => kind === 'escaped-fixes').map(({ week, fixes }) => [week, fixes])
+  assert.deepEqual(await escaped(first), [['2026-W49', 1]])
+  // review-value.json belongs to the last date an earlier release measured, not the later one.
+  assert.deepEqual(await escaped(skipped), [['2026-W48', 1]])
+})
+
 test('migrated days are frozen: a rerun keeps them, backfill fills only the skipped day, and collect leaves them', async (t) => {
   const { machine, root, cli, run } = await migrated(t)
   const before = bodies(root)
@@ -294,7 +329,7 @@ test('parity --field-guide still refuses a date only a Field Guide backfill scor
 
 // A machine that upgrades from the last release that measured workflow keeps that release's rows.
 // Parity and the import then show each date as the release that measured it saw it.
-test('after an upgrade, Field Guide keeps the earlier release\'s rows and export; parity and import show which release measured each date', async (t) => {
+test('after an upgrade, Field Guide keeps the earlier release\'s rows and export; parity and import take only the dates it measured', async (t) => {
   const { machine, run, setup } = await scratchWithFieldGuide(t)
   const before = dateBefore({ date, days: 1 })
   reviewRoundOn({ machine, on: before })
@@ -329,15 +364,15 @@ test('after an upgrade, Field Guide keeps the earlier release\'s rows and export
     return result.stdout
   }
   assert.equal(await parity(before, '--field-guide', machine.guideRoot), await parity(before))
-  const slim = await parity(date, '--field-guide', machine.guideRoot)
   assert.match(await parity(date), / entry review-round /u)
-  assert.doesNotMatch(slim, / entry /u)
+  assert.match((await run(['parity', '--from', date, '--to', date, '--field-guide', machine.guideRoot])).stderr, new RegExp(`did not measure ${date}`, 'u'))
 
   const other = join(machine.home, '.workflow-analytics-import')
   const wa = (...args) => runCli({ machine, script: fileURLToPath(new URL('scripts/workflow-analytics.mjs', plugin)), args: [...args, '--root', other] })
   assert.equal((await wa('setup', '--hub', 'https://hub.example.ts.net', '--sources-from-field-guide', machine.guideRoot, '--no-enable')).status, 0)
-  assert.deepEqual(JSON.parse((await wa('import-field-guide')).stdout).migrated, [before, date])
+  assert.deepEqual(JSON.parse((await wa('import-field-guide')).stdout).migrated, [before])
+  assert.ok(JSON.parse((await wa('backfill')).stdout).collected.includes(date))
   const kinds = async (on) => JSON.parse((await wa('print', '--night', nightOf(on))).stdout).rows.map(({ kind }) => kind)
   assert.ok((await kinds(before)).includes('review-round'))
-  assert.deepEqual(await kinds(date), ['day'])
+  assert.ok((await kinds(date)).includes('review-round'), 'native collection measured the later date')
 })

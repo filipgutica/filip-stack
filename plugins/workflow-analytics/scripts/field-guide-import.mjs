@@ -101,10 +101,14 @@ const escapedRows = ({ dream, metric, date, latest }) => {
 // The measured dates of a guide root and a function that encodes one of them as a wire day.
 const readLegacy = (guideRoot) => {
   const dream = join(guideRoot, 'dream')
-  // A date is measured when it has a nightly metrics row; a rescored night appends a newer one. A
-  // row a backfill wrote for a date no night measured has no session, review, or delegate rows.
+  // A date is measured when it has a nightly metrics row with workflow counts; a rescored night
+  // appends a newer one. A row a backfill wrote for a date no night measured has no session,
+  // review, or delegate rows. From the release that handed workflow counts to this plugin, Field
+  // Guide writes rows without `delegation`: such a date is left to native collection, and a
+  // replayed night's row leaves the earlier measured row in place.
   const metrics = new Map(readJsonl(join(dream, 'metrics.jsonl'))
-    .filter((row) => row?.instrument === 'nightly' && row.backfilled !== true && wireDate(row.date)).map((row) => [row.date, row]))
+    .filter((row) => row?.instrument === 'nightly' && row.backfilled !== true && Object.hasOwn(row, 'delegation') && wireDate(row.date))
+    .map((row) => [row.date, row]))
   const { facts, invalid } = ledgerFacts(readJsonl(join(dream, 'ledger.jsonl')))
   const latest = [...metrics.keys()].sort().at(-1)
   const encode = ({ key, date }) => {
