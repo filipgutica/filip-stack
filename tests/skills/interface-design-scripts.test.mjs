@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileStem, parseArgs, summarize as summarizeCheck, tokenValues } from '../../skills/interface-design/scripts/ui-check.mjs'
 import { summarize as summarizeModes, validateTasks } from '../../skills/interface-design/scripts/ui-modes.mjs'
@@ -42,4 +46,13 @@ test('rejects a tasks module that would run no tasks', () => {
 test('fails ui-modes unless every check passes in every mode', () => {
   assert.equal(summarizeModes([{ ok: true }, { ok: true }]).failed, false)
   assert.deepEqual(summarizeModes([{ ok: true }, { ok: false }]), { passed: 1, total: 2, failed: true })
+})
+
+test('runs both scripts when reached through a symlinked skill folder, as ~/.claude/skills links to ~/.agents/skills', () => {
+  const link = join(mkdtempSync(join(tmpdir(), 'interface-design-')), 'interface-design')
+  symlinkSync(resolve('skills/interface-design'), link)
+  for (const script of ['ui-check.mjs', 'ui-modes.mjs']) {
+    const run = spawnSync(process.execPath, [join(link, 'scripts', script)], { encoding: 'utf8' })
+    assert.deepEqual([script, run.status, run.stderr.trim()], [script, 2, 'Pass at least one --url'])
+  }
 })

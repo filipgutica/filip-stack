@@ -10,8 +10,9 @@ arrives as its own screen, and each drawing acts out the idea beside it. The
 reader scrolls; the page does the presenting.
 
 The writing is the content. Keep the author's facts, wording, order, and
-caveats. Tighten sentences only where a screen needs it. Add no examples,
-quotes, tables, or data the author did not give.
+caveats. Tighten sentences only where a screen needs it, and cut repeats as
+step 1 says. Add no examples, quotes, or data the author did not give, and no
+table beyond one that lays out a comparison the author makes.
 
 ## Precedence
 
@@ -33,18 +34,22 @@ dashboard voice, and no extra charts.
 
 1. **Outline the screens.** Split the text into screens of one idea each: a
    heading, at most about 120 words, and at most one figure. Mark the one or
-   two lines that carry the argument for a large quote. Done when every
-   section of the source maps to a screen and nothing in the source is left
-   out.
+   two lines that carry the argument for a large quote. Then list each idea
+   with every screen it appears on, and give an idea that appears on two or
+   more screens one home screen: cut it from the others, or merge those
+   screens. A reader who meets the same point twice starts skimming. Done
+   when every section of the source maps to a screen, every fact survives
+   once, and no idea appears on two screens.
 2. **Pick one illustration per screen.** For each screen, name the motion that
    acts out its idea. When a body section's content would leave most of a
    laptop screen empty, add a figure if one helps explain its idea. A body
    section without a figure takes its content's height. Read
    [the illustration catalogue](references/illustrations.md) to choose. A
-   staged progression (levels, phases, a pipeline) gets a pinned
-   scrollytelling graphic. Done when each figure maps to one idea, each
-   figure shows its final state without motion, and no body section is
-   mostly empty.
+   staged progression (levels, phases, a pipeline) whose every stage carries
+   a paragraph of its own detail gets a pinned scrollytelling graphic; stages
+   of a line or two get a static figure, such as the staircase. Done when
+   each figure maps to one idea, each figure shows its final state without
+   motion, and no body section is mostly empty.
 3. **Build the page.** Read [layout and motion patterns](references/patterns.md)
    and build from them: one reading column at the design system's measure, a
    full-screen section per idea, no cards, panels, or side-by-side columns
@@ -59,7 +64,9 @@ dashboard voice, and no extra charts.
    phone and laptop widths in light and dark themes. Done when there is no
    horizontal overflow, no script error, every animated figure reaches its
    final state, the pinned-sync sweep reports no bad positions while the
-   graphic is pinned, and no body section is mostly empty at laptop width.
+   graphic is pinned, no body section is mostly empty at laptop width, and
+   the mid-motion and reduced-motion screenshots show no marker resting on a
+   label and every label in its theme colour.
    Fix and rerun until it does.
 5. **Publish and report.** Publish to the destination the user named. Report
    the link, what each screen's figure shows, what you checked and at which
@@ -68,7 +75,7 @@ dashboard voice, and no extra charts.
 ## Motion rules
 
 - Motion explains: each animation ends in a state that states the section's
-  point, such as the student on the top step or the marker settled on
+  point, such as the student on the top step or the marker settled beside
   "governed".
 - The static final state is the default. Add motion only when JavaScript runs
   and the reader has not asked for reduced motion.

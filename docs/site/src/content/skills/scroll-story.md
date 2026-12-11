@@ -22,14 +22,17 @@ documents, and [interface-design](../interface-design/) for app screens.
 ## How it works
 
 1. **Outline the screens.** Every section of your text maps to a screen. Your
-   words, order, and caveats stay.
+   facts, order, and caveats stay; an idea that repeats across screens keeps
+   one home and is cut from the rest.
 2. **Pick the figures.** Each screen gets at most one illustration, such as a
    figure climbing stages or a marker settling between two extremes. A body
    section that would sit mostly empty gets a figure when one helps explain
-   its idea; a body section without a figure shrinks to its text. Staged steps get a pinned list that follows the text.
+   its idea; a body section without a figure shrinks to its text. Staged steps
+   with a paragraph each get a pinned list that follows the text.
 3. **Build and check.** A bundled script scrolls the page at phone and laptop
-   widths in light and dark, saves screenshots, and checks that the pinned list
-   stays in step with the text.
+   widths in light and dark, and once with motion turned off. It saves
+   screenshots, including each animation paused midway and at its end, and
+   checks that the pinned list stays in step with the text.
 4. **Publish.** You get the link and a list of what was checked.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/scroll-story/SKILL.md)
