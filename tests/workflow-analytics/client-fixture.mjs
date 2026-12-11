@@ -3,7 +3,14 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { claude, createMachine, nightDates, runCli, startEndpoint, writeClaudeSession, writeConfig } from '../field-guide/nightly-fixture.mjs'
+import { releaseBeforeCutover, scriptAt } from '../field-guide/older-cli.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
+
+/**
+ * Field Guide's nightly from the last release that measured review rounds, delegates, and
+ * sessions. Workflow Analytics imports what that release wrote and compares parity against it.
+ */
+export const measuringFieldGuide = () => scriptAt({ commit: releaseBeforeCutover, name: 'field-guide-dream.mjs' })
 
 export const plugin = new URL('../../plugins/workflow-analytics/', import.meta.url)
 

@@ -17,7 +17,6 @@ import { installed, install, uninstall } from './dream-install.mjs'
 import { runningRunner } from './guide-runner.mjs'
 import { nightSpend } from './dream-model.mjs'
 import { backfillScores, importAuditMetrics, probeProviders, providerProblem, runJob } from './dream-night.mjs'
-import { previewNight } from './dream-wire.mjs'
 import { dreamPaths, ensureDreamFolder, loadState, localDate, readDreamConfig, readJsonFile, writeDurably, writeJsonDurably } from './dream-state.mjs'
 import { cutToJsonBytes, jsonBytes, scrubPaths } from './dream-text.mjs'
 import { appliesWith, applyDreamRun, audit, dreamState, installedPluginCopies, liveSources, redactUnsafeText, resolvePaths, reviewedRecord, runIfEntryPoint } from './field-guide.mjs'
@@ -277,9 +276,9 @@ const parseArgs = (argv) => {
 }
 
 // The nightly job's commands take no repository; each accepts --guide-root.
-const jobFlags = new Map([['--if-due', 'ifDue'], ['--no-enable', 'noEnable'], ['--if-installed', 'ifInstalled'], ['--print', 'print']])
+const jobFlags = new Map([['--if-due', 'ifDue'], ['--no-enable', 'noEnable'], ['--if-installed', 'ifInstalled']])
 const jobValues = new Map([['--guide-root', 'guideRoot'], ['--night', 'night'], ['--from', 'from'], ['--to', 'to'], ['--max-dispatches', 'maxDispatches']])
-const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | backfill --from YYYY-MM-DD --to YYYY-MM-DD [--max-dispatches <n>] | read --print [--night YYYY-MM-DD] | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
+const jobUsage = 'Usage: field-guide-dream.mjs <run [--if-due] [--night YYYY-MM-DD] | backfill --from YYYY-MM-DD --to YYYY-MM-DD [--max-dispatches <n>] | probe | status | install [--no-enable] [--if-installed] | uninstall | metrics import <file>...> [--guide-root <path>]'
 const dateValue = /^\d{4}-\d{2}-\d{2}$/u
 const lastScheduled = (guideRoot) => join(dreamPaths(guideRoot).dir, 'last-scheduled.json')
 
@@ -307,8 +306,6 @@ const parseJobArgs = (argv) => {
   if (command === 'metrics' && (options.files.shift() !== 'import' || options.files.length === 0)) fail(jobUsage)
   if (options.night && !dateValue.test(options.night)) fail('--night takes a YYYY-MM-DD date')
   checkBackfillOptions({ command, options })
-  // Until the outbox ships, read only shows what would leave.
-  if ((command === 'read') !== Boolean(options.print)) fail(`read needs --print, and only read takes it: read shows what would leave and sends nothing\n${jobUsage}`)
   return { command, options: { ...options, guideRoot: resolve(options.guideRoot ?? join(homedir(), '.field-guide')) } }
 }
 
@@ -338,7 +335,6 @@ const jobHandlers = {
     return runJob({ guideRoot, ifDue, night: night ?? null })
   },
   backfill: ({ guideRoot, from, to, maxDispatches }) => backfillScores({ guideRoot, from, to, maxDispatches: maxDispatches === undefined ? null : Number(maxDispatches) }),
-  read: ({ guideRoot, night }) => previewNight({ guideRoot, night: night ?? null }),
   probe: ({ guideRoot }) => probeProviders({ guideRoot }),
   status: jobStatus,
   install: ({ guideRoot, noEnable, ifInstalled }) => install({ guideRoot, enable: !noEnable, ifInstalled }),
@@ -362,22 +358,8 @@ const keepError = ({ guideRoot, error }) => {
   }
 }
 
-// read --print shows what would leave, so even its usage error echoes nothing the caller passed.
-const parseOrRefuse = (argv) => {
-  if (argv[0] !== 'read') return parseJobArgs(argv)
-  try {
-    return parseJobArgs(argv)
-  } catch {
-    process.stderr.write('field-guide-dream.mjs: read takes --print, and optionally --night YYYY-MM-DD and --guide-root <path>\n')
-    process.exitCode = 1
-    return null
-  }
-}
-
 const jobMain = async (argv) => {
-  const parsed = parseOrRefuse(argv)
-  if (!parsed) return
-  const { command, options } = parsed
+  const { command, options } = parseJobArgs(argv)
   const scheduled = command === 'run' && options.ifDue === true
   try {
     const result = await jobHandlers[command](options)

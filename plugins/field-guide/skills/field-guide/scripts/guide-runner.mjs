@@ -16,8 +16,11 @@ const launchdLabel = 'dev.field-guide.nightly'
 export const hubService = 'field-guide-hub.service'
 export const hubBackup = 'field-guide-hub-backup'
 
-// The runner holds the scripts and the hub UI bundle at the paths the units name. A runner copied
-// by an install from before the receipt has the same layout, so its tree compares with the source.
+// The runner holds the scripts at the path the units name. A runner copied by an install from before
+// the receipt has the same layout, so its tree compares with the source. The plugin no longer ships
+// a hub UI bundle, but `hub-ui` stays a part: a kept runner from a release that shipped one still
+// hashes to the tree its receipt recorded, so setup can upgrade from it and roll back to it. A part
+// whose source folder is missing adds no files.
 const runnerParts = [
   { name: 'scripts', from: scriptsDir, match: /^[^/]+\.mjs$/u },
   { name: 'hub-ui', from: join(pluginRoot, 'hub', 'ui') },

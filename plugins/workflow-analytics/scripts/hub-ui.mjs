@@ -21,14 +21,14 @@ const extensions = new Map([
 ])
 
 /** The manifest may list the shell and the build's flat assets directory. */
-const mediaTypeFor = (name) => {
+export const mediaTypeFor = (name) => {
   if (name === 'index.html') return extensions.get('.html')
   const suffix = extname(name)
   if (suffix === '.html' || !/^assets\/[a-z0-9_-]+\.[a-z0-9]+$/iu.test(name)) return undefined
   return extensions.get(suffix)
 }
 
-const hashAsset = (bytes) => createHash('sha256').update(bytes).digest('hex')
+export const hashAsset = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 const verifiedFile = ({ directory, name, entry }) => {
   assertObject({ value: entry, label: name })

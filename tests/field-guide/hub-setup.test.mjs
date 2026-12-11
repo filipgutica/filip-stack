@@ -6,11 +6,12 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createMachine, runCli } from './nightly-fixture.mjs'
-import { scriptAt } from './older-cli.mjs'
+import { releaseBeforeCutover, scriptAt } from './older-cli.mjs'
 import { fieldGuidePluginRoot } from './plugin-paths.mjs'
 
 // The release before setup existed: its installer copied the runner as a real folder.
 const previousRelease = '22a16adc6ac92c5ec1935a9708071697f827d7e3'
+// The last release that shipped the Memory bundle in its runner.
 const scripts = (plugin) => join(plugin, 'skills/field-guide/scripts')
 const current = fileURLToPath(fieldGuidePluginRoot)
 
@@ -65,12 +66,13 @@ const devHub = (t) => new Promise((resolveStart, rejectStart) => {
 })
 
 // The hub units, config, and hub.json an earlier install wrote by hand, as the service runs them.
-const seedHub = ({ machine, units, config, managed, url }) => {
+// Releases before the cutover served the Memory page from `--ui-dir`; `serveArgs` replaces that.
+const seedHub = ({ machine, units, config, managed, url, serveArgs = ['--ui-dir', join(machine.guideRoot, 'runner', 'hub-ui')] }) => {
   const q = (value) => `"${value}"`
   const runner = join(machine.guideRoot, 'runner')
   const exec = (command, ...args) => [process.execPath, join(runner, 'scripts/field-guide-hub.mjs'), command, '--config', managed, ...args].map(q).join(' ')
   const files = {
-    [join(units, 'field-guide-hub.service')]: `[Unit]\nDescription=Field Guide hub\n\n[Service]\nType=exec\nExecStart=${exec('serve', '--ui-dir', join(runner, 'hub-ui'))}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`,
+    [join(units, 'field-guide-hub.service')]: `[Unit]\nDescription=Field Guide hub\n\n[Service]\nType=exec\nExecStart=${exec('serve', ...serveArgs)}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`,
     [join(units, 'field-guide-hub-backup.service')]: `[Unit]\nDescription=Back up the Field Guide hub\n\n[Service]\nType=oneshot\nExecStart=${exec('backup', '--to', join(config.database, '..', 'backups'), '--keep', '7')}\n`,
     [join(units, 'field-guide-hub-backup.timer')]: '[Unit]\nDescription=Back up the Field Guide hub daily\n\n[Timer]\nOnCalendar=daily\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n',
     [managed]: `${JSON.stringify(config, null, 2)}\n`,
@@ -83,14 +85,17 @@ const seedHub = ({ machine, units, config, managed, url }) => {
   return () => Object.entries(files).every(([path, text]) => readFileSync(path, 'utf8') === text)
 }
 
-test('an install from the previous release is upgraded by install --if-installed, then setup and join adopt it without a restart', { skip: process.platform !== 'linux' }, async (t) => {
+test('an install from before setup is upgraded by install --if-installed, then setup rewrites only the hub unit, without --ui-dir, and restarts once', { skip: process.platform !== 'linux' }, async (t) => {
   const { machine, units, config, managed, setup, join: joinHub, dream, systemctl , init } = scratch(t)
   const url = await devHub(t)
   await init()
   const previous = await runCli({ machine, script: scriptAt({ commit: previousRelease, name: 'field-guide-dream.mjs' }), args: ['install', '--no-enable', '--guide-root', machine.guideRoot] })
   assert.equal(previous.status, 0, previous.stderr)
   const nightly = readFileSync(join(units, 'field-guide-nightly.service'), 'utf8')
-  const unchanged = seedHub({ machine, units, config, managed, url })
+  seedHub({ machine, units, config, managed, url })
+  const hubUnit = join(units, 'field-guide-hub.service')
+  const kept = Object.fromEntries([join(units, 'field-guide-hub-backup.service'), join(units, 'field-guide-hub-backup.timer'), managed, join(machine.guideRoot, 'hub.json')]
+    .map((path) => [path, readFileSync(path, 'utf8')]))
   assert.ok(lstatSync(join(machine.guideRoot, 'runner')).isDirectory())
 
   // The older runner differs, so the refresh every update runs replaces it and starts the receipt.
@@ -99,13 +104,18 @@ test('an install from the previous release is upgraded by install --if-installed
   assert.ok(lstatSync(join(machine.guideRoot, 'runner')).isSymbolicLink())
   assert.deepEqual(systemctl(), [])
 
-  const adopted = await setup(current)
-  assert.deepEqual([adopted.status, adopted.restart, adopted.route], ['adopt', false, 'ready'])
+  // The old unit passes --ui-dir, which this release only ignores, so setup rewrites it and restarts once.
+  const planned = await setup(current, '--dry-run')
+  assert.deepEqual([planned.status, planned.action, planned.changed, planned.restart], ['dry-run', 'updated', [hubUnit], true])
+  const updated = await setup(current)
+  assert.deepEqual([updated.status, updated.restart, updated.route], ['updated', true, 'ready'])
+  assert.doesNotMatch(readFileSync(hubUnit, 'utf8'), /--ui-dir/u)
+  assert.equal(systemctl().filter((line) => line.endsWith('restart field-guide-hub.service')).length, 1)
   assert.equal((await setup(current)).status, 'current')
   const joined = await joinHub(current, '--url', url)
   assert.deepEqual([joined.result.hubConfig, joined.result.runner.status], ['current', 'current'])
-  assert.ok(unchanged(), 'units, config, and hub.json keep their bytes')
-  assert.deepEqual(systemctl(), [], 'nothing restarted')
+  for (const [path, text] of Object.entries(kept)) assert.equal(readFileSync(path, 'utf8'), text, `${path} keeps its bytes`)
+  assert.equal(systemctl().filter((line) => line.endsWith('restart field-guide-hub.service')).length, 1, 'no second restart')
 })
 
 test('a runner from before the receipt is adopted in place: only the receipt and the link change', { skip: process.platform !== 'linux' }, async (t) => {
@@ -119,7 +129,7 @@ test('a runner from before the receipt is adopted in place: only the receipt and
   rmSync(runner)
   cpSync(folder, runner, { recursive: true })
   for (const name of readdirSync(machine.guideRoot).filter((each) => each.startsWith('.runner-') || each === 'setup.json')) rmSync(join(machine.guideRoot, name), { recursive: true })
-  const unchanged = seedHub({ machine, units, config, managed, url })
+  const unchanged = seedHub({ machine, units, config, managed, url, serveArgs: [] })
   const before = readdirSync(machine.guideRoot).sort()
 
   assert.equal((await setup(current)).status, 'adopt')
@@ -138,16 +148,24 @@ test('setup and join upgrade from a newer plugin copy, keep the previous runner,
   const url = await devHub(t)
   await init()
   const [older, newer] = releases(machine, ['6.68.0', '6.69.0'])
+  // The older release still ships the Memory bundle, which its runner, as that release laid it
+  // out, keeps as hub-ui.
+  mkdirSync(join(older, 'hub/ui'), { recursive: true })
+  writeFileSync(join(older, 'hub/ui/manifest.json'), '{}\n')
+  cpSync(scriptAt({ commit: releaseBeforeCutover, name: 'guide-runner.mjs' }), join(scripts(older), 'guide-runner.mjs'))
+  const bundled = () => existsSync(join(machine.guideRoot, 'runner/hub-ui/manifest.json'))
   const release = () => JSON.parse(readFileSync(join(machine.guideRoot, 'setup.json'), 'utf8')).current.release
   const db = new DatabaseSync(config.database)
   db.exec('CREATE TABLE memory (id INTEGER PRIMARY KEY)')
   db.close()
 
   assert.equal((await joinHub(older, '--url', url)).result.runner.status, 'installed')
+  assert.ok(bundled())
   assert.equal((await setup(older)).status, 'updated')
   assert.ok(systemctl().includes('systemctl --user restart field-guide-hub.service'))
   assert.equal((await joinHub(newer, '--url', url)).result.runner.status, 'upgraded')
   assert.equal(release(), '6.69.0')
+  assert.ok(!bundled())
   assert.equal(readdirSync(machine.guideRoot).filter((name) => name.startsWith('.runner-')).length, 2, 'the previous runner is kept')
   // The runner change restarted the hub that runs from it, after a verified snapshot.
   assert.equal(systemctl().filter((line) => line.endsWith('restart field-guide-hub.service')).length, 2)
@@ -156,6 +174,7 @@ test('setup and join upgrade from a newer plugin copy, keep the previous runner,
   const rolled = await setup(newer, '--rollback')
   assert.deepEqual([rolled.status, rolled.release, rolled.replaced], ['held', '6.68.0', '6.69.0'])
   assert.equal(release(), '6.68.0')
+  assert.ok(bundled(), 'the rollback restores the runner with its bundle')
   assert.equal((await setup(newer)).status, 'held')
   const removeHeld = await runCli({ machine, script: join(scripts(newer), 'field-guide-hub.mjs'), args: ['setup', '--remove', '--config', join(machine.root, 'hub-config.json'), '--guide-root', machine.guideRoot] })
   assert.match(removeHeld.stderr, /the runner install is held; run --resume before removing one of its roles/u)

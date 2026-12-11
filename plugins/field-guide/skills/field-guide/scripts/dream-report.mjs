@@ -31,27 +31,6 @@ const sourceNote = (row) => (row.by_source.work.prompts > 0
 const yesterdayLine = ({ row, week }) => `Yesterday: ${plural({ n: row.corrections, one: 'correction' })}, ${row.target_theme_corrections} on target themes${sourceNote(row)}. `
   + `This week so far: ${week.target} on target themes in ${plural({ n: week.scored, one: 'scored prompt' })} (${week.eligible} eligible).`
 
-const delegatesLine = (block) => {
-  if (!block || block.delegates.work + block.delegates.review + block.follow_ups + block.cancelled === 0) return null
-  return `Delegates yesterday: ${block.delegates.work} work, ${block.with_follow_ups} with follow-ups (${plural({ n: block.follow_ups, one: 'follow-up' })}), ${block.cancelled} cancelled.`
-}
-
-const perRound = (value) => (value === null || value === undefined ? '–' : String(value))
-
-const reviewsLine = (review) => {
-  if (!review) return null
-  if (!review.recorded) return 'Reviews last week: not measured (no nights recorded that week).'
-  if (review.yield.rounds['1'].rounds === 0 && review.escaped.reviewed === 0) {
-    return review.escaped.status === 'measured' ? 'Reviews last week: no sol-loop or council rounds found.' : 'Reviews last week: none found; escaped fixes not measured (gh unavailable).'
-  }
-  const yieldText = `new blocker/should findings per round ${['1', '2', '3+'].map((bucket) => perRound(review.yield.rounds[bucket].perRound)).join(' → ')}`
-  const share = review.yield.round1PreventableShare === null ? '' : `; ${Math.round(review.yield.round1PreventableShare * 100)}% of round-1 findings preventable`
-  const escaped = review.escaped.status === 'measured'
-    ? `${plural({ n: review.escaped.fixes, one: 'escaped fix', many: 'escaped fixes' })} in ${plural({ n: review.escaped.reviewed, one: 'reviewed PR' })}`
-    : 'escaped fixes not measured (gh unavailable)'
-  return `Reviews last week: ${escaped}; ${yieldText}${share}.`
-}
-
 const excludedLine = (row) => {
   const total = Object.values(row.excluded).reduce((sum, n) => sum + n, 0)
   if (total === 0) return null
@@ -72,12 +51,12 @@ const modelLine = ({ row, problems }) => {
  * The morning report text. A failed or skipped run is reported even when nothing else happened,
  * and every report ends with the history path.
  */
-export const reportText = ({ paths, night, row, week, queue, review, problems = [], failure = null, skipped = [] }) => {
+export const reportText = ({ paths, night, row, week, queue, problems = [], failure = null, skipped = [] }) => {
   const lines = [`Field Guide, night of ${dayLabel(night)}. Nothing was changed.`]
   if (failure) lines.push(`The run failed: ${failure}.`)
   if (row) {
     lines.push(proposedLine(queue), yesterdayLine({ row, week }))
-    lines.push(...[reviewsLine(review), delegatesLine(row.delegation), excludedLine(row), modelLine({ row, problems })].filter(Boolean))
+    lines.push(...[excludedLine(row), modelLine({ row, problems })].filter(Boolean))
   }
   if (skipped.length) lines.push(`Skipped: ${skipped.map(dayLabel).join(', ')} (older than 3 days).`)
   lines.push(`History: ${display(paths.history)}   Dashboard: ${display(paths.dashboard)}`)

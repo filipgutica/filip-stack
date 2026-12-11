@@ -11,7 +11,7 @@ import { analyticsSchema, storeIngest } from '../../plugins/workflow-analytics/s
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
-import { date, night, plantPrivateStrings, plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
+import { date, measuringFieldGuide, night, plantPrivateStrings, plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
 
 const expectedLine = `Workflow analytics: the report for ${night} is ready.`
 
@@ -160,9 +160,9 @@ test('Try-it comparison with the Field Guide report for the same night', async (
   const { machine, cli, setup } = await scratchWithFieldGuide(t)
   await setup()
   const printed = await cli('print', '--night', night)
-  const probe = await runCli({ machine, args: ['probe', '--guide-root', machine.guideRoot] })
+  const probe = await runCli({ machine, script: measuringFieldGuide(), args: ['probe', '--guide-root', machine.guideRoot] })
   assert.equal(JSON.parse(probe.stdout).claude.ok, true)
-  const result = await runCli({ machine, args: ['run', '--night', night, '--guide-root', machine.guideRoot] })
+  const result = await runCli({ machine, script: measuringFieldGuide(), args: ['run', '--night', night, '--guide-root', machine.guideRoot] })
   assert.equal(result.status, 0, result.stderr)
   const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream/report.json'), 'utf8'))
   assert.equal(report.night, night)
@@ -201,11 +201,11 @@ test('both readers and the hub print the same parity for a session over midnight
     { number: 8, title: 'fix: export rows', mergedAt: `${date}T00:01:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
   ]))
   machine.env.GH_FIXTURE = fixture
-  assert.equal(JSON.parse((await runCli({ machine, args: ['probe', '--guide-root', machine.guideRoot] })).stdout).claude.ok, true)
+  assert.equal(JSON.parse((await runCli({ machine, script: measuringFieldGuide(), args: ['probe', '--guide-root', machine.guideRoot] })).stdout).claude.ok, true)
   const measure = async () => {
     for (const on of [date, night]) {
       await cli('collect', '--night', on)
-      const result = await runCli({ machine, args: ['run', '--night', on, '--guide-root', machine.guideRoot] })
+      const result = await runCli({ machine, script: measuringFieldGuide(), args: ['run', '--night', on, '--guide-root', machine.guideRoot] })
       assert.equal(result.status, 0, result.stderr)
     }
     const printed = async (...flags) => {

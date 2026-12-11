@@ -4,12 +4,9 @@
 import {
   closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeSync,
 } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { readStoreFile } from './field-guide.mjs'
 import { expandHome, parseJsonLines } from './dream-reader.mjs'
-import { assertSessionRow } from './dream-sessions.mjs'
-import { hostConfigManifestPath } from './host-config-manifest.mjs'
 
 export const dreamPaths = (guideRoot) => {
   const dir = join(guideRoot, 'dream')
@@ -25,12 +22,10 @@ export const dreamPaths = (guideRoot) => {
     history: join(dir, 'history.md'),
     report: join(dir, 'report.json'),
     claims: join(dir, 'claims'),
-    reviewValue: join(dir, 'review-value.json'),
     dashboard: join(dir, 'dashboard.html'),
     config: join(guideRoot, 'config.json'),
     hookLog: join(guideRoot, 'hook-log'),
     runner: join(guideRoot, 'runner'),
-    wireKey: join(guideRoot, 'wire.key'),
   }
 }
 
@@ -80,27 +75,13 @@ export const readJsonFile = ({ path, fallback }) => {
 
 export const readJsonl = (path) => parseJsonLines(readStoreFile(path) ?? '')
 
-export const appliedGuidanceCommit = () => {
-  try {
-    return readJsonFile({ path: hostConfigManifestPath(homedir()), fallback: null })?.commit
-  } catch {
-    // An incomplete or unreadable manifest cannot establish a guidance revision.
-    return undefined
-  }
-}
-
-const serializeRow = (row) => {
-  if (row.kind === 'session') assertSessionRow(row)
-  return JSON.stringify(row)
-}
-
 /** Appends rows, each on its own line, and flushes them before returning. */
 export const appendJsonl = ({ path, rows, root }) => {
   if (rows.length === 0) return
   ensureDirInside({ dir: dirname(path), root })
   const descriptor = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600)
   try {
-    writeSync(descriptor, rows.map((row) => `\n${serializeRow(row)}`).join(''))
+    writeSync(descriptor, rows.map((row) => `\n${JSON.stringify(row)}`).join(''))
     fsyncSync(descriptor)
   } finally {
     closeSync(descriptor)
@@ -108,7 +89,7 @@ export const appendJsonl = ({ path, rows, root }) => {
 }
 
 /** Rewrites a JSONL file with only the rows to keep. */
-export const rewriteJsonl = ({ path, rows, root }) => writeDurably({ path, content: rows.map((row) => `${serializeRow(row)}\n`).join(''), root })
+export const rewriteJsonl = ({ path, rows, root }) => writeDurably({ path, content: rows.map((row) => `${JSON.stringify(row)}\n`).join(''), root })
 
 const emptyState = () => ({ schemaVersion: 1, days: {}, batches: {}, providers: {} })
 
@@ -198,8 +179,8 @@ const sourceOf = (entry) => {
   if (!isAbsolute(written)) throw configError('a source root must be absolute or start at ~')
   const root = resolve(written)
   if (entry.work !== undefined && typeof entry.work !== 'boolean') throw configError('work must be true or false')
-  // shareText only feeds the read --print estimate, so it never refuses a config the nightly run
-  // accepts: anything but true, and any work source, counts as not sharing text.
+  // shareText fed the share estimate of the removed `read --print`. A config that sets it stays
+  // valid: anything but true, and any work source, counts as not sharing text.
   return { root, work: entry.work === true, shareText: entry.shareText === true && entry.work !== true, denyTerms: stringList({ value: entry.denyTerms, label: 'denyTerms' }) }
 }
 

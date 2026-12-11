@@ -4,7 +4,6 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { namesWorkContext } from './dream-text.mjs'
 import { dateBefore, isoWeek, localDate, readJsonl } from './dream-state.mjs'
-import { reviewSummary } from './dream-reviews.mjs'
 
 const dayMs = 24 * 60 * 60 * 1000
 
@@ -156,7 +155,7 @@ export const rescoredRow = ({ row, scored }) => ({
  * interactive sessions with a typed prompt that day, `prompts` their eligible prompts, and
  * `scored` the ledger prompt rows for the date.
  */
-export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, store, model, delegation }) => {
+export const dailyRow = ({ date, night, deterministic, scored, hooks, store, model }) => {
   const { sessions, prompts, scheduledRuns, typedPrompts, excluded, unjoined } = deterministic
   return {
     instrument: 'nightly',
@@ -167,7 +166,6 @@ export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, s
     scheduled_runs: scheduledRuns,
     user_prompts: typedPrompts,
     ...scoredFields(scored),
-    ...reviewSummary(reviews),
     eligible_sessions: count(sessions, (session) => session.eligible),
     eligible_prompts: prompts.length,
     hook_chars: hookChars({ hooks, date }),
@@ -177,7 +175,6 @@ export const dailyRow = ({ date, night, deterministic, scored, reviews, hooks, s
     store,
     changes: { approved: 0, undone: 0 },
     model,
-    delegation,
   }
 }
 

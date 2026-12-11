@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { analyticsSchema, parityLines, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
 import { claude, runCli, startEndpoint, writeClaudeSession, writeConfig } from '../field-guide/nightly-fixture.mjs'
-import { plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
+import { measuringFieldGuide, plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
 import { writeLegacyGuide } from './legacy-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
@@ -161,7 +161,7 @@ test('client and hub parity print the same page projections, and a stored differ
 
 test('Field Guide\'s own nightly rows and the native collector print the same parity lines, and a changed count fails the diff', async (t) => {
   const { machine, root, run, setup } = await scratchWithFieldGuide(t)
-  const nightly = await runCli({ machine, args: ['run', '--night', nightOf(last), '--guide-root', machine.guideRoot] })
+  const nightly = await runCli({ machine, script: measuringFieldGuide(), args: ['run', '--night', nightOf(last), '--guide-root', machine.guideRoot] })
   assert.equal(nightly.status, 0, nightly.stderr)
   await setup()
   assert.equal((await run(['collect', '--night', nightOf(last)])).status, 0)
@@ -251,7 +251,7 @@ test('a Field Guide backfill of a measured date with a skipped batch scores it a
   writeFileSync(join(machine.guideRoot, 'dream/state.json'), JSON.stringify({ schemaVersion: 1, days: {}, batches: {}, providers: { claude: { ok: true }, codex: { ok: true } } }))
   session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
   session({ machine, text: 'no, implement the workflow change.', role: 'implementation' })
-  const fieldGuide = (...args) => runCli({ machine, args: [...args, '--guide-root', machine.guideRoot] })
+  const fieldGuide = (...args) => runCli({ machine, script: measuringFieldGuide(), args: [...args, '--guide-root', machine.guideRoot] })
   assert.equal((await fieldGuide('run', '--night', nightOf(last))).status, 0)
   const state = JSON.parse(readFileSync(join(machine.guideRoot, 'dream/state.json'), 'utf8'))
   assert.ok(Object.values(state.batches).some(({ status }) => status === 'skipped'), 'no batch was skipped')
@@ -283,7 +283,7 @@ test('parity --field-guide still refuses a date only a Field Guide backfill scor
   mkdirSync(join(machine.guideRoot, 'dream'), { recursive: true })
   writeFileSync(join(machine.guideRoot, 'dream/state.json'), JSON.stringify({ schemaVersion: 1, days: {}, batches: {}, providers: { claude: { ok: true }, codex: { ok: true } } }))
   writeClaudeSession({ machine, id: 'synthetic-early', cwd: machine.personal, rows: [claude.user({ text: 'no, explain simply', at: `${first}T10:00:00.000Z` })] })
-  const backfill = await runCli({ machine, args: ['backfill', '--from', first, '--to', first, '--guide-root', machine.guideRoot] })
+  const backfill = await runCli({ machine, script: measuringFieldGuide(), args: ['backfill', '--from', first, '--to', first, '--guide-root', machine.guideRoot] })
   assert.equal(backfill.status, 0, backfill.stderr)
   assert.deepEqual(JSON.parse(backfill.stdout).dates, [{ date: first, eligible: 1, scored: 1, waiting: 0 }])
   await setup()

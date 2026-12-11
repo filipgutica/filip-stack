@@ -8,15 +8,12 @@ import { join } from 'node:path'
 import { eligibility, readSession, scopeFor, sessionKind, sourceFor, typedPrompts, userSource } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { namesWorkContext, scrubField } from '../../plugins/field-guide/skills/field-guide/scripts/dream-text.mjs'
 import { batchBody, caps, createBatch, nightSpend, packBatches, parseClassification, payloadItem, probeBody, splitBatch } from '../../plugins/field-guide/skills/field-guide/scripts/dream-model.mjs'
-import { findingYield, findingsIn, preventableTheme, reviewKindOf, reviewRows, reviewSummary } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reviews.mjs'
-import { escapedBugs } from '../../plugins/field-guide/skills/field-guide/scripts/dream-escaped.mjs'
 import { auditRows, dailyRow, missAndCapture, nextQueue, proposalScope } from '../../plugins/field-guide/skills/field-guide/scripts/dream-metrics.mjs'
 import { dateBefore, dreamPaths, isoWeek, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 import { publishReport } from '../../plugins/field-guide/skills/field-guide/scripts/dream-report.mjs'
 import { renderDashboard } from '../../plugins/field-guide/skills/field-guide/scripts/dream-dashboard.mjs'
 import { claudeUsage, codexUsage, observeGuidance } from '../../plugins/field-guide/skills/field-guide/scripts/dream-sessions.mjs'
 import { promptSource } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
-import { delegateRows, delegationBlock, delegationWeeks, readDelegates } from '../../plugins/field-guide/skills/field-guide/scripts/dream-delegates.mjs'
 
 const root = join(homedir(), 'code')
 const work = join(homedir(), 'work')
@@ -602,175 +599,6 @@ test('a theme the model returns survives only when it is a configured theme key'
 const brief = ({ text, model = 'gpt-6.2-sol', id, title = text.split('\n')[0], role = 'review' }) => ({ kind: 'tool', id, at, name: 'mcp__t3-code__delegate_task', input: { title, role, task: text, target: { model } }, toolUseId: id })
 const handback = (text, callId) => ({ kind: 'user', id: `h-${text.length}`, at, text: `<task-notification>\n<task-id>task-${callId}</task-id>\n<tool-use-id>${callId}</tool-use-id>\n${text}` })
 
-test('review rounds group into runs, and yield counts only new blocker and should findings per round', () => {
-  const events = [
-    brief({ id: 'b1', text: 'sol-loop review of example/app#12 round 1' }),
-    handback('B1 [blocker] README still says the old flag; docs stale\nS1 [should] add a test\nN1 [nit] rename', 'b1'),
-    brief({ id: 'b2', text: 'sol-loop review of example/app#12 round 2' }),
-    handback('B1 [blocker] README still says the old flag; docs stale\nS2 [should] the PR description claims a check that did not run\nS1 [should] add a test - fixed', 'b2'),
-    brief({ id: 'b3', text: 'sol-loop review of example/app#12 round 3' }),
-    handback('VERDICT: APPROVE', 'b3'),
-    brief({ id: 'c1', text: 'council on the storage design', model: 'claude-opus-5-5' }),
-  ]
-  const rows = reviewRows({ session: { host: 'claude', id: 's1', hash: 'h', events }, night: '2026-12-03' })
-  assert.deepEqual(rows.map(({ reviewKind, round }) => [reviewKind, round]), [['sol-loop', 1], ['sol-loop', 2], ['sol-loop', 3], ['council', 1]])
-  assert.deepEqual(rows.map(({ newFindings }) => newFindings.blocker + newFindings.should), [2, 1, 0, 0])
-  assert.equal(rows[0].pr, 'example/app#12')
-  const solRows = rows.filter(({ reviewKind }) => reviewKind === 'sol-loop')
-  const yieldValue = findingYield(solRows)
-  assert.deepEqual([yieldValue.rounds['1'].perRound, yieldValue.rounds['2'].perRound, yieldValue.rounds['3+'].perRound], [2, 1, 0])
-  assert.equal(yieldValue.round1PreventableShare, 0.5)
-  const summary = reviewSummary(rows)
-  assert.equal(summary.sol_loop_runs, 1)
-  assert.equal(summary.council_runs, 1)
-  assert.equal(summary.share_hit_budget, 0)
-  assert.equal(summary.prs_reviewed, 1)
-})
-
-test('a round reads only results that name its call; a hand-back that names no call stays unmeasured', () => {
-  const node = 'delegate-task:thread%3Amcp%3A1234abcd%3Adelegate-task%3Aexport-r1'
-  const events = [
-    brief({ id: 'd1', text: 'sol-loop review of example/app#5 round 1' }),
-    { kind: 'result', id: 'r-d1', at, toolUseId: 'd1', text: JSON.stringify({ nodeId: node, status: 'running' }) },
-    brief({ id: 'd2', text: 'sol-loop review of example/app#6 round 1' }),
-    // Round 1 of #5 hands back after the brief for #6 went out.
-    { kind: 'user', id: 'h1', at, text: `Delegated task node: ${node} (sol-loop r1) [completed]:\nB1 [blocker] the docs are stale` },
-    { kind: 'user', id: 'h2', at, text: '<task-notification>\n<task-id>other</task-id>\nS1 [should] a finding from some other task' },
-    handback('S1 [should] add a test', 'd2'),
-  ]
-  const rows = reviewRows({ session: { host: 'claude', id: 's1', hash: 'h', events }, night: '2026-12-03' })
-  assert.deepEqual(rows.map(({ pr, findings }) => [pr, findings.blocker, findings.should]), [['example/app#5', 1, 0], ['example/app#6', 0, 1]])
-})
-
-// Run IDs of the rows of several sessions, each given as [session id, events].
-const runsOf = (sessions) => sessions.flatMap(([id, events]) => reviewRows({ session: { host: 'claude', id, hash: id, events }, night: '2026-12-03' }))
-  .map(({ run, round, reviewKind }) => ({ run, round, reviewKind }))
-
-test('sol-loop rounds with an explicit marker join one run by repo and branch, across sessions', () => {
-  const rows = runsOf([
-    ['s1', [brief({ id: 'm1', title: 'Review the export', text: 'Round 1 of a sol-loop. Review branch `feat/export` in workspace/app.' })]],
-    ['s2', [brief({ id: 'm2', title: 'Recheck', text: 'Round 2/3. Recheck branch feat/export in workspace/app.' }),
-      brief({ id: 'm3', title: 'Other', text: 'Round 1 of a sol-loop. Review branch `feat/other` in workspace/app.' })]],
-  ])
-  assert.deepEqual(rows.map(({ round }) => round), [1, 2, 1])
-  assert.equal(rows[0].run, rows[1].run, 'the same repo and branch join across sessions')
-  assert.notEqual(rows[2].run, rows[0].run, 'another branch is another run')
-})
-
-test('sol-loop rounds without a marker join by pull request, then by repo and branch within a session', () => {
-  // A workstream code such as R2.1 is neither a round nor dropped from the title.
-  const codes = runsOf([['s1', [
-    brief({ id: 'w1', title: 'R2.1 Sol review', text: 'sol-loop review of the R2.1 change' }),
-    brief({ id: 'w2', title: 'R2.2 Sol review', text: 'sol-loop review of the R2.2 change' }),
-  ]]])
-  assert.deepEqual(codes.map(({ round }) => round), [1, 1])
-  assert.notEqual(codes[0].run, codes[1].run)
-  // A bare #n with a guessed repository joins only within its session.
-  const bare = runsOf([['s1', [brief({ id: 'n1', title: 'apps PR #20 round 1', text: 'Review PR #20 in workspace/app.' })]],
-    ['s2', [brief({ id: 'n2', title: 'apps PR #20 round 2', text: 'Review PR #20 in workspace/app.' })]]])
-  assert.notEqual(bare[0].run, bare[1].run)
-  const byPr = runsOf([['s1', [
-    brief({ id: 'p1', title: 'Sol review: rectangular buttons', text: 'Review example/app#54, round 1.' }),
-    brief({ id: 'p2', title: 'Sol review r2: PR #54 buttons', text: 'Recheck PR #54 in workspace/app, round 2.' }),
-  ]]])
-  assert.deepEqual(byPr.map(({ round }) => round), [1, 2])
-  assert.equal(byPr[0].run, byPr[1].run, 'owner/repo#54 and #54 in workspace/app are one pull request')
-  const byBranch = runsOf([
-    ['s1', [brief({ id: 'r1', title: 'Critic r1: spec', text: 'Review round 1 on branch feat/spec in workspace/app.' }),
-      brief({ id: 'r2', title: 'Critique the revised spec r2', text: 'Review round 2 on branch feat/spec in workspace/app.' })]],
-    ['s2', [brief({ id: 'r3', title: 'Critic r3: spec', text: 'Review round 3 on branch feat/spec in workspace/app.' })]],
-  ])
-  assert.deepEqual(byBranch.map(({ round }) => round), [1, 2, 3])
-  assert.equal(byBranch[0].run, byBranch[1].run, 'repo and branch join different titles in one session')
-  assert.notEqual(byBranch[2].run, byBranch[0].run, 'repo and branch alone never join across sessions')
-})
-
-test('a review round needs a review role, and a round 1 after a later round starts a new run', () => {
-  const rows = runsOf([['s1', [
-    brief({ id: 'f0', text: 'sol-loop review of example/app#7 round 1' }),
-    brief({ id: 'f1', role: 'implementation', text: 'Fix the sol-loop round 1 findings on example/app#7' }),
-    brief({ id: 'f2', text: 'sol-loop review of example/app#7 round 2' }),
-    brief({ id: 'f3', text: 'sol-loop review of example/app#7 round 1' }),
-  ]]])
-  assert.deepEqual(rows.map(({ round }) => round), [1, 2, 1])
-  assert.equal(rows[0].run, rows[1].run)
-  assert.notEqual(rows[2].run, rows[0].run)
-})
-
-test('a round reads its number and PR from the title first, joins its loop by any shared key, and skips arbiters', () => {
-  const rows = runsOf([['s1', [
-    brief({ id: 'k1', title: 'devchat M2 Critic round 1 (Sol)', text: 'Review example/devchat#8 on branch feat/m2 in workspace/devchat.' }),
-    // Round 2 names no PR or branch and quotes round 1, so only its title joins it to the loop.
-    brief({ id: 'k2', title: 'devchat M2 Critic round 2 (Sol)', text: 'Recheck the round 1 findings.' }),
-    brief({ id: 'k3', title: 'Fable arbiter devchat M2', text: 'Rule on the disputed sol-loop round 2 item for example/devchat#8.' }),
-    brief({ id: 'k4', title: 'devchat M2 Critic round 3 (Sol)', text: 'Recheck example/devchat#8, round 3.' }),
-    // A retry repeats its round in the same run.
-    brief({ id: 'k5', title: 'devchat M2 Critic round 3 retry (Sol)', text: 'Recheck example/devchat#8, round 3.' }),
-    // A title that names another pull request is another loop, even with the same stem.
-    brief({ id: 'k6', title: 'devchat M2 Critic round 4 (Sol) #9', text: 'Recheck example/devchat#9 on branch feat/m2 in workspace/devchat.' }),
-  ]]])
-  assert.deepEqual(rows.map(({ round }) => round), [1, 2, 3, 3, 4])
-  assert.equal(new Set(rows.slice(0, 4).map(({ run }) => run)).size, 1, 'rounds 1-3 and the retry are one run')
-  assert.notEqual(rows[4].run, rows[0].run, 'a pull request named in the title that differs is another run')
-})
-
-test('council members of one question share a run and their round; a run id joins across sessions', () => {
-  const member = (id, model, title) => brief({ id, model, title, text: `${title}\nQuestion: which board stack?` })
-  const rows = runsOf([
-    ['s1', [member('c1', 'gpt-6.2-sol', 'Council: board stack (Sol 6.2)'), member('c2', 'claude-opus-5-5', 'Council: board stack (Opus 5.5)'),
-      member('c3', 'gpt-6.2-sol', 'Council: board stack round 2 (Sol 6.2)'), member('c4', 'gpt-6.2-sol', 'Council: export format (Sol 6.2)')]],
-    ['s2', [brief({ id: 'c5', title: 'Council member', text: 'Council run storage-7, round 1.' })]],
-    ['s3', [brief({ id: 'c6', title: 'Council member', text: 'Council run storage-7, round 2.' })]],
-  ])
-  assert.deepEqual(rows.map(({ reviewKind, round }) => [reviewKind, round]), [['council', 1], ['council', 1], ['council', 2], ['council', 1], ['council', 1], ['council', 2]])
-  assert.equal(new Set(rows.slice(0, 3).map(({ run }) => run)).size, 1, 'one question, one run')
-  assert.notEqual(rows[3].run, rows[0].run)
-  assert.equal(rows[4].run, rows[5].run, 'a council run id joins across sessions')
-})
-
-test('finding labels, settled lines, preventable themes, and review kinds', () => {
-  assert.deepEqual(findingsIn('S1 (should) fix x\n- [blocker] crash\nB2 [blocker] resolved now\nplain line').map(({ severity }) => severity), ['should', 'blocker'])
-  assert.equal(preventableTheme('Focus ring missing at phone width'), 'viewport-a11y')
-  assert.equal(preventableTheme('The new test would pass without the fix'), 'tests-without-fix')
-  assert.equal(preventableTheme('Off-by-one in the loop'), null)
-  assert.equal(reviewKindOf({ text: 'council designer brief' }), null)
-  assert.equal(reviewKindOf({ text: 'Review the diff, round 2' }), 'sol-loop')
-  // A single review without sol-loop or round wording is not a sol-loop run.
-  assert.equal(reviewKindOf({ text: 'Review the diff' }), null)
-})
-
-test('escaped bugs count fix PRs within 7 days that touch a reviewed PR\'s files, per ISO week', () => {
-  const rows = [{ pr: 'example/app#10', reviewKind: 'sol-loop' }, { pr: 'example/app#10', reviewKind: 'sol-loop' }, { pr: 'example/app#20', reviewKind: 'council' }]
-  const list = [
-    { number: 10, title: 'feat: add export', mergedAt: '2026-11-02T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
-    { number: 11, title: 'fix(export): handle empty rows', mergedAt: '2026-11-04T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
-    { number: 12, title: 'fix: unrelated', mergedAt: '2026-11-04T11:00:00Z', files: [{ path: 'src/other.js' }], labels: [] },
-    { number: 13, title: 'chore: tidy', mergedAt: '2026-11-05T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [{ name: 'bug' }] },
-    { number: 14, title: 'fix: too late', mergedAt: '2026-11-12T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
-    { number: 20, title: 'feat: b', mergedAt: '2026-11-03T10:00:00Z', files: [{ path: 'src/b.js' }], labels: [] },
-  ]
-  const result = escapedBugs({ rows, since: '2026-10-01', asOf: Date.parse('2026-12-01T00:00:00Z'), weekOf: (time) => isoWeek(new Date(time).toISOString().slice(0, 10)), listMerged: () => list })
-  assert.equal(result.status, 'measured')
-  assert.deepEqual(result.weeks.map(({ week, reviewedPrs, escapedFixes, pending }) => [week, reviewedPrs, escapedFixes, pending]), [['2026-W45', 2, 2, 0]])
-  assert.deepEqual(result.weeks[0].prs.find(({ pr }) => pr === 'example/app#10'), { pr: 'example/app#10', kinds: ['sol-loop'], rounds: 2, fixes: 2 })
-  assert.equal(escapedBugs({ rows, since: '2026-10-01', listMerged: () => null }).status, 'unmeasured')
-})
-
-test('escaped bugs are counted as of a time: later merges wait for a later time, and pending is judged from it', () => {
-  const rows = [{ pr: 'example/app#10', reviewKind: 'sol-loop' }]
-  const list = [
-    { number: 10, title: 'feat: add export', mergedAt: '2026-11-02T10:00:00Z', files: [{ path: 'src/export.js' }], labels: [] },
-    { number: 11, title: 'fix(export): handle empty rows', mergedAt: '2026-11-03T00:01:00Z', files: [{ path: 'src/export.js' }], labels: [] },
-  ]
-  const weekOf = (time) => (Date.parse('2026-11-02T00:00:00Z') <= time && time < Date.parse('2026-11-09T00:00:00Z') ? '2026-W45' : 'other')
-  const at = (time) => escapedBugs({ rows, since: '2026-08-10', asOf: Date.parse(time), weekOf, listMerged: () => list }).weeks
-    .map(({ week, reviewedPrs, escapedFixes, pending }) => [week, reviewedPrs, escapedFixes, pending])
-  assert.deepEqual(at('2026-11-02T09:00:00Z'), [])
-  assert.deepEqual(at('2026-11-03T00:00:00Z'), [['2026-W45', 1, 0, 1]])
-  assert.deepEqual(at('2026-11-03T00:02:00Z'), [['2026-W45', 1, 1, 1]])
-  assert.deepEqual(at('2026-11-10T00:00:00Z'), [['2026-W45', 1, 1, 0]])
-})
-
 const record = ({ id, createdAt, scope = { kind: 'shared' }, status = 'active', subjectKey = 'docs' }) => ({ id, createdAt, updatedAt: createdAt, scope, status, subjectKey, fingerprint: `fp-${id}` })
 
 test('a durable correction is a miss when its record predates it, and a capture when the record follows within a day', () => {
@@ -913,86 +741,31 @@ test('native and wrapped delegate calls share the delegation tool class', () => 
   assert.deepEqual(readSession({ host: 'codex', path, sources }).facts.tools, ['delegation', 'delegation', 'connector'])
 })
 
-const renderSessionFacts = ({ metrics = [], ledger = [] } = {}) => {
-  const guideRoot = mkdtempSync(join(tmpdir(), 'fg-dashboard-session-facts-'))
-  const html = renderDashboard({
-    paths: { guideRoot, dashboard: join(guideRoot, 'dashboard.html') },
-    state: { days: { '2026-12-10': { status: 'finished' } } },
-    metrics, ledger,
-  })
-  return html.split('id="session-facts"')[1].split('<h2>Corrections</h2>')[0]
-}
-
-const tokenDay = ({ date, input, cacheRead }) => ({
-  instrument: 'nightly', date, week: isoWeek(date),
-  sessions: { byModel: { 'claude-opus-5-5': {
-    main: { input, output: 10, cacheRead, cacheWrite: 4 },
-    child: { input: 3, output: 2, cacheRead: 20, cacheWrite: 1 },
-  } } },
-})
-
-test('the dashboard compares main and delegate tokens excluding only cache reads', () => {
-  const html = renderSessionFacts({ metrics: [tokenDay({ date: '2026-12-02', input: 80, cacheRead: 100 })] })
-  assert.match(html, /194 main, 26 delegate/u)
-  assert.match(html, /Tokens excluding cache reads/u)
-  assert.match(html, /<td>claude-opus-5-5<\/td><td>W49<\/td><td class="n">94<\/td><td class="n">6<\/td>/u)
-})
-
-test('the dashboard leaves unmeasured token weeks empty and keys the latest measured week', () => {
-  const html = renderSessionFacts({ metrics: [
-    tokenDay({ date: '2026-11-18', input: 80, cacheRead: 100 }),
-    tokenDay({ date: '2026-12-02', input: 35, cacheRead: 10 }),
-  ] })
-  assert.doesNotMatch(html, /2026-W(?:48|50): 0 main, 0 delegate/u)
-  assert.match(html, /2026-W49: 59 main, 26 delegate/u)
-  assert.match(html, /Main 59<\/li>.*Delegate 26<\/li>/u)
-})
-
-test('the guidance follow-up rate counts work launches and sends only', () => {
-  const html = renderSessionFacts({ ledger: [
-    { kind: 'session', host: 'claude', session: 'parent', sessionKind: 'interactive', guidance: 'abcdef0', typedPrompts: 4, models: [] },
-    { kind: 'delegate', host: 'claude', session: 'parent', date: '2026-12-02', group: 'work', task: 'work' },
-    { kind: 'delegate', host: 'claude', session: 'parent', date: '2026-12-02', group: 'review', task: 'review' },
-    { kind: 'follow-up', task: 'work' },
-    { kind: 'follow-up', task: 'review' },
-    { kind: 'follow-up', task: 'review' },
-  ] })
-  assert.match(html, /<td>abcdef0<\/td><td class="n">1<\/td><td class="n">4<\/td><td class="n">–<\/td><td class="n">1<\/td>/u)
-})
-
 test('the dashboard names each tile\'s week, separates thousands, writes lone points as text, and keys charts with swatches', () => {
   const row = {
     instrument: 'nightly', date: '2026-12-02', week: '2026-W49', night: '2026-12-03', target_theme_corrections: 1200, eligible_prompts: 50, scored_prompts: 40,
     captured: 1, capture_base: 2, hook_chars: [{ host: 'claude', bucket: '6+', sessions: 1, median: 55810 }], model: { dispatches: 4, probes: 2, body_bytes: 192000 },
   }
-  const yieldOf = ({ first, share }) => ({ rounds: { 1: { perRound: first }, 2: { perRound: null }, '3+': { perRound: null } }, round1PreventableShare: share })
-  const review = {
-    weeks: [
-      { week: '2026-W48', sol_loop_runs: 0, rounds_per_run: { mean: null }, yield: yieldOf({ first: 2, share: 0.5 }) },
-      { week: '2026-W49', sol_loop_runs: 3, rounds_per_run: { mean: 1.33 }, yield: yieldOf({ first: 1.3, share: 0.25 }) },
-    ],
-    escaped: { status: 'unmeasured', weeks: [] },
-  }
+  const audit = (week, durable) => ({ instrument: 'audit', machine: 'laptop', week, durable, user_prompts: 200 })
   const guideRoot = mkdtempSync(join(tmpdir(), 'fg-dashboard-'))
   const html = renderDashboard({
     paths: { guideRoot, dashboard: join(guideRoot, 'dashboard.html') },
-    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row], queue: { items: [] }, review,
-    ledger: [
-      { kind: 'delegate', date: '2026-12-02', task: 't1', group: 'work', restart: false }, { kind: 'delegate', date: '2026-12-02', task: 't2', group: 'work', restart: false },
-      { kind: 'follow-up', date: '2026-12-02', task: 't1' },
-    ],
+    state: { days: { '2026-12-03': { status: 'finished' } } }, metrics: [row, audit('2026-W48', 4), audit('2026-W49', 5)], queue: { items: [] },
+    // Rows an earlier release wrote stay in the ledger, but the dashboard no longer reads them.
+    ledger: [{ kind: 'delegate', date: '2026-12-02', task: 't1', group: 'work', restart: false }, { kind: 'review-round', date: '2026-12-02', reviewKind: 'sol-loop' }],
   })
   const text = html.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ')
   for (const label of ['Target-theme corrections, W49 so far 1,200', 'Capture share, W49 so far 50%', 'Hook characters per session, all events, W49 so far 55,810',
-    'median of 1 Claude session with 6+ prompts', 'Sol rounds per run, W49 so far 1.33 3 runs', '192,000']) assert.ok(text.includes(label), label)
+    'median of 1 Claude session with 6+ prompts', '192,000']) assert.ok(text.includes(label), label)
   assert.ok(text.includes('3,000 per 100 scored prompts (80% scored)'), 'the rate divides by scored prompts and shows coverage')
   assert.ok(text.includes('Target-theme corrections per 100 scored prompts'))
   assert.ok(text.includes('Classify requests Probes Request bytes') && text.includes('finished 40 of 50 2 2 192,000'), 'the nights table splits classify requests from probes')
-  assert.ok(text.includes('1.33 in W49'), 'a series with one point is written out')
-  assert.ok(text.includes('Work delegates with no follow-up, W49 so far 50% of 2 work delegates'), 'the delegation tile')
-  assert.ok(text.includes('Follow-ups per work delegate') && text.includes('Cancels and restarts'), 'the delegation charts')
-  assert.ok(text.includes('100% 0%') && text.includes('share 25%'), 'the preventable share is a percent with its value')
-  assert.ok(html.includes('<span class="swatch second"></span>round 2') && text.includes('round 1 1.3'), 'a legend keys each series by its swatch and latest value')
+  assert.ok(text.includes('50 eligible, on 12-02'), 'a series with one point is written out')
+  assert.ok(html.includes('<span class="swatch audit"></span>audit: laptop 2.5'), 'a legend keys each series by its swatch and latest value')
+  for (const gone of ['Sol rounds per run', 'Review loops', 'Escaped fixes', 'Delegation', 'Work delegates', 'Where tokens go', 'Guidance revisions']) {
+    assert.ok(!text.includes(gone), `${gone} is workflow-analytics' to show`)
+  }
+  assert.ok(text.includes('on the workflow-analytics hub'), 'the dashboard says where those numbers went')
   assert.ok(!/<text\b/u.test(html), 'no text inside an SVG, where it would shrink with the chart')
 })
 
@@ -1003,7 +776,7 @@ test('hook characters count only the activity date\'s events, so a session that 
     line({ at: '2026-12-03T09:00:00Z', chars: 9000 }),
   ]]])
   const deterministic = { sessions: [], prompts: [], scheduledRuns: 0, typedPrompts: 0, excluded: {}, unjoined: 0 }
-  const row = dailyRow({ date: '2026-12-02', night: '2026-12-03', deterministic, scored: [], reviews: [], hooks, store: {}, model: {} })
+  const row = dailyRow({ date: '2026-12-02', night: '2026-12-03', deterministic, scored: [], hooks, store: {}, model: {} })
   assert.deepEqual(row.hook_chars.map(({ bucket, median }) => [bucket, median]), [['1', 2500]])
 })
 
@@ -1016,217 +789,6 @@ test('night spend counts probes apart from classify requests, and both against t
   } }
   const spend = nightSpend({ state, night: '2026-12-03' })
   assert.deepEqual([spend.dispatches, spend.probes, spend.bodyBytes], [3, 2, 7388])
-})
-
-// A parent session for the delegate tests: each call is a tool event with its result.
-const parent = ({ id = 'p1', calls, extra = [] }) => ({
-  host: 'claude', id, hash: `h-${id}`, cwds: [root], kind: 'interactive',
-  events: [...calls.flatMap(({ name, input, result, at: when = at, toolUseId }) => [
-    { kind: 'tool', id: toolUseId, at: when, name, input, toolUseId },
-    ...(result === undefined ? [] : [{ kind: 'result', id: `r-${toolUseId}`, at: when, toolUseId, text: result }]),
-  ]), ...extra],
-})
-const delegateCall = ({ toolUseId, task, thread, role = 'implementation', title = 'Build the export', when = at }) => ({
-  name: 'mcp__t3-code__delegate_task', toolUseId, at: when, input: { role, title },
-  result: JSON.stringify({ taskId: task, childThreadId: thread, childNodeId: `node-${task}`, providerInstanceId: 'codex' }),
-})
-const sendCall = ({ toolUseId, thread, message = 'Please also cover the empty case.', when = at }) => ({ name: 'mcp__t3-code__t3_thread_send', toolUseId, at: when, input: { threadId: thread, message, mode: 'queue' } })
-
-test('a hand-back marks later follow-ups by the node its delegate_task result named, or by a native call\'s tool-use id', () => {
-  const node = 'delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Aexport'
-  const session = parent({
-    calls: [
-      { ...delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), result: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1', childNodeId: `node:${node}` }) },
-      { name: 'Agent', toolUseId: 'toolu_agent_1', input: { subagent_type: 'reviewer', description: 'Review' }, result: 'Started.\nagentId: ag-12345678' },
-    ],
-    extra: [
-      { kind: 'user', id: 'h1', at, text: `Delegated task node:${node} (Export) [completed]:\nDone` },
-      { kind: 'user', id: 'h2', at, text: '<task-notification>\n<tool-use-id>toolu_agent_1</tool-use-id>\nDone\n</task-notification>' },
-    ],
-  })
-  const { delegates } = readDelegates([session])
-  assert.deepEqual(delegates.map(({ handbacks }) => handbacks.length), [1, 1])
-})
-
-test('a hand-back for round 1 does not mark a sibling delegate whose node id starts with the same text', () => {
-  const node = (round) => `delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Asol-loop-pr-${round}`
-  const call = (round, toolUseId) => ({ ...delegateCall({ toolUseId, task: `task-${round}`, thread: `thread-${round}` }), result: JSON.stringify({ taskId: `task-${round}`, childThreadId: `thread-${round}`, childNodeId: `node:${node(round)}` }) })
-  const session = parent({
-    calls: [call('r12', 'd12'), call('r1', 'd1')],
-    extra: [{ kind: 'user', id: 'h1', at, text: `Delegated task node:${node('r1')} (Review) [completed]:\nDone` }],
-  })
-  const { delegates } = readDelegates([session])
-  assert.deepEqual(delegates.map(({ taskId, handbacks }) => [taskId, handbacks.length]), [['task-r12', 0], ['task-r1', 1]])
-})
-
-test('a send links to a delegate only from the transcript that launched it or a fork of it', () => {
-  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
-  const launcher = parent({ id: 'personal-parent', calls: [launch] })
-  const fork = parent({ id: 'fork', calls: [launch, sendCall({ toolUseId: 's-fork', thread: 'thread-1' })] })
-  const workParent = parent({ id: 'work-parent', calls: [sendCall({ toolUseId: 's-work', thread: 'thread-1' })] })
-  const codexParent = { ...parent({ id: 'codex-parent', calls: [sendCall({ toolUseId: 's-codex', thread: 'thread-1' })] }), host: 'codex' }
-  const { delegates, otherSends } = readDelegates([launcher, fork, workParent, codexParent])
-  assert.deepEqual(delegates[0].followUps.map(({ event }) => event.toolUseId), ['s-fork'])
-  assert.deepEqual(otherSends.map(({ event }) => event.toolUseId).sort(), ['s-codex', 's-work'])
-})
-
-test('a launch whose result only another copy holds is found whichever copy is read first', () => {
-  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
-  // A fork copied the call before its result came back.
-  const fork = parent({ id: 'fork', calls: [{ ...launch, result: undefined }] })
-  const launcher = parent({ id: 'launcher', calls: [launch, sendCall({ toolUseId: 's1', thread: 'thread-1' })] })
-  for (const sessions of [[fork, launcher], [launcher, fork]]) {
-    const { delegates } = readDelegates(sessions)
-    assert.deepEqual(delegates.map(({ followUps }) => followUps.length), [1], sessions[0].id)
-  }
-})
-
-test('a launch whose result came after its local midnight is no delegate, so a later send goes to another thread', () => {
-  const midnight = new Date(2026, 11, 2).getTime()
-  const time = (seconds) => new Date(midnight + seconds * 1000).toISOString()
-  const launch = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1', when: time(-10) })
-  const session = parent({ calls: [{ ...launch, result: undefined }, sendCall({ toolUseId: 's1', thread: 'thread-1', when: time(10) })] })
-  session.events.push({ kind: 'result', id: 'r-d1', at: time(5), toolUseId: 'd1', text: launch.result })
-  const { delegates, otherSends } = readDelegates([session])
-  assert.deepEqual([delegates.length, otherSends.map(({ event }) => event.toolUseId)], [0, ['s1']])
-})
-
-test('a restart is found through a fork whichever copy is read first', () => {
-  const first = delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' })
-  const again = delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', when: '2026-12-02T11:00:00.000Z' })
-  const fork = parent({ id: 'fork', calls: [first] })
-  const launcher = parent({ id: 'launcher', calls: [first, again] })
-  for (const sessions of [[fork, launcher], [launcher, fork]]) {
-    const { delegates } = readDelegates(sessions)
-    assert.deepEqual(delegates.map(({ taskId, restart }) => [taskId, restart]).sort(), [['task-1', false], ['task-2', true]], sessions[0].id)
-  }
-})
-
-test('a launch, send, and cancel made through T3 Code\'s generic tool_call count like direct calls', () => {
-  const wrap = ({ toolUseId, name, args, result }) => ({ name: 'mcp__t3-code__tool_call', toolUseId, input: { name, arguments: args }, result })
-  const session = parent({ calls: [
-    wrap({ toolUseId: 'd1', name: 'delegate_task', args: JSON.stringify({ role: 'implementation', title: 'Build the export' }), result: JSON.stringify({ taskId: 'task-1', childThreadId: 'thread-1' }) }),
-    wrap({ toolUseId: 's1', name: 'mcp__t3-code__t3_thread_send', args: { threadId: 'thread-1', message: 'Cover the empty case too.', mode: 'steer' } }),
-    wrap({ toolUseId: 'x1', name: 'task_cancel', args: { taskId: 'task-1' } }),
-  ] })
-  const { delegates } = readDelegates([session])
-  assert.deepEqual(delegates.map(({ role, followUps, cancel }) => [role, followUps.map(({ mode }) => mode), cancel?.toolUseId]), [['implementation', ['steer'], 'x1']])
-})
-
-test('a hand-back in a later part of a Codex message, after a host part, marks later follow-ups', () => {
-  const parts = ['<environment_context>cwd</environment_context>', 'Delegated task node:node-task-1 (Export) [completed]:\nDone']
-  const session = parent({
-    calls: [delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), sendCall({ toolUseId: 's1', thread: 'thread-1', when: '2026-12-02T11:00:00.000Z' })],
-    extra: [{ kind: 'user', id: 'h1', at: '2026-12-02T10:30:00.000Z', text: parts.join('\n'), parts }],
-  })
-  const rows = delegateRows({ ...readDelegates([session]), date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
-  assert.deepEqual(rows.filter(({ kind }) => kind === 'follow-up').map(({ afterHandback }) => afterHandback), [true])
-})
-
-test('a Codex native agent counts as a delegate, with its sends and its close, in a raw rollout', () => {
-  const when = (minute) => `2026-12-02T10:${String(minute).padStart(2, '0')}:00.000Z`
-  const call = ({ minute, id, name, args, namespace = 'collaboration' }) => ({ type: 'response_item', timestamp: when(minute), payload: { type: 'function_call', ...(namespace ? { namespace } : {}), name, arguments: JSON.stringify(args), call_id: id } })
-  const output = ({ minute, id, value }) => ({ type: 'response_item', timestamp: when(minute), payload: { type: 'function_call_output', call_id: id, output: JSON.stringify(value) } })
-  const path = writeRows('codex-native.jsonl', [
-    { type: 'session_meta', timestamp: when(0), payload: { id: 'native-parent', cwd: root, source: 'cli', timestamp: when(0) } },
-    { ...codexUser([codexText('Build the export')]), timestamp: when(0) },
-    // Current Codex: the collaboration namespace, and the child's task path.
-    call({ minute: 1, id: 'c1', name: 'spawn_agent', args: { task_name: 'export', agent_type: 'worker', message: 'Build it.' } }),
-    output({ minute: 1, id: 'c1', value: { task_name: '/root/export' } }),
-    call({ minute: 2, id: 'c2', name: 'send_message', args: { target: '/root/export', message: 'Cover the empty case too.' } }),
-    call({ minute: 3, id: 'c3', name: 'followup_task', args: { target: '/root/export', message: 'And the error path.' } }),
-    // An earlier Codex: no namespace, and an agent ID.
-    call({ minute: 4, id: 'c4', name: 'spawn_agent', namespace: null, args: { agent_type: 'reviewer', message: 'Review it.' } }),
-    output({ minute: 4, id: 'c4', value: { agent_id: 'native-child' } }),
-    call({ minute: 5, id: 'c5', name: 'send_input', namespace: null, args: { id: 'native-child', message: 'Check the tests too.' } }),
-    call({ minute: 6, id: 'c6', name: 'close_agent', namespace: null, args: { id: 'native-child' } }),
-  ])
-  const session = readSession({ host: 'codex', path, sources })
-  const { delegates } = readDelegates([session])
-  assert.deepEqual(delegates.map(({ role, native, followUps, cancel }) => [role, native, followUps.length, Boolean(cancel)]), [['general', true, 2, false], ['review', true, 1, true]])
-})
-
-test('Codex native agents with one task path in two parents stay apart; a relative target finds the sender\'s own child', () => {
-  const later = (minute) => `2026-12-02T10:${String(minute).padStart(2, '0')}:00.000Z`
-  const spawn = (id) => ({ name: 'spawn_agent', toolUseId: id, at: later(1), input: { task_name: 'review', agent_type: 'reviewer' }, result: JSON.stringify({ task_name: '/root/review' }) })
-  const send = (id, target, minute) => ({ name: 'send_message', toolUseId: id, at: later(minute), input: { target, message: 'Check the tests too.' } })
-  const a = { ...parent({ id: 'a', calls: [spawn('ca'), send('a1', '/root/review', 2), send('a2', 'review', 3), { name: 'close_agent', toolUseId: 'a3', at: later(4), input: { target: '/root/review' } }] }), host: 'codex' }
-  const b = { ...parent({ id: 'b', calls: [spawn('cb'), send('b1', '/root/review', 2)] }), host: 'codex' }
-  // A full path to another agent's child never matches the local one by its last part.
-  const peer = { ...parent({ id: 'peer', calls: [spawn('cp'), send('p1', '/root/peer/review', 2), { name: 'close_agent', toolUseId: 'p2', at: later(4), input: { target: '/root/peer/review' } }] }), host: 'codex' }
-  const { delegates: [own], otherSends: external } = readDelegates([peer])
-  assert.deepEqual([own.followUps.length, Boolean(own.cancel), external.length], [0, false, 1])
-  for (const sessions of [[a, b], [b, a]]) {
-    const { delegates, otherSends } = readDelegates(sessions)
-    const bySession = Object.fromEntries(delegates.map((delegate) => [delegate.session.id, [delegate.followUps.length, Boolean(delegate.cancel)]]))
-    assert.deepEqual([bySession, otherSends.length], [{ a: [2, true], b: [1, false] }, 0], sessions[0].id)
-    const ids = delegateRows({ delegates, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] }).filter(({ kind }) => kind === 'delegate').map(({ id }) => id)
-    assert.equal(new Set(ids).size, 2)
-  }
-})
-
-test('a delegate\'s role is one of a fixed set, and anything else is general', () => {
-  const calls = ['Reviewer', 'critic', 'implementation', 'design', 'research', 'test', 'PLANTROLE-secret', 'docs', null]
-    .map((role, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, role, title: `Task ${'abcdefghi'[index]}` }))
-  const { delegates } = readDelegates([parent({ calls })])
-  assert.deepEqual(delegates.map(({ role }) => role), ['review', 'review', 'implementation', 'design', 'research', 'test', 'general', 'general', 'general'])
-})
-
-test('work delegates whose titles are empty once rounds and digits go are never restarts', () => {
-  const calls = ['', 'Round 2', 'r3', 'Export', 'Export round 2']
-    .map((title, index) => delegateCall({ toolUseId: `d${index}`, task: `task-${index}`, thread: `thread-${index}`, title }))
-  const { delegates } = readDelegates([parent({ calls })])
-  assert.deepEqual(delegates.map(({ restart }) => restart), [false, false, false, false, true])
-})
-
-test('a send to the sender\'s child is a follow-up, a send to another thread is not, and SendMessage to an agent ID is one', () => {
-  const session = parent({ calls: [
-    delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),
-    sendCall({ toolUseId: 's1', thread: 'thread-1' }),
-    sendCall({ toolUseId: 's2', thread: 'thread-peer' }),
-    { name: 'Agent', toolUseId: 'a1', input: { subagent_type: 'reviewer', description: 'Review' }, result: 'Done.\nagentId: ag-1' },
-    { name: 'SendMessage', toolUseId: 'm1', input: { to: 'ag-1', message: 'Check the tests too.' } },
-  ] })
-  const { delegates, otherSends } = readDelegates([session])
-  assert.deepEqual(delegates.map(({ native, followUps }) => [native, followUps.length]), [[false, 1], [true, 1]])
-  assert.equal(otherSends.length, 1)
-})
-
-test('a Codex result yields the task and child IDs, whether its JSON is plain or escaped in a string', () => {
-  const escaped = JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ taskId: 'task-2', childThreadId: 'thread-2' }) }] })
-  const remote = `Started.\n${JSON.stringify({ taskId: 'task-3', remoteChild: { threadId: 'thread-3', environmentId: 'e' } })}`
-  const session = { ...parent({ calls: [
-    { name: 'mcp__t3-code__delegate_task', toolUseId: 'c1', input: { role: 'implementation' }, result: escaped },
-    { name: 'mcp__t3-code__delegate_task', toolUseId: 'c2', input: { role: 'implementation' }, result: remote },
-    sendCall({ toolUseId: 'c3', thread: 'thread-2' }), sendCall({ toolUseId: 'c4', thread: 'thread-3' }),
-  ] }), host: 'codex' }
-  const { delegates } = readDelegates([session])
-  assert.deepEqual(delegates.map(({ taskId, remote: isRemote, followUps }) => [taskId, isRemote, followUps.length]), [['task-2', false, 1], ['task-3', true, 1]])
-})
-
-test('a forked copy of a parent transcript adds no rows', () => {
-  const calls = [delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }), sendCall({ toolUseId: 's1', thread: 'thread-1' })]
-  const rowsOf = (sessions) => delegateRows({ ...readDelegates(sessions), date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
-  assert.deepEqual(rowsOf([parent({ calls }), parent({ id: 'fork', calls })]).map(({ kind }) => kind), rowsOf([parent({ calls })]).map(({ kind }) => kind))
-  assert.deepEqual(rowsOf([parent({ calls })]).map(({ kind }) => kind), ['delegate', 'follow-up'])
-})
-
-test('the delegation summary splits work from review and counts follow-ups, the no-follow-up share, cancels, and restarts', () => {
-  const later = '2026-12-02T11:00:00.000Z'
-  const session = parent({ calls: [
-    delegateCall({ toolUseId: 'd1', task: 'task-1', thread: 'thread-1' }),
-    sendCall({ toolUseId: 's1', thread: 'thread-1' }), sendCall({ toolUseId: 's2', thread: 'thread-1' }),
-    { name: 'mcp__t3-code__task_cancel', toolUseId: 'x1', input: { taskId: 'task-1' } },
-    delegateCall({ toolUseId: 'd2', task: 'task-2', thread: 'thread-2', title: 'Build the export round 2', when: later }),
-    delegateCall({ toolUseId: 'd3', task: 'task-3', thread: 'thread-3', role: 'review', title: 'Review', when: later }),
-    sendCall({ toolUseId: 's3', thread: 'thread-3', when: later }),
-    sendCall({ toolUseId: 's4', thread: 'thread-elsewhere', when: later }),
-  ] })
-  const { delegates, otherSends } = readDelegates([session])
-  const rows = delegateRows({ delegates, otherSends, date: '2026-12-02', night: '2026-12-03', sourceOf: () => sources[0] })
-  assert.deepEqual(delegationBlock({ rows }), { delegates: { work: 2, review: 1 }, follow_ups: 3, with_follow_ups: 2, cancelled: 1, restarts: 1, sends_to_other_threads: 1 })
-  const [week] = delegationWeeks(rows)
-  assert.deepEqual({ ...week, week: null }, { week: null, work: 2, review: 1, followUpsPerWork: 1, shareNoFollowUp: 0.5, cancelled: 1, restarts: 1 })
 })
 
 test('a child thread\'s brief after a separate host event is still the brief, never a prompt', () => {
