@@ -1,3 +1,11 @@
+## [6.78.1](https://github.com/filipgutica/filip-stack/compare/v6.78.0...v6.78.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **scroll-story:** apply pitch feedback on repeats, loop figures, SVG pitfalls, and animation checks ([#405](https://github.com/filipgutica/filip-stack/issues/405)) ([9027e72](https://github.com/filipgutica/filip-stack/commit/9027e7219e9d4254eda959295780f6a34d830bf6))
+* **workflow-analytics:** name the machines release column for the newest day it measured ([#406](https://github.com/filipgutica/filip-stack/issues/406)) ([e9242d8](https://github.com/filipgutica/filip-stack/commit/e9242d861eed0f53a3d1c075d71c97f8776af404))
+
 # [6.78.0](https://github.com/filipgutica/filip-stack/compare/v6.77.1...v6.78.0) (2026-12-11)
 
 
