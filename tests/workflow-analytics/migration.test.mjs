@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { analyticsSchema, parityLines, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
 import { claude, runCli, startEndpoint, writeClaudeSession, writeConfig } from '../field-guide/nightly-fixture.mjs'
+import { releaseBeforeDelegation, scriptAt } from '../field-guide/older-cli.mjs'
 import { date, measuringFieldGuide, night, plugin, reviewRoundOn, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
 import { writeLegacyGuide } from './legacy-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
@@ -122,6 +123,23 @@ test('import leaves a date Field Guide measured without workflow counts to nativ
   assert.deepEqual((await cli('import-field-guide', '--guide-root', machine.guideRoot)).migrated, [first, last])
   assert.deepEqual((await cli('backfill')).collected, [invalid, skipped])
   assert.equal(bodies(root)[skipped].owner, 'native')
+})
+
+test('import and parity keep a date v6.56.1 measured, before nightly rows carried delegation', async (t) => {
+  const { machine, cli, run } = scratch(t)
+  writeConfig({ machine, extra: { since: date, reportHour: 0 } })
+  reviewRoundOn({ machine, on: date })
+  const nightly = await runCli({ machine, script: scriptAt({ commit: releaseBeforeDelegation, name: 'field-guide-dream.mjs' }), args: ['run', '--night', night, '--guide-root', machine.guideRoot] })
+  assert.equal(nightly.status, 0, nightly.stderr)
+  const row = lastMetric(machine, date)
+  assert.equal(Object.hasOwn(row, 'delegation'), false)
+  assert.equal(row.sol_loop_runs, 1)
+  await cli('setup', '--sources-from-field-guide', machine.guideRoot, '--no-enable')
+  const parity = await run(['parity', '--from', date, '--to', date, '--field-guide', machine.guideRoot])
+  assert.equal(parity.status, 0, parity.stderr)
+  assert.match(parity.stdout, / entry review-round /u)
+  assert.deepEqual((await cli('import-field-guide')).migrated, [date])
+  assert.ok((await cli('print', '--night', night)).rows.some(({ kind }) => kind === 'review-round'))
 })
 
 test('a replayed night or a later guidance-only date leaves each measured date its escaped fixes', async (t) => {
