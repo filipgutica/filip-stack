@@ -933,8 +933,16 @@ install, refresh, join, and setup reports `held` and changes nothing until
 `--resume`. After a rollback to a release that measured review rounds and
 delegates, the nights the newer release already ran count as done, so the
 timer reports `not-due` and writes no workflow rows for them. Replay one with
-`field-guide-dream.mjs run --night <night>`. A runner whose files no longer
-match the receipt is refused; remove
+the rolled-back runner:
+
+```text
+node <guide-root>/runner/scripts/field-guide-dream.mjs run --night <night> --guide-root <guide-root>
+```
+
+The plugin's own copy is the newer release, so running it instead writes a
+row without workflow counts.
+
+A runner whose files no longer match the receipt is refused; remove
 `setup.json` to install it again. A runner copied by an earlier release, a real
 folder with no receipt, is adopted when it matches the plugin, and otherwise
 replaced without a rollback target. The nightly timer starts or stops only when
