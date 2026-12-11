@@ -13,8 +13,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { backupHub } from './hub-backup.mjs'
-import { maxExchangeBytes, memoryDataVersion, openHubDb, pruneSyncLog, readMemoryPage } from './hub-db.mjs'
-import { loadHubUi, renderMemoryPage } from './hub-ui.mjs'
+import { maxExchangeBytes, openHubDb, pruneSyncLog } from './hub-db.mjs'
 import { assertClosedFields, assertObject, fail, requireSubscriptions, validateSyncState } from './portable-schema.mjs'
 import { checkDevRequest, checkServedRequest, defaultTailscaleSocket, machineLabel, prepareSocket, receivedHeaders, Refusal, refuse, requirePrivateDirectory, single, tailscaleWhois } from './hub-gate.mjs'
 import { stateDigest } from './sync-merge.mjs'
@@ -112,55 +111,6 @@ const callerLabel = async ({ headers, config, whois, dev }) => {
   return machine
 }
 
-const pageHeaders = {
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  'cross-origin-resource-policy': 'same-origin',
-  'cross-origin-opener-policy': 'same-origin',
-}
-const memoryCsp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-
-const checkPageRead = ({ request, headers, origin }) => {
-  if (request.method !== 'GET') refuse(405, 'method not allowed')
-  if (headers.has('transfer-encoding') || Number(headers.get('content-length')?.[0] ?? 0) !== 0) refuse(400, 'page reads must be bodyless')
-  if (headers.has('sec-fetch-site') && !['none', 'same-origin'].includes(single({ headers, name: 'sec-fetch-site' }))) refuse(403, 'invalid page fetch site')
-  if (headers.has('origin') && single({ headers, name: 'origin' }) !== origin) refuse(403, 'invalid page origin')
-}
-
-const sendAsset = ({ response, headers, asset }) => {
-  const { bytes, contentType, etag } = asset
-  const tags = (headers.get('if-none-match') ?? []).flatMap((header) => header.split(',').map((tag) => tag.trim().replace(/^W\//u, '')))
-  const responseHeaders = { ...pageHeaders, 'content-type': contentType, 'cache-control': 'private, no-cache', etag }
-  if (tags.includes(etag) || tags.includes('*')) {
-    response.writeHead(304, responseHeaders).end()
-    return
-  }
-  response.writeHead(200, { ...responseHeaders, 'content-length': bytes.length }).end(bytes)
-}
-
-const sendMemory = ({ response, ui, database }) => {
-  const compatible = ui?.manifest.dataVersion === memoryDataVersion
-  const text = compatible
-    ? renderMemoryPage({ shell: ui.shell, data: readMemoryPage(database) })
-    : '<!doctype html><html lang="en"><meta charset="utf-8"><title>Memory unavailable</title><p>Memory is unavailable.</p></html>'
-  response.writeHead(compatible ? 200 : 503, {
-    ...pageHeaders,
-    'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-security-policy': memoryCsp,
-    'content-length': Buffer.byteLength(text),
-  }).end(text)
-}
-
-const servePage = ({ request, response, headers, ui, database, origin }) => {
-  const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
-  if (!asset && request.url !== '/memory') return false
-  checkPageRead({ request, headers, origin })
-  if (asset) sendAsset({ response, headers, asset })
-  else sendMemory({ response, ui, database })
-  return true
-}
-
 const send = ({ response, status, body }) => {
   const text = JSON.stringify(body)
   response.writeHead(status, {
@@ -178,13 +128,11 @@ const send = ({ response, status, body }) => {
  * logins, and the machine map, and `whois` resolves an address to tailscaled's whois answer. With
  * `dev`, the identity checks are replaced by a loopback Host check and the fixed label `dev`.
  */
-const createHubHandler = ({ config = null, db, database, ui, whois = null, dev = null }) => async (request, response) => {
+const createHubHandler = ({ config = null, db, whois = null, dev = null }) => async (request, response) => {
   try {
     const headers = receivedHeaders(request.rawHeaders)
     if (dev) checkDevRequest({ headers, port: dev.port })
     else checkServed({ headers, config })
-    const origin = dev ? `http://${single({ headers, name: 'host' })}` : `https://${config.host}`
-    if (servePage({ request, response, headers, ui, database, origin })) return
     const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
     if (!route) refuse(404, 'not found')
     const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
@@ -217,25 +165,23 @@ const listen = (server, target) => new Promise((resolveListen, rejectListen) => 
 })
 
 /** Starts the production hub on its unix socket. It never binds a TCP port. */
-export const startHub = async ({ config, whois = tailscaleWhois(config.tailscaleSocket ?? defaultTailscaleSocket), uiDirectory }) => {
-  const ui = loadHubUi(uiDirectory)
+export const startHub = async ({ config, whois = tailscaleWhois(config.tailscaleSocket ?? defaultTailscaleSocket) }) => {
   prepareSocket(config.socket)
   requirePrivateDirectory(dirname(config.database))
   const db = openHubDb(config.database)
-  const server = hubServer({ config, db, database: config.database, ui, whois })
+  const server = hubServer({ config, db, whois })
   await listen(server, config.socket)
   chmodSync(config.socket, 0o600)
   return { server, db }
 }
 
 /** Starts a dev hub on loopback with a scratch database. */
-const startDevHub = async ({ port = 0, uiDirectory, machines }) => {
-  const ui = loadHubUi(uiDirectory)
+const startDevHub = async ({ port = 0, machines }) => {
   const stateDir = mkdtempSync(join(tmpdir(), 'field-guide-hub-dev-'))
   const database = join(stateDir, 'hub.db')
   const db = openHubDb(database)
   const dev = { port, machines }
-  const server = hubServer({ db, database, ui, dev })
+  const server = hubServer({ db, dev })
   await listen(server, { host: '127.0.0.1', port })
   dev.port = server.address().port
   return { server, db, stateDir, url: `http://127.0.0.1:${dev.port}` }
@@ -267,13 +213,15 @@ const readHubConfig = (path) => {
 }
 
 const usage = [
-  'Usage: field-guide-hub.mjs serve --config <file> [--ui-dir <dir>]',
-  '       field-guide-hub.mjs serve --dev [--port <n>] [--machines <label,...>] [--ui-dir <dir>]',
+  'Usage: field-guide-hub.mjs serve --config <file>',
+  '       field-guide-hub.mjs serve --dev [--port <n>] [--machines <label,...>]',
   '       field-guide-hub.mjs backup --config <file> --to <dir> --keep <n>',
   '       field-guide-hub.mjs setup --config <file> [--guide-root <dir>] [--dry-run] [--rollback | --resume | --remove]',
 ].join('\n')
 
 const serve = async (args) => {
+  // A unit written before the hub lost its pages still passes --ui-dir, so serve accepts it and
+  // ignores it. setup writes a unit without it.
   const { values } = parseArgs({
     args,
     options: { config: { type: 'string' }, dev: { type: 'boolean' }, port: { type: 'string' }, machines: { type: 'string' }, 'ui-dir': { type: 'string' } },
@@ -283,10 +231,9 @@ const serve = async (args) => {
   if (machines?.some((label) => !machineLabelPattern.test(label))) fail('--machines takes labels of lowercase letters, digits, and hyphens')
   const port = values.port === undefined ? 0 : Number(values.port)
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port must be a port number')
-  const uiDirectory = values['ui-dir']
   const hub = values.dev
-    ? await startDevHub({ port, uiDirectory, machines })
-    : await startHub({ config: readHubConfig(values.config), uiDirectory })
+    ? await startDevHub({ port, machines })
+    : await startHub({ config: readHubConfig(values.config) })
   process.stdout.write(`${JSON.stringify(values.dev ? { url: hub.url, stateDir: hub.stateDir } : { socket: hub.server.address() })}\n`)
   const stop = () => hub.server.close(() => hub.db.close())
   process.once('SIGINT', stop)

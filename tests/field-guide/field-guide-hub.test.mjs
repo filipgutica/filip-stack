@@ -6,12 +6,12 @@ import { createServer, METHODS, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { DatabaseSync, StatementSync } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { confirmFromPrompt, promptInjection, syncStore } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide.mjs'
 import { startHub } from '../../plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs'
-import { backupHubDb, openHubDb, readMemoryPage } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
+import { backupHubDb, openHubDb } from '../../plugins/field-guide/skills/field-guide/scripts/hub-db.mjs'
 import { baselineRetirementId, fingerprintFor, retirementRevocationId, validateSyncState } from '../../plugins/field-guide/skills/field-guide/scripts/portable-schema.mjs'
 import { projectState, stateDigest } from '../../plugins/field-guide/skills/field-guide/scripts/sync-merge.mjs'
 import { hubTransport, runSync, validateStatus } from '../../plugins/field-guide/skills/field-guide/scripts/sync-client.mjs'
@@ -49,25 +49,6 @@ const whois = async (address) => {
   return nodes[address]
 }
 
-const uiAsset = 'assets/test.js'
-const uiBody = 'export {};'
-const writeUi = ({ directory, dataVersion = 1, changed = false, shell = '<main><!-- hub-page-data --></main>', manifestFields = {} }) => {
-  const uiDirectory = join(directory, 'ui')
-  mkdirSync(join(uiDirectory, 'assets'), { recursive: true })
-  const files = {}
-  for (const [name, content, contentType] of [
-    ['index.html', shell, 'text/html; charset=utf-8'],
-    [uiAsset, uiBody, 'text/javascript; charset=utf-8'],
-  ]) {
-    files[name] = { sha256: createHash('sha256').update(content).digest('hex'), contentType }
-    writeFileSync(join(uiDirectory, name), content)
-  }
-  writeFileSync(join(uiDirectory, 'assets/unlisted.js'), 'unlisted')
-  if (changed) writeFileSync(join(uiDirectory, uiAsset), 'changed after manifest')
-  writeFileSync(join(uiDirectory, 'manifest.json'), JSON.stringify({ dataVersion, sourceTree: '0'.repeat(40), files, ...manifestFields }))
-  return uiDirectory
-}
-
 const hubConfigFile = (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'fgh-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -85,10 +66,10 @@ const hubConfigFile = (t) => {
 
 const closeHubAfter = (t, { server, db }) => t.after(() => new Promise((resolveClose) => server.close(() => { db.close(); resolveClose() })))
 
-const startTestHub = async (t, ui) => {
+const startTestHub = async (t) => {
   const fixture = hubConfigFile(t)
-  const { directory, config } = fixture
-  const hub = await startHub({ config, whois, uiDirectory: ui?.absent ? join(directory, 'absent-ui') : ui ? writeUi({ directory, ...ui }) : undefined })
+  const { config } = fixture
+  const hub = await startHub({ config, whois })
   closeHubAfter(t, hub)
   return { ...hub, ...fixture }
 }
@@ -266,8 +247,8 @@ test('the hub refuses a body with a standing, approval, proposal, or origin fiel
 })
 
 // Fails unless the hub refuses to start, and stops a hub that started anyway so the run ends.
-const refusesToStart = async ({ config, pattern, uiDirectory }) => {
-  const started = await startHub({ config, whois, uiDirectory }).then((hub) => hub, (error) => error)
+const refusesToStart = async ({ config, pattern }) => {
+  const started = await startHub({ config, whois }).then((hub) => hub, (error) => error)
   if (!(started instanceof Error)) {
     await new Promise((resolveClose) => started.server.close(resolveClose))
     started.db.close()
@@ -339,16 +320,16 @@ const startHubCli = (t, args = ['serve', '--dev'], script = hubScript) => new Pr
 
 const hubCli = (args) => runCli({ machine: { env: process.env }, script: hubScript, args })
 
-test('configured hub ports match the forwarded host and page origin exactly', async (t) => {
+test('configured hub ports match the forwarded host exactly', async (t) => {
   const { config, file } = hubConfigFile(t)
   const host = `${config.host}:10443`
   writeFileSync(file, JSON.stringify({ ...config, host }))
   const { socket } = await startHubCli(t, ['serve', '--config', file])
-  const page = (headers) => send({ socket, path: '/memory', method: 'GET', headers, framing: '\r\n' })
-  const headers = replacing('X-Forwarded-Host', host)
-  assert.equal((await page([...headers, ['Origin', `https://${host}`]])).status, 200)
-  assert.equal((await page(gateHeaders)).status, 403)
-  assert.equal((await page([...headers, ['Origin', `https://${config.host}`]])).status, 403)
+  // The CLI hub asks the real tailscaled for the caller's node, so a request past the Serve gate
+  // stops at that lookup instead.
+  const status = async (headers) => (await send({ socket, path: '/sync/v1/status', method: 'GET', headers: headers.filter(([name]) => name !== 'Content-Type'), framing: '\r\n' })).body.error
+  assert.equal(await status(replacing('X-Forwarded-Host', host)), 'the caller\'s node could not be identified')
+  assert.equal(await status(gateHeaders), 'x-forwarded-host is not this hub')
 })
 
 test('the hub refuses invalid configured ports', async (t) => {
@@ -361,19 +342,20 @@ test('the hub refuses invalid configured ports', async (t) => {
   }
 })
 
-test('configured serve uses the selected UI and refuses an asset with a bad hash', async (t) => {
+// A unit rendered before the cutover still passes --ui-dir, naming a folder the new runner lacks.
+test('serve still starts with an old unit’s --ui-dir, and the hub serves no /memory page', async (t) => {
   const { directory, file } = hubConfigFile(t)
-  const uiDirectory = writeUi({ directory })
-  const invalidUi = writeUi({ directory: join(directory, 'invalid'), changed: true })
-  await assert.rejects(startHubCli(t, ['serve', '--config', file, '--ui-dir', invalidUi]), /hub UI SHA-256 mismatch/u)
-  const { socket } = await startHubCli(t, ['serve', '--config', file, '--ui-dir', uiDirectory])
-  const asset = await send({ socket, path: `/${uiAsset}`, method: 'GET', framing: '\r\n' })
-  assert.equal(asset.status, 200)
-  assert.equal(asset.body, uiBody)
+  const oldUi = join(directory, 'runner', 'hub-ui')
+  const { socket } = await startHubCli(t, ['serve', '--config', file, '--ui-dir', oldUi])
+  const page = (headers) => send({ socket, path: '/memory', method: 'GET', headers, framing: '\r\n' })
+  assert.equal((await page(without('Content-Type'))).status, 404)
+  assert.equal((await page([...without('Content-Type'), ['Origin', 'https://hub.example.com'], ['Sec-Fetch-Site', 'same-origin']])).status, 404, 'a browser read')
+  const dev = await startHubCli(t, ['serve', '--dev', '--ui-dir', oldUi])
+  assert.match(dev.url, /^http:\/\/127\.0\.0\.1:\d+$/u)
 })
 
 test('the backup snapshots a live WAL database, prunes snapshots, and restores the saved revision', async (t) => {
-  const { config, directory, file } = await startTestHub(t, {})
+  const { config, directory, file } = await startTestHub(t)
   const to = join(directory, 'backup')
   const clock = join(directory, 'clock.mjs')
   writeFileSync(clock, 'Date.now = () => Date.parse("2026-02-01T00:00:00.000Z"); process.umask(0o022)\n')
@@ -414,15 +396,16 @@ test('the backup snapshots a live WAL database, prunes snapshots, and restores t
   const next = await takeBackup()
   assert.deepEqual(next, { snapshot: next.snapshot, kept: 1, removed: 1, pruned: 0 })
   assert.deepEqual(readdirSync(to).sort(), [unrelated, invalidName, matchingDirectory, matchingLink, next.snapshot.slice(to.length + 1)].sort())
-  assert.equal(readMemoryPage(next.snapshot).revision, 2)
+  const snapshot = new DatabaseSync(next.snapshot, { readOnly: true })
+  assert.equal(snapshot.prepare('SELECT revision FROM memory WHERE id = 1').get().revision, 2)
+  snapshot.close()
 
   const restoredSocket = join(restoredDir, 'hub.sock')
   const restored = await startHub({ config: { ...config, socket: restoredSocket, database: restoredDb }, whois })
   closeHubAfter(t, restored)
-  const page = await send({ socket: restoredSocket, path: '/memory', method: 'GET', framing: '\r\n' })
-  assert.equal(page.status, 200)
-  const data = page.body.match(/<script type="application\/json" id="hub-page-data">([^]*?)<\/script>/u)
-  assert.equal(JSON.parse(data[1]).revision, 1)
+  const status = await send({ socket: restoredSocket, path: '/sync/v1/status', method: 'GET', headers: without('Content-Type'), framing: '\r\n' })
+  assert.equal(status.status, 200)
+  assert.equal(status.body.revision, 1)
 })
 
 test('the backup rejects invalid destinations and retention and leaves existing snapshots after failure', async (t) => {
@@ -467,7 +450,7 @@ test('backup retention keeps the live database when its name looks like a snapsh
   const saved = await hubCli(['backup', '--config', file, '--to', directory, '--keep', '1'])
   assert.equal(saved.status, 0, saved.stderr)
   assert.equal(JSON.parse(saved.stdout).removed, 0)
-  assert.equal(readMemoryPage(database).revision, first.body.revision)
+  assert.equal(hub.db.status([]).revision, first.body.revision)
 })
 
 test('two machines converge through a dev hub on loopback', async (t) => {
@@ -1431,7 +1414,7 @@ test('no hub module references the confirmation entry constructor or the confirm
   }
   visit(hubScript)
   const names = [...closure].map((path) => path.split('/').at(-1)).sort()
-  assert.deepEqual(names, ['field-guide-hub.mjs', 'guide-runner.mjs', 'hub-backup.mjs', 'hub-db.mjs', 'hub-gate.mjs', 'hub-setup.mjs', 'hub-ui.mjs', 'portable-schema.mjs', 'runner-files.mjs', 'runner-install.mjs', 'serve-route.mjs', 'sync-merge.mjs'])
+  assert.deepEqual(names, ['field-guide-hub.mjs', 'guide-runner.mjs', 'hub-backup.mjs', 'hub-db.mjs', 'hub-gate.mjs', 'hub-setup.mjs', 'portable-schema.mjs', 'runner-files.mjs', 'runner-install.mjs', 'serve-route.mjs', 'sync-merge.mjs'])
   for (const path of closure) {
     assert.doesNotMatch(readFileSync(path, 'utf8'), /newAnnotationEntry|confirmFromPrompt|field-guide-lifecycle/u, path)
   }
@@ -1444,221 +1427,60 @@ test('only the hub database module loads node:sqlite', () => {
   assert.deepEqual(loaders, ['hub-db.mjs'])
 })
 
-const csp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-const securePageHeaders = {
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-  'cross-origin-resource-policy': 'same-origin',
-  'cross-origin-opener-policy': 'same-origin',
-}
 const hubOrigin = 'https://hub.example.com'
-const headerOf = (head, header) => head.split('\r\n').find((line) => line.toLowerCase().startsWith(`${header}: `))?.slice(header.length + 2)
 
 const browserContexts = () => {
   const fetchSite = (value) => ['Sec-Fetch-Site', value]
   const origin = (value) => ['Origin', value]
   return [
-    [[], true],
-    [[fetchSite('same-origin')], true],
-    [[fetchSite('none')], true],
-    [[origin(hubOrigin)], true],
-    [[fetchSite('same-origin'), origin(hubOrigin)], true],
-    [[fetchSite('same-site')], false],
-    [[fetchSite('cross-site')], false],
-    [[fetchSite('none, same-origin')], false],
-    [[fetchSite('')], false],
-    [[fetchSite('none'), fetchSite('none')], false],
-    [[origin('')], false],
-    [[origin('null')], false],
-    [[origin('https://other.example.com')], false],
-    [[origin(`${hubOrigin}, ${hubOrigin}`)], false],
-    [[origin(hubOrigin), origin(hubOrigin)], false],
+    [],
+    [fetchSite('same-origin')],
+    [fetchSite('none')],
+    [origin(hubOrigin)],
+    [fetchSite('same-origin'), origin(hubOrigin)],
+    [fetchSite('same-site')],
+    [fetchSite('cross-site')],
+    [fetchSite('none, same-origin')],
+    [fetchSite('')],
+    [fetchSite('none'), fetchSite('none')],
+    [origin('')],
+    [origin('null')],
+    [origin('https://other.example.com')],
+    [origin(`${hubOrigin}, ${hubOrigin}`)],
+    [origin(hubOrigin), origin(hubOrigin)],
   ]
 }
 
-const checkRoute = async ({ socket, path, allowed, method, browser, pageAllowed }) => {
+// A machine route admits no browser context; every other path, the old Memory page and its assets
+// among them, is not found.
+const checkRoute = async ({ socket, path, allowed, method, browser }) => {
   const framing = method === 'POST' ? undefined : '\r\n'
   const body = path === '/sync/v1/receipt' ? { revision: 1, digest: stateDigest(state()) } : exchange()
   const reply = await send({ socket, path, method, headers: [...gateHeaders, ...browser], body, framing })
-  const admitted = allowed === 'GET' ? pageAllowed : browser.length === 0
-  const expected = !allowed ? 404 : method !== allowed ? 405 : admitted ? 200 : 403
+  const expected = !allowed ? 404 : method !== allowed ? 405 : browser.length === 0 ? 200 : 403
   assert.equal(reply.status, expected, JSON.stringify({ path, method, browser }))
   assert.doesNotMatch(reply.head, /access-control-/iu)
 }
 
 test('the hub dispatches every route type by exact path, method and browser context', async (t) => {
-  const { config: { socket } } = await startTestHub(t, {})
+  const { config: { socket } } = await startTestHub(t)
   const paths = [
-    ['/memory', 'GET'], [`/${uiAsset}`, 'GET'], ['/sync/v1/exchange', 'POST'], ['/sync/v1/receipt', 'POST'],
-    ...['/', '/memory/', '/Memory', '/memory?x=1', '//memory', '/overview', '/log', '/reports', '/index.html',
-      '/manifest.json', '/assets/unlisted.js', '/assets/missing.js', '/sync/v1/receipt/'].map((path) => [path, null]),
+    ['/sync/v1/exchange', 'POST'], ['/sync/v1/receipt', 'POST'],
+    ...['/', '/memory', '/memory/', '/Memory', '/overview', '/log', '/reports', '/index.html',
+      '/manifest.json', '/assets/test.js', '/sync/v1/receipt/'].map((path) => [path, null]),
   ]
   const contexts = browserContexts()
   // Node dispatches CONNECT on a separate event, where the server accepts no tunnels.
   const methods = METHODS.filter((method) => method !== 'CONNECT')
   for (const [path, allowed] of paths) {
     for (const method of methods) {
-      for (const [browser, pageAllowed] of contexts) {
-        await checkRoute({ socket, path, allowed, method, browser, pageAllowed })
+      for (const browser of contexts) {
+        await checkRoute({ socket, path, allowed, method, browser })
       }
     }
   }
   const tunnel = await send({ socket, method: 'CONNECT', path: 'hub.example.com:443', framing: '\r\n' })
   assert.equal(tunnel.status, 0)
-})
-
-test('bodyless page reads need the Serve gate but no enrolled machine even for conditional assets', async (t) => {
-  const { config: { socket } } = await startTestHub(t, {})
-  const read = (overrides = {}) => send({ socket, path: '/memory', method: 'GET', framing: '\r\n', ...overrides })
-  const headers = without('X-Forwarded-For')
-  const page = await read({ headers })
-  assert.equal(page.status, 200)
-  for (const [name, value] of Object.entries({
-    ...securePageHeaders, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': csp,
-  })) assert.equal(headerOf(page.head, name), value, name)
-  const empty = await read({ framing: 'Content-Length: 0\r\n\r\n' })
-  assert.equal(empty.status, 200)
-  const preflight = await read({ method: 'OPTIONS', headers: [...headers, ['Origin', hubOrigin], ['Access-Control-Request-Method', 'GET']] })
-  assert.equal(preflight.status, 405)
-  assert.doesNotMatch(preflight.head, /access-control-/iu)
-  const expectContinue = [...headers, ['Expect', '100-continue']]
-  assert.equal((await read({ headers: expectContinue, framing: 'Content-Length: 1\r\n\r\n' })).status, 400)
-  for (const framing of ['Content-Length: 1\r\n\r\nx', 'Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n']) {
-    assert.equal((await read({ framing })).status, 400)
-    assert.equal((await read({ path: `/${uiAsset}`, framing })).status, 400)
-  }
-  for (const gate of ['Host', 'X-Forwarded-Host', 'Tailscale-User-Login']) {
-    assert.equal((await read({ headers: repeating(gate) })).status, 403, gate)
-    const missing = (await read({ headers: without(gate) })).status
-    // Node can reject a missing HTTP/1.1 Host before dispatching the application request.
-    if (gate === 'Host') assert.ok([400, 403].includes(missing), gate)
-    else assert.equal(missing, 403, gate)
-  }
-  const path = `/${uiAsset}`
-  const asset = await read({ path, headers })
-  assert.equal(asset.status, 200)
-  assert.equal(asset.body, uiBody)
-  for (const [name, value] of Object.entries({
-    ...securePageHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'private, no-cache',
-  })) assert.equal(headerOf(asset.head, name), value, name)
-  const etag = headerOf(asset.head, 'etag')
-  assert.ok(etag)
-  assert.equal((await read({ path, headers: [...headers, ['If-None-Match', etag]] })).status, 304)
-  assert.equal((await read({ path, headers: [...without('Tailscale-User-Login'), ['If-None-Match', etag]] })).status, 403)
-  assert.equal((await read({ path, headers: [...headers, ['If-None-Match', etag], ['Sec-Fetch-Site', 'cross-site']] })).status, 403)
-})
-
-test('a missing or incompatible UI answers 503 on the document while sync remains available', async (t) => {
-  for (const ui of [{ absent: true }, { dataVersion: 2 }]) {
-    const { config: { socket } } = await startTestHub(t, ui)
-    const page = await send({ socket, path: '/memory', method: 'GET', framing: '\r\n' })
-    assert.equal(page.status, 503)
-    assert.equal(headerOf(page.head, 'content-security-policy'), csp)
-    assert.equal((await send({ socket })).status, 200)
-    const asset = await send({ socket, path: `/${uiAsset}`, method: 'GET', framing: '\r\n' })
-    assert.equal(asset.status, ui.absent ? 404 : 200)
-  }
-})
-
-test('the service refuses a changed asset or a shell without exactly one data placeholder at startup', async (t) => {
-  const { config, directory } = await startTestHub(t)
-  const another = { ...config, socket: join(directory, 'bad-ui.sock') }
-  for (const [ui, pattern] of [
-    [{ changed: true }, /SHA-256.*assets\/test\.js/u],
-    [{ shell: '<main>Missing</main>' }, /one hub-page-data/u],
-    [{ shell: '<!-- hub-page-data --><!-- hub-page-data -->' }, /one hub-page-data/u],
-  ]) {
-    await refusesToStart({ config: another, pattern, uiDirectory: writeUi({ directory, ...ui }) })
-  }
-})
-
-test('the service refuses malformed manifest versions, asset paths and media types', async (t) => {
-  const { config, directory } = await startTestHub(t)
-  const another = { ...config, socket: join(directory, 'bad-ui.sock') }
-  const shell = '<main><!-- hub-page-data --></main>'
-  const index = { sha256: createHash('sha256').update(shell).digest('hex'), contentType: 'text/html; charset=utf-8' }
-  const asset = { sha256: createHash('sha256').update(uiBody).digest('hex'), contentType: 'text/javascript; charset=utf-8' }
-  for (const [fields, pattern] of [
-    [{ dataVersion: '1' }, /invalid hub UI dataVersion/u],
-    [{ sourceTree: 'unknown' }, /invalid hub UI sourceTree/u],
-    [{ files: { 'index.html': index, 'assets/../assets/test.js': asset } }, /invalid hub UI asset name or media type/u],
-    [{ files: { 'index.html': index, [uiAsset]: { ...asset, contentType: 'text/html; charset=utf-8' } } }, /invalid hub UI asset name or media type/u],
-  ]) {
-    const uiDirectory = writeUi({ directory, shell, manifestFields: fields })
-    await refusesToStart({ config: another, pattern, uiDirectory })
-  }
-})
-
-test('Memory escapes hostile guidance and exposes only the fields used in the view', async (t) => {
-  const { config: { socket } } = await startTestHub(t, {})
-  const guidance = { ...record, learning: '</script><p>&"$&$$\u2028\u2029', examples: [{ kind: 'pattern', language: 'text', code: 'example-not-in-view' }] }
-  const fp = fingerprintFor({ scope: { kind: 'shared' }, ...guidance })
-  const annotated = annotations({ [fp]: { confirmations: [{ id: confirmationId, at, seen: [], host: 'codex' }], triggers: [], acknowledged: [], revocations: [] } })
-  const exchanged = await send({ socket, body: exchange({ active: [guidance], annotations: annotated }) })
-  assert.equal(exchanged.status, 200, JSON.stringify(exchanged.body))
-  const receipt = await send({ socket, path: '/sync/v1/receipt', body: { revision: 1, digest: exchanged.body.digest } })
-  assert.equal(receipt.status, 200)
-  const readView = async () => {
-    const page = await send({ socket, path: '/memory', method: 'GET', framing: '\r\n' })
-    assert.equal(page.status, 200)
-    const scripts = [...page.body.matchAll(/<script type="application\/json" id="hub-page-data">([^]*?)<\/script>/gu)]
-    assert.equal(scripts.length, 1)
-    assert.doesNotMatch(scripts[0][1], /[<>&\u2028\u2029]/u)
-    assert.doesNotMatch(scripts[0][1], /example-not-in-view|codex|subscriptions|revocations|node-stable|digest|user@example/u)
-    return JSON.parse(scripts[0][1])
-  }
-  const page = await readView()
-  assert.equal(page.dataVersion, 1)
-  assert.equal(page.revision, 1)
-  assert.deepEqual(page.machines.map(({ label, revision, matched }) => ({ label, revision, matched })), [{ label: 'machine-a', revision: 1, matched: true }])
-  assert.deepEqual(page.changes.map(({ kind, guidance, machine }) => ({ kind, guidance, machine })), [{ kind: 'Added', guidance: guidance.learning, machine: 'machine-a' }])
-  assert.deepEqual(page.confirmations.map(({ guidance, revoked, machine }) => ({ guidance, revoked, machine })), [{ guidance: guidance.learning, revoked: false, machine: 'machine-a' }])
-
-  const revoked = annotations({ [fp]: { ...annotated.records[fp], revocations: [`annotation:v1:${'e'.repeat(64)}`] } })
-  assert.equal((await send({ socket, body: exchange({ active: [guidance], annotations: revoked }) })).status, 200)
-  assert.equal((await readView()).confirmations[0].revoked, true)
-
-  const retired = { fingerprint: fp, retirements: [`retirement:v1:${'a'.repeat(64)}`], acknowledged: [] }
-  const update = await send({ socket, body: exchange({ active: [], retired: [retired], annotations: annotated }) })
-  assert.equal(update.status, 200)
-  const after = await readView()
-  assert.equal(after.machines[0].matched, false)
-  assert.equal(after.changes[0].kind, 'Retired')
-  assert.ok(after.changes.every(({ guidance }) => guidance === null))
-  assert.deepEqual(after.confirmations, [])
-
-  const restored = { ...retired, acknowledged: retired.retirements }
-  assert.equal((await send({ socket, body: exchange({ active: [guidance], retired: [restored], annotations: revoked }) })).status, 200)
-  const restoredView = await readView()
-  assert.equal(restoredView.changes[0].kind, 'Restored')
-  assert.equal(restoredView.confirmations[0].revoked, true)
-})
-
-test('Memory reads each displayed record’s acknowledgment and revocation arrays once', async (t) => {
-  const { db, config } = await startTestHub(t)
-  const fp = fingerprintFor({ scope: { kind: 'shared' }, ...record })
-  const ids = Array.from({ length: 24 }, (_, index) => `annotation:v1:${index.toString(16).padStart(64, '0')}`)
-  const acknowledged = ids.filter((_, index) => index % 2 === 0)
-  const revocations = [`annotation:v1:${'e'.repeat(64)}`]
-  const confirmations = ids.map((id, index) => ({ id, at, seen: index === 1 ? [] : revocations }))
-  db.exchange({ machine: 'machine-a', state: state({ annotations: annotations({
-    [fp]: { confirmations, triggers: [], acknowledged, revocations },
-  }) }) })
-
-  let arrayReads = 0
-  const all = StatementSync.prototype.all
-  t.mock.method(StatementSync.prototype, 'all', function (...args) {
-    const rows = all.apply(this, args)
-    for (const row of rows) {
-      arrayReads += Number(Object.hasOwn(row, 'acknowledged')) + Number(Object.hasOwn(row, 'revocations'))
-    }
-    return rows
-  })
-
-  const page = readMemoryPage(config.database)
-  assert.deepEqual(page.confirmations.map(({ id, revoked }) => [id, revoked]),
-    ids.slice(0, 12).map((id, index) => [id, index === 1 || index % 2 === 0]))
-  assert.ok(arrayReads <= 2, `SQLite returned ${arrayReads} annotation arrays for one displayed record`)
 })
 
 // The release before the status route, for compatibility in both directions.

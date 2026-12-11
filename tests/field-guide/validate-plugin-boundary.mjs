@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { loadAnalyticsUi } from '../../plugins/workflow-analytics/scripts/hub-ui.mjs'
-import { loadHubUi } from '../../plugins/field-guide/skills/field-guide/scripts/hub-ui.mjs'
 import { fieldGuidePluginRoot, fieldGuideSkillRoot, repositoryRoot } from './plugin-paths.mjs'
 
 const exists = async (url) => stat(url).then(() => true, () => false)
@@ -59,7 +58,6 @@ const pluginFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--
   cwd: fileURLToPath(repositoryRoot), encoding: 'utf8',
 }).split('\n').filter(Boolean)
 const bundles = new Map([
-  ['plugins/field-guide/hub/ui/', loadHubUi],
   ['plugins/workflow-analytics/hub/ui/', loadAnalyticsUi],
 ])
 for (const [prefix, load] of bundles) {

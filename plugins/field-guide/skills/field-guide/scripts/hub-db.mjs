@@ -3,11 +3,10 @@
 // latest exchange and receipt. Only the hub opens it. A release may add a column with a default,
 // never a table, so the previous release still opens a database this one wrote.
 import { DatabaseSync } from 'node:sqlite'
-import { emptyAnnotations, fingerprintFor, retirementRevocationId, validateSyncState } from './portable-schema.mjs'
+import { emptyAnnotations, fingerprintFor, validateSyncState } from './portable-schema.mjs'
 import { mergeStates, projectState, selectProjects, stateDigest } from './sync-merge.mjs'
 
 export const maxExchangeBytes = 4 * 1024 * 1024
-export const memoryDataVersion = 1
 const recentLimit = 12
 
 const schema = `
@@ -61,7 +60,8 @@ const outstandingRetirements = (state) => new Set(state.retired
   .filter(({ retirements, acknowledged }) => retirements.some((id) => !acknowledged.includes(id)))
   .map(({ fingerprint }) => fingerprint))
 
-// Rows keep event metadata. The view can read current guidance text only for active records.
+// Rows keep event metadata. The hub serves no page, but it still keeps the latest changes, so a
+// rollback to a release with the Memory page shows them.
 const memoryChanges = ({ before, after }) => {
   const active = activeByFingerprint(after)
   const prior = activeByFingerprint(before)
@@ -75,78 +75,6 @@ const memoryChanges = ({ before, after }) => {
     return after.annotations.records[id]?.triggers.some((entry) => !previous.has(entry.id))
   }).map(([id, record]) => [id, record.subjectKey, 'Trigger added'])
   return [...added, ...withdrawn, ...triggers]
-}
-
-const pageGuidance = (db) => {
-  const retired = db.prepare(`
-    SELECT json_extract(value, '$.fingerprint') AS fingerprint,
-      json_extract(value, '$.retirements') AS retirements, json_extract(value, '$.acknowledged') AS acknowledged
-    FROM memory, json_each(memory.state, '$.retired')
-  `).all().map(({ fingerprint, retirements, acknowledged }) => ({
-    fingerprint, retirements: JSON.parse(retirements), acknowledged: JSON.parse(acknowledged),
-  }))
-  const records = db.prepare(`
-    SELECT json_extract(value, '$.subjectKey') AS subjectKey, json_extract(value, '$.learning') AS learning
-    FROM memory, json_each(memory.state, '$.active')
-  `).all()
-  const withdrawn = outstandingRetirements({ retired })
-  const active = activeByFingerprint({ active: records })
-  for (const id of withdrawn) active.delete(id)
-  const retirements = new Map(retired.map(({ fingerprint, retirements: ids }) => [fingerprint, ids.map(retirementRevocationId)]))
-  return { active, retirements }
-}
-
-const confirmationsFor = ({ db, active, retirements }) => {
-  const rows = db.prepare(`
-    SELECT records.key AS fingerprint, json_extract(entries.value, '$.id') AS id,
-      json_extract(entries.value, '$.at') AS at, json_extract(entries.value, '$.seen') AS seen,
-      origins.machine
-    FROM memory, json_each(memory.state, '$.annotations.records') AS records
-    JOIN json_each(records.value, '$.confirmations') AS entries
-    LEFT JOIN origins ON origins.entry_id = json_extract(entries.value, '$.id')
-    WHERE records.key IN (SELECT value FROM json_each(?))
-    ORDER BY at DESC, id LIMIT ?
-  `).all(JSON.stringify([...active.keys()]), recentLimit)
-  if (rows.length === 0) return []
-
-  // Read each displayed record's arrays once even when it has several recent confirmations.
-  const annotationSets = new Map(db.prepare(`
-    SELECT key AS fingerprint, json_extract(value, '$.acknowledged') AS acknowledged,
-      json_extract(value, '$.revocations') AS revocations
-    FROM memory, json_each(memory.state, '$.annotations.records')
-    WHERE key IN (SELECT value FROM json_each(?))
-  `).all(JSON.stringify(rows.map(({ fingerprint }) => fingerprint))).map(({ fingerprint, acknowledged, revocations }) => [fingerprint, {
-    acknowledged: new Set(JSON.parse(acknowledged)),
-    revocations: [...JSON.parse(revocations), ...(retirements.get(fingerprint) ?? [])],
-  }]))
-  return rows.map(({ fingerprint, id, at, seen, machine }) => {
-    const { subjectKey: subject, learning: guidance } = active.get(fingerprint)
-    const { acknowledged, revocations } = annotationSets.get(fingerprint)
-    const known = new Set(JSON.parse(seen))
-    const revoked = acknowledged.has(id) || revocations.some((entry) => !known.has(entry))
-    return { id, at, subject, guidance, machine, revoked }
-  })
-}
-
-/** Reads the fields for Memory from one read-only SQLite snapshot. */
-export const readMemoryPage = (path) => {
-  const db = new DatabaseSync(path, { readOnly: true })
-  try {
-    db.exec('BEGIN')
-    const revision = db.prepare('SELECT revision FROM memory WHERE id = 1').get()?.revision ?? 0
-    const { active, retirements } = pageGuidance(db)
-    const machines = db.prepare(`
-      SELECT exchanges.machine AS label, exchanges.at AS syncedAt, receipts.revision,
-        receipts.revision = ? AND receipts.digest = exchanges.digest AND receipts.matched = 1 AS matched
-      FROM exchanges LEFT JOIN receipts USING (machine) ORDER BY label
-    `).all(revision).map((machine) => ({ ...machine, matched: Boolean(machine.matched) }))
-    const changes = db.prepare('SELECT id, fingerprint, subject, kind, machine, at FROM memory_changes ORDER BY id DESC LIMIT ?')
-      .all(recentLimit).map(({ fingerprint, ...change }) => ({ ...change, guidance: change.kind === 'Retired' ? null : active.get(fingerprint)?.learning ?? null }))
-    const confirmations = confirmationsFor({ db, active, retirements })
-    return { dataVersion: memoryDataVersion, revision, machines, changes, confirmations }
-  } finally {
-    db.close()
-  }
 }
 
 /** Snapshots the live database, including commits still in its WAL. */
@@ -284,7 +212,7 @@ export const openHubDb = (path) => {
       })
       return { revision, machines }
     },
-    /** Returns the first-delivery machine of an entry, for tests and the Memory page. */
+    /** Returns the first-delivery machine of an entry, for tests. */
     originOf: (id) => originOf.get(id)?.machine ?? null,
     receipts: () => db.prepare('SELECT machine, revision, digest, matched FROM receipts ORDER BY machine').all()
       .map((row) => ({ ...row, matched: row.matched === 1 })),

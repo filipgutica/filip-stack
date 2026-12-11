@@ -27,13 +27,12 @@ Use these terms:
 ├── operations.jsonl    # Local write-ahead journal of reversible operations
 ├── proposals.json      # Local proposals that wait for the user's approval
 ├── retrieval.json      # Standing guidance: the current list and the one it replaced
-├── runner              # Link to the installed runner: scripts and the hub UI bundle
+├── runner              # Link to the installed runner's scripts
 ├── .runner-<id>/       # The current runner and, after an upgrade, the previous one
 ├── setup.json          # The runner's install receipt
 ├── sessions/           # Hook session state; pruned after seven days
 ├── shared/
 ├── suppressed.json     # Records under review because they conflict with live guidance
-├── wire.key            # Key for the IDs in nightly wire rows, mode 0600; never printed or sent
 └── projects/
     └── <repo-key>/
         ├── init.md
@@ -817,7 +816,7 @@ ID is skipped, so no other text from the file or the hub reaches the message.
 
 ### Hub service
 
-`scripts/field-guide-hub.mjs serve --config <file> [--ui-dir <dir>]` runs the hub on an
+`scripts/field-guide-hub.mjs serve --config <file>` runs the hub on an
 always-on machine. The config is JSON with these fields; it holds the only
 personal values, so it lives outside this repository:
 
@@ -842,9 +841,9 @@ Every request passes the gate before the hub reads its body:
 1. Exactly one `Host: localhost`, one `X-Forwarded-Host` equal to `host`, and
    one `Tailscale-User-Login` on `logins`. Headers are counted as received, so
    a repeated or comma-joined gate header is refused.
-2. An exact method and path. Machine routes are `POST /sync/v1/exchange` and
-   `POST /sync/v1/receipt`. Page routes are bodyless `GET /memory` and
-   `GET` for each listed asset. Other paths return 404. Other methods return 405.
+2. An exact method and path. Machine routes are `POST /sync/v1/exchange`,
+   `POST /sync/v1/receipt`, and bodyless `GET /sync/v1/status`. The hub serves
+   no pages. Other paths return 404. Other methods return 405.
 3. A machine route refuses any `Origin` or `Sec-Fetch-Site` header.
 4. One `X-Forwarded-For` address, which tailscaled's `whois` must resolve to a
    `Node.StableID` in `machines`. The label comes from that map, never from the
@@ -869,39 +868,16 @@ answer, so two machines can match the same revision with different digests.
 No hub module loads the CLI, the lifecycle hook, or the code that creates a
 confirmation. The hub stores what machines send and never creates authority.
 
-**Memory page.** Enter the configured HTTPS hub URL with `/memory` in the
-browser's address bar or open it from a bookmark. The page shows each machine
-that has exchanged guidance, its last exchange and receipt status, recent
-shared guidance changes, and confirmations of active guidance.
-It shows the label that first delivered each confirmation and marks revoked
-entries. Reload the page to refresh it.
-
-The Serve login gate also protects the page and its assets. They require no
-machine enrollment. The hub accepts an absent `Sec-Fetch-Site` or one value of
-`none` or `same-origin`. The hub returns 403 for `same-site` or `cross-site`
-requests. When present, `Origin` must match `https://<host>`, including any
-configured port. The hub provides no CORS access or preflight.
-
-The document embeds a versioned snapshot from a read-only SQLite connection.
-It escapes HTML-sensitive characters inside its JSON data. Its Content
-Security Policy allows scripts, styles, images, and fonts from the hub and
-blocks network requests from the page. Documents use `Cache-Control: no-store`.
-Assets use `private, no-cache` and require the gate even on a cache hit.
-
-The release replaces `hub/ui/` with the tested UI bundle. An identical bundle
-from a deterministic build stages no UI changes. The runner install copies
-the bundle into `<guide-root>/runner/hub-ui/` when the plugin has it.
-To run the service from the installed runner, pass the UI directory explicitly;
-`setup` below writes a unit that does.
+The hub has no pages. Check machines and revisions with `hub status` (see
+[hub sync](#hub-sync)). Workflow numbers, such as review rounds and delegates,
+are on the workflow-analytics hub. Run the service from the installed runner:
 
 ```text
-node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <file> --ui-dir <guide-root>/runner/hub-ui
+node <guide-root>/runner/scripts/field-guide-hub.mjs serve --config <file>
 ```
 
-The service checks every listed file's SHA-256 before listening and serves
-only listed assets.
-`/memory` returns 503 when the bundle is missing or its data version differs.
-Machine routes still work in either case.
+`serve` still accepts `--ui-dir <dir>` and ignores it, so a unit written by a
+release that served the Memory page starts; `setup` writes a unit without it.
 
 `serve --dev [--port <n>] [--machines <label,...>]` is the only TCP mode, for
 trying sync on one machine. It binds 127.0.0.1, opens a scratch `hub.db` in a
@@ -911,8 +887,7 @@ client run with `FIELD_GUIDE_DEV_MACHINE=<label>` sends that label in an
 `X-Field-Guide-Dev-Machine` header, so one computer can try several machines.
 A configured hub refuses that header.
 It requires its own loopback address in `Host` and applies the same route
-rules. To use a local UI build, pass `--ui-dir <directory>` with the generated
-`manifest.json` and assets.
+rules.
 
 **Set up the service.** On the hub host, Linux with systemd:
 
@@ -923,8 +898,7 @@ node <field-guide-skill-directory>/scripts/field-guide-hub.mjs setup --config <f
 
 `setup` writes the config to `~/.config/field-guide-hub/config.json` (mode
 0600), installs the [runner](#runner-install) in the guide root, and writes
-`field-guide-hub.service`, which runs `serve` from the runner with its
-`hub-ui`, and a daily `field-guide-hub-backup` timer that keeps seven
+`field-guide-hub.service`, which runs `serve` from the runner, and a daily `field-guide-hub-backup` timer that keeps seven
 snapshots in `backups/` beside `hub.db`. It creates the config, data, and
 socket folders private. It checks the Tailscale Serve route for the host's
 port and prints the `sudo tailscale serve --bg --https=<port> unix:<socket>`
@@ -936,6 +910,12 @@ unchanged run reports `current`. `setup --remove` removes the units and config,
 keeps `hub.db` and its backups, keeps the runner while the nightly timer uses
 it, and prints the Serve command to retire the route.
 
+**Upgrade from a release that served the Memory page.** On the hub host, run
+`setup` before `filip-stack update` or `field-guide-dream.mjs install
+--if-installed`. `setup` installs the new runner and rewrites the unit without
+`--ui-dir`, with one restart. An install that runs first restarts the hub on
+the new runner with the old unit, and the next `setup` restarts it again.
+
 #### Runner install
 
 The nightly timer and the hub
@@ -943,13 +923,26 @@ service run one runner, `<guide-root>/runner`, a link to a `.runner-<id>/`
 folder. One install function, used by `install`, `install --if-installed`,
 `hub join`, `setup`, and `host-config update`, owns it and its receipt,
 `setup.json`. The receipt records each runner's release and the tree hash of
-its scripts and UI bundle, with the unit texts. A run whose source tree differs
+its scripts, and of the UI bundle a runner from an earlier release holds, with
+the unit texts. A run whose source tree differs
 stages a new runner, keeps the previous one, and switches the link. The hub
 restarts only when its runner or one of its texts changes, after a snapshot
 that passes SQLite's integrity check. `setup --rollback` or `hub join --rollback`
 returns to the previous runner and units and holds the install: every later
 install, refresh, join, and setup reports `held` and changes nothing until
-`--resume`. A runner whose files no longer match the receipt is refused; remove
+`--resume`. After a rollback to a release that measured review rounds and
+delegates, the nights the newer release already ran count as done, so the
+timer reports `not-due` and writes no workflow rows for them. Replay one with
+the rolled-back runner:
+
+```text
+node <guide-root>/runner/scripts/field-guide-dream.mjs run --night <night> --guide-root <guide-root>
+```
+
+The plugin's own copy is the newer release, so running it instead writes a
+row without workflow counts.
+
+A runner whose files no longer match the receipt is refused; remove
 `setup.json` to install it again. A runner copied by an earlier release, a real
 folder with no receipt, is adopted when it matches the plugin, and otherwise
 replaced without a rollback target. The nightly timer starts or stops only when
@@ -992,7 +985,8 @@ To restore a snapshot, follow these steps.
 1. Stop the hub service.
 2. Copy the snapshot over the `hub.db` file named by the config.
 3. Remove `hub.db-wal` and `hub.db-shm` next to that file if they exist.
-4. Start the service. Open `/memory` to check the restored revision.
+4. Start the service. Run `hub status` on a client to check the restored
+   revision.
 
 The optional `.obsidian/` directory is not part of the index contract. Field-guide
 commands ignore all files below it.

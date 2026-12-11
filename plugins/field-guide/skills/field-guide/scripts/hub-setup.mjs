@@ -21,7 +21,7 @@ const hubUnits = ({ guideRoot, config }) => {
   const exec = (command, args) => [process.execPath, join(runner, 'scripts/field-guide-hub.mjs'), command, '--config', hubConfigPath(), ...args].map(quoteUnit).join(' ')
   const backups = join(dirname(config.database), 'backups')
   return {
-    [join(unitDir(), hubService)]: `[Unit]\nDescription=Field Guide hub\n\n[Service]\nType=exec\nExecStart=${exec('serve', ['--ui-dir', join(runner, 'hub-ui')])}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`,
+    [join(unitDir(), hubService)]: `[Unit]\nDescription=Field Guide hub\n\n[Service]\nType=exec\nExecStart=${exec('serve', [])}\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n`,
     [join(unitDir(), `${hubBackup}.service`)]: `[Unit]\nDescription=Back up the Field Guide hub\n\n[Service]\nType=oneshot\nExecStart=${exec('backup', ['--to', backups, '--keep', '7'])}\n`,
     [join(unitDir(), `${hubBackup}.timer`)]: '[Unit]\nDescription=Back up the Field Guide hub daily\n\n[Timer]\nOnCalendar=daily\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n',
   }

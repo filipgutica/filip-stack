@@ -15,7 +15,7 @@ const nightly = ({ date, prompts }) => ({
   corrections: 1, durable: 1, target_theme_corrections: 0, corrections_per_100_prompts: 50, r10_misses: { shown: 0, not_shown: 1, unknown: 0 },
   captured: 0, capture_share: 0, capture_base: 1, scored_prompts: 2, eligible_sessions: 1, eligible_prompts: prompts,
   hook_chars: [], unjoined_sessions: 0, excluded: { opening: 1, 'outside-sources': 0 }, by_source: {}, store: { active: 3, candidate: 1, standing: 0, suppressed: 0 },
-  changes: { approved: 0, undone: 0 }, model: { calls: 2 }, delegation: {},
+  changes: { approved: 0, undone: 0 }, model: { calls: 2 }, sol_loop_runs: 0, delegation: {},
 })
 
 const dayRows = (date) => [

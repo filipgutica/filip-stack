@@ -2,12 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { hashAsset, loadHubUi as loadMemoryUi, mediaTypeFor } from '../plugins/field-guide/skills/field-guide/scripts/hub-ui.mjs'
-import { loadAnalyticsUi } from '../plugins/workflow-analytics/scripts/hub-ui.mjs'
+import { hashAsset, loadAnalyticsUi, mediaTypeFor } from '../plugins/workflow-analytics/scripts/hub-ui.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const bundles = [
-  { app: 'apps/field-guide-hub-ui', shipped: 'plugins/field-guide/hub/ui', artifactVar: 'HUB_UI_ARTIFACT', load: loadMemoryUi },
   { app: 'apps/workflow-analytics-ui', shipped: 'plugins/workflow-analytics/hub/ui', artifactVar: 'ANALYTICS_UI_ARTIFACT', load: loadAnalyticsUi },
 ]
 const maxBytes = 1_500_000

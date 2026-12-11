@@ -11,7 +11,7 @@ import { analyticsSchema, storeIngest } from '../../plugins/workflow-analytics/s
 import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
-import { date, night, plantPrivateStrings, plugin, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
+import { date, measuringFieldGuide, night, plantPrivateStrings, plugin, reviewRoundOn, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
 
 const expectedLine = `Workflow analytics: the report for ${night} is ready.`
 
@@ -160,9 +160,9 @@ test('Try-it comparison with the Field Guide report for the same night', async (
   const { machine, cli, setup } = await scratchWithFieldGuide(t)
   await setup()
   const printed = await cli('print', '--night', night)
-  const probe = await runCli({ machine, args: ['probe', '--guide-root', machine.guideRoot] })
+  const probe = await runCli({ machine, script: measuringFieldGuide(), args: ['probe', '--guide-root', machine.guideRoot] })
   assert.equal(JSON.parse(probe.stdout).claude.ok, true)
-  const result = await runCli({ machine, args: ['run', '--night', night, '--guide-root', machine.guideRoot] })
+  const result = await runCli({ machine, script: measuringFieldGuide(), args: ['run', '--night', night, '--guide-root', machine.guideRoot] })
   assert.equal(result.status, 0, result.stderr)
   const report = JSON.parse(readFileSync(join(machine.guideRoot, 'dream/report.json'), 'utf8'))
   assert.equal(report.night, night)
@@ -190,22 +190,18 @@ test('both readers and the hub print the same parity for a session over midnight
   write(rows)
   // A review round on the earlier date. Its pull request merged that day; a fix to the same file
   // merged one minute after the day ended, so only the later date counts it.
-  const review = claude.tool({ name: 'mcp__t3-code__delegate_task', at: `${before}T09:01:00.000Z`, input: { role: 'review', title: 'Round 1 for example/app#7', task: 'Check the export. Sol-loop round 1.' } })
-  writeClaudeSession({ machine, id: 'review-before', cwd: machine.personal, rows: [
-    claude.user({ text: 'Check the export. Sol-loop round 1.', at: `${before}T09:00:00.000Z` }), review,
-    claude.result({ toolUseId: review.message.content[0].id, at: `${before}T09:02:00.000Z`, text: '{"taskId":"review-task","providerInstanceId":"codex"}\nShould: tighten the check\nVERDICT: APPROVE' }),
-  ] })
+  reviewRoundOn({ machine, on: before, result: 'Should: tighten the check\nVERDICT: APPROVE' })
   const fixture = join(machine.root, 'merged.json')
   writeFileSync(fixture, JSON.stringify([
     { number: 7, title: 'feat: export', mergedAt: `${before}T12:00:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
     { number: 8, title: 'fix: export rows', mergedAt: `${date}T00:01:00Z`, files: [{ path: 'src/export.js' }], labels: [] },
   ]))
   machine.env.GH_FIXTURE = fixture
-  assert.equal(JSON.parse((await runCli({ machine, args: ['probe', '--guide-root', machine.guideRoot] })).stdout).claude.ok, true)
+  assert.equal(JSON.parse((await runCli({ machine, script: measuringFieldGuide(), args: ['probe', '--guide-root', machine.guideRoot] })).stdout).claude.ok, true)
   const measure = async () => {
     for (const on of [date, night]) {
       await cli('collect', '--night', on)
-      const result = await runCli({ machine, args: ['run', '--night', on, '--guide-root', machine.guideRoot] })
+      const result = await runCli({ machine, script: measuringFieldGuide(), args: ['run', '--night', on, '--guide-root', machine.guideRoot] })
       assert.equal(result.status, 0, result.stderr)
     }
     const printed = async (...flags) => {

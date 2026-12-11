@@ -98,13 +98,12 @@ const management = [
   <section aria-labelledby="hub">
     <h2 id="hub">Check shared memory</h2>
     <p>
-      If your machines sync through a Field Guide hub, open <code>/memory</code>
-      on the hub. Check which machines have acknowledged the current revision,
-      see recent shared guidance changes, and review where confirmations came
-      from. Reload the page to refresh it.
+      Your machines can share guidance through a Field Guide hub. The hub has
+      no pages; <code>field-guide.mjs hub status</code> shows which machines
+      have the current revision.
     </p>
     <p>
-      The hub uses your Tailscale login for page access and can use a
+      The hub accepts only your Tailscale login and machines, and can use a
       custom HTTPS port. Set it up with <code>field-guide-hub.mjs setup</code>
       on the hub host, then run <code>field-guide.mjs hub join</code> on each
       machine; your guide then syncs hourly. <code>field-guide.mjs hub status</code>
@@ -264,12 +263,11 @@ const management = [
     <div class="prose">
       <p>
         An optional nightly job reads the day's sessions in folders you opt
-        in, counts the corrections you made, how your review loops went, and
-        how often delegates needed a follow-up, and leaves a short report for
-        your next prompt. The local dashboard shows weekly token use by model
-        across main threads and delegates. It also compares prompt, correction,
-        and follow-up counts across observed guidance revisions. The report
-        lists preferences you can choose to save.
+        in, counts the corrections you made and the preferences you repeated,
+        and leaves a short report for your next prompt. The report lists
+        preferences you can choose to save, and the local dashboard charts the
+        counts by week. Review loops, delegates, and token use are counted by
+        <a href="/filip-stack/workflow-analytics/">Workflow Analytics</a>.
       </p>
       <p>
         You choose the folders in <code>~/.field-guide/config.json</code>.
@@ -279,12 +277,7 @@ const management = [
         reply before it. Names you
         mark private, links, emails, and other identifiers are removed first.
         A small model behind your own OpenAI-compatible endpoint on this
-        machine classifies them, within a fixed daily cap. Follow-ups to
-        delegates and session facts stay on this machine.
-        <code>read --print</code> shows what a later shared hub would receive:
-        counts and keyed IDs only, never typed text. It also estimates how
-        many sessions could share text if that is built later. Nothing is
-        sent yet.
+        machine classifies them, within a fixed daily cap.
         See the
         <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">nightly report reference</a>
         to set it up and install its timer. Its <code>backfill</code> command

@@ -1,8 +1,6 @@
 // The local dashboard: one self-contained HTML file, regenerated each run. It embeds the design
 // system's token values, so it loads no font, script, or stylesheet from anywhere.
 import { dateBefore, isoWeek, writeDurably } from './dream-state.mjs'
-import { delegationWeeks } from './dream-delegates.mjs'
-import { modelTokenTotals, sessionBlock } from './dream-sessions.mjs'
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 
@@ -34,27 +32,13 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .legend{display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin:.75rem 0 0;padding:0;list-style:none;font-size:var(--text-sm)}
 .swatch{display:inline-block;width:1rem;border-top:2px solid var(--color-accent);vertical-align:middle;margin-right:.375rem}
 .swatch.audit{border-top:2px dashed var(--color-muted)}
-.swatch.second{border-color:var(--color-success)}
-.swatch.third{border-color:var(--color-warning)}
 .single{font-size:var(--text-xl);font-weight:600}
 .line{fill:none;stroke:var(--color-accent);stroke-width:2}
 .line.audit{stroke:var(--color-muted);stroke-dasharray:4 3}
-.line.second{stroke:var(--color-success)}
-.line.third{stroke:var(--color-warning)}
 .dot{fill:var(--color-accent)}
 .dot.audit{fill:var(--color-muted)}
-.dot.second{fill:var(--color-success)}
-.dot.third{fill:var(--color-warning)}
 .key{color:var(--color-muted);font-size:var(--text-sm);margin-top:.5rem}
 .table{overflow-x:auto}
-.table:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
-.session-facts{min-width:0;display:grid;gap:1.25rem}
-.session-facts h2{margin-bottom:.375rem}
-.session-facts>section{min-width:0}
-.session-facts .table[tabindex] table{min-width:33rem}
-.bar{fill:var(--color-accent)}
-.bar.second{fill:var(--color-success)}
-.bars{height:7rem}
 table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
 th,td{text-align:left;padding:.375rem .5rem;border-bottom:1px solid var(--color-border-subtle);vertical-align:top}
 th{color:var(--color-muted);font-weight:500}
@@ -164,20 +148,16 @@ const hookCharsOf = (rows) => {
   return top ? { value: top.values[Math.floor((top.values.length - 1) / 2)], note: `median of ${formatNumber(top.sessions)} Claude ${top.sessions === 1 ? 'session' : 'sessions'} with ${top.bucket} prompts` } : null
 }
 
-const tiles = ({ weekly, review, ledger, today }) => {
+const tiles = ({ weekly, today }) => {
   const week = weekly.findLast(({ rows }) => rows.length > 0)
   const rows = week?.rows ?? []
   const base = sum(rows, (row) => row.capture_base)
   const hook = hookCharsOf(rows)
-  const sol = (review?.weeks ?? []).findLast((entry) => entry.sol_loop_runs > 0)
   const name = weekTitle({ week: week?.week, today })
-  const delegation = delegationWeeks(ledger).findLast(({ work }) => work > 0)
   const items = [
     { label: `Target-theme corrections, ${name}`, value: week ? formatNumber(week.target) : '–', note: finite(week?.rate) ? `${formatNumber(week.rate)} per 100 scored prompts (${week.coverage}% scored)` : '' },
     { label: `Capture share, ${name}`, value: base ? `${Math.round((100 * sum(rows, (row) => row.captured)) / base)}%` : '–', note: 'durable corrections captured within a day' },
     { label: `Hook characters per session, all events, ${name}`, value: formatNumber(hook?.value), note: hook?.note ?? '' },
-    { label: `Sol rounds per run, ${weekTitle({ week: sol?.week, today })}`, value: formatNumber(sol?.rounds_per_run.mean), note: sol ? `${formatNumber(sol.sol_loop_runs)} runs` : '' },
-    { label: `Work delegates with no follow-up, ${weekTitle({ week: delegation?.week, today })}`, value: delegation ? `${Math.round(100 * delegation.shareNoFollowUp)}%` : '–', note: delegation ? `of ${formatNumber(delegation.work)} work delegates` : '' },
   ]
   return `<section class="tiles" aria-label="Done numbers">${items.map(({ label, value, note }) => `<div class="tile"><span class="muted">${escapeHtml(label)}</span><b>${escapeHtml(value)}</b>${note ? `<span class="muted">${escapeHtml(note)}</span>` : ''}</div>`).join('')}</section>`
 }
@@ -198,145 +178,9 @@ const auditByWeek = ({ metrics, weeks }) => {
   }))
 }
 
-const reviewCharts = ({ review, weeks }) => {
-  const byWeek = new Map((review?.weeks ?? []).map((entry) => [entry.week, entry]))
-  const escaped = new Map((review?.escaped?.weeks ?? []).map((entry) => [entry.week, entry]))
-  const yieldSeries = ['1', '2', '3+'].map((bucket, index) => ({ label: `round ${bucket}`, className: ['', 'second', 'third'][index], values: weeks.map((week) => byWeek.get(week)?.yield.rounds[bucket].perRound ?? null) }))
-  return [
-    figure({ title: 'New blocker and should findings per round', chart: lineChart({ labels: weeks, series: yieldSeries }) }),
-    figure({ title: 'Escaped fixes per week', chart: lineChart({ labels: weeks, series: [{ label: 'escaped fixes', className: '', values: weeks.map((week) => escaped.get(week)?.escapedFixes ?? null) }, { label: 'reviewed PRs', className: 'audit', values: weeks.map((week) => escaped.get(week)?.reviewedPrs ?? null) }] }), key: review?.escaped?.status === 'measured' ? 'Fix PRs merged within 7 days that touch a reviewed PR\'s files.' : 'Not measured: gh was unavailable.' }),
-    figure({ title: 'Round-1 findings an author could prevent', chart: lineChart({ labels: weeks, percent: true, series: [{ label: 'share', className: '', values: weeks.map((week) => byWeek.get(week)?.yield.round1PreventableShare ?? null) }] }), key: 'Docs drift, unsupported PR claims, viewport and accessibility, tests that pass without the fix.' }),
-    figure({ title: 'Sol rounds per run', chart: lineChart({ labels: weeks, series: [{ label: 'rounds per run', className: '', values: weeks.map((week) => byWeek.get(week)?.rounds_per_run.mean ?? null) }] }) }),
-  ]
-}
-
-const delegationCharts = ({ ledger, weeks }) => {
-  const byWeek = new Map(delegationWeeks(ledger).map((entry) => [entry.week, entry]))
-  const of = (field) => weeks.map((week) => byWeek.get(week)?.[field] ?? null)
-  return [
-    figure({ title: 'Follow-ups per work delegate', chart: lineChart({ labels: weeks, series: [{ label: 'follow-ups', className: '', values: of('followUpsPerWork') }] }), key: 'Review delegates are left out: they get no follow-up by rule.' }),
-    figure({ title: 'Work delegates with no follow-up', chart: lineChart({ labels: weeks, percent: true, series: [{ label: 'share', className: '', values: of('shareNoFollowUp') }] }) }),
-    figure({ title: 'Cancels and restarts', chart: lineChart({ labels: weeks, series: [{ label: 'cancelled', className: '', values: of('cancelled') }, { label: 'restarts', className: 'second', values: of('restarts') }] }), key: 'A restart is a proxy: a work delegate whose role and title repeat an earlier one in its session.' }),
-  ]
-}
-
-const table = ({ caption, head, rows, scrollLabel }) => (rows.length === 0
+const table = ({ caption, head, rows }) => (rows.length === 0
   ? `<section><h2>${escapeHtml(caption)}</h2><p class="muted">None.</p></section>`
-  : `<section><h2>${escapeHtml(caption)}</h2><div class="table"${scrollLabel ? ` role="region" aria-label="${escapeHtml(scrollLabel)}" tabindex="0"` : ''}><table><thead><tr>${head.map(({ label, numeric }) => `<th${numeric ? ' class="n"' : ''}>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, index) => `<td${head[index].numeric ? ' class="n"' : ''}>${escapeHtml(finite(cell) ? formatNumber(cell) : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`)
-
-const stackedTokens = ({ labels, values }) => {
-  const max = Math.max(1, ...values.filter(Boolean).map(({ main, child }) => main + child))
-  const scale = (count) => (chartHeight - 2 * pad) * count / max
-  const width = (chartWidth - 2 * pad) / values.length
-  const bars = values.map((value, index) => {
-    if (!value) return ''
-    const { main, child } = value
-    const x = pad + (index + 0.2) * width
-    const bar = (count, base, className) => `<rect class="bar ${className}" x="${x}" y="${chartHeight - pad - scale(count + base)}" width="${width * 0.6}" height="${scale(count)}"/>`
-    return `<g><title>${labels[index]}: ${formatNumber(main)} main, ${formatNumber(child)} delegate</title>${bar(main, 0, '')}${bar(child, main, 'second')}</g>`
-  }).join('')
-  const series = [{ label: 'Main', className: '', values: values.map((entry) => entry?.main) }, { label: 'Delegate', className: 'second', values: values.map((entry) => entry?.child) }]
-  const summary = values.flatMap((value, index) => value
-    ? [`${labels[index]}: ${formatNumber(value.main)} main, ${formatNumber(value.child)} delegate`]
-    : []).join('. ')
-  return `<div class="plot"><div class="y" aria-hidden="true"><span>${formatNumber(max)}</span><span>0</span></div>`
-    + `<svg class="bars" viewBox="0 0 ${chartWidth} ${chartHeight}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(summary)}">${bars}</svg>`
-    + `<div class="x" aria-hidden="true"><span>${shortLabel(labels[0])}</span>${labels.length > 1 ? `<span>${shortLabel(labels.at(-1))}</span>` : ''}</div></div>`
-    + legend({ labels, series })
-}
-
-const tokensByModel = (weekly) => {
-  const byModel = new Map()
-  for (const { week, rows } of weekly) {
-    for (const row of rows) {
-      for (const { model, ...tokens } of modelTokenTotals(row.sessions)) {
-        if (!byModel.has(model)) byModel.set(model, new Map())
-        const weeks = byModel.get(model)
-        const prior = weeks.get(week)
-        const total = Object.fromEntries(Object.entries(tokens).map(([key, value]) => [key, value + (prior?.[key] ?? 0)]))
-        weeks.set(week, total)
-      }
-    }
-  }
-  return [...byModel].sort(([a], [b]) => a.localeCompare(b))
-}
-
-const modelLabel = (model) => model === 'unknown' ? 'Unknown model' : model
-
-const tokenCharts = ({ weekly, byModel }) => {
-  const first = weekly.findIndex(({ rows }) => rows.some(({ sessions }) => sessions))
-  const labels = weekly.slice(first).map(({ week }) => week)
-  return byModel.map(([model, weeks]) => figure({
-    title: modelLabel(model),
-    chart: stackedTokens({ labels, values: labels.map((week) => weeks.get(week)) }),
-    key: `Latest measured week ${shortLabel([...weeks.keys()].at(-1))}`,
-  }))
-}
-
-const cacheExcludedTable = (byModel) => table({
-  caption: 'Tokens excluding cache reads',
-  head: ['Model', 'Week', 'Main', 'Delegate'].map((label, index) => ({ label, numeric: index >= 2 })),
-  rows: byModel.map(([model, weeks]) => {
-    const [week, counts] = [...weeks].at(-1)
-    return [modelLabel(model), shortLabel(week), counts.mainWithoutCacheRead, counts.childWithoutCacheRead]
-  }),
-})
-
-const bySession = ({ host, session }) => `${host}:${session}`
-const ratio = (total, base) => base ? total / base : null
-
-const countGuidanceActivity = ({ ledger, byId }) => {
-  const launches = new Map()
-  for (const row of ledger) {
-    const group = byId.get(bySession(row))
-    if (!group) continue
-    if (row.kind === 'prompt') {
-      group.scored += 1
-      group.corrections += Number(row.correction)
-    }
-    if (row.kind === 'delegate' && row.group === 'work') {
-      group.delegates += 1
-      launches.set(row.task, group)
-    }
-  }
-  for (const row of ledger) {
-    const group = row.kind === 'follow-up' ? launches.get(row.task) : null
-    if (group) group.followUps += 1
-  }
-}
-
-const guidanceRows = ({ ledger, facts }) => {
-  const { byGuidance } = sessionBlock(facts)
-  for (const group of Object.values(byGuidance)) Object.assign(group, { scored: 0, corrections: 0, delegates: 0, followUps: 0 })
-  const byId = new Map(facts.map((row) => [bySession(row), byGuidance[row.guidance]]))
-  countGuidanceActivity({ ledger, byId })
-  return Object.entries(byGuidance).sort(([a], [b]) => a.localeCompare(b)).map(([revision, group]) => [
-    revision, group.sessions, group.typedPrompts,
-    ratio(100 * group.corrections, group.scored) ?? '–',
-    ratio(group.followUps, group.delegates) ?? '–',
-    ratio(group.tokens, group.measuredSessions) ?? '–',
-  ])
-}
-
-const sessionFactsSection = ({ weekly, ledger }) => {
-  const byModel = tokensByModel(weekly)
-  const charts = tokenCharts({ weekly, byModel })
-  const facts = ledger.filter(({ kind }) => kind === 'session')
-  const { withoutTokens } = sessionBlock(facts)
-  const gaps = Object.entries(withoutTokens).map(([host, count]) => `${host === 'claude' ? 'Claude Code' : 'Codex'}: ${formatNumber(count)}`).join(', ')
-  const guidance = table({
-    caption: 'Guidance revisions',
-    scrollLabel: 'Guidance revision metrics',
-    head: ['Revision', 'Sessions', 'Typed prompts', 'Corrections / 100 scored', 'Follow-ups / work delegate', 'Tokens / measured session']
-      .map((label, index) => ({ label, numeric: index > 0 })),
-    rows: guidanceRows({ ledger, facts }),
-  })
-  return `<section class="session-facts" id="session-facts"><div><h2>Where tokens go</h2><p class="muted">Input, output and cache tokens by model and session start week.</p></div>`
-    + (charts.length ? `<div class="charts">${charts.join('')}</div>` : '<p class="muted">No token counts recorded yet.</p>')
-    + (gaps ? `<p class="muted">Sessions without token counts — ${escapeHtml(gaps)}.</p>` : '')
-    + (byModel.length ? cacheExcludedTable(byModel) : '')
-    + guidance + '</section>'
-}
+  : `<section><h2>${escapeHtml(caption)}</h2><div class="table"><table><thead><tr>${head.map(({ label, numeric }) => `<th${numeric ? ' class="n"' : ''}>${escapeHtml(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, index) => `<td${head[index].numeric ? ' class="n"' : ''}>${escapeHtml(finite(cell) ? formatNumber(cell) : cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`)
 
 const themeRows = ({ ledger, today }) => {
   const since = dateBefore({ date: today, days: 28 })
@@ -362,7 +206,7 @@ const nightRows = ({ state, metrics }) => Object.entries(state.days).sort(([a], 
 })
 
 /** Renders the dashboard from the job's files and writes it. */
-export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }) => {
+export const renderDashboard = ({ paths, state, metrics, ledger, queue }) => {
   const today = Object.keys(state.days).sort().at(-1) ?? new Date().toISOString().slice(0, 10)
   const weeks = weeksBack({ today, count: 12 })
   const weekly = weeklyRows({ metrics, weeks })
@@ -371,14 +215,12 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue, review }
   const status = state.days[today]?.status ?? 'not run'
   const body = [
     `<header><h1>Field Guide</h1><p class="muted">Night of ${escapeHtml(today)}: ${escapeHtml(status)}. The nightly job changes nothing in the store.</p></header>`,
-    tiles({ weekly, review, ledger, today }),
-    sessionFactsSection({ weekly, ledger }),
+    tiles({ weekly, today }),
     `<section><h2>Corrections</h2><div class="charts">${[
       figure({ title: 'Target-theme corrections per 100 scored prompts', chart: lineChart({ labels: weeks, series: [{ label: 'this job', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Audit figures count durable corrections per 100 prompts: context only, never a gate.' }),
       figure({ title: 'Eligible and scored prompts, last 28 days', chart: lineChart({ labels: days, series: [{ label: 'eligible', className: 'audit', values: daily.map((row) => row.eligible_prompts) }, { label: 'scored', className: '', values: daily.map((row) => row.scored_prompts) }] }) }),
     ].join('')}</div></section>`,
-    `<section><h2>Review loops</h2><div class="charts">${reviewCharts({ review, weeks }).join('')}</div></section>`,
-    `<section><h2>Delegation</h2><div class="charts">${delegationCharts({ ledger, weeks }).join('')}</div></section>`,
+    `<p class="muted">Review rounds, delegates, sessions, and token use are on the workflow-analytics hub.</p>`,
     table({ caption: 'Themes, last 28 days', head: [{ label: 'Theme' }, { label: 'Target' }, { label: 'Corrections', numeric: true }, { label: 'Shown', numeric: true }, { label: 'Not shown', numeric: true }], rows: themeRows({ ledger, today }) }),
     `<section><h2>Guidance candidates</h2>${guidanceCandidates({ ledger, today }).length ? `<ul>${guidanceCandidates({ ledger, today }).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</section>`,
     table({ caption: 'Queue', head: [{ label: 'Proposal' }, { label: 'Scope' }, { label: 'Source' }, { label: 'Generality' }, { label: 'Text' }], rows: (queue?.items ?? []).map((item) => [item.kind === 'capture' ? `capture: ${item.theme}` : `standing: ${item.theme ?? item.recordId}`, item.scope ?? 'shared', item.source ?? '', item.generality ?? '', item.submission?.learning ?? `missed while not shown in ${item.sessions} sessions`]) }),

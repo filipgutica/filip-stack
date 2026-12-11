@@ -53,25 +53,14 @@ jobs:
 
       - name: Build Hub UI
         run: |
-          pnpm --dir apps/field-guide-hub-ui install --frozen-lockfile --ignore-scripts
-          pnpm --dir apps/field-guide-hub-ui build
           pnpm --dir apps/workflow-analytics-ui install --frozen-lockfile --ignore-scripts
           pnpm --dir apps/workflow-analytics-ui build
           node scripts/hub-ui-assets.mjs manifest
 
       - name: Test Hub UI in Chromium
         run: |
-          pnpm --dir apps/field-guide-hub-ui exec playwright install --with-deps chromium
           pnpm --dir apps/workflow-analytics-ui exec playwright install --with-deps chromium
-          pnpm --dir apps/field-guide-hub-ui test:browser
           pnpm --dir apps/workflow-analytics-ui test:browser
-
-      - name: Upload tested Hub UI
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: field-guide-hub-ui
-          path: apps/field-guide-hub-ui/dist/
-          if-no-files-found: error
 
       - name: Upload tested Analytics UI
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -107,12 +96,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Download tested Hub UI
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: field-guide-hub-ui
-          path: ${{ runner.temp }}/field-guide-hub-ui
-
       - name: Download tested Analytics UI
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -122,7 +105,6 @@ jobs:
       - name: Release
         run: npx semantic-release
         env:
-          HUB_UI_ARTIFACT: ${{ runner.temp }}/field-guide-hub-ui
           ANALYTICS_UI_ARTIFACT: ${{ runner.temp }}/workflow-analytics-ui
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GIT_AUTHOR_NAME: github-actions[bot]

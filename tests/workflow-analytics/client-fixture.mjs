@@ -3,7 +3,14 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { claude, createMachine, nightDates, runCli, startEndpoint, writeClaudeSession, writeConfig } from '../field-guide/nightly-fixture.mjs'
+import { releaseBeforeCutover, scriptAt } from '../field-guide/older-cli.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
+
+/**
+ * Field Guide's nightly from the last release that measured review rounds, delegates, and
+ * sessions. Workflow Analytics imports what that release wrote and compares parity against it.
+ */
+export const measuringFieldGuide = () => scriptAt({ commit: releaseBeforeCutover, name: 'field-guide-dream.mjs' })
 
 export const plugin = new URL('../../plugins/workflow-analytics/', import.meta.url)
 
@@ -47,6 +54,15 @@ export const session = ({ machine, text, rounds = true, role = 'review' }) => {
       })] : []),
     ],
   })
+}
+
+/** A Claude session on `on` that runs one sol-loop review round for example/app#7 through a delegate. */
+export const reviewRoundOn = ({ machine, on, result = 'VERDICT: APPROVE' }) => {
+  const review = claude.tool({ name: 'mcp__t3-code__delegate_task', at: `${on}T09:01:00.000Z`, input: { role: 'review', title: 'Round 1 for example/app#7', task: 'Check the export. Sol-loop round 1.' } })
+  writeClaudeSession({ machine, id: 'review-before', cwd: machine.personal, rows: [
+    claude.user({ text: 'Check the export. Sol-loop round 1.', at: `${on}T09:00:00.000Z` }), review,
+    claude.result({ toolUseId: review.message.content[0].id, at: `${on}T09:02:00.000Z`, text: `{"taskId":"review-task","providerInstanceId":"codex"}\n${result}` }),
+  ] })
 }
 
 export const plantPrivateStrings = ({ machine, root }) => {

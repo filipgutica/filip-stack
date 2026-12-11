@@ -18,6 +18,10 @@
     {"file": "plugins/workflow-analytics/scripts/dream-reader.mjs", "exports": ["normalizeRemote", "claudeRoot", "codexRoot", "parseJsonLines", "promptSource", "userSource", "sessionKind", "typedPrompts", "scopeFor", "sourceFor", "shareOf", "eligibility", "transcriptSessionHashes"]},
     {"file": "plugins/workflow-analytics/scripts/dream-sessions.mjs", "exports": ["assertSessionRow", "observeGuidance", "sessionBlock", "modelTokenTotals"]},
     {"file": "plugins/workflow-analytics/scripts/dream-text.mjs", "exports": ["additionalUnsafeTextPatterns", "redactUnsafeText", "scrubVersion", "jsonBytes", "scrubPaths", "cutToJsonBytes", "namesWorkContext", "scrubField"]},
+    // workflow-analytics uses these exports. The Field Guide copy must match it byte for byte.
+    {"file": "plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs", "exports": ["eventIdFor", "agentHandback", "realSourceFor", "transcriptSessionHashes"]},
+    {"file": "plugins/field-guide/skills/field-guide/scripts/dream-sessions.mjs", "exports": ["exact", "sessionRowFields", "assertSessionRow", "sessionRow", "sessionBlock", "modelTokenTotals"]},
+    {"file": "plugins/field-guide/skills/field-guide/scripts/dream-tool-calls.mjs", "exports": ["t3", "argumentsOf"]},
     { "file": "commitlint.config.js", "exports": ["default"] },
     { "file": ".github/commitlint-pr-title.mjs", "exports": ["default"] },
     { "file": "docs/site/astro.config.mjs", "exports": ["default"] },
@@ -40,7 +44,6 @@
     "docs/evidence/**",
     "**/{fixtures,__fixtures__,generated}/**",
     "**/*.generated.*",
-    "plugins/field-guide/hub/ui/**",
     "plugins/workflow-analytics/hub/ui/**",
     "**/.astro/**",
     // This gate owns JavaScript/TypeScript; the site build resolves CSS and Vite queries.
@@ -63,7 +66,7 @@
   "duplicates": {
     // These exact copies are required for independent plugin installs. The pair test checks drift.
     "ignore": [
-      "plugins/workflow-analytics/scripts/{dream-escaped,dream-reader,dream-sessions,dream-text,dream-tool-calls,hub-gate,runner-files,runner-install,serve-route}.mjs",
+      "plugins/workflow-analytics/scripts/{dream-reader,dream-sessions,dream-text,dream-tool-calls,hub-gate,runner-files,runner-install,serve-route}.mjs",
     ],
     // Fallow's default duplicate ignores omit tests; tests are part of this gate.
     "ignoreDefaults": false,

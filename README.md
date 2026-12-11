@@ -165,8 +165,9 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
   prompt in a main thread; to approve a proposed merge of confirmed records,
   send `confirm fg:proposal:<id>`.
 - An optional nightly report reads sessions in folders you opt in, counts
-  corrections, review loops, and delegate follow-ups, and offers a short report on your next prompt,
-  with a local dashboard for token use and guidance revisions. See
+  corrections and repeated preferences, and offers a short report on your next
+  prompt, with a local dashboard of those counts. Workflow Analytics counts
+  review loops, delegates, and token use. See
   [nightly-report.md](plugins/field-guide/skills/field-guide/references/nightly-report.md).
 - To share guidance between machines, run `field-guide-hub.mjs setup` on one
   always-on Linux host and `field-guide.mjs hub join --url <hub>` on each
@@ -184,8 +185,6 @@ Try the hub with synthetic data from a source checkout. The browser check
 starts the hub, sends the fixture, exercises the five pages, and exits.
 
 ```sh
-pnpm --dir apps/field-guide-hub-ui install --frozen-lockfile
-pnpm --dir apps/field-guide-hub-ui build
 pnpm --dir apps/workflow-analytics-ui install --frozen-lockfile
 pnpm --dir apps/workflow-analytics-ui build
 node scripts/hub-ui-assets.mjs manifest
@@ -289,7 +288,11 @@ root, and `import-field-guide` reads only that root, so a mistyped
 timer or by hand, until the import has run, so no day Field Guide measured is
 claimed first. A day with a malformed identifier is skipped and reported. The import reads `dream/metrics.jsonl`, `dream/ledger.jsonl`, and
 `dream/review-value.json`, and writes each measured day whole, with
-`collectorRelease: unknown`. It also copies, once, the pull requests of Field
+`collectorRelease: unknown`. Only a metrics row with workflow counts
+makes a date measured. A date that only a Field Guide release without them
+measured is not imported, so `backfill` and `collect` measure it natively, and
+a night such a release replays leaves the earlier release's row for its date in
+place. It also copies, once, the pull requests of Field
 Guide's review rounds into `ledger.db`, where escaped fixes read them; a client
 that imported before this store existed copies them at its next collection.
 They stay in that local table, 12 weeks longer than the days, so a kept day
@@ -341,7 +344,9 @@ Both refuse a migrated date. Add `--field-guide <guide-root>` on the client to
 print Field Guide's own numbers for the same dates. Compare the outputs with
 `diff -u`: an empty diff with the hub means the hub shows what the client
 collected, and an empty diff with Field Guide means the new collector counts
-what Field Guide counted. The hub prints the summary it stored for its pages,
+what Field Guide counted. Field Guide no longer counts review rounds,
+delegates, or sessions, so `--field-guide` refuses a date only a later release
+measured; compare the dates an earlier release measured. The hub prints the summary it stored for its pages,
 so a stored figure that differs from the stored rows also fails the diff.
 
 Both readers measure a day from the transcript rows written by its end, and
@@ -544,8 +549,8 @@ a dotfile manager. `apply` imports them, `field-guide-sync` imports and exports
 them, and `update` runs `field-guide-sync` after `apply` when the file exists.
 A machine whose `~/.field-guide/hub.json` names a Field Guide hub syncs through
 the hub, and these commands leave both files untouched.
-Open `/memory` on the hub to see machine receipts, recent shared guidance
-changes, and confirmations. See the [hub service reference](plugins/field-guide/skills/field-guide/references/storage.md#hub-service).
+Run `field-guide.mjs hub status` to see each machine's receipt and the hub
+revision. See the [hub service reference](plugins/field-guide/skills/field-guide/references/storage.md#hub-service).
 
 See the [CLI page](https://filipgutica.github.io/filip-stack/cli/#sync) and
 [CONTRIBUTING.md](CONTRIBUTING.md#share-field-guide-preferences).

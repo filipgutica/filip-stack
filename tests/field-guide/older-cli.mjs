@@ -12,6 +12,15 @@ const relativeImports = /(?:^(?:import|export|\})[^'"\n]*\bfrom\s*|^import\s*|\b
 const clis = new Map()
 
 /**
+ * v6.77.1, the last release whose nightly wrote review, delegate, and session rows and whose
+ * runner held the hub's Memory page bundle.
+ */
+export const releaseBeforeCutover = '15cce91dfe4fad66c2702c88749565d9f6656639'
+
+/** v6.56.1, a release whose nightly wrote review rounds and `sol_loop_runs` but no `delegation`. */
+export const releaseBeforeDelegation = '03809c21bd25d563dc3284836d378cbc0ad14136'
+
+/**
  * Returns the path of a Field Guide script at a commit, copied once from Git history into a
  * temporary directory with every script it imports at that commit. CI checks out full history,
  * so released commits are present.
