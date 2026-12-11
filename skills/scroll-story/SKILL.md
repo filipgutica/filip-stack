@@ -74,7 +74,7 @@ dashboard voice, and no extra charts.
 ## Motion rules
 
 - Motion explains: each animation ends in a state that states the section's
-  point, such as the student on the top step or the marker settled on
+  point, such as the student on the top step or the marker settled beside
   "governed".
 - The static final state is the default. Add motion only when JavaScript runs
   and the reader has not asked for reduced motion.

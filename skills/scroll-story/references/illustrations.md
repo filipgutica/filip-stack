@@ -14,13 +14,13 @@ section without a figure takes its content's height.
 | The section says | Figure | Motion | Final state |
 | --- | --- | --- | --- |
 | Progress through levels | A staircase with a labelled tread per level | The line draws in, a dot hops up each tread | Dot on the top tread, a small spark beside it |
-| The answer sits between two extremes | A line with an end mark per extreme | A marker overshoots both ways, then settles | Marker on the middle label |
+| The answer sits between two extremes | A line with an end mark per extreme | A marker overshoots both ways, then settles | Marker beside the middle label |
 | Two things grow together | Two labelled bars on one scale | Both widths step up in sync, on a loop | Both bars long |
 | Many signals build one picture | Labelled chips on the left, a ring on the right | Chips slide in one by one, curves draw to the ring, the ring fills | Ring three-quarters full |
 | A process the reader should see work | A live miniature of the process, such as bars an insertion sort reorders | Runs step by step with the compared items in the accent, reshuffles, repeats | Sorted, in the text colour |
 | A request passes through layers | Stacked layers with a wire beside them | A dot travels down and back, the governing layer glows as it passes | Dot beside the governing layer |
 | A cycle that repeats, such as a work loop | Labelled stops round a loop, with a dot | The dot circles; each stop lights as the dot reaches it, then dims ([lit loop](#lit-loop)) | Every stop plain, the dot in a gap between two stops |
-| Two options compared | A table: one row per question, one column per option. On phones each row stacks its answers under its question, each answer labelled with its option | Rows stagger in from the top | Every row shown |
+| Two options compared | A table of the author's own comparison: one row per question, one column per option. On phones each row stacks its answers under its question, each answer labelled with its option | Rows stagger in from the top | Every row shown |
 | Same parts, different brand | The shared shapes, then each brand's own parts | The shared shapes draw in first, then only the parts that differ pop in | Each brand's version complete |
 | Doing the work versus directing it | Two small panels | A pen line draws in one; an arrow draws from a figure to a block in the other | Both drawn |
 | Staged steps with detail per stage | A pinned list of stages beside the text | The stage nearest the list's centre fills with the accent; other text fades by distance | Every stage readable |
@@ -42,10 +42,13 @@ section without a figure takes its content's height.
   included, it sits in a gap, clear of every label.
 - A dashed line keeps its dashes only without `.draw`: the draw-in's
   `stroke-dasharray:1` replaces the dash pattern. Fade a dashed line in.
-- Page CSS selectors miss the shapes inside a `<use>` copy, so a class that
-  colours them stops working there, in dark mode too. Inherited values still
-  reach them: colour the copied shapes with `fill="currentColor"` or
-  `style="fill:var(--color-text)"`, or draw the shapes again in place.
+- A `<use>` copy takes the rules that match its source shapes where the
+  source sits, never rules that match through the `<use>`'s own ancestors:
+  `.figure-b .shape` misses a copy placed in `.figure-b` from a source in
+  `<defs>` elsewhere, in dark mode too. Style the source shapes where they
+  sit, colour them with `fill="currentColor"` or
+  `style="fill:var(--color-text)"` so they inherit from the `<use>`, or draw
+  the shapes again in place.
 - Give a figure that carries meaning `role="img"` and an `aria-label` that
   states its point. Mark a decorative figure `aria-hidden="true"`.
 - Use the author's own words for labels.
@@ -55,14 +58,26 @@ section without a figure takes its content's height.
 Each stop runs one animation lasting a full lap, offset by its share of the
 lap, so it lights as the dot arrives on every lap, not only the first. Its
 first keyframe is the stop's plain look, and `backwards` fill holds that look
-through the delay, so no stop flashes before its turn. The dot runs the same
-lap from stop 0, and the stops sit evenly round the loop from there.
+through the delay, so no stop flashes before its turn. Each delay starts 2%
+of a lap early and the light peaks at 2%, so the stop is lit as the dot
+arrives. The dot runs the same lap from stop 0, and the stops sit evenly
+round the loop from there.
 
-```css
-.loop{--lap:6s;--stops:4}
-.js .live .loop .stop{animation:light var(--lap) linear infinite backwards;
-  animation-delay:calc(var(--k) * var(--lap) / var(--stops))}
-@keyframes light{0%,25%,100%{fill:var(--color-surface)}3%,15%{fill:var(--color-accent)}}
+```html
+<svg class="loop" data-loop viewBox="0 0 320 240" style="--lap:6s;--stops:4">
+  <g class="spin"><circle class="dot" …/></g>
+  <rect class="stop" style="--k:0" …/><text …>Plan</text>
+  …
+</svg>
 ```
 
-Set `--k` to each stop's index, 0 for the first.
+```css
+.js .loop.live .stop{animation:light var(--lap) linear infinite backwards;
+  animation-delay:calc((var(--k) / var(--stops) - .02) * var(--lap))}
+@keyframes light{0%,24%,100%{fill:var(--color-surface)}2%,14%{fill:var(--color-accent)}}
+.js .loop.live .spin{animation:spin var(--lap) linear infinite}
+```
+
+`live` lands on the `data-loop` element itself, so the selector is
+`.loop.live`. Set `--k` to each stop's index, 0 for the first; its negative
+delay starts the first stop already on its way.

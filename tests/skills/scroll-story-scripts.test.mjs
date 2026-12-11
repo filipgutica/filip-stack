@@ -66,7 +66,11 @@ test('adds one reduced-motion pass per width, in the first theme', () => {
   ])
 })
 
-test('pauses a section half-way and at the end of its longest animation, counting one lap of a loop', () => {
-  assert.deepEqual(seekTimes([{ delay: 1000, duration: 3000, endTime: 4000 }, { delay: 0, duration: 6000, endTime: Infinity }]), { mid: 3000, end: 6000 })
+test('pauses a section on one shared timeline, half-way and at the end, counting a loop by the lap that drives it', () => {
+  // A reveal that started 100 ms before a one-shot 3 s motion: the end is that motion's end.
+  assert.deepEqual(seekTimes([{ start: 1000, duration: 700, endTime: 700 }, { start: 1100, duration: 3000, endTime: 4000 }]), { mid: 3050, end: 5100 })
+  // A 6 s dot lap with four stops delayed by a quarter lap each ends after one lap, not after the last stop's delay.
+  const loop = [{ start: 0, duration: 6000, endTime: Infinity }, ...[0, 1, 2, 3].map(() => ({ start: 0, duration: 6000, endTime: Infinity }))]
+  assert.deepEqual(seekTimes(loop), { mid: 3000, end: 6000 })
   assert.equal(seekTimes([]), null)
 })

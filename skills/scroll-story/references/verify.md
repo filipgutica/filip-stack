@@ -29,11 +29,11 @@ For each width and theme it:
 
 1. loads the page and records script errors;
 2. checks that the page is no wider than the viewport;
-3. scrolls each `.slide` and each `[data-step]` into view, waits for motion to
-   settle, and saves a screenshot. When the section still has animations,
-   such as a finished one-shot motion or a loop, it pauses them half-way
-   (`-mid`) and at the end of the longest one (`-end`, a loop's first lap)
-   and saves those too;
+3. scrolls each `.slide` and each `[data-step]` into view. When animations
+   run as the section arrives, reveals and loops included, it pauses them on
+   one shared timeline and saves a screenshot half-way (`-mid`) and at the
+   end (`-end`; a loop ends after one lap), then resumes them where they
+   were. It then waits for motion to settle and saves a screenshot;
 4. when the page has a `[data-step]` sequence, sweeps through it in 40px steps
    and, at every position where the list is pinned, checks that exactly one
    stage is active, that it is the step nearest the reading line, and that

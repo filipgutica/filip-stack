@@ -31,13 +31,16 @@ export const loadFailure = ({ status, sections }) => {
 export const passes = (widths, themes) =>
   widths.flatMap((width) => [...themes.map((theme) => ({ width, theme, reduce: false })), { width, theme: themes[0], reduce: true }])
 
-// The shared timeline points to pause a section's animations at: half-way through and at the end
-// of the longest one. A looping animation counts one lap.
-export const seekTimes = (timings) => {
-  const ends = timings.map((t) => (Number.isFinite(t.endTime) ? t.endTime : t.delay + t.duration)).filter((e) => e > 0)
-  if (!ends.length) return null
-  const end = Math.max(...ends)
-  return { mid: end / 2, end }
+// Where to pause a section's animations, as document-timeline times, so animations that started at
+// different moments stay in step: half-way and at the end. A one-shot motion ends at its end time;
+// a loop counts one lap of its own duration from its start, without its delay, so a loop whose
+// stops are delayed by their share of the lap ends with the lap that drives them.
+export const seekTimes = (anims) => {
+  if (!anims.length) return null
+  const t0 = Math.min(...anims.map((a) => a.start))
+  const end = Math.max(...anims.map((a) => a.start - t0 + (Number.isFinite(a.endTime) ? a.endTime : a.duration)))
+  if (!(end > 0)) return null
+  return { mid: t0 + end / 2, end: t0 + end }
 }
 
 const VIEWPORT_HEIGHT = { phone: 844, laptop: 800 }
@@ -147,37 +150,35 @@ const run = async (opts) => {
       if (wide > 0) failures.push(`${tag}: page is ${wide}px wider than the viewport`)
       for (let i = 0; i < count; i += 1) {
         await page.evaluate((n) => document.querySelectorAll('.slide, [data-step]')[n].scrollIntoView({ block: 'center', behavior: 'instant' }), i)
-        await page.waitForTimeout(settle)
         const shot = join(out, `${tag}-${String(i + 1).padStart(2, '0')}`)
-        await page.screenshot({ path: `${shot}.png` })
         // A final-state screenshot misses a marker that crosses a label or a label coloured wrong
-        // mid-motion, so pause the section's animations at shared points and capture those too.
-        const timings = await page.evaluate((n) => {
+        // mid-motion. Catch the section's animations while they run, reveal transitions included,
+        // freeze them, capture them half-way and at the end, then put each back where it was.
+        await page.waitForTimeout(150)
+        const anims = await page.evaluate((n) => {
           const section = document.querySelectorAll('.slide, [data-step]')[n]
-          return document.getAnimations().filter((a) => section.contains(a.effect?.target)).map((a) => {
+          window.__storyAnims = document.getAnimations().filter((a) => section.contains(a.effect?.target) && a.startTime !== null)
+          return window.__storyAnims.map((a) => {
+            // Read the start time first: pausing clears it.
+            const start = a.startTime, state = a.playState
+            a.pause()
             const t = a.effect.getComputedTiming()
-            return { delay: t.delay, duration: Number(t.duration) || 0, endTime: t.endTime }
+            return { start, duration: Number(t.duration) || 0, endTime: t.endTime, current: a.currentTime, state }
           })
         }, i)
-        const seek = seekTimes(timings)
+        const seek = seekTimes(anims)
         if (seek) {
-          for (const [name, time] of [['mid', seek.mid], ['end', seek.end]]) {
-            await page.evaluate(([n, at]) => {
-              const section = document.querySelectorAll('.slide, [data-step]')[n]
-              for (const a of document.getAnimations()) if (section.contains(a.effect?.target)) { a.pause(); a.currentTime = at }
-            }, [i, time])
+          for (const [name, at] of [['mid', seek.mid], ['end', seek.end]]) {
+            await page.evaluate(([at, starts]) => window.__storyAnims.forEach((a, k) => { a.currentTime = Math.max(0, at - starts[k]) }), [at, anims.map((a) => a.start)])
             await page.screenshot({ path: `${shot}-${name}.png` })
           }
-          await page.evaluate((n) => {
-            const section = document.querySelectorAll('.slide, [data-step]')[n]
-            for (const a of document.getAnimations()) {
-              if (!section.contains(a.effect?.target)) continue
-              // play() would rewind a finished one-shot motion and replay it; finish() keeps its end.
-              if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish()
-              else a.play()
-            }
-          }, i)
         }
+        await page.evaluate((saved) => window.__storyAnims.forEach((a, k) => {
+          a.currentTime = saved[k].current
+          if (saved[k].state === 'running') a.play()
+        }), anims)
+        await page.waitForTimeout(settle)
+        await page.screenshot({ path: `${shot}.png` })
       }
       const range = await page.evaluate(() => {
         const steps = document.querySelectorAll('[data-step]')
