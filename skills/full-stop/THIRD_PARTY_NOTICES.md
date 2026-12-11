@@ -24,7 +24,7 @@ and advances the baseline after review.
 
 Source: https://github.com/t3dotgg/tstack
 Tracked path: `skills/full-stop`
-Baseline: `1085050f3bae` (default branch at adoption, 2026-10-28)
+Baseline: `1b7c50ecfdd8` (default branch, reviewed 2026-12-11)
 
 MIT License
 
