@@ -1,0 +1,7 @@
+[
+  { "id": "P101", "customer": "C12", "paid": true,  "packed": true  },
+  { "id": "P102", "customer": "C18", "paid": true,  "packed": false },
+  { "id": "P103", "customer": "C12", "paid": true,  "packed": true  },
+  { "id": "P104", "customer": "C24", "paid": false, "packed": true  },
+  { "id": "P105", "customer": "C31", "paid": true,  "packed": true  }
+]

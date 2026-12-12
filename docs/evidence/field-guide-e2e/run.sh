@@ -6,24 +6,29 @@
 # load, while the hooks read and write a seeded guide there instead of ~/.field-guide. Claude Code
 # writes its global .claude.json into the fresh folder. Do not set CLAUDE_CONFIG_DIR instead: Claude
 # Code then writes a .claude.json into the real config folder.
-# Each case prints the guide's active learnings after the run and whether the reply has a notice.
+# Use a new work directory for every run. Stop at the first failed session or unmet expectation.
 set -eu
+umask 077
+unset CLAUDE_CONFIG_DIR
 
 work=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 repo_root=$(pwd)
 field_guide="$repo_root/plugins/field-guide/skills/field-guide/scripts/field-guide.mjs"
 config_dir=$HOME/.claude
 mkdir -p "$work"
+echo "Evidence: $work"
 
 # Creates <case>/home/.field-guide with one shared record and <case>/repo as a git repository.
 seed() {
   case_dir="$work/$1"
-  mkdir -p "$case_dir/home" "$case_dir/repo"
+  mkdir "$case_dir"
+  mkdir "$case_dir/home" "$case_dir/repo"
   ln -s "$config_dir" "$case_dir/home/.claude"
   git -C "$case_dir/repo" init --quiet
   git -C "$case_dir/repo" remote add origin "https://github.com/example/$1.git"
   node "$field_guide" init --repo-root "$case_dir/repo" --guide-root "$case_dir/home/.field-guide" > /dev/null
   node "$field_guide" submit --repo-root "$case_dir/repo" --guide-root "$case_dir/home/.field-guide" --input-json "$2" > /dev/null
+  cp "$case_dir/home/.field-guide/memory.json" "$case_dir/before.json"
 }
 
 record() {
@@ -34,17 +39,14 @@ run_case() {
   case_dir="$work/$1"
   # The prompt goes on stdin: --allowedTools takes every following argument as a tool name.
   (cd "$case_dir/repo" && printf '%s' "$2" | HOME="$case_dir/home" \
-    claude --print --model claude-opus-5-5 --output-format text \
+    claude --print --strict-mcp-config --no-session-persistence --model claude-opus-5-5 --output-format text \
       --allowedTools Read Write Edit Glob Grep Skill Bash \
-      > "$case_dir/reply.md" 2> "$case_dir/stderr.log") || echo "$1: claude exited $?"
-  echo "## $1"
-  node -e '
-    const memory = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
-    for (const g of memory.guidance) console.log(`- ${g.status} ${g.scope.kind} ${g.subjectKey}: ${g.learning}`)
-  ' "$case_dir/home/.field-guide/memory.json"
-  if grep -q 'Field-guide:' "$case_dir/reply.md"; then echo "notice: yes"; else echo "notice: no"; fi
-  ls "$case_dir/repo"
-  grep -l -E "argparse|sys\.argv" "$case_dir/repo"/*.py 2>/dev/null | xargs -r grep -H -o -E "argparse|sys\.argv" | sort -u
+      > "$case_dir/reply.md" 2> "$case_dir/stderr.log") || {
+    status=$?
+    echo "$1: claude exited $status. See $case_dir/stderr.log and reply.md" >&2
+    exit "$status"
+  }
+  node "$repo_root/docs/evidence/field-guide-e2e/verify.mjs" "$case_dir"
 }
 
 # capture: a durable, portable preference stated inside a small task.

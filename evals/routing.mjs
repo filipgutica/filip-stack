@@ -105,11 +105,20 @@ const compare = (tests) => {
     .map((test) => ({ ...test, metadata: { ...test.metadata, needsNewGuidance: test.metadata.expectedSkill !== null && !atBase[test.vars.step].has(test.metadata.expectedSkill) } }))
 }
 
-export const routingTests = () => {
+// Promptfoo also loads this generator during validation. Only the runner reports gaps.
+export const routingTests = (options) => {
   const { noBase, skill } = evalOptions()
+  const skipped = []
   const tests = allScenarios()
     .filter(({ owner, expectedSkill, alsoAccept = [] }) => !skill || [owner, expectedSkill, ...alsoAccept].includes(skill))
-    .flatMap(testsFor)
+    .flatMap((scenario) => {
+      const steps = testsFor(scenario)
+      if (!steps.length) skipped.push(scenario.id)
+      return steps
+    })
+  if (options?.reportSkipped && skipped.length) {
+    console.warn(`Explicit prompts without a reference generate no routing check: ${skipped.join(', ')}`)
+  }
   return noBase ? tests : compare(tests)
 }
 

@@ -42,7 +42,7 @@ const modelTitle = ({ id }) => id.replace('openai:chat:', '')
 
 // `skills` lists the names --skill accepts, for the tests that have per-skill scenarios.
 const evals = {
-  routing: { tests: routingTests, prepare: prepareRouting, title: modelTitle, skills: routingSkills },
+  routing: { tests: () => routingTests({ reportSkipped: true }), prepare: prepareRouting, title: modelTitle, skills: routingSkills },
   delegation: { tests: delegationTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   autonomy: { tests: autonomyTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   handoff: { tests: handoffTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
@@ -93,6 +93,12 @@ process.env.EVAL_SKILL = options.skill ?? ''
 // Provider overloads answer 5xx; retry them with exponential backoff (60 s, 120 s, ...) instead
 // of recording an error the gate rejects. The environment can override either value.
 const env = { PROMPTFOO_RETRY_5XX: 'true', PROMPTFOO_REQUEST_BACKOFF_MS: '60000', ...process.env, PROMPTFOO_DISABLE_TELEMETRY: '1', PROMPTFOO_DISABLE_UPDATE: '1' }
+// Even "validate" opens promptfoo's database and rotates logs.
+if (options['dry-run']) {
+  const home = mkdtempSync(join(tmpdir(), 'promptfoo-dry-run-'))
+  process.once('exit', () => rmSync(home, { recursive: true, force: true }))
+  env.PROMPTFOO_CONFIG_DIR = home
+}
 const run = (args, extraEnv = {}) => {
   const result = spawnSync(promptfoo, args, { stdio: 'inherit', env: { ...env, ...extraEnv } })
   if (result.error) throw result.error
