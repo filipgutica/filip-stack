@@ -32,7 +32,7 @@
     "test:skills": "node tests/skills/validate-skills.mjs && node --test tests/skills/hill-climb-build-runs.test.mjs tests/skills/interface-design-scripts.test.mjs tests/skills/scroll-story-scripts.test.mjs && python3 -B -m unittest discover -s tests/skills -p '*_test.py'",
     "test:field-guide-boundary": "node tests/field-guide/validate-plugin-boundary.mjs",
     "test:field-guide-contract": "node tests/field-guide/validate-contract.mjs",
-    "test:field-guide-hooks": "node --test tests/field-guide/field-guide-lifecycle.test.mjs",
+    "test:field-guide-hooks": "node --test tests/field-guide/field-guide-lifecycle.test.mjs tests/field-guide/smoke.test.mjs",
     "test:field-guide": "node --test tests/field-guide/field-guide.test.mjs tests/field-guide/field-guide-analytics.test.mjs tests/field-guide/field-guide-dream.test.mjs tests/field-guide/field-guide-dream-invariants.test.mjs tests/field-guide/field-guide-nightly-units.test.mjs tests/field-guide/field-guide-nightly.test.mjs tests/field-guide/field-guide-reader.test.mjs tests/field-guide/sync-merge.test.mjs tests/field-guide/sync-client.test.mjs tests/field-guide/field-guide-hub.test.mjs tests/field-guide/hub-setup.test.mjs",
     "test:workflow-analytics": "node --test tests/workflow-analytics/*.test.mjs",
     "test:guardrails": "node --test tests/guardrails/guardrails.test.mjs",

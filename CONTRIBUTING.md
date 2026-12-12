@@ -226,6 +226,7 @@ checks only the working tree (used for new models). See
 
 | Command | Guidance under test | Scenarios |
 | --- | --- | --- |
+| `pnpm eval:analytics-setup` | Workflow Analytics setup | `tests/workflow-analytics/setup-scenarios.json` |
 | `pnpm eval:routing` | Routable skill descriptions and Workflow reference pointers | `tests/workflow/contract-scenarios.json`, `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:delegation` | Delegation guidance, role tables, `host-config/models.json` | `tests/host-config/delegation-scenarios.json` |
 | `pnpm eval:delegation-rules` | Delegated brief rules and escalation | `tests/host-config/delegation-rules-scenarios.json` |
@@ -298,7 +299,8 @@ enforces this):
   another skill).
 - **Manual-only skills:** Optional file. Any routing scenarios set
   `activation: "explicit"` and name `$<skill>` to test `expectedReference`,
-  paired with a near miss.
+  paired with a near miss. Without a reference, the runner names the explicit
+  prompt it skips. A passing near miss cannot prove the host loaded the skill.
 - **`rules` (optional):** `{ id, task, options, accept, files? }`. `files` adds
   extra repo files (such as a reference) alongside `SKILL.md`.
 
@@ -344,6 +346,23 @@ provider error. Each table ends with the replay catches and rounds saved.
 2. Run each test with `--no-base --model <id>`, starting with `--dry-run`.
 3. Fix failing guidance, then run normal base comparisons to confirm no
    regressions on existing models.
+
+### Check installed skills
+
+These checks use live sessions and stay outside CI. Run them from the repo root
+after approval. Each writes evidence to a new temporary directory.
+
+- `docs/evidence/field-guide-e2e/run.sh "$(mktemp -d)"` checks capture, injection,
+  and a task that should leave memory alone. It uses your installed Claude Code
+  plugins with a separate guide for each case. Run it on Linux with
+  `/usr/bin/python3` and working Bubblewrap user namespaces. The verifier runs
+  generated Python in isolation and fails if the sandbox cannot start.
+  It expects a direct instruction such as “Start every shell script with
+  set -euo pipefail.” Review unexpected wording in the saved case before
+  interpreting a failure. Recheck a saved case offline with
+  `node docs/evidence/field-guide-e2e/verify.mjs <case-directory>`.
+- [Run a blind drift audit](docs/evidence/drift-audit-e2e/README.md) to check
+  whether Codex can find a problem without a list of possible answers.
 
 ### Results, CI, and PluginBench
 

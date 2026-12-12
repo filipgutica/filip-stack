@@ -21,7 +21,8 @@ const expandImports = (text) => text.replace(/^@(\/.+)$/gm, (_, path) => readFil
 const applyHostConfig = (root) => {
   const home = mkdtempSync(join(tmpdir(), 'eval-guidance-home-'))
   const env = { ...process.env, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), XDG_CONFIG_HOME: join(home, '.config') }
-  const result = spawnSync(process.execPath, [join(root, 'scripts/host-config.mjs'), 'apply', '--home', home], { encoding: 'utf8', env })
+  const result = spawnSync(process.execPath, [join(root, 'scripts/host-config.mjs'), 'apply', '--home', home], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] })
+  if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`host-config apply failed in ${root}: ${result.stderr}`)
   const guidance = Object.fromEntries(Object.entries(guidanceFiles).map(([host, file]) => [host, readFileSync(join(home, file), 'utf8')]))
   return { ...guidance, claude: expandImports(guidance.claude) }
@@ -36,7 +37,7 @@ export const renderGuidance = (version) => {
     } else {
       const ref = process.env.EVAL_BASE_REF ?? 'origin/main'
       const baseRoot = mkdtempSync(join(tmpdir(), 'eval-guidance-base-'))
-      execFileSync('sh', ['-c', `git -C "${repoRoot}" archive "${ref}" host-config scripts/host-config.mjs plugins/field-guide | tar -x -C "${baseRoot}" && git init -q "${baseRoot}"`])
+      execFileSync('sh', ['-c', `git -C "${repoRoot}" archive "${ref}" host-config scripts/host-config.mjs plugins/field-guide | tar -x -C "${baseRoot}" && git init -q "${baseRoot}"`], { stdio: ['ignore', 'ignore', 'inherit'] })
       rendered.set(version, applyHostConfig(baseRoot))
     }
   }

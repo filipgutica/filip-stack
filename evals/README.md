@@ -8,6 +8,7 @@ This page explains how the parts fit together. To add a scenario or a test, or t
 
 | Command | Config | Module | Guidance in the prompt | Scenarios |
 | --- | --- | --- | --- | --- |
+| `pnpm eval:analytics-setup` | `analytics-setup.yaml` | `analytics-setup.mjs` | Workflow Analytics setup | `tests/workflow-analytics/setup-scenarios.json` |
 | `pnpm eval:routing` | `routing.yaml` | `routing.mjs` | Catalog of every skill a model can route to, then one skill's body | `tests/workflow/contract-scenarios.json` and the `routing` lists in `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:delegation` | `delegation.yaml` | `host-guidance.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/delegation-scenarios.json` |
 | `pnpm eval:autonomy` | `autonomy.yaml` | `host-guidance.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/autonomy-scenarios.json` |
@@ -79,7 +80,7 @@ flowchart LR
 2. It runs `promptfoo validate` on the config, and checks that the base ref exists unless the run has no base.
 3. It generates the tests and renders the versions they use, so a read error fails before any model call.
    - In a comparison, routing selects only the tests a change can affect (see below). With none selected, the run exits 0.
-4. It prints the call count. `--dry-run` stops here.
+4. It prints the call count. `--dry-run` stops here. Validation uses a temporary Promptfoo directory for dry runs so a read-only home works and saved results stay untouched.
 5. It runs `promptfoo eval` with `--repeat <attempts>`, `--no-cache`, and `--max-concurrency 4`. Without a base, it adds `--filter-prompts '^working tree$'`. For each test, prompt, and provider:
    - The prompt function returns the system and user messages for its version.
    - The provider sends only `model` and `messages`.
@@ -110,7 +111,7 @@ The base ref supplies only the guidance. Both versions use the working tree's sc
 - Routing turns each scenario into zero, one, or two tests:
   - `<id> skill`, unless the scenario is `explicit`: it passes when the chosen skill equals `expectedSkill`, where `null` means no skill, or is listed in `alsoAccept`.
   - `<id> reference`, when the scenario has an `expectedReference`: it passes when the listed file names include it.
-  - An explicit scenario with no expected reference makes no test. The gate passes an attempt only when every test of the scenario passes.
+  - The runner names explicit scenarios without a reference. They generate zero checks, even when their paired near miss runs. The gate passes an attempt only when every test of the scenario passes.
 - The routing catalog lists every skill without `disable-model-invocation: true`. A manual-only skill appears only in `explicit` scenarios, which test its reference pointers; its rules go in `skill-rules`.
 - In a comparison, routing runs a skill step only when the catalog (a routable skill's name or description) changed, and a reference step only when its skill's body changed. A scenario whose expected skill the base cannot offer is treated as `needsNewGuidance`.
 - `--skill <name>` selects the scenarios in that skill's file, plus any other scenario that expects or also accepts it. It implies `--no-base`.

@@ -3,31 +3,52 @@
 // stub, so a promptfoo upgrade that changes its results shape fails here.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import manifest from '../../package.json' with { type: 'json' }
 
 const runner = new URL('../../evals/run.mjs', import.meta.url).pathname
 
 const runEval = async ({ args, env = {} }) => {
-  // A fresh promptfoo home keeps test runs out of the user's saved results.
-  const child = spawn(process.execPath, [runner, ...args], { env: { ...process.env, PROMPTFOO_CONFIG_DIR: mkdtempSync(join(tmpdir(), 'promptfoo-home-')), ...env } })
-  let output = ''
-  child.stdout.on('data', (chunk) => { output += chunk })
-  child.stderr.on('data', (chunk) => { output += chunk })
-  const status = await new Promise((resolve) => child.on('close', resolve))
-  return { status, output }
+  // Sandboxed Node children can lose console output on pipes. Keep both streams in order.
+  const home = mkdtempSync(join(tmpdir(), 'promptfoo-home-'))
+  const log = join(home, 'run.log')
+  const fd = openSync(log, 'w')
+  try {
+    // A dry run must work even when the configured path cannot be a database directory.
+    const configDir = args.includes('--dry-run') ? log : home
+    const child = spawn(process.execPath, [runner, ...args], {
+      env: { ...process.env, PROMPTFOO_CONFIG_DIR: configDir, ...env }, stdio: ['ignore', fd, fd],
+    })
+    const [status] = await once(child, 'close')
+    return { status, output: readFileSync(log, 'utf8') }
+  } finally {
+    closeSync(fd)
+    rmSync(home, { recursive: true, force: true })
+  }
 }
 
-for (const name of ['routing', 'delegation', 'autonomy', 'handoff', 'host-rules', 'delegation-rules', 'workflow-rules', 'coding-standards', 'skill-rules', 'hill-climb', 'retrieval']) {
+for (const command of Object.values(manifest.scripts)) {
+  const name = command.match(/^node evals\/run\.mjs (\S+)$/u)?.[1]
+  if (!name) continue
   test(`the ${name} eval config validates in a dry run`, async () => {
     const { status, output } = await runEval({ args: [name, '--dry-run', '--base', 'HEAD'] })
     assert.equal(status, 0, output)
     assert.match(output, /Configuration is valid/u)
   })
 }
+
+test('a scoped routing dry run identifies untested prompts without opening the saved database', async () => {
+  const { status, output } = await runEval({ args: ['routing', '--skill', 'drift-audit', '--dry-run'] })
+  assert.equal(status, 0, output)
+  assert.match(output, /no routing check.*explicit-drift-audit/iu)
+  assert.doesNotMatch(output, /explicit-checkpoint/u)
+  assert.match(output, /tests: 1;/u)
+})
 
 // Starts a local OpenAI-compatible stub that gives every request the same reply.
 const startStub = async (t, content) => {
