@@ -58,6 +58,42 @@ test('apply renders both hosts into an empty home and is idempotent', () => {
   assert.equal(read(join(home, '.agents/.filip-stack-host-config.json')), before)
 })
 
+test('Codex starts with one context window and automatic compaction', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
+  const config = join(home, '.codex/config.toml')
+  run({ home, command: 'apply' })
+  assert.equal(read(config), 'model_context_window = 400000\n')
+  if (process.platform !== 'win32') assert.equal(statSync(config).mode & 0o777, 0o600)
+  // The manifest retires entire files. It must never own the user's config.
+  assert.equal(JSON.parse(read(join(home, '.agents/.filip-stack-host-config.json'))).files['.codex/config.toml'], undefined)
+})
+
+test('Codex sync preserves local TOML, normalizes root settings and skips a second write', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
+  const config = join(home, '.codex/config.toml')
+  mkdirSync(dirname(config))
+  const local = [
+    'model = "local-model"', 'model_reasoning_effort = "high"', '# model_context_window = 1',
+    'developer_instructions = """', '[example]', 'model_context_window = 12', '"""',
+    'matrix = [', '  [1, 2],', ']', '',
+  ].join('\r\n')
+  const profile = '[profiles.local]\r\nmodel_context_window = 80000\r\nmodel_reasoning_effort = "low"'
+  const old = '"model_context_window" = 128_000 # old\r\nmodel_context_window = 200000\r\nmodel_auto_compact_token_limit = 90000\r\n'
+  writeFileSync(config, local + old + profile, { mode: 0o600 })
+  assert.ok(states(home).some((line) => /^update +\.codex[/\\]config\.toml$/.test(line)))
+  assert.equal(read(config), local + old + profile)
+  run({ home, command: 'apply' })
+  const expected = local + 'model_context_window = 400000 # old\r\n' + profile
+  assert.equal(read(config), expected)
+  assert.ok(states(home).every((line) => line.startsWith('current')))
+  assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
+  assert.equal(read(config), expected)
+
+  writeFileSync(config, local + profile)
+  run({ home, command: 'apply' })
+  assert.equal(read(config), 'model_context_window = 400000\r\n' + local + profile)
+})
+
 // An external fleet updater reads the target states after exactly two header lines.
 test('status prints a two-line header, then one state line per target', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-status-'))
