@@ -1,0 +1,7 @@
+interface:
+  display_name: "Drift Audit"
+  short_description: "Check whether a project still serves its purpose"
+  default_prompt: "Use $drift-audit to check whether this project still serves its purpose and which decisions are worth revisiting."
+
+policy:
+  allow_implicit_invocation: false
