@@ -1,3 +1,10 @@
+# [6.81.0](https://github.com/filipgutica/filip-stack/compare/v6.80.0...v6.81.0) (2026-12-12)
+
+
+### Features
+
+* route Codex work through Astra 6.3 and track Sol review outcomes ([#409](https://github.com/filipgutica/filip-stack/issues/409)) ([5f6b2d9](https://github.com/filipgutica/filip-stack/commit/5f6b2d9bf565110125ca06df9010e634f3efd160))
+
 # [6.80.0](https://github.com/filipgutica/filip-stack/compare/v6.79.0...v6.80.0) (2026-12-12)
 
 
