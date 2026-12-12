@@ -202,10 +202,71 @@ const printDiff = ({ target, current, content }) => {
   rmSync(directory, { recursive: true, force: true })
 }
 
+// Fleet sync runs from a plain checkout without installed dependencies. Skip TOML
+// strings and comments before looking for a table header or a root assignment.
+// Brackets inside a multiline array are values, not table headers.
+const codexConfigTarget = '.codex/config.toml'
+const rootSettings = function* (text) {
+  const assignment = /^[ \t]*(["']?)(model_context_window|model_auto_compact_token_limit)\1[ \t]*=[ \t]*(?=([^#\r\n]*))/
+  const literals = /#[^\n]*|"""(?:\\[\s\S]|[^"\\]|"(?!""))*"{3,5}|'''[\s\S]*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/
+  const tokens = new RegExp([assignment.source, literals.source, /[\[\]{}]/.source].join('|'), 'gm')
+  let depth = 0
+  for (const match of text.matchAll(tokens)) {
+    const [token, , key, value] = match
+    if (token === '[' && depth === 0 && !text.slice(text.lastIndexOf('\n', match.index) + 1, match.index).trim()) break
+    if ('[{'.includes(token)) depth++
+    if (']}'.includes(token)) depth--
+    if (key && depth === 0) {
+      if (!/^[+\-]?(?:[\d_]+|0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+)$/.test(value.trim())) {
+        fail(`Expected an integer for ${key} in ${codexConfigTarget}`)
+      }
+      yield { key, start: match.index, end: match.index + token.length + value.trimEnd().length }
+    }
+  }
+}
+
+const codexConfig = (home) => {
+  const contextSetting = read(join(sourceRoot, 'codex-defaults.toml')).trim()
+  const path = join(home, codexConfigTarget)
+  const before = existsSync(path) ? read(path) : ''
+  const bom = before.startsWith('\uFEFF') ? '\uFEFF' : ''
+  const text = before.slice(bom.length)
+  const newline = text.includes('\r\n') ? '\r\n' : '\n'
+  let found = false
+  let offset = 0
+  let result = ''
+  for (const { key, start, end } of rootSettings(text)) {
+    result += text.slice(offset, start)
+    offset = end
+    if (key === 'model_context_window' && !found) {
+      result += contextSetting
+      found = true
+    } else if (text.startsWith(newline, end)) {
+      // Keep trailing comments when removing a duplicate or explicit compaction limit.
+      offset += newline.length
+    }
+  }
+  if (!found) result = contextSetting + newline + result
+  const after = bom + result + text.slice(offset)
+  return { path, before, after, state: before === after ? 'current' : 'update' }
+}
+
+// Keep this file out of the manifest. Retiring a managed file deletes it in full.
+const writeCodexConfig = ({ path, state, before, after }) => {
+  if (state === 'current') return
+  mkdirSync(dirname(path), { recursive: true })
+  const current = existsSync(path) ? read(path) : ''
+  if (current !== before) fail(`${codexConfigTarget} changed during apply. Retry sync.`)
+  if (existsSync(path)) backUp(path)
+  writeFileSync(path, after, { mode: 0o600 })
+  process.stdout.write(`wrote ${codexConfigTarget}\n`)
+}
+
 // An external fleet updater reads the target states after exactly two header lines.
 const status = ({ home }) => {
   const { manifest, entries } = plan({ home })
   process.stdout.write(`applied: ${manifest.commit ?? 'never'}\nrepository: ${sourceCommit()}\n`)
+  entries.push({ target: codexConfigTarget, state: codexConfig(home).state })
   for (const { target, state } of entries) process.stdout.write(`${state.padEnd(13)} ${target}\n`)
 }
 
@@ -303,6 +364,7 @@ const refuseLocalEdits = ({ entries, force }) => {
 const apply = ({ home, force }) => {
   const { manifest, entries } = plan({ home })
   refuseLocalEdits({ entries, force })
+  const config = codexConfig(home)
   const files = { ...manifest.files }
   // Record each change at once, so an interrupted apply still tracks exactly the files it manages.
   const saveProgress = () => writeManifest({ home, commit: manifest.commit, files })
@@ -327,6 +389,7 @@ const apply = ({ home, force }) => {
     saveProgress()
     process.stdout.write(`wrote ${entry.target}\n`)
   }
+  writeCodexConfig(config)
   writeManifest({ home, commit: sourceCommit(), files })
   const retiredFolders = new Set(entries.filter(({ content }) => content === null).map(({ target }) => designFolderOf(target)).filter(Boolean))
   removeEmptyDesignFolders({ home, folders: retiredFolders })
