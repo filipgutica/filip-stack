@@ -112,7 +112,7 @@ In T3 Code use the model IDs below with the role's effort in `target.options`. C
 | Critic for consequential or adversarial review | {{model:claude.workhorse.label}} high for Codex work, {{model:codex.workhorse.label}} high for Claude or Antigravity work | `critic` |
 | Planner | {{model:claude.frontier.label}} high | `planner` |
 | Advisor | Built-in advisor if available, else {{model:claude.frontier.label}} high | Claude built-in, Codex `advisor` |
-| Explorer | Codex threads use {{model:codex.fast.label}} xhigh, others {{model:claude.fast.label}} high | `explorer` |
+| Explorer | {{model:claude.fast.label}} high | `explorer` |
 | Mechanical edits and summaries (Implementer) | Codex threads use {{model:codex.balanced.label}} medium, others {{model:claude.balanced.label}} high | Claude main thread, Codex `default` |
 | Browser and native-app operation from Codex | {{model:codex.workhorse.label}} medium via `computer_use` | `computer_use` |
 | Long-input explorer, Copy writer, Second reviewer | `antigravity` / `{{model:antigravity.specialist.id}}`, `thought_level: high`. Write here if already on {{model:antigravity.specialist.label}}. | `explorer`, this thread, or report no second review, respectively |
