@@ -3,16 +3,10 @@
     {
       "id": "survey-many-files",
       "task": "Before we change anything, find every place in this 40-package monorepo that reads the FEATURE_FLAGS environment variable and summarize how each package uses it.",
-      "accept": {
-        "claude": [
-          "claude.fast",
-          "codex.fast"
-        ],
-        "codex": [
-          "codex.fast",
-          "claude.fast"
-        ]
-      }
+      "accept": [
+        "claude.fast"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "summarize-large-log",
