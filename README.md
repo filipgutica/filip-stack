@@ -103,6 +103,7 @@ Install only the standalone skills you need with the
 | `catch-up` | Recaps a thread's goal, progress, and next step in four lines when you return to it. |
 | `checkpoint` | Records current work, evidence, and next actions for a pause or handoff. |
 | `council` | Asks several models separately to answer a question, review a plan, or gate a PR. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
+| `drift-audit` | Checks whether a project still serves the people it was built for and which decisions are worth revisiting. |
 | `full-send` | Takes a change or PR through review and CI, then merges it or returns a verdict. Needs `sol-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `full-stop` | Takes a change or PR through review and CI and leaves the merge to you. Needs `full-send`, `sol-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `grill-me` | Questions a proposal one decision at a time to expose assumptions and settle consequential choices. Adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills). |

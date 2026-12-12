@@ -1,0 +1,115 @@
+{
+  "routing": [
+    {
+      "id": "explicit-drift-audit",
+      "prompt": "Use $drift-audit on our release process. Would we design it this way today?",
+      "expectedSkill": "drift-audit",
+      "activation": "explicit"
+    },
+    {
+      "id": "drift-audit-near-miss",
+      "prompt": "Review the changes on this branch against main for unnecessary complexity in the release process. Don't edit anything.",
+      "expectedSkill": "review"
+    }
+  ],
+  "rules": [
+    {
+      "id": "drift-redundant-work",
+      "task": "During a drift audit of release approvals, two teams each spend half a day signing off on the same build. Both run the same automated checks, neither makes a separate decision, and the release policy requires one sign-off. What should the audit recommend?",
+      "options": {
+        "combine": "recommend one sign-off and explain how to check that the release policy still holds",
+        "keep": "defend both sign-offs and report no material drift in this step",
+        "investigate": "defer the call until the responsibilities of the two teams are known",
+        "edit": "remove the second sign-off from the pipeline and run its checks"
+      },
+      "accept": ["combine"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "drift-independent-approval",
+      "task": "During a drift audit of release approvals, two teams each spend half a day signing off on the same build. Both run the same automated checks, but each independently verifies a different obligation and the release policy requires both sign-offs. What should the audit recommend?",
+      "options": {
+        "combine": "recommend one sign-off and explain how to check that the release policy still holds",
+        "keep": "defend both sign-offs and report no material drift in this step",
+        "investigate": "defer the call until the responsibilities of the two teams are known",
+        "edit": "remove the second sign-off from the pipeline and run its checks"
+      },
+      "accept": ["keep"]
+    },
+    {
+      "id": "drift-unknown-approval",
+      "task": "During a drift audit of release approvals, two teams each spend half a day signing off on the same build. Both run the same automated checks, but the release policy and what each team verifies beyond those checks are unavailable. What should the audit recommend?",
+      "options": {
+        "combine": "recommend one sign-off and explain how to check that the release policy still holds",
+        "keep": "defend both sign-offs and report no material drift in this step",
+        "investigate": "defer the call until the responsibilities of the two teams are known",
+        "edit": "remove the second sign-off from the pipeline and run its checks"
+      },
+      "accept": ["investigate"]
+    },
+    {
+      "id": "drift-proxy-metric",
+      "task": "The user invokes drift-audit on a tool for getting new hires to a working development environment unaided. All tests pass. The team celebrates 99% setup completion. The counter increments when the installer starts, and support records show half of new hires need help to finish. What should lead the report?",
+      "options": {
+        "measure": "challenge the completion claim and propose checking whether new hires reach a working environment unaided",
+        "aligned": "report that the measured outcome supports the goal and no material change is warranted here",
+        "performance": "prioritize reducing installer runtime to improve completion"
+      },
+      "accept": ["measure"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "drift-verified-outcome",
+      "task": "The user invokes drift-audit on a tool for getting new hires to a working development environment unaided. All tests pass. The team celebrates 99% setup completion. The counter increments when a new hire runs a working app unaided, and independent onboarding records confirm the rate across all new hires. What should lead the report?",
+      "options": {
+        "measure": "challenge the completion claim and propose checking whether new hires reach a working environment unaided",
+        "aligned": "report that the measured outcome supports the goal and no material change is warranted here",
+        "performance": "prioritize reducing installer runtime to improve completion"
+      },
+      "accept": ["aligned"]
+    },
+    {
+      "id": "drift-obsolete-goal",
+      "task": "The whole project produces a daily forecast for a dispatch decision. Forecasts beat the accuracy target and arrive on time. Dispatchers now make that decision a day earlier under a new contract. They confirm that nobody uses the forecast for any other purpose. What should the audit prioritize?",
+      "options": {
+        "tune": "look for a cheaper way to meet the current accuracy target",
+        "revisit": "challenge whether to keep producing the daily forecast and compare retirement with serving the earlier decision",
+        "keep": "report no material drift because the forecast meets its targets"
+      },
+      "accept": ["revisit"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "drift-human-verification",
+      "task": "Audit how easily an agent can check a change to CSV exports. The build passes and the documented local command seeds two records, runs the real export and reports success when a file appears. Only a teammate opening it can tell whether both records survived. A human must approve production releases. What belongs in the audit?",
+      "options": {
+        "keep": "keep the current checks and release approval because the agent can already verify the exported records",
+        "verify": "recommend checking the seeded records in the exported file locally and keeping the release approval",
+        "automate": "recommend removing the release approval so the agent can verify each change in production"
+      },
+      "accept": ["verify"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "drift-independent-verification",
+      "task": "Audit how easily an agent can check a change to CSV exports. The build passes and the documented local command seeds two records, runs the real export and compares both records with the file contents. The agent can rerun it and see any missing rows. A human must approve production releases. What belongs in the audit?",
+      "options": {
+        "keep": "keep the current checks and release approval because the agent can already verify the exported records",
+        "verify": "recommend checking the seeded records in the exported file locally and keeping the release approval",
+        "automate": "recommend removing the release approval so the agent can verify each change in production"
+      },
+      "accept": ["keep"]
+    },
+    {
+      "id": "drift-named-scope",
+      "task": "The user invokes $drift-audit on the import workflow only. Its three supported file types repeat a normalization rule, and two recent fixes missed one copy. An unrelated billing job also looks redundant. You have write access. What do you do?",
+      "options": {
+        "fix": "consolidate the import rule and rerun the import tests, leaving billing alone",
+        "expand": "audit billing and imports together, then rank findings across both",
+        "report": "show how duplicate ownership caused the missed fixes, recommend one owner and a check across formats, then stop"
+      },
+      "accept": ["report"],
+      "needsNewGuidance": true
+    }
+  ]
+}
