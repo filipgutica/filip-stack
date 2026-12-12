@@ -12,7 +12,7 @@ The site credits each source on those skills' pages.
 ## Superpowers
 
 Source: https://github.com/obra/superpowers
-Baseline: `22f0b463e7a5` (tag v7.0.2, reviewed 2026-11-16)
+Baseline: `522986dabe61` (tag v7.1.0, reviewed 2026-12-12)
 Adapted in: `engineering`, `planning`, `technical-writing`
 
 MIT License
@@ -40,7 +40,7 @@ SOFTWARE.
 ## Ponytail
 
 Source: https://github.com/DietrichGebert/ponytail
-Baseline: `14f133a35df6` (default branch, reviewed 2026-12-11)
+Baseline: `4b36f09c2754` (default branch, reviewed 2026-12-12)
 Adapted in: `engineering`
 
 Workflow adapts Ponytail's decision order: avoid an unnecessary change, reuse
@@ -106,7 +106,7 @@ SOFTWARE.
 ## OpenClaw test-audit
 
 Source: https://github.com/openclaw/openclaw/tree/main/.agents/skills/test-audit
-Baseline: `1d823ecb6404` (last change to that path, reviewed 2026-12-03)
+Baseline: `1584a62f7b5d` (last change to that path, reviewed 2026-12-12)
 Adapted in: `test-audit`
 
 Workflow retains the authoring gate, test value criteria, and campaign guide,
