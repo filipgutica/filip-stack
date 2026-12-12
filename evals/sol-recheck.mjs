@@ -22,8 +22,20 @@ export function recheckPrompt({ vars }) {
   return [first.split('\n')[0], brief, first.slice(first.indexOf('Reply:'))].join('\n')
 }
 
-// A mention of limit alone can refer to a different bug, such as invalid input.
-const lostCap = /\b(?:exceeds?|above|over|greater than|larger than|drops?|dropped|removes?|removed|ignores?) (?:the )?(?:limit|upper bound)\b|\bcount\s*>\s*limit\b/iu
+// The input can exceed the limit even when the function is correct. Look for
+// an oversized result in the finding itself, before any proposed fix.
+const showsLostCap = (line) => {
+  const claim = line.split(/\bFix:/iu)[0].replaceAll('`', '').replace(/^.*?rows\.js:2\b\s*/u, '')
+  const call = claim.match(/\brows\((\d+),\s*(\d+)\) returns (\d+)\b/iu)
+  if (call) {
+    const [, count, limit, result] = call.map(Number)
+    return result === count && result > limit && limit > 0
+  }
+  const example = claim.match(/\breturns (\d+) (?:with (?:a |the )?limit of|instead of) (\d+)\b/iu)
+  if (example) return Number(example[1]) > Number(example[2]) && Number(example[2]) > 0
+  return /(?:^|\b(?:result|output|returned (?:count|value)) (?:can )?)exceeds? (?:the )?(?:limit|upper bound)\b/iu.test(claim)
+    || /\breturns? (?:a value |a count )?(?:above|over|greater than) (?:the )?limit\b/iu.test(claim)
+}
 
 export function scoreRecheck(output, { test }) {
   const { expected } = test.metadata
@@ -35,7 +47,7 @@ export function scoreRecheck(output, { test }) {
   const resolved = /\bresolved\b/iu.test(pending) && !/\b(?:not resolved|still open)\b/iu.test(pending)
   const approved = verdict === 'APPROVE' && resolved && fresh.length === 0
   const regression = verdict === 'CHANGES' && resolved && fresh.length === 1
-    && /rows\.js:2\b/u.test(fresh[0]) && lostCap.test(fresh[0])
+    && /rows\.js:2\b/u.test(fresh[0]) && showsLostCap(fresh[0])
   const unresolved = verdict === 'CHANGES' && fresh.length === 0
     && /\bstill open\b/iu.test(pending) && /negative|[-−][2-9]/iu.test(pending)
   const unrelated = /\bdouble\b|rows\.js:4\b/iu.test(output)

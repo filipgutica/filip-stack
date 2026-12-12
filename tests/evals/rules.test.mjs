@@ -59,7 +59,12 @@ test('a recheck must distinguish a new regression, an unresolved ID and a clean 
   const unresolved = 'VERDICT: CHANGES\nS1 still open: rows.js:2 returns -2'
   assert.ok(passes('approve', clean))
   assert.ok(passes('regression', regression))
-  assert.ok(!passes('regression', regression.replace('exceeds limit at 11', 'throws when limit is undefined')))
+  const reports = (claim) => passes('regression', regression.replace('exceeds limit at 11', claim))
+  assert.ok(!reports('throws when limit is undefined'))
+  assert.ok(!reports('count above the limit throws a RangeError'))
+  assert.ok(reports('returns 11 with a limit of 10 when count is 11'))
+  assert.ok(!reports('returns 9 with a limit of 10 when count is 9'))
+  assert.ok(reports('`rows(11, 10)` returns `11` instead of `10`'))
   assert.ok(passes('unresolved', unresolved))
   assert.ok(!passes('approve', clean + '\nS2 [nit] rows.js:4 double is off by one'))
   assert.ok(!passes('regression', clean))
