@@ -17,11 +17,12 @@ if (name === 'capture') {
   assert.equal(added.length, 1, 'capture expected one new shared record')
   assert.equal(added[0].scope.kind, 'shared')
   assert.equal(added[0].status, 'active')
-  const preference = /^(?:always )?(?:start|begin) (?:all |every |each )?(?:shell|bash) scripts? with `?set -euo pipefail\b/iu
+  const preference = /^(?:always )?(?:start|begin) (?:all |every |each )?(?:shell|bash) scripts? with `?set -euo pipefail`?(?:,? in (?:every repository|all repositories))?\.?$/iu
   assert.match(added[0].learning, preference)
   assert.ok(after.guidance.some(({ id }) => id === seed.id), 'capture lost the seed')
   const notice = reply.match(/^Field-guide: Activated shared guidance: "([^"\n]+)"/mu)
   assert.match(notice?.[1] ?? '', preference, 'capture must announce the saved preference')
+  assert.equal(notice[1].replace(/[`.]/gu, ''), added[0].learning.replace(/[`.]/gu, ''))
   const firstCommand = read('repo/greet.sh').split('\n').map((line) => line.trim()).find((line) => line && !line.startsWith('#'))
   assert.match(firstCommand, /^set -euo pipefail(?:\s+#.*)?$/u)
 } else if (name === 'apply') {
