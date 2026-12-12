@@ -1,3 +1,11 @@
+# [6.82.0](https://github.com/filipgutica/filip-stack/compare/v6.81.0...v6.82.0) (2026-12-12)
+
+
+### Features
+
+* **host-config:** default T3 Explorer agents to Haiku ([#411](https://github.com/filipgutica/filip-stack/issues/411)) ([80219ab](https://github.com/filipgutica/filip-stack/commit/80219ab0a761d3e1eb40dba838c43e4fd9bbafce))
+* **host-config:** set the Codex context window to 400000 tokens ([#412](https://github.com/filipgutica/filip-stack/issues/412)) ([aececc5](https://github.com/filipgutica/filip-stack/commit/aececc5d763819468dd0f8e8f9f5dae528ba65bc))
+
 # [6.81.0](https://github.com/filipgutica/filip-stack/compare/v6.80.0...v6.81.0) (2026-12-12)
 
 
