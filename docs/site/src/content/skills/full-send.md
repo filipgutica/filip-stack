@@ -70,6 +70,10 @@ At the start and before finishing, your agent checks two modes:
    reason, no human change request, and an up-to-date, mergeable branch, never
    using `--admin`.
 
+When two council members agree on a bug, stalled scores alone do not send
+it to the arbiter. If they propose incompatible fixes, the arbiter can
+choose between them when at least one member meets the threshold.
+
 Read
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/full-send/SKILL.md)
 for the exact contract, plus

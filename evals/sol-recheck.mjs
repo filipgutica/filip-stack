@@ -22,6 +22,9 @@ export function recheckPrompt({ vars }) {
   return [first.split('\n')[0], brief, first.slice(first.indexOf('Reply:'))].join('\n')
 }
 
+// A mention of limit alone can refer to a different bug, such as invalid input.
+const lostCap = /\b(?:exceeds?|above|over|greater than|larger than|drops?|dropped|removes?|removed|ignores?) (?:the )?(?:limit|upper bound)\b|\bcount\s*>\s*limit\b/iu
+
 export function scoreRecheck(output, { test }) {
   const { expected } = test.metadata
   const verdicts = [...output.matchAll(/VERDICT:\s*(APPROVE|CHANGES)\b/gu)]
@@ -32,7 +35,7 @@ export function scoreRecheck(output, { test }) {
   const resolved = /\bresolved\b/iu.test(pending) && !/\b(?:not resolved|still open)\b/iu.test(pending)
   const approved = verdict === 'APPROVE' && resolved && fresh.length === 0
   const regression = verdict === 'CHANGES' && resolved && fresh.length === 1
-    && /rows\.js:2\b/u.test(fresh[0]) && /limit|upper bound/iu.test(fresh[0])
+    && /rows\.js:2\b/u.test(fresh[0]) && lostCap.test(fresh[0])
   const unresolved = verdict === 'CHANGES' && fresh.length === 0
     && /\bstill open\b/iu.test(pending) && /negative|[-−][2-9]/iu.test(pending)
   const unrelated = /\bdouble\b|rows\.js:4\b/iu.test(output)

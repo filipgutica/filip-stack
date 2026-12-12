@@ -1,11 +1,12 @@
 import { agentHandback, eventIdFor } from './dream-reader.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { sha256Hex } from './dream-text.mjs'
+import { unwrapToolCall } from './dream-tool-calls.mjs'
 import { outcomeKeys } from './dream-wire-schema.mjs'
 
 const briefFields = ['prompt', 'task', 'message', 'title', 'description']
 const briefTools = new Set(['Agent', 'Task', 'mcp__t3-code__delegate_task', 'spawn_agent'])
-
+const nativeSends = new Set(['followup_task', 'send_message', 'send_input', 'SendMessage'])
 const briefText = (input) => briefFields.map((field) => input?.[field]).filter((value) => typeof value === 'string').join('\n')
 
 const councilHelper = /\b(?:designer|arbiter|fix-implementer)\b/iu
@@ -71,13 +72,25 @@ const reviewRole = (input) => typeof input?.role !== 'string' || input.role === 
 
 const solTitle = /^sol-loop round [1-9]\d*\/[1-9]\d* .+$/u
 
+const reviewBrief = ({ name, input }) => {
+  if (!reviewRole(input)) return null
+  if (briefTools.has(name)) return briefText(input)
+  if (!nativeSends.has(name)) return null
+  // A message to an existing reviewer can also be a status request or a stop.
+  const text = String(input?.message ?? input?.content ?? '')
+  return solTitle.test(input?.title ?? text.split('\n')[0]) ? text : null
+}
+
 const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event, index) => {
-  if (event.kind !== 'tool' || !briefTools.has(event.name) || !reviewRole(event.input)) return []
-  const text = briefText(event.input)
-  const title = String(event.input?.title ?? text.split('\n')[0])
+  if (event.kind !== 'tool') return []
+  const call = unwrapToolCall(event)
+  const text = reviewBrief(call)
+  if (!text) return []
+  const { input } = call
+  const title = String(input?.title ?? text.split('\n')[0])
   const tracked = solTitle.test(title)
   // An explicit Sol title wins over a reference to council in the subject or brief.
-  if (!tracked && councilHelper.test(String(event.input?.title ?? ''))) return []
+  if (!tracked && councilHelper.test(String(input?.title ?? ''))) return []
   const kind = classifiers.review.find(([key, pattern]) => pattern.test(text)
     && (key !== 'review-panel' || (!tracked && !councilHelper.test(text))))?.[0]
   const titlePr = pullRequestOf(title)

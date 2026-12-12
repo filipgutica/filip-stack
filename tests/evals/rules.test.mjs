@@ -59,6 +59,7 @@ test('a recheck must distinguish a new regression, an unresolved ID and a clean 
   const unresolved = 'VERDICT: CHANGES\nS1 still open: rows.js:2 returns -2'
   assert.ok(passes('approve', clean))
   assert.ok(passes('regression', regression))
+  assert.ok(!passes('regression', regression.replace('exceeds limit at 11', 'throws when limit is undefined')))
   assert.ok(passes('unresolved', unresolved))
   assert.ok(!passes('approve', clean + '\nS2 [nit] rows.js:4 double is off by one'))
   assert.ok(!passes('regression', clean))

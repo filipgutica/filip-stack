@@ -104,7 +104,8 @@ The gate **fails** at any of these:
 - From round 2, a member is below `N`, the lowest score did not rise
   and the open blocker and should count did not fall. Arbitrate only
   eligible disputes first. If another member backs a declined finding,
-  fix it first. A finding backed by two members after a failed fix cannot go to arbitration.
+  fix it first. Stalled scores alone cannot send a finding backed by
+  two members to arbitration. Opposite remedies are a separate trigger.
 - A fixed finding reopens, or two members want opposite remedies that the
   arbiter cannot settle.
 - Review-driven growth exceeds `max(50 lines, 25% of the round 1 changed

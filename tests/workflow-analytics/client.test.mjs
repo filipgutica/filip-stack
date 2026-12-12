@@ -116,18 +116,36 @@ test('native Sol rounds use the first brief line and respect a disabled loop cla
   const at = `${date}T12:00:00.000Z`
   const title = 'sol-loop round 1/3 council docs'
   const line = `${title} | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 0`
+  const next = title.replace('1/3', '2/3')
+  const recheck = `${next} | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1`
+  writeCodexSession({ machine, id: 'native-codex', cwd: machine.personal, at, items: [
+    codex.user('Review the change'),
+    codex.call({ namespace: 'collaboration', name: 'spawn_agent', args: { message: title } }), codex.assistant(line),
+    codex.call({ namespace: 'collaboration', name: 'followup_task', args: { target: 'review', message: `${next}\nCheck S1` } }),
+    codex.assistant(recheck),
+    codex.call({ name: 'followup_task', args: { target: 'review', message: 'Summarize round 2 of the sol-loop' } }),
+  ] })
   writeClaudeSession({ machine, id: 'native', cwd: machine.personal, rows: [
     claude.user({ text: 'Review the docs', at }),
     claude.tool({ name: 'Agent', input: { description: 'Check docs', prompt: `${title}\nReview this diff.` }, at }),
     claude.assistant({ text: line, at }), claude.assistant({ text: line.replace('accepted 1', 'accepted 2'), at }),
+    claude.tool({ name: 'SendMessage', input: { recipient: 'review', content: next }, at }),
+    claude.assistant({ text: recheck, at }),
+    claude.tool({ name: 'SendMessage', input: { to: 'review', message: 'Please stop after round 2' }, at }),
   ] })
   const collect = async () => {
     await cli('collect', '--night', night)
     return (await cli('print', '--night', night)).rows.filter((row) => row.kind === 'review-round')
   }
-  const [row] = await collect()
-  assert.equal(row.reviewKind, 'review-loop')
-  assert.equal(row.outcomes.accepted, 2)
+  const rows = await collect()
+  for (const host of ['claude', 'codex']) {
+    const rounds = rows.filter((row) => row.host === host)
+    assert.deepEqual(rounds.map((row) => row.round), [1, 2])
+    assert.equal(rounds[0].reviewKind, 'review-loop')
+    assert.equal(rounds[0].outcomes.accepted, host === 'claude' ? 2 : 1)
+    assert.equal(rounds[1].run, rounds[0].run)
+    assert.equal(rounds[1].outcomes.regression, 1)
+  }
   writeFileSync(join(root, 'classifiers.json'), JSON.stringify({ 'review-loop': '(?!)', 'review-panel': '(?!)' }))
   assert.deepEqual(await collect(), [])
 })
