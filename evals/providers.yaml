@@ -7,6 +7,6 @@
     apiBaseUrl: "{{ env.CLIPROXY_BASE_URL | default('http://127.0.0.1:8317/v1') }}"
     apiKeyEnvar: CLIPROXY_API_KEY
     omitDefaults: true
-- id: openai:chat:gpt-6.2-sol
+- id: openai:chat:gpt-6.3-astra
   label: codex
   config: *cliproxy

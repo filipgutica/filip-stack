@@ -106,15 +106,8 @@ and text, not references to this conversation.
 
 ```
 Also review the PR title and description: <draft file path, or the PR URL to read with gh pr view>.
-Guidance: <absolute paths of the files that hold the PR-description format>.
-Check that every claim matches the diff and the checks, that the description
-states the problem before the solution, follows the guidance, and holds only
-what a reviewer needs.
-blocker = a claim the diff or checks do not support. should = breaks the
-guidance, buries the problem, lists implementation details instead of
-explaining the change, adds text a reviewer does not need, or has a
-verification section or line that restates checks CI already reports, such
-as tests, lint, type checks, or the build. nit = wording.
+Block unsupported or misleading claims and unsafe verification steps.
+Leave wording, formatting and redundant CI details to the author.
 ```
 
 ## Routine fixes and the user's decisions
@@ -167,12 +160,12 @@ All of these must be true on the latest commit:
   behavior diff, or the sol-loop ended agreed on it after only no-round fixes
   (its Budget), and no blocker or should is open for the code or the
   description.
-  A description blocker fix that adds or rewrites a claim gets one more Sol
-  round while the budget lasts, or the arbiter's review after it. A fix that
-  only deletes or narrows the flagged claim, other description fixes, and
-  `sol-loop`'s no-round fixes need none: the approval covers them when the
-  evidence section records them. With a council gate, the gate passed on the
-  latest commit, or its scores cover it, instead.
+  After code approval, recheck PR text only when a blocker fix introduces
+  a new claim or materially changes one. Send that claim and its evidence
+  within budget, then use the arbiter if needed. Record other fixes,
+  including added or clarified verification steps and narrowed or deleted
+  claims, without another round. With a council gate, the latest commit
+  must pass or be covered by its scores.
 - Required checks are green.
 - Review bots have finished, and each finding is fixed or dismissed with a
   written reason.

@@ -2,7 +2,7 @@
 // unchanged during the parity freeze; the Overview and Review loops projections live here instead.
 import { dateBefore, localDate } from './dream-calendar.mjs'
 import { analyticsPages } from './hub-analytics.mjs'
-import { ledgerDays } from './dream-wire-schema.mjs'
+import { ledgerDays, outcomeKeys } from './dream-wire-schema.mjs'
 
 const overviewDays = 28
 const weekDays = 7
@@ -106,6 +106,16 @@ const overview = (db) => {
 
 const lastRound = 6
 
+// Untagged history and other review types have no outcome field. Null is a missed
+// observation, whereas a recorded clean review contributes to coverage with zero findings.
+const roundOutcomes = (group) => {
+  const tracked = group.filter((row) => Object.hasOwn(row, 'outcomes'))
+  if (!tracked.length) return {}
+  const recorded = tracked.filter(({ outcomes }) => outcomes !== null)
+  const totals = Object.fromEntries(outcomeKeys.map((key) => [key, sum(recorded.map(({ outcomes }) => outcomes[key]))]))
+  return { outcomes: { tracked: tracked.length, recorded: recorded.length, ...totals } }
+}
+
 /**
  * New blocker and should-fix findings by round for each stored review kind, over every retained
  * date. Rounds from the sixth on share one bucket.
@@ -119,6 +129,7 @@ const reviewLoops = (db) => {
       rounds: [...Map.groupBy(rows, ({ round }) => Math.min(round, lastRound))].sort(([a], [b]) => a - b).map(([round, group]) => ({
         round: round === lastRound ? `${lastRound}+` : String(round),
         rounds: group.length,
+        ...roundOutcomes(group),
         blocker: sum(group.map(({ newFindings }) => newFindings.blocker)),
         should: sum(group.map(({ newFindings }) => newFindings.should)),
       })),

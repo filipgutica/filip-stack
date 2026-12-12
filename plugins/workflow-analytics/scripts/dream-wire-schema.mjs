@@ -19,6 +19,8 @@ const source = oneOf('personal', 'work')
 export const pick = (fields, names) => Object.fromEntries(names.map((name) => [name, fields[name]]))
 
 export const reviewKinds = ['review-panel', 'review-loop']
+export const outcomeKeys = ['accepted', 'rejected', 'duplicate', 'unrelated', 'regression']
+const outcomeFields = Object.fromEntries(outcomeKeys.map((key) => [key, (value) => count(value) && value <= 99]))
 export const preventableThemes = ['docs-drift', 'pr-claims', 'viewport-a11y', 'tests-without-fix']
 
 /** The closed field list of each row kind. */
@@ -68,7 +70,11 @@ const plainCopy = (value) => {
 const serializeRow = (value) => {
   const row = plainCopy(value)
   const kind = row?.kind
-  const fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
+  let fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
+  // Saved days without this field must still validate when the outbox retries them.
+  if (kind === 'review-round' && row.reviewKind === 'review-loop' && Object.hasOwn(row, 'outcomes')) {
+    fields = { ...fields, outcomes: nullable((value) => exact(value, outcomeFields)) }
+  }
   if (!fields) throw new Error('wire row of an unknown kind')
   if (!exact(row, fields)) {
     const field = Object.keys(fields).find((name) => !fields[name](row[name]))

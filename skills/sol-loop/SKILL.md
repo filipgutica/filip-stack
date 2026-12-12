@@ -5,27 +5,24 @@ description: Use when the user says "sol loop".
 
 # sol-loop
 
-This is a workflow for making your code changes more correct before (or
-sometimes after) filing a pull request. tl;dr - use OpenAI's GPT Sol to review
-your code in a loop.
-
-Make the most minimal possible changes to appease the Sol reviewers. Be careful
-of scope creep and don't be scared to push back.
+Review the change with Sol. Verify each finding and make the smallest fix.
 
 ## Budget
 
 - At most 2 rounds for a docs or guidance change, 3 for code. Round 1 is
-  full. Later rounds check only changed code and open findings.
+  full. Later rounds check pending IDs and regressions from the fix.
 - Add rounds only when the user asks.
-- Stop early if a round returns only nits: that counts as approval.
-- No new round for declined nits, or for a fix to a finding that changes
-  only comments, docs, or format and no instructions an agent follows
-  (skills, prompts, guidance), only adds or tightens test assertions that
-  fail without the code fix, or only deletes or narrows a PR-description
-  claim. Record it as `fixed, no round` with its commit.
-  Deleting or loosening an assertion needs a round.
+- Stop on nits alone once all pending IDs are resolved.
+- No new round, even after CHANGES, for a fix limited to adding or
+  tightening an assertion so the test exercises the fix and fails without
+  it. Record `fixed, no round` and the commit. Prior approval carries over.
+  Recheck changed test setup, weaker or removed assertions and production
+  changes.
+- The same exemption covers only comments, formatting, non-instructional
+  docs and deleted or narrowed PR claims. Recheck agent instructions.
 - One reviewer per round. Sol must not start subagents or reviewers.
-- Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
+- Keep a ledger by stable ID with severity, disposition and usage if returned.
+  Title each review `sol-loop round <n>/<cap> <owner/repo#PR or stable task name>` and use it as the first brief line if the tool has no title.
 
 ## 1. Scope
 
@@ -41,10 +38,12 @@ Find the base after `git fetch origin`:
 - Local: `git merge-base HEAD origin/<default-branch>`. No remote: a base
   the user names, or `HEAD` for uncommitted changes only.
 
-The change is base to working tree in those paths, with untracked files.
-Use one diff command all rounds. State intent and out-of-scope in 1-2
-sentences. Run covering checks. Do not send code this change breaks. Note
-missing or pre-failing checks in the brief.
+Review the scoped base-to-working-tree diff once, including untracked files.
+Save each reviewed state so the next patch is exact. Use the commit for a
+clean tree or capture scoped contents, including new files and deletions,
+for a dirty tree. Do not stash or commit just to review.
+Run covering checks. Fix failures you caused and report missing or
+pre-existing failures.
 
 Before round 1, fix what review would flag: docs and site pages that still
 describe the old behavior, changed UI you have not checked at phone width, by
@@ -89,11 +88,11 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)
 
 ## 3. Answer findings
 
-Check each finding and severity yourself. Another path, rare case, small
-cost, or a bare ask for a test that does not clear the repository's testing
-bar is a nit, whatever label it came with. With no stated bar, a test clears
-it when it guards a realistic regression that types, lint, and existing tests
-miss.
+Verify severity yourself. When caller or input checks prove a failure
+unreachable, cite the guard and downgrade to a nit. Missing proof alone
+does not settle a dispute. Treat other paths, rare cases, small costs
+and unsupported test requests as nits. Without a repository testing bar,
+require a realistic regression that types, lint and existing tests miss.
 
 In the budget's last round, fix only a finding that would make someone do the
 wrong thing; file each other agreed finding as an issue.
@@ -109,37 +108,57 @@ wrong thing; file each other agreed finding as an issue.
 Update the ledger. Re-run checks and `git diff --shortstat <base>`. If
 review grew the diff, cut first. Do not agree just to end the loop.
 
+After each completed round, include one plain line in your own update.
+Copy the exact title and replace the counts, including zeros:
+
+`sol-loop round 2/3 owner/repo#12 | accepted 1, rejected 0, duplicate 0, unrelated 1, regression 0`
+
+Count each new report once. Split agreed bugs into regression (caused by
+a fix in this loop) and accepted (other). Count repeated reports as
+duplicate, out-of-scope issues as unrelated and other declines as rejected.
+Skip status checks on pending IDs. Never report a missing reply as zero.
+
 ## 4. Next round
 
-Start one only if budget remains and a blocker or should is open, behavior code
-changed, or approval does not cover the current behavior diff. A fix that
-needs no round (Budget) changes none of these. Use a fresh
-`delegate_task` in T3, or follow up the saved native ID. Send the round 1 brief,
-the ledger (`fixed:` / `disagree:` / `declined:` + evidence), the same base
-diff, and the change since last round. Tell Sol: open ids and changed code only.
-Mark each old id `resolved` or `still open: <reason>`.
+Within budget, recheck unresolved blockers or shoulds and any behavior
+or instruction change approval does not cover. Honor the Budget exceptions.
+Use a fresh T3 task or the saved native reviewer. Send this brief instead
+of round 1, with the read-only limits and verdict format from round 1:
+
+```
+Repo: <path> Intent and scope: <summary> Checks: <results>
+Pending: <open, disputed or fixed but unverified IDs, claims and evidence>
+Patch: <changes since the last reviewed state, including untracked edits>
+Mark each pending ID "resolved" or "still open" with evidence. Give each
+new finding a fresh ID and cite the patch line that caused a concrete
+failure, even in an unchanged caller.
+Read context as needed. Do not rescan the branch or reopen settled items.
+```
+
+Verify the link before accepting a finding. An unrelated bug or wording
+nit cannot extend the loop. Report serious unrelated risks separately.
+If the patch cannot be reconstructed or a pending ID goes unanswered,
+report the gap. Never infer approval from missing evidence.
 
 ## 5. Stop and ship
 
-Agreed: APPROVE on the current behavior diff, or a round whose every finding
-you declined as a nit, filed as an issue in the last round, or fixed without
-needing a round (Budget); no blocker or should open, no concern of your own.
+Agreed when the current behavior has approval and no concern remains.
+A round also counts as approval if every finding was declined as unrelated
+or a nit, filed in the last round, or fixed under a Budget exception, and
+no blocker, should or concern of your own remains.
 
 Stuck: an item stays disputed after two replies, even in the last round.
 Show both sides in 2-3 lines each. The user decides.
 
-Budget ends with no approval of the current behavior diff and no stuck
-dispute: start one arbiter, the latest Fable at high effort unless the user
-named another, read-only, with no further delegation. Send it the round 1
-brief, the ledger, the base diff, and the current head. Ask for APPROVE or
-CHANGES, with `file:line` evidence. A must-fix item is only a finding that
-would make someone do the wrong thing; file each other open finding as an
-issue. Budget end alone is not approval.
+If the budget ends without agreement or a stuck dispute, send the same
+focused recheck to one read-only arbiter on the current head, latest Fable
+at high effort unless the user named another. No delegation. Require
+`file:line` evidence. Only findings that would make someone do the wrong
+thing block approval. File other open findings as issues.
 
-- APPROVE: the loop is approved.
-- CHANGES: fix the must-fix items, then ask the arbiter once more. A fresh
-  context gets the round 1 brief, its must-fix items, the base diff, and the
-  change since its review. APPROVE approves the loop. Anything else is stuck.
+- APPROVE approves the loop. Budget exhaustion alone never does.
+- CHANGES: fix the must-fix items and send only those IDs and the new
+  patch for one final arbitration. Anything short of APPROVE is stuck.
 - No route runs Fable: the loop is stuck. Do not substitute a model.
 
 Do not push during the loop: each push restarts CI and review bots on a head that may still change. Push after agreement only if the user asked

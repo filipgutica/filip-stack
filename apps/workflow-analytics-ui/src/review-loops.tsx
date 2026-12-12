@@ -1,30 +1,47 @@
 import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
 import { StackedBarChart } from '@filipgutica/ui-react/components/stacked-bar-chart'
 import { StatusLine } from '@filipgutica/ui-react/components/status-line'
-import { Question, whole } from './page-parts'
+import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
+import { HubTable, Question, whole } from './page-parts'
 
-type Round = { round: string; rounds: number; blocker: number; should: number }
+const labels = { accepted: 'Accepted', regression: 'Regressions', rejected: 'Rejected', duplicate: 'Duplicates', unrelated: 'Unrelated' }
+type Outcome = keyof typeof labels
+type Outcomes = Record<Outcome, number> & { tracked: number; recorded: number }
+type Round = { round: string; rounds: number; blocker: number; should: number; outcomes?: Outcomes }
 type Kind = { kind: 'review-loop' | 'review-panel'; runs: number; rounds: Round[] }
 export type ReviewLoopsData = { kinds: Kind[] }
 
 const titles = { 'review-loop': 'Review loops', 'review-panel': 'Review panels' }
-// Under this many new blockers per later round, rounds after the second rarely pay off.
-const laterBlockerRate = 0.2
+const Decisions = ({ rounds }: { rounds: Round[] }) => {
+  const tracked = rounds.flatMap(({ round, outcomes }) => outcomes ? [{ round, ...outcomes }] : [])
+  return (
+    <HubTable title="Sol decisions by round" empty={tracked.length ? undefined : 'No tracked Sol rounds yet.'}
+      columns={['Outcome', ...tracked.map(({ round }) => ({ label: `Round ${round}`, numeric: true as const }))]}>
+      <TableRow>
+        <TableCell>Recorded</TableCell>
+        {tracked.map(({ round, recorded, tracked: count }) => <TableCell key={round} numeric>{whole.format(recorded)} of {whole.format(count)}</TableCell>)}
+      </TableRow>
+      {(Object.keys(labels) as Outcome[]).map((key) => <TableRow key={key}>
+        <TableCell>{labels[key]}</TableCell>
+        {tracked.map((row) => <TableCell key={row.round} numeric>{row.recorded ? whole.format(row[key]) : '—'}</TableCell>)}
+      </TableRow>)}
+    </HubTable>
+  )
+}
+
 const sum = (rounds: Round[], field: 'rounds' | 'blocker' | 'should') => rounds.reduce((total, round) => total + round[field], 0)
 const share = (part: number, all: number) => (all ? `${Math.round((100 * part) / all)}%` : '—')
 
 const KindSection = ({ kind, runs, rounds }: Kind) => {
   const early = rounds.filter(({ round }) => round === '1' || round === '2')
-  const later = rounds.filter((round) => !early.includes(round))
   const blockers = sum(rounds, 'blocker')
-  const rate = sum(later, 'rounds') ? sum(later, 'blocker') / sum(later, 'rounds') : null
+  const loop = kind === 'review-loop'
   return (
     <Question title={titles[kind]}
-      answer={<>Rounds 1 and 2 found <strong>{share(sum(early, 'blocker'), blockers)}</strong> of {whole.format(blockers)} new blocker{blockers === 1 ? '' : 's'} across {whole.format(runs)} run{runs === 1 ? '' : 's'}.</>}
-      todo={rate === null ? 'Nothing to change: no run went past round 2.' : rate < laterBlockerRate
-        ? `Rounds after the second found ${(rate * 10).toFixed(1)} new blockers per 10 rounds. Stop after round 2 when round 2 finds no blocker.`
-        : `Nothing to change: rounds after the second still find ${(rate * 10).toFixed(1)} new blockers per 10 rounds.`}
-      how="A round is one reviewer pass in a run. New findings are blockers and should-fix items that no earlier round of the same run raised. Rounds from the sixth on share one bar. Sol-loop, critic, and council runs count together as review loops; their split, cap hits, and arbiter calls wait for collector data after the 2026-12-14 cutover.">
+      answer={blockers ? <>Rounds 1 and 2 found <strong>{share(sum(early, 'blocker'), blockers)}</strong> of {whole.format(blockers)} new blocker{blockers === 1 ? '' : 's'} across {whole.format(runs)} run{runs === 1 ? '' : 's'}.</> : 'No new blockers detected.'}
+      todo={loop ? 'Check coverage before changing the cap. Look for later fixes that introduced regressions.' : 'Check the findings against the panel’s final decision.'}
+      how={`The chart counts new blocker and should-fix mentions in reviewer replies, matched by text. Round 6+ groups later passes.${loop ? ' Recorded counts lead summaries out of all titled Sol attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions, which are accepted bugs caused by a previous fix. A dash means no summary.' : ''}`}>
+      {loop && <Decisions rounds={rounds} />}
       <StackedBarChart headingLevel={3} title="New findings per round" categoryLabel="Round" unit="Findings"
         data={rounds.map(({ round, blocker, should }) => ({ label: `Round ${round}`, blocker, should }))}
         series={[{ key: 'blocker', label: 'Blockers' }, { key: 'should', label: 'Should-fix' }]}
@@ -36,7 +53,7 @@ const KindSection = ({ kind, runs, rounds }: Kind) => {
 export const ReviewLoops = ({ data: { kinds } }: { data: ReviewLoopsData }) => <>
   <SectionHeader level={1} title="Review loops">
     <StatusLine tone={kinds.length ? 'info' : 'warning'}>
-      {kinds.length ? 'New findings per round, over every retained day.' : 'No review rounds yet.'}
+      {kinds.length ? 'Reviewer findings and lead decisions over all retained days.' : 'No review rounds yet.'}
     </StatusLine>
   </SectionHeader>
   {kinds.map((kind) => <KindSection key={kind.kind} {...kind} />)}

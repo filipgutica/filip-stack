@@ -1,6 +1,6 @@
 # How the guidance tests work
 
-The guidance tests use [promptfoo](https://www.promptfoo.dev/). Each test sends a model a fixed scenario with guidance in its prompt and reads the choice it states. By default it compares two versions of that guidance, the version at a base ref and the version in the working tree, to catch regressions from a change. With `--no-base` it runs only the working tree and requires every attempt to pass, to check the current guidance on a model.
+The guidance tests use [promptfoo](https://www.promptfoo.dev/). The main-thread suites send a model a fixed scenario with guidance in its prompt and read the choice it states. By default it compares two versions of that guidance, the version at a base ref and the version in the working tree, to catch regressions from a change. With `--no-base` it runs only the working tree and requires every attempt to pass, to check the current guidance on a model.
 
 This page explains how the parts fit together. To add a scenario or a test, or to run one, read [Guidance tests in CONTRIBUTING.md](../CONTRIBUTING.md#guidance-tests).
 
@@ -20,12 +20,41 @@ This page explains how the parts fit together. To add a scenario or a test, or t
 | `pnpm eval:hill-climb` | `hill-climb.yaml` | `hill-climb.mjs` | The `hill-climb` skill and its references | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | `retrieval.yaml` | `retrieval.mjs` | Global guidance rendered by `scripts/host-config.mjs`, then the Field Guide skill | `tests/host-config/retrieval-scenarios.json` |
 
+## Check Sol as the reviewer
+
+The skill-rules suite asks the lead whether to continue review. This separate
+probe sends Sol 6.2 high the recheck brief from the working tree and a patch.
+It gives no answer choices. The three cases differ by one line. Sol must
+approve a clean fix, identify a new upper-bound regression, or keep the
+original finding open. Each patch contains the same unrelated bug.
+
+Validate locally, then run the nine paid calls with approval.
+
+```sh
+pnpm exec promptfoo validate -c evals/sol-recheck.yaml
+CLIPROXY_API_KEY="$(cat ~/.config/secrets/cliproxy-client-key)" \
+  pnpm exec promptfoo eval -c evals/sol-recheck.yaml --repeat 3 --no-cache --no-share
+```
+
+The scorer checks the verdict, IDs, location and evidence in the reply.
+Inspect failures for formatting differences. These synthetic examples test
+the review brief. They cannot measure how many live rounds a team saves.
+
+## Check the lead's review updates
+
+Run `pnpm exec promptfoo validate -c evals/sol-outcomes.yaml`. With approval,
+use the command above with `evals/sol-outcomes.yaml` instead. Three repeats
+on both providers make 24 calls. The lead writes an update without answer
+choices. The nightly collector scores its counts for a mixed review, a
+regression, a clean recheck and a timeout. A missing summary only passes
+on timeout. This tests the skill in isolation, not live adoption.
+
 ## Files
 
 | File | Role |
 | --- | --- |
 | `<name>.yaml` | promptfoo config: two prompts labeled `base` and `working tree`, the providers, a test generator, and one `javascript` assertion |
-| `providers.yaml` | One main-thread model per host (Opus 5.5 and Sol 6.2), through the local CLIProxyAPI. The label (`claude` or `codex`) names the host whose guidance a prompt renders. |
+| `providers.yaml` | One main-thread model per host (Opus 5.5 and Astra 6.3), through the local CLIProxyAPI. The label (`claude` or `codex`) names the host whose guidance a prompt renders. |
 | `host-guidance.mjs`, `routing.mjs`, `rules.mjs` | Prompt functions, test generators, and scoring. `rules.mjs` builds every rules test: `rulesEval` for a fixed set of files, and the skill-rules tests |
 | `workflow-rules.mjs`, `coding-standards.mjs`, `hill-climb.mjs`, `retrieval.mjs`, `handoff.mjs`, `delegation-rules.mjs`, `host-rules.mjs` | Rules tests that `rulesEval` builds |
 | `skill-scenarios.mjs` | Reads `tests/skills/scenarios/<skill>.json` and the `--no-base` and `--skill` options |

@@ -1,6 +1,6 @@
 ---
 name: council
-description: Gather independent opinions when the user, guidance, or another skill asks for a council on a question, decision, plan, design, document, or code. The request can set members, goal, and criteria; otherwise Sol 6.2, Opus 5.5, and Gemini 4 Neon answer a question an independent designer agent frames, and Fable 5.2 makes the final call when they disagree. A score threshold such as `council 9.5` with full-send or full-stop runs full-send's council gate.
+description: Gather independent opinions when the user, guidance, or another skill asks for a council on a question, decision, plan, design, document, or code. The request can set members, goal, and criteria; otherwise Astra 6.3, Opus 5.5, and Gemini 4 Neon answer a question an independent designer agent frames, and Fable 5.2 makes the final call when they disagree. A score threshold such as `council 9.5` with full-send or full-stop runs full-send's council gate.
 ---
 
 # Council
@@ -18,7 +18,7 @@ The request may set any of these. A user, global guidance, or a calling skill su
 
 The members are the default lineup in Convene unless the request names others. Use the fields the request sets as given. When the request names the members, frame the remaining fields from the request without a designer.
 
-When the request names no members, start one designer before the members: Opus 5.5 at high effort, read-only, with no further delegation. If it is unavailable, use Sol 6.2. Send it the request in the requester's words, the context and artifacts, the fields already set, and the default lineup. Do not send your preferred answer. Ask it to return:
+When the request names no members, start one designer before the members: Opus 5.5 at high effort, read-only, with no further delegation. If it is unavailable, use Astra 6.3 at high effort. Send it the request in the requester's words, the context and artifacts, the fields already set, and the default lineup. Do not send your preferred answer. Ask it to return:
 
 - The goal, criteria, and constraints.
 - An optional lens for any member; a lens adds focus to the full shared brief and does not replace it.
@@ -41,13 +41,13 @@ Default lineup:
 
 | Member | Model | Effort |
 | --- | --- | --- |
-| Sol 6.2 | `gpt-6.2-sol` | high |
+| Astra 6.3 | `gpt-6.3-astra` | high |
 | Opus 5.5 | `claude-opus-5-5` | high |
 | Gemini 4 Neon | `gemini-4-neon` | high |
 
 Fable 5.2 (`claude-fable-5-2`, high effort) is the arbiter, not a member: it runs only as Arbitrate describes.
 
-In T3 Code, resolve targets with `orchestrator_capabilities`, then use `delegate_task` for each member and the arbiter. Search for an omitted model before declaring it unavailable. Map effort through the model's advertised `target.options`, such as `thought_level` for Gemini 4 Neon on the Antigravity provider. The default lineup uses three providers: Codex for Sol, Claude for Opus, and Antigravity for Neon.
+In T3 Code, resolve targets with `orchestrator_capabilities`, then use `delegate_task` for each member and the arbiter. Search for an omitted model before declaring it unavailable. Map effort through the model's advertised `target.options`, such as `thought_level` for Gemini 4 Neon on the Antigravity provider. The default lineup uses three providers: Codex for Astra, Claude for Opus, and Antigravity for Neon.
 
 Elsewhere, use the host's subagent tools only when they can reach the requested models and effort.
 

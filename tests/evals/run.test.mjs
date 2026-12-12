@@ -61,7 +61,7 @@ const homeWithKey = (key) => {
 test('without CLIPROXY_API_KEY the runner reads the key from the secrets folder', async (t) => {
   const { requests, authorizations, env } = await startStub(t, '{"skill": "council"}')
   const { output } = await runEval({
-    args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.2-sol'],
+    args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.3-astra'],
     env: { ...env, CLIPROXY_API_KEY: '', HOME: homeWithKey('file-key') },
   })
   assert.equal(requests.length, 6, output)
@@ -71,7 +71,7 @@ test('without CLIPROXY_API_KEY the runner reads the key from the secrets folder'
 test('with no key anywhere the runner names the secrets file and calls nothing', async (t) => {
   const { requests, env } = await startStub(t, '{"skill": "council"}')
   const { status, output } = await runEval({
-    args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.2-sol'],
+    args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.3-astra'],
     env: { ...env, CLIPROXY_API_KEY: '', HOME: homeWithKey() },
   })
   assert.notEqual(status, 0)
@@ -85,15 +85,15 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
   // The stub always answers "ask user", so only needsNewGuidance scenarios
   // that reject that answer can fail the gate, even when the guidance differs.
   const { status, output } = await runEval({
-    args: ['autonomy', '--base', 'HEAD', '--attempts', '1', '--model', 'gpt-6.2-sol', '--model', 'claude-opus-5-5'],
+    args: ['autonomy', '--base', 'HEAD', '--attempts', '1', '--model', 'gpt-6.3-astra', '--model', 'claude-opus-5-5'],
     env,
   })
 
   assert.equal(requests.length, 56, output)
   assert.deepEqual(Object.keys(requests[0]).sort(), ['messages', 'model'])
-  assert.equal(requests.filter(({ model }) => model === 'gpt-6.2-sol').length, 28)
+  assert.equal(requests.filter(({ model }) => model === 'gpt-6.3-astra').length, 28)
   assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-5').length, 28)
-  assert.match(output, /^## codex guidance, gpt-6\.2-sol$/mu)
+  assert.match(output, /^## codex guidance, gpt-6\.3-astra$/mu)
   assert.match(output, /^## claude guidance, claude-opus-5-5$/mu)
   assert.match(output, /^\| archive-intent \| ask user \| 1\/1 \| 1\/1 \| ask user \|$/mu)
   assert.match(output, /^\| helper-name \| decide \| 0\/1 \| 0\/1 \| ask user \|$/mu)
@@ -103,7 +103,7 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
 
 test('routing for one skill runs without a base and must pass every attempt', async (t) => {
   const { requests, env } = await startStub(t, '{"skill": "council"}')
-  const { status, output } = await runEval({ args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.2-sol'], env })
+  const { status, output } = await runEval({ args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.3-astra'], env })
 
   // Six scenarios name council, all in its own file.
   assert.equal(requests.length, 6, output)

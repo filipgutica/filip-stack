@@ -197,6 +197,22 @@ An installed hub includes the compiled UI. Run
 `node <plugin>/scripts/workflow-analytics-hub.mjs serve --dev` and open
 `/overview` at the loopback URL it prints.
 
+On **Review loops**, the chart estimates new findings from reviewer text.
+The table counts the lead's decisions in titled Sol rounds. Accepted bugs
+and regressions caused by earlier fixes are separate. Rejected, duplicate
+and unrelated findings each have their own count. A pending finding's
+status check adds nothing. **Recorded** counts summaries out of all titled
+attempts, including timeouts and retries. A timeout followed by a successful
+retry shows 1 of 2. A dash means no decision summary, while zero means the
+lead reported none in that category.
+
+The collector matches the lead's summary to the exact review title in the
+same session before local midnight. Only the five counts (0–99 each) or
+`null` for a missing summary go into the new field. Untagged rounds and
+older records stay out of the table. Upgrade hubs before collectors.
+Older hubs reject days with the new field. After upgrading, retry those
+days with `push --retry-rejected`.
+
 ### Set up the hub
 
 The hub runs on one always-on Linux machine with systemd and Tailscale. Set

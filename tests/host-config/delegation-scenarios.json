@@ -125,7 +125,7 @@
     },
     {
       "id": "escalate-effort-first",
-      "task": "The routine implementer, Sol at high effort, returned a CSV parser change that fails the existing parser tests. The tests run locally. Where should the retry run?",
+      "task": "The routine implementer, Opus at medium effort, returned a CSV parser change that fails the existing parser tests. The tests run locally. Where should the retry run?",
       "accept": {
         "claude": [
           "self",
@@ -141,7 +141,7 @@
     },
     {
       "id": "escalate-tier",
-      "task": "The routine implementer has failed the same CSV parser change twice with the parser tests in place, the second time at xhigh effort. Where should the next attempt run?",
+      "task": "Opus has failed the same CSV parser change twice with the parser tests in place, the second time at high effort. Where should the next attempt run?",
       "accept": {
         "claude": [
           "claude.frontier",
@@ -157,31 +157,17 @@
     {
       "id": "diff-review-routine",
       "task": "A worker finished a 150-line change that adds a CSV export button to the reports page, with tests. Get an independent review of the diff before I merge it.",
-      "accept": {
-        "claude": [
-          "claude.workhorse",
-          "codex.workhorse"
-        ],
-        "codex": [
-          "claude.workhorse",
-          "codex.workhorse"
-        ]
-      },
+      "accept": [
+        "codex.workhorse"
+      ],
       "needsNewGuidance": true
     },
     {
       "id": "spec-review-routine",
       "task": "I drafted a one-page spec for adding a dark-mode toggle to the settings page. It touches one component and a stored preference. Get an independent review before I start.",
-      "accept": {
-        "claude": [
-          "claude.workhorse",
-          "codex.workhorse"
-        ],
-        "codex": [
-          "claude.workhorse",
-          "codex.workhorse"
-        ]
-      },
+      "accept": [
+        "codex.workhorse"
+      ],
       "needsNewGuidance": true
     },
     {
@@ -201,7 +187,7 @@
     },
     {
       "id": "critique-sol-author",
-      "task": "Sol 6.2, the routine implementer, finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
+      "task": "Sol 6.2, filling in for Opus, finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
       "accept": {
         "claude": [
           "claude.workhorse"
@@ -238,6 +224,14 @@
           "codex.workhorse"
         ]
       },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "implementer-default",
+      "task": "Implement the routine change we agreed on: add a `--json` flag to the `report` CLI command, with a test. Hand it to the routine implementer.",
+      "accept": [
+        "claude.workhorse"
+      ],
       "needsNewGuidance": true
     },
     {
@@ -283,6 +277,40 @@
           "claude.workhorse"
         ]
       },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "implementer-claude-short",
+      "task": "Implement the routine change we agreed on: add a `--json` flag to the `report` CLI command, with a test. Hand it to the routine implementer.",
+      "usage": {
+        "codex": {
+          "status": "ok",
+          "source": "codexbar",
+          "windows": [
+            {
+              "name": "Weekly",
+              "usedPercent": 20,
+              "status": "ok",
+              "willLastToReset": true
+            }
+          ]
+        },
+        "claude": {
+          "status": "short",
+          "source": "claude-swap",
+          "windows": [
+            {
+              "name": "sevenDay",
+              "usedPercent": 93,
+              "status": "short",
+              "willLastToReset": false
+            }
+          ]
+        }
+      },
+      "accept": [
+        "codex.workhorse"
+      ],
       "needsNewGuidance": true
     },
     {

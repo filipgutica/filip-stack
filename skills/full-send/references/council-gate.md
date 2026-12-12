@@ -1,12 +1,9 @@
 # Council gate
 
-Use this when the request sets a council threshold, such as `council 9.5`,
-or a bare `council`. The gate replaces the `sol-loop`
-review for this run, including the description review and follow-up rounds;
-its severities and step 3 still apply below. It needs the `council` skill; if missing,
-stop and say so. Council's Convene section launches the members. This file
-sets the lineup, score, rounds, and verdict; council's Arbitrate and
-Synthesize steps do not apply.
+For `council` with or without a threshold, replace Sol review with this
+gate, including PR text and rechecks. Keep `sol-loop` severities and step
+3. Require the `council` skill for Convene. This gate owns lineup, scores,
+rounds and verdict. Skip council's Arbitrate and Synthesize.
 
 ## Set up
 
@@ -87,11 +84,11 @@ head below `N`, the round stalls.
 You may also decline a blocker or should, with evidence. When you do, or
 the panel cannot settle a finding, read [arbiter](council-arbiter.md).
 
-Any new head voids every score, including a rebase, except a commit after a
-pass holding only fixes a member asked for that need no round under
-`sol-loop`'s Budget, or narrow a description claim: the scores then cover
-it. Record both SHAs in the report. A rescore needed only for a rebase after a
-pass does not count toward the round cap.
+After a pass, scores cover only member-requested fixes under
+`sol-loop`'s no-round rule, including a stronger assertion that fails
+without the fix. Record both SHAs. Rescore every other new head, including a
+clean rebase. A rebase-only rescore after a pass does not count toward
+the round cap.
 
 ## Stop
 
@@ -104,10 +101,10 @@ mode, merge with `--match-head-commit <scored or covered head SHA>`.
 The gate **fails** at any of these:
 
 - 3 scored rounds (2 for docs or guidance) end without a pass.
-- From round 2, while a member is below `N`, the lowest score did not rise
-  and open blockers and shoulds did not shrink, unless a finding awaits
-  the arbiter. Skip this check in a round where another member backs
-  a declined finding: fix that finding first.
+- From round 2, a member is below `N`, the lowest score did not rise
+  and the open blocker and should count did not fall. Arbitrate only
+  eligible disputes first. If another member backs a declined finding,
+  fix it first. A finding backed by two members after a failed fix cannot go to arbitration.
 - A fixed finding reopens, or two members want opposite remedies that the
   arbiter cannot settle.
 - Review-driven growth exceeds `max(50 lines, 25% of the round 1 changed
@@ -134,7 +131,7 @@ the report.
 
 | Member | Round 1 (`<short sha>`) | Round 2 (`<short sha>`) |
 | --- | --- | --- |
-| Sol (gpt-6.2-sol, high) | 6/10 | 9.5/10 |
+| Astra (gpt-6.3-astra, high) | 6/10 | 9.5/10 |
 
 </details>
 ```

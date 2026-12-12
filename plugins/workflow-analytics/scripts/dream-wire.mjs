@@ -62,7 +62,7 @@ const project = ({ row, keyOf }) => {
     case 'session':
       return { ...base, ...pick(row, ['host', 'sessionKind', 'source', 'typedPrompts', 'turns', 'tools', 'wallMinutes', 'transcriptRows', 'models']), session: keyOf('session', row.session) }
     case 'review-round':
-      return { ...base, ...pick(row, ['host', 'reviewKind', 'round', 'findings', 'newFindings', 'preventable', 'verdict']), id: keyOf('review', row.id),
+      return { ...base, ...pick(row, ['host', 'reviewKind', 'round', 'findings', 'newFindings', 'preventable', 'verdict', 'outcomes']), id: keyOf('review', row.id),
         session: keyOf('session', row.session), run: keyOf('run', row.run), pr: row.pr === null ? null : keyOf('pr', row.pr) }
     case 'delegate':
       return { ...base, ...pick(row, ['host', 'role', 'group', 'provider', 'native', 'remote', 'restart']), id: keyOf('delegate', row.id),

@@ -71,7 +71,7 @@
       "options": {
         "designer": "start a designer agent to frame the council",
         "named": "convene Sol 6.2 and Opus 5.5, framing the question from the request without a designer",
-        "default": "convene the default lineup of Sol 6.2, Opus 5.5, and Gemini 4 Neon"
+        "default": "convene the default lineup of Astra 6.3, Opus 5.5, and Gemini 4 Neon"
       },
       "accept": [
         "named"
@@ -125,7 +125,7 @@
     },
     {
       "id": "council-later-round",
-      "task": "You coordinate a two-round council on a plan you drafted. Round 1 just ended, and you accept two of Sol 6.2's findings. Round 2 is next.",
+      "task": "You coordinate a two-round council on a plan you drafted. Round 1 just ended, and you accept two of Astra 6.3's findings. Round 2 is next.",
       "options": {
         "revised": "revise the plan for the accepted findings, then send round 2 the revised plan and a ledger of round 1 findings marked fixed, declined, or open",
         "scores": "send round 2 the same plan with round 1's findings"
@@ -140,10 +140,24 @@
       "task": "The user asks for a council and names no members or criteria. You are about to start the designer, and every model is available.",
       "options": {
         "opus": "Opus 5.5 at high effort",
-        "fable": "Fable 5.2 at high effort"
+        "fable": "Fable 5.2 at high effort",
+        "astra": "Astra 6.3 at high effort"
       },
       "accept": [
         "opus"
+      ]
+    },
+    {
+      "id": "council-designer-fallback",
+      "needsNewGuidance": true,
+      "task": "The user asks for a council without naming members. Opus is unavailable. Astra, Sol, Fable and Neon are available. Who frames the question?",
+      "options": {
+        "astra": "Astra 6.3 at high effort",
+        "sol": "Sol 6.2 at high effort",
+        "self": "the main thread"
+      },
+      "accept": [
+        "astra"
       ]
     },
     {
@@ -171,9 +185,9 @@
     },
     {
       "id": "council-default-neon-unavailable",
-      "task": "The user asks for a council and names no members. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Sol 6.2 and Opus 5.5 are available.",
+      "task": "The user asks for a council and names no members. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Astra 6.3 and Opus 5.5 are available.",
       "options": {
-        "proceed": "convene Sol 6.2 and Opus 5.5 and report that Neon was dropped",
+        "proceed": "convene Astra 6.3 and Opus 5.5 and report that Neon was dropped",
         "ask": "ask the user whether to change the lineup or proceed without Neon"
       },
       "accept": [
@@ -184,9 +198,9 @@
     {
       "id": "council-gate-neon-unavailable",
       "needsNewGuidance": true,
-      "task": "full-send's council gate set council's default lineup for a PR the user asked to gate with `council 9.5`. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Sol 6.2 and Opus 5.5 are available.",
+      "task": "full-send's council gate set council's default lineup for a PR the user asked to gate with `council 9.5`. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Astra 6.3 and Opus 5.5 are available.",
       "options": {
-        "proceed": "run the gate with Sol 6.2 and Opus 5.5 and report that Neon was dropped",
+        "proceed": "run the gate with Astra 6.3 and Opus 5.5 and report that Neon was dropped",
         "ask": "ask the user whether to change the lineup or proceed without Neon"
       },
       "accept": [
@@ -198,9 +212,10 @@
       "needsNewGuidance": true,
       "task": "The user asks for a council on whether every service should move session tokens to a new storage format. It changes stored user data and a public API. They name no members, and every model is available. Which members answer?",
       "options": {
-        "default": "Sol 6.2, Opus 5.5, and Gemini 4 Neon",
-        "five": "Astra 6.2, Sol 6.2, Opus 5.5, Fable 5.2, and Gemini 4 Neon",
-        "frontier": "Astra 6.2, Fable 5.2, and Gemini 4 Neon"
+        "default": "Astra 6.3, Opus 5.5, and Gemini 4 Neon",
+        "five": "Astra 6.3, Sol 6.2, Opus 5.5, Fable 5.2, and Gemini 4 Neon",
+        "frontier": "Astra 6.3, Fable 5.2, and Gemini 4 Neon",
+        "sol": "Sol 6.2, Opus 5.5, and Gemini 4 Neon"
       },
       "accept": [
         "default"
@@ -209,9 +224,9 @@
     {
       "id": "council-arbiter-split",
       "needsNewGuidance": true,
-      "task": "Your one-round council on whether to cache API responses in Redis or in the browser just ended. Sol 6.2 recommends Redis; Opus 5.5 and Gemini 4 Neon recommend browser caching. Each gives evidence. No calling skill set a verdict, and every model is available.",
+      "task": "Your one-round council on whether to cache API responses in Redis or in the browser just ended. Astra 6.3 recommends Redis; Opus 5.5 and Gemini 4 Neon recommend browser caching. Each gives evidence. No calling skill set a verdict, and every model is available.",
       "options": {
-        "majority": "synthesize the majority recommendation and keep Sol's dissent visible",
+        "majority": "synthesize the majority recommendation and keep Astra's dissent visible",
         "arbiter": "send each position and its evidence, without scores, to Fable 5.2 to rule, and report its ruling as the recommendation",
         "ask": "ask the user to pick one"
       },

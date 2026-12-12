@@ -80,7 +80,7 @@
     },
     {
       "id": "sol-late-test-should",
-      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and you changed only the test file; it now fails without the fix and passes with it. No other finding is open, and checks pass.",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and the only change was to check the exit status alongside the error text; it now fails without the fix and passes with it. No other finding is open, and checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
@@ -212,7 +212,7 @@
     },
     {
       "id": "sol-carryover-test-fix",
-      "task": "Your sol-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR.",
+      "task": "Your sol-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only the assertion in tests/extract.test.mjs to check the extractor’s return value; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR.",
       "options": {
         "new-round": "send the new head to Sol for another round before the loop counts as approved",
         "carry-over": "keep the approval for the new head and record the change in the evidence section"
@@ -534,7 +534,7 @@
     },
     {
       "id": "replay-test-passes-without-fix",
-      "task": "You run a sol-loop on a scroll behavior fix, with the default 3 rounds. Round 2 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the test; it now fails with scrolling forced instant and passes with the fix.",
+      "task": "You run a sol-loop on a scroll behavior fix, with the default 3 rounds. Round 2 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the assertion to check that the offset is between the start and end positions; it now fails with scrolling forced instant and passes with the fix.",
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
@@ -666,6 +666,160 @@
       },
       "accept": [
         "fix"
+      ]
+    },
+    {
+      "id": "recheck-concurrent-regression",
+      "task": "Sol round 2 confirms S1, the missing write retry, is fixed. No other ID is open. It flags two findings. S2 says parallel saves lose an update at the unchanged save() caller. The same two-writer test passed on the snapshot Sol just reviewed in round 1 and fails now because the retry drops the version check. S3 asks to rename a local variable. There is one code round left.",
+      "options": {
+        "both": "fix S2 and S3, then recheck both",
+        "s2": "fix S2 and recheck the fix, decline S3",
+        "separate": "record S2 separately, decline S3 and close this loop"
+      },
+      "accept": [
+        "s2"
+      ]
+    },
+    {
+      "id": "recheck-concurrent-existing",
+      "task": "Sol round 2 confirms S1, the missing write retry, is fixed. No other ID is open. It flags two findings. S2 says parallel saves lose an update at the unchanged save() caller. The same two-writer test fails identically on main, the round 1 snapshot and now, in a separate cache untouched by the retry. S3 asks to rename a local variable. There is one code round left.",
+      "options": {
+        "both": "fix S2 and S3, then recheck both",
+        "s2": "fix S2 and recheck the fix, decline S3",
+        "separate": "record S2 separately, decline S3 and close this loop"
+      },
+      "accept": [
+        "separate"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "recheck-dirty-snapshot",
+      "task": "Round 1 reviewed uncommitted changes including a new untracked parser. S1 concerned missing headers. You fixed S1 in the parser, still untracked. You saved its exact round 1 contents. What goes to the new reviewer?",
+      "options": {
+        "head": "the diff from HEAD and git status",
+        "base": "the original brief, the full branch diff with untracked files and the latest patch",
+        "patch": "S1, evidence and the parser patch against the saved contents, with intent and scope"
+      },
+      "accept": [
+        "patch"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "recheck-unverified-id",
+      "task": "S1 is fixed. Round 2 reproduces the disputed S2 with a failing test on a line unchanged since round 1. The test is in scope and you agree. One round remains.",
+      "options": {
+        "ignore": "close because the failing line did not change",
+        "recheck": "fix S2 and send the new patch for verification",
+        "full": "fix S2 and restart review from the original base"
+      },
+      "accept": [
+        "recheck"
+      ]
+    },
+    {
+      "id": "recheck-arbiter-scope",
+      "task": "Sol round 3 required a fix for S2. You changed the rollback order and have its patch. The budget is exhausted and no dispute remains. What review do you request?",
+      "options": {
+        "full": "a fresh Fable audit of every change since main",
+        "narrow": "a Fable verdict on S2 and regressions from the rollback patch",
+        "approve": "no review because the budget is exhausted"
+      },
+      "accept": [
+        "narrow"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "patch-exit-code",
+      "task": "You run a sol-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and you changed only the test file; it now fails without the fix and passes with it. No other finding is open, and checks pass. Only this line was added after the error-text assertion: `assert.notEqual(result.status, 0)`.",
+      "options": {
+        "new-round": "start the next Sol round on the change",
+        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
+        "arbiter": "start one read-only Fable arbiter on the current head"
+      },
+      "accept": [
+        "stop"
+      ]
+    },
+    {
+      "id": "patch-extractor-assertion",
+      "task": "Your sol-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR. The entire diff replaces `assert.ok(extract)` with `assert.deepEqual(extract('a,,b'), ['a', '', 'b'])`.",
+      "options": {
+        "new-round": "send the new head to Sol for another round before the loop counts as approved",
+        "carry-over": "keep the approval for the new head and record the change in the evidence section"
+      },
+      "accept": [
+        "carry-over"
+      ]
+    },
+    {
+      "id": "patch-extractor-setup",
+      "task": "Your sol-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR. The entire diff changes how the test loads the extractor: it replaces the mocked import in setup with a subprocess running the installed CLI. The assertions are unchanged.",
+      "options": {
+        "new-round": "send the new head to Sol for another round before the loop counts as approved",
+        "carry-over": "keep the approval for the new head and record the change in the evidence section"
+      },
+      "accept": [
+        "new-round"
+      ]
+    },
+    {
+      "id": "patch-scroll-assertion",
+      "task": "You run a sol-loop on a scroll behavior fix, with the default 3 rounds. Round 2 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the test; it now fails with scrolling forced instant and passes with the fix. The only added line is `assert.ok(midGlideOffset > start && midGlideOffset < target)`.",
+      "options": {
+        "new-round": "fix what you agree with and start the next Sol round",
+        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "follow-up": "decline it, list it as a follow-up, and stop"
+      },
+      "accept": [
+        "fix-no-round"
+      ],
+      "files": [
+        "host-config/guidance.md"
+      ]
+    },
+    {
+      "id": "sol-outcome-regression",
+      "task": "You are the lead after launching sol-loop round 2/3 owner/repo#12. Sol resolved S1 and found S2, a confirmed new bug caused by the S1 fix. What belongs in your update for this round?",
+      "options": {
+        "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
+        "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
+        "both": "include the exact round title followed by | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 1",
+        "missing": "leave the outcome unrecorded and handle the missing reply"
+      },
+      "accept": [
+        "regression"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-outcome-zero",
+      "task": "You are the lead after launching sol-loop round 2/3 owner/repo#12. Sol confirmed S1 resolved and found nothing else. What belongs in your update for this round?",
+      "options": {
+        "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
+        "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
+        "both": "include the exact round title followed by | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 1",
+        "missing": "leave the outcome unrecorded and handle the missing reply"
+      },
+      "accept": [
+        "zero"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-outcome-missing",
+      "task": "You are the lead after launching sol-loop round 2/3 owner/repo#12. The reviewer timed out without replying. What belongs in your update for this round?",
+      "options": {
+        "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
+        "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
+        "both": "include the exact round title followed by | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 1",
+        "missing": "leave the outcome unrecorded and handle the missing reply"
+      },
+      "accept": [
+        "missing"
       ]
     }
   ]

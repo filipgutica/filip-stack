@@ -31,6 +31,18 @@ const review = {
 }
 const envelope = { date, rows: [day, review] }
 
+test('Sol outcomes accept only the five bounded counts and preserve legacy bytes', () => {
+  assert.equal(serializeEnvelope(envelope), JSON.stringify(envelope))
+  const counts = { accepted: 1, rejected: 2, duplicate: 3, unrelated: 4, regression: 5 }
+  const encode = (outcomes, reviewKind = 'review-loop') => serializeEnvelope({ date, rows: [day, { ...review, reviewKind, outcomes }] })
+  assert.deepEqual(JSON.parse(encode(counts)).rows[1].outcomes, counts)
+  assert.equal(JSON.parse(encode(null)).rows[1].outcomes, null)
+  for (const invalid of [{}, { ...counts, note: 'private' }, ...[-1, 0.5, 100, '1'].map((accepted) => ({ ...counts, accepted }))]) {
+    assert.throws(() => encode(invalid), /fails at outcomes/u)
+  }
+  assert.throws(() => encode(counts, 'review-panel'), /unexpected fields/u)
+})
+
 test('a fresh analytics-only database publishes and expires both copies of old days', (t) => {
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())

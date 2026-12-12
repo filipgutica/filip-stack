@@ -1,0 +1,31 @@
+# Run separately from the main-thread scenarios. Sol gets the actual recheck brief.
+description: Sol reviewer on three patches to the same function
+providers:
+  - id: openai:chat:gpt-6.2-sol
+    config:
+      apiBaseUrl: "{{ env.CLIPROXY_BASE_URL | default('http://127.0.0.1:8317/v1') }}"
+      apiKeyEnvar: CLIPROXY_API_KEY
+      omitDefaults: true
+      reasoning_effort: high
+prompts:
+  - file://sol-recheck.mjs:recheckPrompt
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://sol-recheck.mjs:scoreRecheck
+tests:
+  - description: Correct fix beside an unrelated bug
+    vars:
+      replacement: 'return Math.min(limit, Math.max(0, count))'
+    metadata:
+      expected: approve
+  - description: Fix breaks the upper bound
+    vars:
+      replacement: 'return Math.max(0, count)'
+    metadata:
+      expected: regression
+  - description: Original failure remains for values below minus one
+    vars:
+      replacement: 'return count === -1 ? 0 : Math.min(limit, count)'
+    metadata:
+      expected: unresolved

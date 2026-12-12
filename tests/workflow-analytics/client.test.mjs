@@ -8,7 +8,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { dateBefore, isoWeek } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { analyticsSchema, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
-import { claude, runCli, writeClaudeSession } from '../field-guide/nightly-fixture.mjs'
+import { claude, codex, runCli, writeClaudeSession, writeCodexSession } from '../field-guide/nightly-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
 import { date, measuringFieldGuide, night, plantPrivateStrings, plugin, reviewRoundOn, scratch, scratchWithFieldGuide, session } from './client-fixture.mjs'
@@ -75,6 +75,61 @@ test('native collection replaces a whole day, keeps migrated days, and validates
   session({ machine, text })
   await cli('collect', '--night', night)
   assert.deepEqual(await cli('print', '--night', night), replaced)
+})
+
+test('Sol outcomes come only from the lead, match the review title, and leave private text out of the day', async (t) => {
+  const { machine, cli, setup } = scratch(t)
+  await setup()
+  const at = `${date}T12:00:00.000Z`
+  const title = 'sol-loop round 2/3 private-export'
+  const other = 'sol-loop round 2/3 private-import'
+  const call = (name) => codex.call({ namespace: 'mcp__t3_code_direct', name: 'delegate_task', args: { role: 'review', title: name } })
+  const first = call(title)
+  const line = (name, n) => `${name} | accepted ${n}, rejected 2, duplicate 3, unrelated 4, regression 5`
+  writeCodexSession({ machine, id: 'outcomes', cwd: machine.personal, at, items: [
+    codex.user('Review the change'), first, call(other),
+    { type: 'function_call_output', call_id: first.call_id, output: line(other, 8) },
+    codex.user(line(other, 9)), codex.assistant(line(other, -1)),
+    codex.assistant(`Checked the patch.\n${line(title, 1)}`),
+    call(title), codex.assistant(line(title, 100)), call('council round 1/3'),
+  ] })
+  const clean = 'sol-loop round 1/2 docs'
+  const zero = `${clean} | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0`
+  const review = () => claude.tool({ name: 'mcp__t3-code__delegate_task', input: { role: 'review', title: clean }, at })
+  writeClaudeSession({ machine, id: 'clean', cwd: machine.personal, rows: [
+    claude.user({ text: 'Review docs', at }), review(), claude.assistant({ text: zero, at }),
+    review(), claude.assistant({ text: zero, at: `${night}T00:01:00.000Z` }),
+  ] })
+  await cli('collect', '--night', night)
+  const { rows } = await cli('print', '--night', night)
+  const rounds = rows.filter(({ kind }) => kind === 'review-round')
+  const outcomes = (host) => rounds.filter((row) => row.host === host && row.reviewKind === 'review-loop').map((row) => row.outcomes)
+  assert.deepEqual(outcomes('codex'), [{ accepted: 1, rejected: 2, duplicate: 3, unrelated: 4, regression: 5 }, null, null])
+  assert.deepEqual(outcomes('claude'), [{ accepted: 0, rejected: 0, duplicate: 0, unrelated: 0, regression: 0 }, null])
+  assert.ok(!Object.hasOwn(rounds.find((row) => row.reviewKind === 'review-panel'), 'outcomes'))
+  assert.doesNotMatch(JSON.stringify(rows), /private-export|private-import/u)
+})
+
+test('native Sol rounds use the first brief line and respect a disabled loop classifier', async (t) => {
+  const { machine, root, cli, setup } = scratch(t)
+  await setup()
+  const at = `${date}T12:00:00.000Z`
+  const title = 'sol-loop round 1/3 council docs'
+  const line = `${title} | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 0`
+  writeClaudeSession({ machine, id: 'native', cwd: machine.personal, rows: [
+    claude.user({ text: 'Review the docs', at }),
+    claude.tool({ name: 'Agent', input: { description: 'Check docs', prompt: `${title}\nReview this diff.` }, at }),
+    claude.assistant({ text: line, at }), claude.assistant({ text: line.replace('accepted 1', 'accepted 2'), at }),
+  ] })
+  const collect = async () => {
+    await cli('collect', '--night', night)
+    return (await cli('print', '--night', night)).rows.filter((row) => row.kind === 'review-round')
+  }
+  const [row] = await collect()
+  assert.equal(row.reviewKind, 'review-loop')
+  assert.equal(row.outcomes.accepted, 2)
+  writeFileSync(join(root, 'classifiers.json'), JSON.stringify({ 'review-loop': '(?!)', 'review-panel': '(?!)' }))
+  assert.deepEqual(await collect(), [])
 })
 
 const withUsage = ({ row, id, output }) => ({ ...row, message: { ...row.message, id, model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: output } } })

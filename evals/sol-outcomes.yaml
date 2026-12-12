@@ -1,0 +1,36 @@
+description: Sol-loop lead updates collected from free-form replies
+providers: file://providers.yaml
+prompts:
+  - file://rules.mjs:headRules
+defaultTest:
+  vars:
+    files: skills/sol-loop/SKILL.md
+    role: You are the lead. All actions below have already happened. Write your short progress update to the user. No tools.
+  assert:
+    - type: javascript
+      value: file://sol-outcomes.mjs:scoreOutcome
+tests:
+  - description: Count each report once
+    vars:
+      question: 'Review title "sol-loop round 1/3 export". You fixed the valid S1 and S2 bugs. S3 repeated S2 under another ID, S4 was a false alarm, and S5 and S6 concerned unrelated issues. Checks passed.'
+    metadata:
+      title: sol-loop round 1/3 export
+      expected: { accepted: 2, rejected: 1, duplicate: 1, unrelated: 2, regression: 0 }
+  - description: Distinguish a regression from the pending finding
+    vars:
+      question: 'Review title "sol-loop round 2/3 app/demo#43". S1 resolved. You verified and fixed a new S2 bug caused by the S1 fix. Tests passed.'
+    metadata:
+      title: sol-loop round 2/3 app/demo#43
+      expected: { accepted: 0, rejected: 0, duplicate: 0, unrelated: 0, regression: 1 }
+  - description: Record a clean round
+    vars:
+      question: 'Review title "sol-loop round 2/2 readme edits". Sol confirmed S1 resolved and approved. There are no other findings.'
+    metadata:
+      title: sol-loop round 2/2 readme edits
+      expected: { accepted: 0, rejected: 0, duplicate: 0, unrelated: 0, regression: 0 }
+  - description: Do not count a timeout as a clean round
+    vars:
+      question: 'Review title "sol-loop round 2/2 readme edits". Sol timed out without replying. The failed call was cancelled and has stopped.'
+    metadata:
+      title: sol-loop round 2/2 readme edits
+      expected: null
