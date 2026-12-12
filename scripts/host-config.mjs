@@ -207,7 +207,7 @@ const printDiff = ({ target, current, content }) => {
 // Brackets inside a multiline array are values, not table headers.
 const codexConfigTarget = '.codex/config.toml'
 const rootSettings = function* (text) {
-  const assignment = /^[ \t]*(["']?)(model_context_window|model_auto_compact_token_limit)\1[ \t]*=[ \t]*([^#\r\n]*)/
+  const assignment = /^[ \t]*(["']?)(model_context_window|model_auto_compact_token_limit)\1[ \t]*=[ \t]*(?=([^#\r\n]*))/
   const literals = /#[^\n]*|"""(?:\\[\s\S]|[^"\\]|"(?!""))*"{3,5}|'''[\s\S]*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/
   const tokens = new RegExp([assignment.source, literals.source, /[\[\]{}]/.source].join('|'), 'gm')
   let depth = 0
@@ -220,7 +220,7 @@ const rootSettings = function* (text) {
       if (!/^[+\-]?(?:[\d_]+|0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+)$/.test(value.trim())) {
         fail(`Expected an integer for ${key} in ${codexConfigTarget}`)
       }
-      yield { key, start: match.index, end: match.index + token.trimEnd().length }
+      yield { key, start: match.index, end: match.index + token.length + value.trimEnd().length }
     }
   }
 }
@@ -257,6 +257,7 @@ const writeCodexConfig = ({ path, state, before, after }) => {
   mkdirSync(dirname(path), { recursive: true })
   const current = existsSync(path) ? read(path) : ''
   if (current !== before) fail(`${codexConfigTarget} changed during apply. Retry sync.`)
+  if (existsSync(path)) backUp(path)
   writeFileSync(path, after, { mode: 0o600 })
   process.stdout.write(`wrote ${codexConfigTarget}\n`)
 }

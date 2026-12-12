@@ -85,13 +85,25 @@ test('Codex sync preserves local TOML, normalizes root settings and skips a seco
   run({ home, command: 'apply' })
   const expected = local + 'model_context_window = 400000 # old\r\n' + profile
   assert.equal(read(config), expected)
+  assert.equal(read(`${config}.bak`), local + old + profile)
   assert.ok(states(home).every((line) => line.startsWith('current')))
   assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
   assert.equal(read(config), expected)
 
+  assert.equal(existsSync(`${config}.bak.1`), false)
   writeFileSync(config, local + profile)
   run({ home, command: 'apply' })
   assert.equal(read(config), 'model_context_window = 400000\r\n' + local + profile)
+})
+
+test('Codex keeps a multiline inline table separate from the root setting after it', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-inline-'))
+  const config = join(home, '.codex/config.toml')
+  mkdirSync(dirname(config))
+  const nested = 'profiles.local = {\n  model_context_window = 80000 }\n'
+  writeFileSync(config, nested + 'model_context_window = 100000\n')
+  run({ home, command: 'apply' })
+  assert.equal(read(config), nested + 'model_context_window = 400000\n')
 })
 
 // An external fleet updater reads the target states after exactly two header lines.
