@@ -49,7 +49,7 @@ lineup runs three models at high effort:
 
 | Member | Model | Provider (T3 Code) |
 | --- | --- | --- |
-| Sol 6.2 | `gpt-6.2-sol` | Codex |
+| Astra 6.3 | `gpt-6.3-astra` | Codex |
 | Opus 5.5 | `claude-opus-5-5` | Claude |
 | Gemini 4 Neon | `gemini-4-neon` | Antigravity |
 
@@ -60,7 +60,7 @@ least two remain. Fable 5.2 (`claude-fable-5-2`, high effort) is the
 a default member.
 
 When you name no members, a read-only **designer** agent (Opus 5.5 at high
-effort, or Sol 6.2) frames the council so your agent cannot slant its
+effort, or Astra 6.3) frames the council so your agent cannot slant its
 question. If neither can run, your agent frames it from your request and says
 so. The designer sets the goal, criteria, optional **lenses** (focus areas
 such as security), and **rounds** (passes, at most three when designer-set).

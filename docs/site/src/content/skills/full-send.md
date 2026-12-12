@@ -47,8 +47,10 @@ At the start and before finishing, your agent checks two modes:
    existing PR) and gathers direct proof in the session (a reproduction, a
    throwaway test run, CI checks, or the running app with screenshots). It
    commits a new test only when it clears the repository's testing bar.
-   Mocked tests alone do not prove UI. [Sol-loop](../sol-loop/) reviews code and PR text, or the
-   [council](../council/) gate runs once checks turn green. Above 9.5, the
+   Mocked tests alone do not prove UI. [Sol-loop](../sol-loop/) reviews code
+   and flags misleading claims or unsafe verification steps in PR text.
+   Wording and formatting stay with the author. If you chose a
+   [council](../council/) gate instead, it runs once checks turn green. Above 9.5, the
    gate also fixes in-scope nits that keep a member below the threshold, but
    never adds a test or helper only to raise a score.
 2. **Open and watch the PR.** In fix mode, it opens a non-draft PR or updates
@@ -67,6 +69,10 @@ At the start and before finishing, your agent checks two modes:
    finished bot reviews with each finding fixed or dismissed with a written
    reason, no human change request, and an up-to-date, mergeable branch, never
    using `--admin`.
+
+When two council members agree on a bug, stalled scores alone do not send
+it to the arbiter. If they propose incompatible fixes, the arbiter can
+choose between them when at least one member meets the threshold.
 
 Read
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/full-send/SKILL.md)

@@ -42,14 +42,11 @@ not extra pillars, and they add no score.
   correction made twice becomes an instruction line (pillar 4), a repeated
   review finding that verifies a gap becomes a lint rule, test, or documented
   decision (audit step 5), and the decay test removes a line a newer model no longer needs.
-- **Simplicity** is a test for every fix you propose. A fix must not add more
-  to maintain than it removes: lines, hooks, rules, steps, or tools. Count the
-  manual work and repeated decisions a fix removes, such as a person rerunning
-  checks or reading every diff. When two fixes close the same gap, propose the
-  one with less to maintain. When no fix passes, report the gap with no fix and
-  say why. The test never drops a fix for an unenforced pillar 7 rule or for a
-  gap the Autonomy section reports; there it picks the fix with the least to
-  maintain.
+- **Simplicity.** Compare the maintenance a fix adds with what it removes,
+  including manual steps and repeated decisions. Prefer the least upkeep.
+  If every option adds more than it removes, report the gap without a fix
+  and explain why. Only unenforced pillar 7 rules and verified Autonomy
+  gaps always need the least costly fix.
 - **Verifiability** moves a person's review from the code to the proof. Agents
   and tools check the code; a person checks the end result and key metrics
   (pillar 5).
@@ -241,9 +238,8 @@ size limit. Then order by durability (6, 3, 2, 5, 1, 8, 4), then by cost.
 
 ## Sources
 
-The current model generation is the Claude 5.5 family (with Fable 5.1) and
-GPT-6.x (6.2 Sol, 6 Luna, 6.2 Astra). Vendor sources are primary unless marked
-otherwise. In the pillar references, the *Why* paragraphs cite sources.
+Vendor sources are primary unless marked otherwise. The *Why* paragraphs
+in the pillar references cite sources.
 *Good looks like* and *Audit check* are practitioner synthesis unless a source
 key appears. The principles, the 0–3 rubric, the fix order, and the durability ranking are this skill's
 synthesis, not vendor guidance. A source marked *predates the current model generation* only

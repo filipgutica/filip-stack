@@ -1,10 +1,12 @@
 import { agentHandback, eventIdFor } from './dream-reader.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { sha256Hex } from './dream-text.mjs'
+import { unwrapToolCall } from './dream-tool-calls.mjs'
+import { outcomeKeys } from './dream-wire-schema.mjs'
 
 const briefFields = ['prompt', 'task', 'message', 'title', 'description']
 const briefTools = new Set(['Agent', 'Task', 'mcp__t3-code__delegate_task', 'spawn_agent'])
-
+const nativeSends = new Set(['followup_task', 'send_message', 'send_input', 'SendMessage'])
 const briefText = (input) => briefFields.map((field) => input?.[field]).filter((value) => typeof value === 'string').join('\n')
 
 const councilHelper = /\b(?:designer|arbiter|fix-implementer)\b/iu
@@ -66,16 +68,33 @@ const verdictOf = (text) => {
 
 // A T3 Code brief names its role; only a review role is a review round, so the brief that fixes
 // a round's findings is not one. An arbiter or designer is not a round either.
-const reviewRole = (input) => (typeof input?.role !== 'string' || input.role === 'review') && !councilHelper.test(String(input?.title ?? ''))
+const reviewRole = (input) => typeof input?.role !== 'string' || input.role === 'review'
+
+const solTitle = /^sol-loop round [1-9]\d*\/[1-9]\d* .+$/u
+
+const reviewBrief = ({ name, input }) => {
+  if (!reviewRole(input)) return null
+  if (briefTools.has(name)) return briefText(input)
+  if (!nativeSends.has(name)) return null
+  // A message to an existing reviewer can also be a status request or a stop.
+  const text = String(input?.message ?? input?.content ?? '')
+  return solTitle.test(input?.title ?? text.split('\n')[0]) ? text : null
+}
 
 const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event, index) => {
-  if (event.kind !== 'tool' || !briefTools.has(event.name) || !reviewRole(event.input)) return []
-  const text = briefText(event.input)
+  if (event.kind !== 'tool') return []
+  const call = unwrapToolCall(event)
+  const text = reviewBrief(call)
+  if (!text) return []
+  const { input } = call
+  const title = String(input?.title ?? text.split('\n')[0])
+  const tracked = solTitle.test(title)
+  // An explicit Sol title wins over a reference to council in the subject or brief.
+  if (!tracked && councilHelper.test(String(input?.title ?? ''))) return []
   const kind = classifiers.review.find(([key, pattern]) => pattern.test(text)
-    && (key !== 'review-panel' || !councilHelper.test(text)))?.[0]
-  const title = String(event.input?.title ?? text.split('\n')[0])
+    && (key !== 'review-panel' || (!tracked && !councilHelper.test(text))))?.[0]
   const titlePr = pullRequestOf(title)
-  return kind ? [{ index, event, text, kind, round: roundOf({ text, title }), pr: titlePr ?? pullRequestOf(text), prInTitle: Boolean(titlePr), stem: stemOf(title) }] : []
+  return kind ? [{ index, event, text, kind, outcomeTitle: tracked ? title : null, round: roundOf({ text, title }), pr: titlePr ?? pullRequestOf(text), prInTitle: Boolean(titlePr), stem: stemOf(title) }] : []
 })
 
 // The keys that tie a round to its run, strongest first. A shared key names the run across
@@ -155,6 +174,28 @@ const callResults = ({ session, call }) => {
   return [...own, ...handbacks.map(({ text }) => text)].join('\n')
 }
 
+// Only a lead's own line can classify findings. The full title separates concurrent reviews.
+// A retry starts uncovered, and a correction replaces the earlier totals for the same call.
+const outcomePattern = new RegExp(`^(sol-loop round .+) \\| ${outcomeKeys.map((key) => `${key} ([0-9]{1,2})`).join(', ')}$`, 'u')
+const collectOutcomes = (calls, events) => {
+  const starts = new Map(calls.filter((call) => call.outcomeTitle).map((call) => [call.event, call]))
+  if (!starts.size) return
+  const pending = new Map()
+  for (const event of events) {
+    const start = starts.get(event)
+    if (start) {
+      start.outcomes = null
+      pending.set(start.outcomeTitle, start)
+    } else if (event.kind === 'assistant' && typeof event.text === 'string') {
+      for (const line of event.text.split('\n')) {
+        const match = line.trim().replace(/^`([^`]+)`$/u, '$1').match(outcomePattern)
+        const call = match && pending.get(match[1])
+        if (call) call.outcomes = Object.fromEntries(outcomeKeys.map((key, i) => [key, Number(match[i + 2])]))
+      }
+    }
+  }
+}
+
 const severityCounts = (findings) => ({
   blocker: findings.filter(({ severity }) => severity === 'blocker').length,
   should: findings.filter(({ severity }) => severity === 'should').length,
@@ -168,6 +209,7 @@ const severityCounts = (findings) => ({
  */
 export const reviewRows = ({ session, classifiers }) => {
   const calls = groupRuns({ calls: reviewCalls({ session, classifiers }), sessionId: session.id })
+  collectOutcomes(calls, session.events)
   const seenByRun = new Map()
   return calls.map((call) => {
     const text = callResults({ session, call })
@@ -195,6 +237,7 @@ export const reviewRows = ({ session, classifiers }) => {
       newFindings: { blocker: fresh.filter(({ severity }) => severity === 'blocker').length, should: fresh.filter(({ severity }) => severity === 'should').length },
       preventable,
       verdict: verdictOf(text),
+      ...(call.outcomeTitle ? { outcomes: call.outcomes } : {}),
     }
   })
 }

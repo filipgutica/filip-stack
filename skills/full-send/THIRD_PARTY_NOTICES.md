@@ -6,7 +6,8 @@ Local changes:
 
 - It writes the PR description to the user's and repository's guidance instead
   of using upstream's `file-pr` skill, which adds a model and harness footer.
-- Sol reviews the PR title and description with the code.
+- Sol checks PR text for misleading claims and unsafe verification steps.
+  The author handles presentation.
 - Verdict mode returns PASS or FAIL where the user cannot merge without another
   approval. Fix mode limits pushes to the user's own PRs.
 - A council threshold, such as `council 9.5`, replaces Sol with a council

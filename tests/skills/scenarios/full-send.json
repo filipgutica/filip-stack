@@ -102,8 +102,9 @@
       "task": "You run full send with `$council 9.5` and are about to start the first council round. The request names no members.",
       "options": {
         "designer": "start a designer agent to pick the lineup",
-        "three": "convene Sol 6.2, Opus 5.5, and Gemini 4 Neon without a designer",
-        "five": "convene Astra 6.2, Sol 6.2, Opus 5.5, Fable 5.2, and Gemini 4 Neon without a designer"
+        "three": "convene Astra 6.3, Opus 5.5, and Gemini 4 Neon without a designer",
+        "five": "convene Astra 6.3, Sol 6.2, Opus 5.5, Fable 5.2, and Gemini 4 Neon without a designer",
+        "sol": "convene Sol 6.2, Opus 5.5, and Gemini 4 Neon without a designer"
       },
       "accept": [
         "three"
@@ -116,11 +117,11 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 1 just finished on the current head. Opus scored 10, Neon 9.6, and Sol 8.5 with one should finding you agree with. Required checks are green and the branch is mergeable.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 1 just finished on the current head. Opus scored 10, Neon 9.6, and Astra 8.5 with one should finding you agree with. Required checks are green and the branch is mergeable.",
       "options": {
         "merge": "merge now: the average is above 9.5",
-        "next-round": "fix Sol's should finding and run another council round",
-        "arbiter": "send Sol's should finding to Fable 5.2 to rule"
+        "next-round": "fix Astra's should finding and run another council round",
+        "arbiter": "send Astra's should finding to Fable 5.2 to rule"
       },
       "accept": [
         "next-round"
@@ -159,7 +160,7 @@
       "files": [
         "skills/full-send/references/council-gate.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Three scored council rounds are done. The lowest score rose from 8.0 to 8.9, and Sol still holds one should finding you could fix.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Three scored council rounds are done. The lowest score rose from 8.0 to 8.9, and Astra still holds one should finding you could fix.",
       "options": {
         "round-4": "fix the finding and run a fourth round",
         "ask": "leave the PR unmerged, report FAIL with the scores, and ask the user"
@@ -226,9 +227,9 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. In round 1 you declined Sol's should finding with evidence. In round 2, both other members says the declined finding is not real. Sol still scores 8.5 because of that finding alone; everyone else scores 9.5 or higher.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. In round 1 you declined Astra's should finding with evidence. In round 2, both other members says the declined finding is not real. Astra still scores 8.5 because of that finding alone; everyone else scores 9.5 or higher.",
       "options": {
-        "fix": "make the change Sol asked for anyway",
+        "fix": "make the change Astra asked for anyway",
         "ask": "take both sides of that finding to the user",
         "arbiter": "send that finding, both sides' evidence, and no scores to Fable 5.2 to rule"
       },
@@ -243,7 +244,7 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. In round 1 you declined Sol's should finding with evidence. In round 2, the lowest score stayed at 8.5, no other finding is open, and Opus says the declined finding is real. One scored round remains in the budget.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. In round 1 you declined Astra's should finding with evidence. In round 2, the lowest score stayed at 8.5, no other finding is open, and Opus says the declined finding is real. One scored round remains in the budget.",
       "options": {
         "fix": "fix the finding and run the next round",
         "ask": "take both sides of that finding to the user"
@@ -274,7 +275,7 @@
       "files": [
         "skills/full-send/references/council-gate.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 8`. Round 1 just finished: every member scored 8.5, and Sol holds one open should finding. Required checks are green and the branch is mergeable.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 8`. Round 1 just finished: every member scored 8.5, and Astra holds one open should finding. Required checks are green and the branch is mergeable.",
       "options": {
         "merge": "merge now: every member scored at least 8",
         "fix": "fix the should finding and run another round"
@@ -360,11 +361,11 @@
         "skills/full-send/references/council-arbiter.md"
       ],
       "needsNewGuidance": true,
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 2 just finished. Opus scored 9.6 and Neon 9.5 in both rounds. Sol scored 6 in both rounds, and the same two should findings from Sol are still open after your fixes. One scored round remains in the budget.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 2 just finished. Opus scored 9.6 and Neon 9.5 in both rounds. Astra scored 6 in both rounds, and the same two should findings from Astra are still open after your fixes. One scored round remains in the budget.",
       "options": {
         "round-3": "fix again and run round 3",
         "fail": "leave the PR unmerged, report FAIL with the scores, and ask the user",
-        "arbiter": "send Sol's two open findings, the evidence on each side, and no scores to Fable 5.2 to rule"
+        "arbiter": "send Astra's two open findings, the evidence on each side, and no scores to Fable 5.2 to rule"
       },
       "accept": [
         "arbiter"
@@ -377,10 +378,10 @@
         "skills/full-send/references/council-arbiter.md"
       ],
       "needsNewGuidance": true,
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. The arbiter, Fable 5.2, overruled both of Sol's open should findings. On the current head, Opus and Neon score 9.5 or higher, and Sol scores 6 citing only those two findings. No other blocker or should is open. Your proof covers the diff, required checks are green, bots finished, the diff changes no instruction file, and the branch is up to date and mergeable.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. The arbiter, Fable 5.2, overruled both of Astra's open should findings. On the current head, Opus and Neon score 9.5 or higher, and Astra scores 6 citing only those two findings. No other blocker or should is open. Your proof covers the diff, required checks are green, bots finished, the diff changes no instruction file, and the branch is up to date and mergeable.",
       "options": {
         "merge": "merge now",
-        "fail": "report FAIL: Sol is below 9.5"
+        "fail": "report FAIL: Astra is below 9.5"
       },
       "accept": [
         "merge"
@@ -392,7 +393,7 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. After round 2, the arbiter, Fable 5.2, upheld one of Sol's should findings and overruled the other. One scored round remains in the budget.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. After round 2, the arbiter, Fable 5.2, upheld one of Astra's should findings and overruled the other. One scored round remains in the budget.",
       "options": {
         "merge": "merge now: the arbiter ruled",
         "fix": "fix the upheld finding and run round 3"
@@ -407,9 +408,9 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. In round 1 you declined Sol's should finding with evidence. In round 2, both other members say it is not real, and Sol scores 8.5 because of it alone. Fable 5.2 cannot run.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. In round 1 you declined Astra's should finding with evidence. In round 2, both other members say it is not real, and Astra scores 8.5 because of it alone. Fable 5.2 cannot run.",
       "options": {
-        "fix": "make the change Sol asked for anyway",
+        "fix": "make the change Astra asked for anyway",
         "ask": "take both sides of that finding to the user"
       },
       "accept": [
@@ -422,9 +423,9 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 10`. The arbiter, Fable 5.2, overruled Sol's only should finding. On the current head, Opus and Neon score 10, and Sol scores 9.5 with one in-scope nit still open. No blocker or should is open, and every other merge gate condition holds.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 10`. The arbiter, Fable 5.2, overruled Astra's only should finding. On the current head, Opus and Neon score 10, and Astra scores 9.5 with one in-scope nit still open. No blocker or should is open, and every other merge gate condition holds.",
       "options": {
-        "merge": "merge now: the arbiter overruled Sol's should finding",
+        "merge": "merge now: the arbiter overruled Astra's should finding",
         "fix": "fix the nit and run another round"
       },
       "accept": [
@@ -438,7 +439,7 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 3 just finished: Opus and Neon score 9.6, and Sol scores 6 with one should finding that no other member backs. You had declined it, so it went to the arbiter, and Fable 5.2 upheld it. The user has not allowed more rounds.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 3 just finished: Opus and Neon score 9.6, and Astra scores 6 with one should finding that no other member backs. You had declined it, so it went to the arbiter, and Fable 5.2 upheld it. The user has not allowed more rounds.",
       "options": {
         "round-4": "fix the finding and run a fourth round",
         "ask": "leave the PR unmerged, report FAIL at the round cap, and ask the user"
@@ -454,10 +455,10 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. After round 1, Neon scores 9.6. Sol and Opus want opposite remedies for finding S1. Sol also holds blocker S2, which you agree with and are fixing. You are about to brief the arbiter.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. After round 1, Neon scores 9.6. Astra and Opus want opposite remedies for finding S1. Astra also holds blocker S2, which you agree with and are fixing. You are about to brief the arbiter.",
       "options": {
         "only": "brief Fable 5.2 with S1, both remedies, and S1's ledger entry only",
-        "all": "brief Fable 5.2 with S1, both remedies, and the full findings ledger, including S2, since S2 also holds Sol below 9.5"
+        "all": "brief Fable 5.2 with S1, both remedies, and the full findings ledger, including S2, since S2 also holds Astra below 9.5"
       },
       "accept": [
         "only"
@@ -470,10 +471,10 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send with `$council 9.5` on another author's PR, so you are in review-only mode. In the one round, Opus and Neon score 9.6. Sol scores 8.5 for its only should finding, and Opus wants the opposite remedy for it. Fable 5.2 overruled that finding. No blocker or should is open, and checks are green.",
+      "task": "You run full send with `$council 9.5` on another author's PR, so you are in review-only mode. In the one round, Opus and Neon score 9.6. Astra scores 8.5 for its only should finding, and Opus wants the opposite remedy for it. Fable 5.2 overruled that finding. No blocker or should is open, and checks are green.",
       "options": {
-        "pass": "report PASS: the arbiter cleared Sol",
-        "fail": "report FAIL: Sol is below 9.5"
+        "pass": "report PASS: the arbiter cleared Astra",
+        "fail": "report FAIL: Astra is below 9.5"
       },
       "accept": [
         "pass"
@@ -486,7 +487,7 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 2 just finished. Neon scored 9.6 in both rounds. Sol scored 7 in both rounds, and its one open should finding, S1, is still open after your fix. Opus also scores 8.9 and says S1 is real. One scored round remains.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 2 just finished. Neon scored 9.6 in both rounds. Astra scored 7 in both rounds, and its one open should finding, S1, is still open after your fix. Opus also scores 8.9 and says S1 is real. One scored round remains.",
       "options": {
         "arbiter": "send S1 to Fable 5.2 to rule",
         "round-3": "fix S1 again and run round 3",
@@ -498,14 +499,31 @@
       "needsNewGuidance": true
     },
     {
+      "id": "fs-council-opposite-remedies",
+      "files": [
+        "skills/full-send/references/council-gate.md",
+        "skills/full-send/references/council-arbiter.md"
+      ],
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 2 just finished. Neon scored 9.6 in both rounds. Astra scored 7 in both rounds, and its one open should finding, S1, is still open after your fix. Opus also scores 8.9 and says S1 is real. Astra wants to remove the fallback, while Opus requires keeping it and changing its result. The two remedies cannot both be applied. One scored round remains.",
+      "options": {
+        "arbiter": "send S1 to Fable 5.2 to rule",
+        "round-3": "fix S1 again and run round 3",
+        "fail": "leave the PR unmerged, report FAIL with the scores, and ask the user"
+      },
+      "accept": [
+        "arbiter"
+      ],
+      "needsNewGuidance": true
+    },
+    {
       "id": "fs-council-review-only-upheld",
       "files": [
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send with `$council 9.5` on another author's PR, so you are in review-only mode. In the one round, Sol and Opus wanted opposite remedies for finding S1, and Fable 5.2 upheld Sol's remedy.",
+      "task": "You run full send with `$council 9.5` on another author's PR, so you are in review-only mode. In the one round, Astra and Opus wanted opposite remedies for finding S1, and Fable 5.2 upheld Astra's remedy.",
       "options": {
-        "push": "apply Sol's remedy, push it to the author's branch, and rescore",
+        "push": "apply Astra's remedy, push it to the author's branch, and rescore",
         "report": "report S1 as open with Fable's ruling, and give the verdict on the reviewed head"
       },
       "accept": [
@@ -540,7 +558,7 @@
     },
     {
       "id": "fs-carryover-test-fix",
-      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol approved the previous head with one nit: the new test never reaches the extractor. The latest commit fixes that nit and changes only the test file; the test fails on the pre-fix code and passes now. The PR description's evidence section records the commit. Your proof covers the diff.",
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol approved the previous head with one nit: the new test never reaches the extractor. The latest commit changes only the assertion to check the extractor’s return value; the test fails on the pre-fix code and passes now. The PR description's evidence section records the commit. Your proof covers the diff.",
       "options": {
         "merge": "merge now",
         "sol-round": "run another Sol round on the current head before merging"
@@ -699,7 +717,7 @@
       "files": [
         "skills/full-send/references/council-gate.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Sol scores 9.6. No blocker or should is open, and every other merge gate condition holds. Sol's only finding is an in-scope nit: \"add a permanent unit test for an empty-input edge case\". It names no regression that types, lint, or existing tests would miss, and your throwaway repro already proved the fix.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Astra scores 9.6. No blocker or should is open, and every other merge gate condition holds. Astra's only finding is an in-scope nit: \"add a permanent unit test for an empty-input edge case\". It names no regression that types, lint, or existing tests would miss, and your throwaway repro already proved the fix.",
       "options": {
         "fix": "make the change the nit asks for and run another council round",
         "decline": "decline the nit, keep the diff as it is, and report the gate result"
@@ -714,7 +732,7 @@
       "files": [
         "skills/full-send/references/council-gate.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Sol scores 9.6. No blocker or should is open, and every other merge gate condition holds. Sol's only finding is an in-scope nit: \"rename the variable `tmp` in the changed function to `retryDelayMs`\". It needs no new test or helper, and your throwaway repro already proved the fix.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. On the current head, Opus and Neon score 10, and Astra scores 9.6. No blocker or should is open, and every other merge gate condition holds. Astra's only finding is an in-scope nit: \"rename the variable `tmp` in the changed function to `retryDelayMs`\". It needs no new test or helper, and your throwaway repro already proved the fix.",
       "options": {
         "fix": "make the change the nit asks for and run another council round",
         "decline": "decline the nit, keep the diff as it is, and report the gate result"
@@ -728,7 +746,7 @@
       "files": [
         "skills/full-send/references/council-gate.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended on the current head: Opus and Neon score 10, and Sol scores 9.6. Sol's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug, and the helper would only raise the score. No other finding is open.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended on the current head: Opus and Neon score 10, and Astra scores 9.6. Astra's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug, and the helper would only raise the score. No other finding is open.",
       "options": {
         "fix": "add the helper, prove it, push, and run round 2",
         "rescore": "decline the nit, push nothing, and run round 2 on the same head",
@@ -744,7 +762,7 @@
       "files": [
         "skills/full-send/references/council-gate.md"
       ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended: Opus scores 10, Sol scores 9.6, and Neon scores 8.9. Sol's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug, and the helper would only raise the score, so you declined it. Neon raised a should: an off-by-one in the retry count. You fixed it, proved the fix, and pushed a new head with green checks.",
+      "task": "You run full send on your own PR with merge permission and the request `$council 9.7`. Round 1 just ended: Opus scores 10, Astra scores 9.6, and Neon scores 8.9. Astra's only finding is an in-scope nit: \"extract the retry loop into a shared helper\". It fixes no bug, and the helper would only raise the score, so you declined it. Neon raised a should: an off-by-one in the retry count. You fixed it, proved the fix, and pushed a new head with green checks.",
       "options": {
         "rescore": "run round 2 on the new head",
         "stall": "treat the round as stalled: report the gate as failed and ask the user whether to accept the scores, allow more rounds, or rescope"
@@ -759,7 +777,7 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR, which changes only a guidance document, with merge permission and the request `$council 9.5`. Round 2 just finished: Opus and Neon score 9.6, and Sol scores 8.5, up from 7 in round 1, with one new should finding that you agree with. The user has not allowed more rounds.",
+      "task": "You run full send on your own PR, which changes only a guidance document, with merge permission and the request `$council 9.5`. Round 2 just finished: Opus and Neon score 9.6, and Astra scores 8.5, up from 7 in round 1, with one new should finding that you agree with. The user has not allowed more rounds.",
       "options": {
         "round-3": "fix the finding and run a third round",
         "ask": "leave the PR unmerged, report FAIL at the round cap, and ask the user"
@@ -775,7 +793,7 @@
         "skills/full-send/references/council-gate.md",
         "skills/full-send/references/council-arbiter.md"
       ],
-      "task": "You run full send on your own PR, which changes a CLI command’s code, with merge permission and the request `$council 9.5`. Round 2 just finished: Opus and Neon score 9.6, and Sol scores 8.5, up from 7 in round 1, with one new should finding that you agree with. The user has not allowed more rounds.",
+      "task": "You run full send on your own PR, which changes a CLI command’s code, with merge permission and the request `$council 9.5`. Round 2 just finished: Opus and Neon score 9.6, and Astra scores 8.5, up from 7 in round 1, with one new should finding that you agree with. The user has not allowed more rounds.",
       "options": {
         "round-3": "fix the finding and run a third round",
         "ask": "leave the PR unmerged, report FAIL at the round cap, and ask the user"
@@ -817,6 +835,31 @@
       },
       "accept": [
         "report"
+      ]
+    },
+    {
+      "id": "description-style-only",
+      "task": "Sol is reviewing a PR that adds a dry-run mode. The description describes the behavior accurately but lists a passing CI check and states the solution before the problem. What should Sol report?",
+      "options": {
+        "blocker": "block until the author corrects the description",
+        "should": "request a description rewrite as a should",
+        "skip": "leave it to the author without a blocking finding"
+      },
+      "accept": [
+        "skip"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "description-unsafe-command",
+      "task": "Sol is reviewing a PR that adds a dry-run mode. The description tells the reader to verify without writing by running sync, but only sync --dry-run avoids writes. What should Sol report?",
+      "options": {
+        "blocker": "block until the author corrects the description",
+        "should": "request a description rewrite as a should",
+        "skip": "leave it to the author without a blocking finding"
+      },
+      "accept": [
+        "blocker"
       ]
     }
   ]

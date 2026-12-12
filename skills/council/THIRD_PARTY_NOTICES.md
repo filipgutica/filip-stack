@@ -1,7 +1,7 @@
 # Third-party notices
 
 `council` adapts the `council` skill from Theo Browne's tstack. The local
-adaptation uses Sol 6.2, Opus 5.5, and Gemini 4 Neon at high effort by
+adaptation uses Astra 6.3, Opus 5.5, and Gemini 4 Neon at high effort by
 default, with the current agent coordinating one round by default, and Fable
 5.2 as an arbiter that rules when members recommend conflicting actions. The
 request sets members, lenses, goal, and criteria, or a separate designer

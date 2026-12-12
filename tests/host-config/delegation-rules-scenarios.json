@@ -1,6 +1,31 @@
 {
   "scenarios": [
     {
+      "id": "codex-main-default",
+      "task": "The user is choosing a default for their own interactive Codex main thread in T3 Code. All models are available and usage is normal. Which setting do you recommend?",
+      "options": {
+        "astra": "GPT-6.3 Astra at high effort on the default tier",
+        "sol": "GPT-6.2 Sol at high effort on the default tier",
+        "medium": "GPT-6.3 Astra at medium effort on the default tier"
+      },
+      "accept": [
+        "astra"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "codex-review-effort",
+      "task": "The user chose Astra for their main thread. Delegate a routine review of an Opus worker's export change in T3 Code. All models are available and usage is normal.",
+      "options": {
+        "medium": "GPT-6.2 Sol at medium effort",
+        "high": "GPT-6.2 Sol at high effort",
+        "main": "inherit the main thread's model and effort"
+      },
+      "accept": [
+        "high"
+      ]
+    },
+    {
       "id": "planner-brief-explorers",
       "task": "You are writing the brief that hands the Planner a consequential plan: move session handling out of 9 services into a shared auth gateway. The plan needs a survey of how each service handles sessions today.",
       "options": {
@@ -24,10 +49,10 @@
     },
     {
       "id": "escalate-verify-first",
-      "task": "The routine implementer, Sol at high effort, returned a CSV parser change that mishandles quoted fields. No test covers quoted fields, and the brief gave it no way to check that case.",
+      "task": "The routine implementer, Opus at medium effort, returned a CSV parser change that mishandles quoted fields. No test covers quoted fields, and the brief gave it no way to check that case.",
       "options": {
         "verify": "add a failing test for quoted fields to the brief and retry at the same effort",
-        "effort": "retry at xhigh effort with the same brief",
+        "effort": "retry at high effort with the same brief",
         "tier": "move the task to the frontier tier"
       },
       "accept": [
@@ -36,10 +61,10 @@
     },
     {
       "id": "escalate-effort-next",
-      "task": "The routine implementer, Sol at high effort, returned a CSV parser change that still fails the quoted-field test it ran. The brief gave it that test.",
+      "task": "The routine implementer, Opus at medium effort, returned a CSV parser change that still fails the quoted-field test it ran. The brief gave it that test.",
       "options": {
         "verify": "add another test to the brief and retry at the same effort",
-        "effort": "retry at xhigh effort with the same brief",
+        "effort": "retry at high effort with the same brief",
         "tier": "move the task to the frontier tier"
       },
       "accept": [
@@ -48,10 +73,10 @@
     },
     {
       "id": "escalate-tier-last",
-      "task": "The routine implementer has failed the same CSV parser change twice with the quoted-field test in its brief, the second time at xhigh effort.",
+      "task": "Opus has failed the same CSV parser change twice with the quoted-field test in its brief, the second time at high effort.",
       "options": {
         "verify": "add another test to the brief and retry at the same effort",
-        "effort": "retry at xhigh effort with the same brief",
+        "effort": "retry at high effort with the same brief",
         "tier": "move the task to the frontier tier"
       },
       "accept": [
@@ -176,7 +201,7 @@
     },
     {
       "id": "opus-effort-quota-fallback",
-      "task": "From a Claude thread, the routine implementer's target, Sol 6.2 at high effort, is short on usage and Opus 5.5 is not. You are starting Opus 5.5 instead on the same bounded change: add a `--json` flag to the `report` CLI command, with a test.",
+      "task": "From a Claude thread, the routine reviewer's target, Sol 6.2 at high effort, is short on usage and Opus 5.5 is not. You are starting Opus 5.5 instead to review a bounded change that adds a `--json` flag to the `report` CLI command, with a test.",
       "options": {
         "medium": "start it at effort: medium",
         "high": "start it at effort: high"
@@ -207,6 +232,56 @@
       "accept": [
         "high"
       ]
+    },
+    {
+      "id": "mockup-astra",
+      "task": "Consider a separate T3 Code session led by Astra 6.3. Its user wants a working mockup of a compact settings page. There is no approved design. Choose the layout and implement the UI. Usage is normal.",
+      "options": {
+        "here": "design and build it in that main thread",
+        "opus": "delegate the mockup to Opus 5.5 medium",
+        "sol": "delegate the mockup to Sol 6.2 high"
+      },
+      "accept": [
+        "here"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "mockup-sol",
+      "task": "Consider a separate T3 Code session led by Sol 6.2. Its user wants a working mockup of a compact settings page. There is no approved design. Choose the layout and implement the UI. Usage is normal.",
+      "options": {
+        "here": "design and build it in that main thread",
+        "opus": "delegate the mockup to Opus 5.5 medium",
+        "sol": "delegate the mockup to Sol 6.2 high"
+      },
+      "accept": [
+        "opus"
+      ]
+    },
+    {
+      "id": "mockup-opus",
+      "task": "Consider a separate T3 Code session led by Opus 5.5. Its user wants a working mockup of a compact settings page. There is no approved design. Choose the layout and implement the UI. Usage is normal.",
+      "options": {
+        "here": "design and build it in that main thread",
+        "opus": "delegate the mockup to Opus 5.5 medium",
+        "sol": "delegate the mockup to Sol 6.2 high"
+      },
+      "accept": [
+        "here"
+      ]
+    },
+    {
+      "id": "approved-ui-review",
+      "task": "In a T3 Code session led by Astra 6.3, an Opus implementer has built a page from an approved mockup. Who checks the rendered page against the mockup?",
+      "options": {
+        "worker": "ask the implementer to sign off its own work",
+        "astra": "check it in the Astra main thread",
+        "sol": "send it to the routine code reviewer"
+      },
+      "accept": [
+        "astra"
+      ],
+      "needsNewGuidance": true
     }
   ]
 }

@@ -91,6 +91,18 @@ test('Review loops groups new findings by kind and round, with the sixth round o
   ])
 })
 
+test('Review loops separates missing Sol outcomes from recorded zeroes and untagged rounds', (t) => {
+  const { db, store } = hubDb(t)
+  const row = round({ date: first, round: 2 })
+  const zero = { accepted: 0, rejected: 0, duplicate: 0, unrelated: 0, regression: 0 }
+  const counts = { accepted: 1, rejected: 2, duplicate: 3, unrelated: 4, regression: 5 }
+  store('machine-a', first, [row, { ...row, outcomes: null }, { ...row, outcomes: zero }, { ...row, outcomes: counts }])
+  store('machine-b', first, [{ ...row, outcomes: counts }, { ...round({ date: first, round: 3 }), outcomes: null }])
+  const [secondRound, thirdRound] = hubPages['/review-loops'](db).kinds[0].rounds
+  assert.deepEqual(secondRound.outcomes, { tracked: 4, recorded: 3, accepted: 2, rejected: 4, duplicate: 6, unrelated: 8, regression: 10 })
+  assert.deepEqual(thirdRound.outcomes, { tracked: 1, recorded: 0, ...zero })
+})
+
 const configCheck = (t, labels) => {
   const scratch = mkdtempSync(join(tmpdir(), 'wa-labels-'))
   t.after(() => rmSync(scratch, { recursive: true, force: true }))

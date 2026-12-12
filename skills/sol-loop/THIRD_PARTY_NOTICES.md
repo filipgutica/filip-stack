@@ -3,7 +3,9 @@
 `sol-loop` adapts the `sol-loop` skill from Theo Browne's tstack. The local
 adaptation adds `agents/openai.yaml` for Codex and drops the "Reviewed with
 sol-loop" line that upstream adds to the PR description, because pull requests
-here carry no AI attribution.
+here carry no AI attribution. Rechecks and arbitration cover pending
+findings and regressions from the latest patch. The lead reports outcome
+counts for each completed round.
 
 The repository's `upstream-sync` skill compares the tracked path with upstream
 and advances the baseline after review.

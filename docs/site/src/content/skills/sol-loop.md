@@ -38,11 +38,16 @@ finding:
 
 1. **Check and review.** Your agent runs checks, fixes stale docs, unchecked
    UI, and tests that pass without the fix, excludes unrelated edits, and sends
-   the diff to Sol.
+   the full diff to Sol once. Later rounds check unresolved findings and
+   the patch since the last review. That includes a fix that breaks a caller
+   elsewhere. Unrelated bugs stay separate.
 2. **Fix or reply.** It fixes agreed blockers and shoulds with the smallest
    edit and proves each fix, committing a test only when it clears the
    repository's testing bar. It answers disputes with evidence, and declines
    nits, bare requests for tests, and out-of-scope items as follow-ups.
+   Each completed round includes a count of accepted bugs, regressions
+   from earlier fixes, rejected findings, duplicates and unrelated reports.
+   Checking the status of an existing finding does not count it again.
 3. **Repeat up to the cap.** At most two rounds for docs and guidance, three
    for code, more only when you ask. A nit-only round ends the loop. In the
    last round, it fixes only a finding that would make someone do the wrong
@@ -51,7 +56,7 @@ finding:
    add test assertions that fail without the fix, need no new round.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the
    rounds run out without approval of the current diff, a read-only Fable
-   arbiter reviews the current head and gives the final verdict. It holds
+   arbiter checks the same limited scope on the current head. It holds
    back approval only for a finding that would make someone do the wrong
    thing; the other open findings become issues. A dispute
    still open after two replies comes to you instead, and so does the loop

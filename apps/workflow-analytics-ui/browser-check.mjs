@@ -61,6 +61,7 @@ const seedAnalytics = async (url) => {
         wallMinutes: 2, transcriptRows: 4, models: [{ model: 'claude-opus-5-5', input: 40000 * offset, output: 8000, cacheRead: 50000, cacheWrite: 2000 }] },
       { kind: 'review-round', date, host: 'claude', session: key('a'), id: key('b'), reviewKind: 'review-loop',
         run: key('c'), round: offset === 1 ? 2 : 1, pr: key('d'),
+        ...(offset === 8 ? {} : { outcomes: offset === 3 ? null : { accepted: 0, rejected: 0, duplicate: 1, unrelated: 0, regression: 1 } }),
         findings: { blocker: 1, should: 1, nit: 0 }, newFindings: { blocker: 1, should: 1 },
         preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes' },
       { kind: 'delegate', date, host: 'claude', session: key('a'), id: key('e'), task: key('f'),
@@ -229,6 +230,18 @@ const pageChecks = {
   'Review loops': async ({ page }) => {
     await page.getByRole('heading', { name: 'Review loops', level: 2, exact: true }).waitFor()
     await page.getByText(/^Rounds 1 and 2 found 100% of 3 new blockers across 1 run\./u).waitFor()
+    const outcomes = page.getByRole('region', { name: 'Sol decisions by round' }).getByRole('table')
+    const cells = (label) => outcomes.getByRole('row').filter({ hasText: label }).getByRole('cell').allTextContents()
+    assert.deepEqual(await cells('Recorded'), ['Recorded', '0 of 1', '1 of 1'])
+    assert.deepEqual(await cells('Regressions'), ['Regressions', '—', '1'])
+    assert.deepEqual(await cells('Accepted'), ['Accepted', '—', '0'])
+    assert.equal(await page.getByText(/Stop after round 2/u).count(), 0)
+    const method = page.locator('details.analytics-how summary').first()
+    await method.focus()
+    assert.equal(await method.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+    await page.keyboard.press('Enter')
+    assert.ok(await page.getByText(/including timeouts and retries/u).isVisible())
+    await page.keyboard.press('Enter')
     await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
     assert.deepEqual(await repeatedTickLabels(page), [])
   },
