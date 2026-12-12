@@ -1,3 +1,10 @@
+# [6.80.0](https://github.com/filipgutica/filip-stack/compare/v6.79.0...v6.80.0) (2026-12-12)
+
+
+### Features
+
+* **skills:** add a manual project drift audit ([#408](https://github.com/filipgutica/filip-stack/issues/408)) ([a2e67f0](https://github.com/filipgutica/filip-stack/commit/a2e67f0266f28c80bb60d9e2d131700e974221d0))
+
 # [6.79.0](https://github.com/filipgutica/filip-stack/compare/v6.78.1...v6.79.0) (2026-12-11)
 
 
