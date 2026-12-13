@@ -8,6 +8,8 @@ install and update them together. The
 [Filip Stack site](https://filipgutica.github.io/filip-stack/) documents each
 skill.
 
+For scheduled repository maintenance, see [Restore the daily T3 gates on WSL](scripts/schedule-gates/README.md).
+
 ## Try Workflow
 
 Workflow is a plugin with five skills for everyday engineering: planning, code
