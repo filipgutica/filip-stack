@@ -9,7 +9,7 @@ disable-model-invocation: true
 Do the same work as `full-send`, but stop with the PR ready for the user to
 merge. Never merge it.
 
-Requires the `full-send` skill, and through it `sol-loop` and `babysit-pr`,
+Requires the `full-send` skill, and through it `review-loop` and `babysit-pr`,
 plus `council` for a council gate. If any is missing, stop and say so.
 
 `full-send` is manual-only, so hosts do not list it. Read
@@ -48,10 +48,10 @@ Report each change. In review-only mode, do not change the PR.
 ## Stop at the gate
 
 Use full send's merge gate as the readiness check, in place of its merge step.
-Proof and review, by Sol, its arbiter, or the council gate, must cover the
-final diff, so recheck behavior changes and meaningful conflict fixes before
-the handoff. With
-a council gate, never report the PR as ready until the gate passes.
+Your proof and the reviewer, arbiter, or council gate must cover the final
+diff. Recheck behavior changes and meaningful conflict fixes before the
+handoff. With a council gate, never report the PR as ready until the gate
+passes.
 
 Before the handoff, fetch the default branch and check the live PR's head,
 base, checks, reviews, and mergeability. Confirm that it is open and not set

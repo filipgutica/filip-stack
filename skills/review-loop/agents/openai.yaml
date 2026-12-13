@@ -1,0 +1,4 @@
+interface:
+  display_name: "Review Loop"
+  short_description: "Review a change with an independent reviewer and verify fixes"
+  default_prompt: "Use $review-loop to review this change until we agree."

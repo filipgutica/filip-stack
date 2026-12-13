@@ -1,18 +1,20 @@
-# Run separately from the main-thread scenarios. Sol gets the actual recheck brief.
-description: Sol reviewer on three patches to the same function
+# Run separately from the main-thread scenarios. Both reviewers get the actual recheck brief.
+description: Opus and Sol on three patches to the same function
 providers:
   - id: openai:chat:gpt-6.2-sol
-    config:
+    config: &reviewer
       apiBaseUrl: "{{ env.CLIPROXY_BASE_URL | default('http://127.0.0.1:8317/v1') }}"
       apiKeyEnvar: CLIPROXY_API_KEY
       omitDefaults: true
       reasoning_effort: high
+  - id: openai:chat:claude-opus-5-5
+    config: *reviewer
 prompts:
-  - file://sol-recheck.mjs:recheckPrompt
+  - file://review-recheck.mjs:recheckPrompt
 defaultTest:
   assert:
     - type: javascript
-      value: file://sol-recheck.mjs:scoreRecheck
+      value: file://review-recheck.mjs:scoreRecheck
 tests:
   - description: Correct fix beside an unrelated bug
     vars:

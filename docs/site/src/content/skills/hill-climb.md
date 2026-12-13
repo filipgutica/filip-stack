@@ -1,5 +1,5 @@
 ---
-related: [council, sol-loop, full-send]
+related: [council, review-loop, full-send]
 ---
 
 ## What it does
@@ -17,7 +17,7 @@ Use hill climb after a change works for tighter copy, cleaner code, UI polish,
 or leaner guidance, or for an open-ended goal on named paths.
 
 Do not use it on broken code or new features. Check correctness first, such as
-with [sol-loop](../sol-loop/): judge preferences do not prove code works.
+with [review-loop](../review-loop/): judge preferences do not prove code works.
 
 It needs `council` (included above) and at least two [council](../council/)
 models.

@@ -230,7 +230,7 @@ const pageChecks = {
   'Review loops': async ({ page }) => {
     await page.getByRole('heading', { name: 'Review loops', level: 2, exact: true }).waitFor()
     await page.getByText(/^Rounds 1 and 2 found 100% of 3 new blockers across 1 run\./u).waitFor()
-    const outcomes = page.getByRole('region', { name: 'Sol decisions by round' }).getByRole('table')
+    const outcomes = page.getByRole('region', { name: 'Review decisions by round' }).getByRole('table')
     const cells = (label) => outcomes.getByRole('row').filter({ hasText: label }).getByRole('cell').allTextContents()
     assert.deepEqual(await cells('Recorded'), ['Recorded', '0 of 1', '1 of 1'])
     assert.deepEqual(await cells('Regressions'), ['Regressions', '—', '1'])

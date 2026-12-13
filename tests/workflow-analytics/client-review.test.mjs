@@ -295,7 +295,7 @@ test('the hourly run retries a day gh could not measure until the next day ends,
 test('the reviewed-PR store keeps each saved date\'s pull requests when the day is measured again, and prunes them 12 weeks after the ledger', async (t) => {
   const { machine, root, setup, cli } = scratch(t)
   await setup(undefined, '--since', date)
-  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  session({ machine, text: 'Check the workflow. review-loop round 1.' })
   await cli('collect', '--night', night)
   const db = dbFor(root)
   t.after(() => db.close())
@@ -309,7 +309,7 @@ test('the reviewed-PR store keeps each saved date\'s pull requests when the day 
   assert.deepEqual(stored(), [kept, [date, `${privateStrings[2]}#5`]])
   db.prepare("UPDATE days SET owner = 'migrated'").run()
   db.prepare('DELETE FROM reviewed_prs WHERE date = ?').run(date)
-  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  session({ machine, text: 'Check the workflow. review-loop round 1.' })
   await cli('collect', '--night', night)
   assert.deepEqual(stored(), [kept])
 })
@@ -337,9 +337,9 @@ test('a retained day re-measures its escaped fixes from pull requests reviewed b
 
 // A review round on `on` for the pull request `pr`, in the personal checkout.
 const reviewOn = ({ machine, on, pr }) => {
-  const review = claude.tool({ name: 'mcp__t3-code__delegate_task', at: `${on}T09:01:00.000Z`, input: { role: 'review', title: `Round 1 for ${pr}`, task: 'Check the export. Sol-loop round 1.' } })
+  const review = claude.tool({ name: 'mcp__t3-code__delegate_task', at: `${on}T09:01:00.000Z`, input: { role: 'review', title: `Round 1 for ${pr}`, task: 'Check the export. review-loop round 1.' } })
   writeClaudeSession({ machine, id: `review-${on}`, cwd: machine.personal, rows: [
-    claude.user({ text: 'Check the export. Sol-loop round 1.', at: `${on}T09:00:00.000Z` }), review,
+    claude.user({ text: 'Check the export. review-loop round 1.', at: `${on}T09:00:00.000Z` }), review,
     claude.result({ toolUseId: review.message.content[0].id, at: `${on}T09:02:00.000Z`, text: '{"taskId":"review-task","providerInstanceId":"codex"}\nVERDICT: APPROVE' }),
   ] })
 }
@@ -389,7 +389,7 @@ test('an hourly run that loses the race for a missing day writes neither the day
 test('when gh fails, the day is saved without escaped fixes and status says they were not measured', async (t) => {
   const { machine, setup, cli } = scratch(t)
   await setup(undefined, '--since', date)
-  session({ machine, text: 'Check the workflow. Sol-loop round 1.' })
+  session({ machine, text: 'Check the workflow. review-loop round 1.' })
   await cli('collect', '--night', night)
   const day = await cli('print', '--night', night)
   assert.ok(day.rows.some(({ kind }) => kind === 'review-round'))

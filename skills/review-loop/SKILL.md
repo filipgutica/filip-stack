@@ -1,11 +1,11 @@
 ---
-name: sol-loop
-description: Use when the user says "sol loop".
+name: review-loop
+description: Use when the user says "review loop".
 ---
 
-# sol-loop
+# review-loop
 
-Review the change with Sol. Verify each finding and make the smallest fix.
+Have one independent reviewer check the change. Verify each finding and make the smallest fix.
 
 ## Budget
 
@@ -20,9 +20,9 @@ Review the change with Sol. Verify each finding and make the smallest fix.
   changes.
 - The same exemption covers only comments, formatting, non-instructional
   docs and deleted or narrowed PR claims. Recheck agent instructions.
-- One reviewer per round. Sol must not start subagents or reviewers.
+- One reviewer per round. The reviewer must not start subagents or reviewers.
 - Keep a ledger by stable ID with severity, disposition and usage if returned.
-  Title each review `sol-loop round <n>/<cap> <owner/repo#PR or stable task name>` and use it as the first brief line if the tool has no title.
+  Title each review `review-loop round <n>/<cap> <owner/repo#PR or stable task name>` and use it as the first brief line if the tool has no title.
 
 ## 1. Scope
 
@@ -50,19 +50,24 @@ describe the old behavior, changed UI you have not checked at phone width, by
 keyboard, and in both themes, and a new test that still passes with the fix
 reverted.
 
-## 2. Start Sol
+## 2. Start the reviewer
 
-In T3, call `orchestrator_capabilities`. Pick the latest Sol unless the user
-named a version. Do not hardcode an ID. Record provider, model, and effort
-only if exposed. Use `delegate_task` every round (`role: "review"`,
-`mode: "async"`). Save `taskId`. New `clientRequestId` per round.
-`childThreadId` is storage, not the next target. Do not use
-`t3_thread_send`, `create_threads`, or `t3_thread_launch` for review.
+Use the reviewer the user names. Otherwise choose by the main thread's
+model: Astra or Sol uses Opus, every other lead uses Sol. Use high effort
+and the latest version of the chosen family unless the user specifies
+otherwise. Keep that reviewer model for the loop. If it is unavailable,
+report the blocker. Never silently substitute another model.
 
-If T3 tools are not listed, try one direct capability call. Outside T3, use
-a native Sol subagent and keep its ID. In Claude Code, use a custom subagent
-only if it is set up to run Sol. If no route runs Sol, report the blocker. Do
-not substitute a model.
+In T3, call `orchestrator_capabilities` to resolve the provider, model and
+effort. Do not hardcode an ID. Record only exposed settings. Use
+`delegate_task` every round (`role: "review"`, `mode: "async"`). Save
+`taskId`. New `clientRequestId` per round. `childThreadId` is storage,
+not the next target. Do not use `t3_thread_send`, `create_threads`, or
+`t3_thread_launch` for review.
+
+If T3 tools are not listed, try one direct capability call. Outside T3,
+use a native or configured custom subagent that runs the selected model
+and keep its ID.
 
 Do not edit scoped files while review runs. Wait for the notice. Do not
 poll or start a second reviewer. Timeout, error, or no reply is not
@@ -111,7 +116,7 @@ review grew the diff, cut first. Do not agree just to end the loop.
 After each completed round, include one plain line in your own update.
 Copy the exact title and replace the counts, including zeros:
 
-`sol-loop round 2/3 owner/repo#12 | accepted 1, rejected 0, duplicate 0, unrelated 1, regression 0`
+`review-loop round 2/3 owner/repo#12 | accepted 1, rejected 0, duplicate 0, unrelated 1, regression 0`
 
 Count each new report once. Split agreed bugs into regression (caused by
 a fix in this loop) and accepted (other). Count repeated reports as
@@ -133,6 +138,9 @@ Mark each pending ID "resolved" or "still open" with evidence. Give each
 new finding a fresh ID and cite the patch line that caused a concrete
 failure, even in an unchanged caller.
 Read context as needed. Do not rescan the branch or reopen settled items.
+Return only the verdict and one plain-text line per ID, starting with the
+ID. Omit unrelated observations entirely. For a wrong result, show a
+concrete example: function(inputs) returns actual instead of expected.
 ```
 
 Verify the link before accepting a finding. An unrelated bug or wording
@@ -164,16 +172,16 @@ thing block approval. File other open findings as issues.
 Do not push during the loop: each push restarts CI and review bots on a head that may still change. Push after agreement only if the user asked
 to push, ship, or update the PR.
 
-Report: rounds, model, what Sol changed, diff size before/after, fixed and
+Report: rounds, model, what changed after review, diff size before/after, fixed and
 declined findings with reasons, usage if exposed (else say not), pushed or not.
 
 When the loop stops and you are authorized to update the PR, end its
 description with this section, replacing any earlier one. It is review
-evidence, not part of the description Sol reviews:
+evidence, not part of the description the reviewer checks:
 
 ```markdown
 <details>
-<summary>Sol review: <approved|approved by arbiter|stuck|in progress> in k rounds</summary>
+<summary>Review loop: <approved|approved by arbiter|stuck|in progress> in k rounds</summary>
 
 | Round | Verdict | Findings |
 | --- | --- | --- |

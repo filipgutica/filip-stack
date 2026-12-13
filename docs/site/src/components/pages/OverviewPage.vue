@@ -213,7 +213,7 @@ onMounted(() => {
     <p class="hint">
       Use <a href="/filip-stack/skills/grill-me/"><code>grill-me</code></a> to
       question an idea before writing a spec. Use
-      <a href="/filip-stack/skills/sol-loop/"><code>sol-loop</code></a> to
+      <a href="/filip-stack/skills/review-loop/"><code>review-loop</code></a> to
       review code in rounds, or
       <a href="/filip-stack/skills/full-stop/"><code>full-stop</code></a> to
       take a change through review and CI with an optional council threshold

@@ -10,7 +10,7 @@ export function scoreOutcome(output, { test }) {
     { kind: 'assistant', text: output },
   ]
   const session = { host: 'codex', id: 'example', events }
-  const classifiers = { review: [['review-loop', /sol-loop/u]], preventable: [] }
+  const classifiers = { review: [['review-loop', /review-loop/u]], preventable: [] }
   const [row] = reviewRows({ session, classifiers })
   const pass = isDeepStrictEqual(row?.outcomes, expected)
   return { pass, score: Number(pass), reason: `Collected ${JSON.stringify(row?.outcomes)}, expected ${JSON.stringify(expected)}` }

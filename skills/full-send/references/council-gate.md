@@ -1,7 +1,7 @@
 # Council gate
 
-For `council` with or without a threshold, replace Sol review with this
-gate, including PR text and rechecks. Keep `sol-loop` severities and step
+For `council` with or without a threshold, replace `review-loop` with this
+gate, including PR text and rechecks. Keep `review-loop` severities and step
 3. Require the `council` skill for Convene. This gate owns lineup, scores,
 rounds and verdict. Skip council's Arbitrate and Synthesize.
 
@@ -31,7 +31,7 @@ result is FAIL unless it meets Stop's pass rule.
 ## Score
 
 Each member scores the PR at one head SHA from 0 to 10 for merge readiness
-against the frozen intent, and lists findings with `sol-loop`'s severities
+against the frozen intent, and lists findings with `review-loop`'s severities
 and `file:line` evidence:
 
 - **blocker:** the intended case is wrong, or a description claim the diff
@@ -73,7 +73,7 @@ gets one retry per run. A second failure fails the gate.
 
 ## Answer findings
 
-Check each finding yourself, as `sol-loop` step 3 describes: fix agreed
+Check each finding yourself, as `review-loop` step 3 describes: fix agreed
 blockers and shoulds with the smallest change, and decline nits. When `N` is
 above 9.5, also fix in-scope nits that hold a member below `N`, but never add
 a test or helper only for the score. Fixes stay
@@ -85,7 +85,7 @@ You may also decline a blocker or should, with evidence. When you do, or
 the panel cannot settle a finding, read [arbiter](council-arbiter.md).
 
 After a pass, scores cover only member-requested fixes under
-`sol-loop`'s no-round rule, including a stronger assertion that fails
+`review-loop`'s no-round rule, including a stronger assertion that fails
 without the fix. Record both SHAs. Rescore every other new head, including a
 clean rebase. A rebase-only rescore after a pass does not count toward
 the round cap.

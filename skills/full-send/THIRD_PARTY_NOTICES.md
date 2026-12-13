@@ -6,11 +6,11 @@ Local changes:
 
 - It writes the PR description to the user's and repository's guidance instead
   of using upstream's `file-pr` skill, which adds a model and harness footer.
-- Sol checks PR text for misleading claims and unsafe verification steps.
+- The review-loop reviewer checks PR text for misleading claims and unsafe verification steps.
   The author handles presentation.
 - Verdict mode returns PASS or FAIL where the user cannot merge without another
   approval. Fix mode limits pushes to the user's own PRs.
-- A council threshold, such as `council 9.5`, replaces Sol with a council
+- A council threshold, such as `council 9.5`, replaces review-loop with a council
   gate. It adopts upstream council's per-round scores, PR description table,
   scope-creep rule, and its rule against adding tests or helpers only to
   raise a score, and adds a round cap and no-progress stop.

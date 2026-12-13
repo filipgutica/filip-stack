@@ -1,6 +1,6 @@
 ---
 name: full-send
-description: Take a change or pull request to a merged PR, or to a pass or fail verdict for human review, while the user is not watching. Reviews the code and the PR description with sol-loop, or with a council score gate such as `council 9.5`, babysits CI and review bots with babysit-pr, and fixes routine findings. Manual only, so invoke it with `/full-send` or `$full-send`.
+description: Take a change or pull request to a merged PR, or to a pass or fail verdict for human review, while the user is not watching. Reviews the code and the PR description with review-loop, or with a council score gate such as `council 9.5`, babysits CI and review bots with babysit-pr, and fixes routine findings. Manual only, so invoke it with `/full-send` or `$full-send`.
 disable-model-invocation: true
 ---
 
@@ -11,14 +11,14 @@ unread until long after you stop. You own the work from its current state to a
 merged PR, or to a verdict that tells the user whether the PR is ready for
 human review.
 
-By default this is the light review path: one Sol reviewer, routine fixes in
+By default this is the light review path: one read-only reviewer, routine fixes in
 the loop, and the user only for what needs them. When the request sets a
 council threshold, such as `council 9.5` or `$council 9.5`, or a bare
 `council`, read [council gate](references/council-gate.md): a council of models must score
 the PR at or above that threshold, Fable 5.2 rules on findings the members
-cannot settle, and the gate replaces `sol-loop`.
+cannot settle, and the gate replaces `review-loop`.
 
-Requires the `sol-loop` and `babysit-pr` skills, and `council` for a council
+Requires the `review-loop` and `babysit-pr` skills, and `council` for a council
 gate. If one is missing, stop and say so.
 
 ## Grant
@@ -78,10 +78,10 @@ Decide both at the start and check them again before you finish.
    build. Add no AI attribution or model footer. Before review, check every
    claim against the diff and the checks, and drop the ones they do not
    support.
-3. **Review with `sol-loop`.** Add the description section below to its round 1
-   brief, so Sol reviews the title and description with the code. With a
-   council gate, skip this step: the gate runs after step 5 reaches green
-   checks, and it reviews the description too.
+3. **Review with `review-loop`.** Add the description section below to the
+   round 1 brief so the reviewer checks the title and description with the
+   code. With a council gate, skip this step: the gate runs after step 5
+   reaches green checks, and it reviews the description too.
 4. **File the PR** if none exists. Rebase onto the latest default branch
    first. Open a real PR, not a draft, so review bots run. For an existing PR
    in fix mode, apply the reviewed title and description with `gh pr edit`.
@@ -89,7 +89,7 @@ Decide both at the start and check them again before you finish.
 5. **Babysit the PR** with `babysit-pr`. In fix mode, fix real findings and CI
    failures, and get proof for each fix before you push it. In review-only
    mode, report them instead. A fix that changes behavior
-   gets a `sol-loop` follow-up round while its budget lasts, or the next
+   gets a `review-loop` follow-up round while its budget lasts, or the next
    council round with a gate.
 6. **Finish.** In merge mode, merge when the merge gate passes. In verdict
    mode, finish when the merge gate passes except for human approval.
@@ -101,8 +101,8 @@ you stop without a merge, call `unwatch_pull_request` in T3 Code.
 
 ### Description review
 
-Add this to the `sol-loop` round 1 brief. Sol has no history, so give paths
-and text, not references to this conversation.
+Add this to the `review-loop` round 1 brief. The reviewer has no history, so
+give paths and text the reviewer can access.
 
 ```
 Also review the PR title and description: <draft file path, or the PR URL to read with gh pr view>.
@@ -127,7 +127,7 @@ Fix in the loop any agreed finding whose smallest fix does not:
   regression
 
 Those go to the user. Keep the PR at the size the user's goal needs, and
-decline scope growth with a written reason as `sol-loop` and `babysit-pr`
+decline scope growth with a written reason as `review-loop` and `babysit-pr`
 describe.
 
 ## Proof
@@ -156,8 +156,8 @@ When you cannot prove a change, you do not have full confidence. Ask the user.
 All of these must be true on the latest commit:
 
 - Your proof covers every change in the diff.
-- Sol, or the sol-loop's arbiter after its last round, approved the current
-  behavior diff, or the sol-loop ended agreed on it after only no-round fixes
+- The reviewer or the arbiter after the last round approved the current
+  behavior diff, or the review-loop ended agreed on it after only no-round fixes
   (its Budget), and no blocker or should is open for the code or the
   description.
   After code approval, recheck PR text only when a blocker fix introduces
@@ -184,7 +184,7 @@ Note when you start, and give the elapsed time in the report. Nobody is
 waiting, so take the time correctness needs, but do not loop: after two
 fixes for the same failure have failed, stop and treat it as a merge gate
 you cannot pass. This stop holds across proof, review, and babysitting, even
-when a nested skill such as `sol-loop` has budget left. When the task or
+when a nested skill such as `review-loop` has budget left. When the task or
 environment is broken, such as a missing tool, failed authentication, or an
 outage, and the recovery a skill supplies (such as `babysit-pr`'s REST
 fallback) still leaves required work blocked, report it with its evidence as
@@ -215,7 +215,7 @@ PR open and unmerged, and start your final message with the question.
 ## Report
 
 Lead with one line: `Merged: <merge commit>`, `PASS: ready for human review`,
-or `FAIL: <the single main reason>`. Then give the PR link, the elapsed time, your proof, the Sol
-rounds and what they changed, findings fixed and declined with reasons, council
-rounds and scores when a gate ran, the decisions you made for the user, and
-what the user must do next, if anything.
+or `FAIL: <the single main reason>`. Then give the PR link, the elapsed time,
+your proof, the review rounds and what they changed, findings fixed and
+declined with reasons, council rounds and scores when a gate ran, the
+decisions you made for the user, and what the user must do next, if anything.

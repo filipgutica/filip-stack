@@ -106,17 +106,17 @@ Install only the standalone skills you need with the
 | `checkpoint` | Records current work, evidence, and next actions for a pause or handoff. |
 | `council` | Asks several models separately to answer a question, review a plan, or gate a PR. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `drift-audit` | Checks whether a project still serves the people it was built for and which decisions are worth revisiting. |
-| `full-send` | Takes a change or PR through review and CI, then merges it or returns a verdict. Needs `sol-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
-| `full-stop` | Takes a change or PR through review and CI and leaves the merge to you. Needs `full-send`, `sol-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
+| `full-send` | Takes a change or PR through review and CI, then merges it or returns a verdict. Needs `review-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
+| `full-stop` | Takes a change or PR through review and CI and leaves the merge to you. Needs `full-send`, `review-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `grill-me` | Questions a proposal one decision at a time to expose assumptions and settle consequential choices. Adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills). |
 | `hill-climb` | Improves a working change, or climbs toward a named goal, in small rounds, and keeps an edit only when it wins under the chosen rule: blind judges, a score, or both. Needs `council`. |
 | `home-repo` | Sets up a home repo where agent sessions start for work that spans several repos. |
 | `interface-design` | Designs, builds, reviews, or checks interfaces for task completion and accessibility. Adapted from [frontend-design](https://github.com/anthropics/skills). |
 | `jira-work-links` | Creates or checks Jira relationships and verifies the PRs and commits behind an issue. |
 | `pr-review-churn` | Finds review objections that recur across your GitHub PRs and proposes guidance to prevent them. |
+| `review-loop` | Reviews a change in rounds with one read-only reviewer and fixes in-scope findings. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `scroll-story` | Presents a proposal, explainer, or guide as a scroll-driven page with illustrations that act out each section. |
 | `simplify-pass` | Simplifies selected code after an independent review, preserving its observable behavior. |
-| `sol-loop` | Has Sol (currently OpenAI's `gpt-6.2-sol`) review a change in rounds and fixes the findings that are in scope. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `todos` | Keeps the items you defer for later in one list that any agent on any machine can read and clear. |
 | `vue-best-practices` | Guides Vue component, composable, and test work with explicit state ownership and component contracts. |
 | `walkthrough` | Explains a change in parts and waits for your acceptance of each part. |
@@ -126,7 +126,7 @@ List skills, install one by name, or install a skill with the skills it needs:
 ```sh
 npx skills add filipgutica/filip-stack --list
 npx skills add filipgutica/filip-stack -g -a claude-code codex -s <name> -y
-npx skills add filipgutica/filip-stack -g -a claude-code codex -s full-send full-stop sol-loop babysit-pr council -y
+npx skills add filipgutica/filip-stack -g -a claude-code codex -s full-send full-stop review-loop babysit-pr council -y
 npx skills add filipgutica/filip-stack -g -a claude-code codex -s hill-climb council -y
 ```
 
@@ -200,7 +200,7 @@ An installed hub includes the compiled UI. Run
 `/overview` at the loopback URL it prints.
 
 On **Review loops**, the chart estimates new findings from reviewer text.
-The table counts the lead's decisions in titled Sol rounds. Accepted bugs
+The table counts the lead's decisions in titled review rounds. Accepted bugs
 and regressions caused by earlier fixes are separate. Rejected, duplicate
 and unrelated findings each have their own count. A pending finding's
 status check adds nothing. **Recorded** counts summaries out of all titled

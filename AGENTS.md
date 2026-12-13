@@ -19,7 +19,7 @@ Host configuration is not a skill. `host-config/` holds the general global guida
 Skills that are not standalone set `metadata.internal: true`, so the skills CLI does not offer them. This covers plugin skills and repository development skills. Field Guide stays a plugin because it ships a hook.
 Workflow Analytics owns its separate hub in `plugins/workflow-analytics`.
 
-A standalone skill may require other standalone skills by name, as `full-send` requires `sol-loop` and `babysit-pr`. It stops when one is missing, and its README row says to install them together. A skill that depends on Workflow skills belongs in the plugin.
+A standalone skill may require other standalone skills by name, as `full-send` requires `review-loop` and `babysit-pr`. It stops when one is missing, and its README row says to install them together. A skill that depends on Workflow skills belongs in the plugin.
 
 ## Principles
 
