@@ -1,3 +1,10 @@
+# [6.83.0](https://github.com/filipgutica/filip-stack/compare/v6.82.0...v6.83.0) (2026-12-13)
+
+
+### Features
+
+* **host-config:** enable Codex background compaction at 65% ([#414](https://github.com/filipgutica/filip-stack/issues/414)) ([46c1e1a](https://github.com/filipgutica/filip-stack/commit/46c1e1aed90c48992c975000f65929f2f165e684))
+
 # [6.82.0](https://github.com/filipgutica/filip-stack/compare/v6.81.0...v6.82.0) (2026-12-12)
 
 
