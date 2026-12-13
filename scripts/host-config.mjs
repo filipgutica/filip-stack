@@ -206,48 +206,86 @@ const printDiff = ({ target, current, content }) => {
 // strings and comments before looking for a table header or a root assignment.
 // Brackets inside a multiline array are values, not table headers.
 const codexConfigTarget = '.codex/config.toml'
-const rootSettings = function* (text) {
-  const assignment = /^[ \t]*(["']?)(model_context_window|model_auto_compact_token_limit)\1[ \t]*=[ \t]*(?=([^#\r\n]*))/
+const codexSettings = function* (text) {
+  const part = /[\w-]+|"[^"\n]*"|'[^'\n]*'/
+  const path = `(?:${part.source})(?:[ \\t]*\\.[ \\t]*(?:${part.source}))*`
+  const assignment = new RegExp(`^[ \\t]*(${path})[ \\t]*=[ \\t]*(?=([^#\\r\\n]*))`)
+  const header = new RegExp(`^[ \\t]*\\[[ \\t]*(${path})[ \\t]*\\][ \\t]*(?:#[^\\n]*)?(?:\\r?\\n|$)`)
   const literals = /#[^\n]*|"""(?:\\[\s\S]|[^"\\]|"(?!""))*"{3,5}|'''[\s\S]*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/
-  const tokens = new RegExp([assignment.source, literals.source, /[\[\]{}]/.source].join('|'), 'gm')
+  const tokens = new RegExp([assignment.source, header.source, literals.source, /[\[\]{}]/.source].join('|'), 'gm')
+  // A quoted key containing a dot is a single local key, never a managed path.
+  const normalize = (name) => name.replace(/(["'])([\w-]+)\1/g, '$2').replace(/[ \t]/g, '')
   let depth = 0
+  let prefix = ''
   for (const match of text.matchAll(tokens)) {
-    const [token, , key, value] = match
-    if (token === '[' && depth === 0 && !text.slice(text.lastIndexOf('\n', match.index) + 1, match.index).trim()) break
-    if ('[{'.includes(token)) depth++
-    if (']}'.includes(token)) depth--
-    if (key && depth === 0) {
-      if (!/^[+\-]?(?:[\d_]+|0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+)$/.test(value.trim())) {
-        fail(`Expected an integer for ${key} in ${codexConfigTarget}`)
-      }
-      yield { key, start: match.index, end: match.index + token.length + value.trimEnd().length }
-    }
+    const [token, name, value, table] = match
+    if (table && depth === 0) {
+      prefix = normalize(table) + '.'
+      yield { prefix, start: match.index + token.length }
+    } else if (name && depth === 0 && prefix !== null) {
+      const end = match.index + token.length + value.trimEnd().length
+      yield { key: prefix + normalize(name), value: value.trimEnd(), start: match.index, end }
+    } else if (token === '[' || token === '{') {
+      if (!depth && token === '[' && !text.slice(text.lastIndexOf('\n', match.index) + 1, match.index).trim()) prefix = null
+      depth++
+    } else if (token === ']' || token === '}') depth--
   }
 }
 
+const updateCodexSetting = ({ key, value, start, end, pending, text, newline, edits }) => {
+  if (key === 'features' || (key === 'features.async_compaction' && !/^(true|false)$/.test(value))) {
+    fail(`Expand ${key} into a TOML table in ${codexConfigTarget} before applying defaults`)
+  }
+  const replacement = pending.get(key)
+  if (!replacement && !['model_context_window', 'model_auto_compact_token_limit', 'features.async_compaction'].includes(key)) return
+  if (!/^(?:true|false|[+\-]?(?:[\d_]+|0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+))$/.test(value)) {
+    fail(`Expected a boolean or integer for ${key} in ${codexConfigTarget}`)
+  }
+  if (replacement) {
+    const content = key === 'model_context_window' ? key + ' = ' + replacement : text.slice(start, end - value.length) + replacement
+    edits.push({ start, end, content })
+    pending.delete(key)
+  } else {
+    // Remove old limits, duplicate windows and the shorthand boolean flag.
+    edits.push({ start, end: text.startsWith(newline, end) ? end + newline.length : end, content: '' })
+  }
+}
+
+const insertCodexSettings = ({ tables, pending, text, newline, edits }) => {
+  // Insert missing keys inside the deepest existing table to avoid redefining it.
+  tables.sort((a, b) => b.prefix.length - a.prefix.length)
+  const additions = new Map()
+  for (const [key, value] of pending) {
+    const { prefix, start } = tables.find((table) => key.startsWith(table.prefix))
+    const separator = start && text[start - 1] !== '\n' ? newline : ''
+    additions.set(start, (additions.get(start) ?? separator) + key.slice(prefix.length) + ' = ' + value + newline)
+  }
+  for (const [start, content] of additions) edits.push({ start, end: start, content })
+}
+
 const codexConfig = (home) => {
-  const contextSetting = read(join(sourceRoot, 'codex-defaults.toml')).trim()
+  const defaults = read(join(sourceRoot, 'codex-defaults.toml'))
+  const pending = new Map(Array.from(codexSettings(defaults), ({ key, value }) => [key, value]))
   const path = join(home, codexConfigTarget)
   const before = existsSync(path) ? read(path) : ''
   const bom = before.startsWith('\uFEFF') ? '\uFEFF' : ''
   const text = before.slice(bom.length)
   const newline = text.includes('\r\n') ? '\r\n' : '\n'
-  let found = false
-  let offset = 0
-  let result = ''
-  for (const { key, start, end } of rootSettings(text)) {
-    result += text.slice(offset, start)
-    offset = end
-    if (key === 'model_context_window' && !found) {
-      result += contextSetting
-      found = true
-    } else if (text.startsWith(newline, end)) {
-      // Keep trailing comments when removing a duplicate or explicit compaction limit.
-      offset += newline.length
+  const tables = [{ prefix: '', start: 0 }]
+  const edits = []
+  for (const setting of codexSettings(text)) {
+    if (setting.prefix) {
+      tables.push(setting)
+      continue
     }
+    updateCodexSetting({ ...setting, pending, text, newline, edits })
   }
-  if (!found) result = contextSetting + newline + result
-  const after = bom + result + text.slice(offset)
+  insertCodexSettings({ tables, pending, text, newline, edits })
+  let result = text
+  for (const { start, end, content } of edits.sort((a, b) => b.start - a.start)) {
+    result = result.slice(0, start) + content + result.slice(end)
+  }
+  const after = bom + result
   return { path, before, after, state: before === after ? 'current' : 'update' }
 }
 
