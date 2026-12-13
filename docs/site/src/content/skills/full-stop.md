@@ -1,5 +1,5 @@
 ---
-related: [full-send, sol-loop, babysit-pr, council]
+related: [full-send, review-loop, babysit-pr, council]
 ---
 
 ## What it does
@@ -8,7 +8,7 @@ Give full stop a local change, a goal, or a PR link, and it runs
 [full-send](../full-send/)'s review and CI loop without ever merging. Unlike
 full send, full stop stops before merging and, in fix mode, turns off
 auto-merge and leaves any merge queue. Your agent proves the change, runs
-[sol-loop](../sol-loop/) or [council](../council/) review, and handles CI and
+[review-loop](../review-loop/) or [council](../council/) review, and handles CI and
 bots via [babysit-pr](../babysit-pr/). You get a verdict saying whether the PR
 is ready to merge, waiting on human approval, or blocked (`FAIL`), while the PR
 stays open.
@@ -18,9 +18,9 @@ stays open.
 Use full stop to prepare a PR while you are away and merge it yourself. To let
 the agent merge, use [full-send](../full-send/).
 
-It needs `full-send`, `sol-loop`, `babysit-pr`, and `council` (for a score
-check), all installed above, plus a host that runs Sol or the
-[council](../council/) lineup.
+It needs `full-send`, `review-loop`, `babysit-pr`, and `council` (for a score
+check), all installed above, plus a host that can run the
+[review-loop](../review-loop/) reviewer or the [council](../council/) lineup.
 
 Run `/full-stop` in Claude or `$full-stop` in Codex with a goal or PR link:
 
@@ -48,7 +48,7 @@ Full stop follows [full-send](../full-send/)'s rules, with four overrides:
    the PR into a draft before it does anything else, and marks it ready again
    once the pushback is resolved and any changes it led to are pushed.
 4. **Check readiness at handoff.** Before stopping, it checks full send's gate
-   on the final diff, where approval from Sol or the sol-loop's arbiter
+   on the final diff, where approval from the reviewer or the arbiter
    counts, and confirms the live PR is open and not set to merge
    automatically (including via auto-merge or a merge queue). It passes only
    a PR that is not a draft and has no open pushback.

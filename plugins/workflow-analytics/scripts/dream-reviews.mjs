@@ -14,8 +14,8 @@ const councilHelper = /\b(?:designer|arbiter|fix-implementer)\b/iu
 // "r2" in a title, but not a workstream code such as R2.1.
 const shortRound = /\br(\d+)(?![\w.])/iu
 
-// "Round 2 of a sol-loop", "round 2/3", or "round 2 of 3": the brief says it belongs to a loop.
-const roundMarker = /\bround (\d+)(?: of (?:a |the )?sol[- ]loop\b|\s*(?:\/|of)\s*\d+)/iu
+// "Round 2 of a review-loop", "round 2/3", or "round 2 of 3": the brief says it belongs to a loop.
+const roundMarker = /\bround (\d+)(?: of (?:a |the )?(?:review|sol)[- ]loop\b|\s*(?:\/|of)\s*\d+)/iu
 
 // The round a brief states, or null. The title comes first: a later round's text often quotes an
 // earlier one ("the round 1 findings").
@@ -70,7 +70,7 @@ const verdictOf = (text) => {
 // a round's findings is not one. An arbiter or designer is not a round either.
 const reviewRole = (input) => typeof input?.role !== 'string' || input.role === 'review'
 
-const solTitle = /^sol-loop round [1-9]\d*\/[1-9]\d* .+$/u
+const loopTitle = /^(?:review|sol)-loop round [1-9]\d*\/[1-9]\d* .+$/u
 
 const reviewBrief = ({ name, input }) => {
   if (!reviewRole(input)) return null
@@ -78,7 +78,7 @@ const reviewBrief = ({ name, input }) => {
   if (!nativeSends.has(name)) return null
   // A message to an existing reviewer can also be a status request or a stop.
   const text = String(input?.message ?? input?.content ?? '')
-  return solTitle.test(input?.title ?? text.split('\n')[0]) ? text : null
+  return loopTitle.test(input?.title ?? text.split('\n')[0]) ? text : null
 }
 
 const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event, index) => {
@@ -88,8 +88,8 @@ const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event,
   if (!text) return []
   const { input } = call
   const title = String(input?.title ?? text.split('\n')[0])
-  const tracked = solTitle.test(title)
-  // An explicit Sol title wins over a reference to council in the subject or brief.
+  const tracked = loopTitle.test(title)
+  // An explicit loop title wins over a reference to council in the subject or brief.
   if (!tracked && councilHelper.test(String(input?.title ?? ''))) return []
   const kind = classifiers.review.find(([key, pattern]) => pattern.test(text)
     && (key !== 'review-panel' || (!tracked && !councilHelper.test(text))))?.[0]
@@ -99,7 +99,7 @@ const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event,
 
 // The keys that tie a round to its run, strongest first. A shared key names the run across
 // sessions and nights; any other key joins only within one session.
-// - sol-loop: a round marker with repo and branch; the pull request; repo and branch; the title.
+// - review-loop: a round marker with repo and branch; the pull request; repo and branch; the title.
 // - council: its run ID; its question, read from the title without the member's model.
 const runKeysOf = (call) => {
   if (call.kind === 'review-panel') {
@@ -176,7 +176,7 @@ const callResults = ({ session, call }) => {
 
 // Only a lead's own line can classify findings. The full title separates concurrent reviews.
 // A retry starts uncovered, and a correction replaces the earlier totals for the same call.
-const outcomePattern = new RegExp(`^(sol-loop round .+) \\| ${outcomeKeys.map((key) => `${key} ([0-9]{1,2})`).join(', ')}$`, 'u')
+const outcomePattern = new RegExp(`^((?:review|sol)-loop round .+) \\| ${outcomeKeys.map((key) => `${key} ([0-9]{1,2})`).join(', ')}$`, 'u')
 const collectOutcomes = (calls, events) => {
   const starts = new Map(calls.filter((call) => call.outcomeTitle).map((call) => [call.event, call]))
   if (!starts.size) return

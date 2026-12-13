@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 // Use the skill's brief, including its output contract. Only the replacement
 // line changes across cases. The expected decision never enters the prompt.
 export function recheckPrompt({ vars }) {
-  const skill = readFileSync(new URL('../skills/sol-loop/SKILL.md', import.meta.url), 'utf8')
+  const skill = readFileSync(new URL('../skills/review-loop/SKILL.md', import.meta.url), 'utf8')
   const [first, recheck] = [...skill.matchAll(/^```\n([\s\S]*?)\n```$/gmu)].map((match) => match[1])
   const brief = recheck
     .replace('<path>', 'self-contained fixture, all source below')

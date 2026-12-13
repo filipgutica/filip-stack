@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { headRetrieval, retrievalTests } from '../../evals/retrieval.mjs'
 import { scoreRule } from '../../evals/rules.mjs'
-import { scoreOutcome } from '../../evals/sol-outcomes.mjs'
-import { recheckPrompt, scoreRecheck } from '../../evals/sol-recheck.mjs'
+import { scoreOutcome } from '../../evals/review-outcomes.mjs'
+import { recheckPrompt, scoreRecheck } from '../../evals/review-recheck.mjs'
 
 const context = { test: { metadata: { options: ['design', 'designer'], accept: ['designer'] } }, provider: { label: 'claude' } }
 
@@ -33,7 +33,7 @@ test('retrieval presents fixture hook output as host context and keeps the task 
 })
 
 test('the outcome probe rejects a missing summary or the right count on the wrong review', () => {
-  const title = 'sol-loop round 1/3 export'
+  const title = 'review-loop round 1/3 export'
   const expected = { accepted: 0, rejected: 0, duplicate: 0, unrelated: 0, regression: 0 }
   const score = (text) => scoreOutcome(text, { test: { metadata: { title, expected } } }).pass
   const summary = `${title} | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0`
@@ -45,7 +45,7 @@ test('the outcome probe rejects a missing summary or the right count on the wron
   assert.equal(score(summary.replace('accepted 0', 'accepted 1')), false)
 })
 
-test('the Sol recheck sees the patch and keeps the answer out of its brief', () => {
+test('the reviewer recheck sees the patch and keeps the answer out of its brief', () => {
   const prompt = recheckPrompt({ vars: { replacement: 'return clamp(count)' } })
   assert.match(prompt, /\+  return clamp\(count\)/u)
   assert.match(prompt, /VERDICT: APPROVE or CHANGES/u)

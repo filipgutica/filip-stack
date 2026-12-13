@@ -412,11 +412,11 @@ test("copies install commands and command-table rows after hydration", async ({
   for (const [skill, command] of [
     [
       "full-send",
-      "npx skills add filipgutica/filip-stack -g -a claude-code codex -s full-send sol-loop babysit-pr council -y",
+      "npx skills add filipgutica/filip-stack -g -a claude-code codex -s full-send review-loop babysit-pr council -y",
     ],
     [
       "full-stop",
-      "npx skills add filipgutica/filip-stack -g -a claude-code codex -s full-stop full-send sol-loop babysit-pr council -y",
+      "npx skills add filipgutica/filip-stack -g -a claude-code codex -s full-stop full-send review-loop babysit-pr council -y",
     ],
     [
       "hill-climb",

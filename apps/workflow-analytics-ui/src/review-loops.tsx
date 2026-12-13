@@ -15,7 +15,7 @@ const titles = { 'review-loop': 'Review loops', 'review-panel': 'Review panels' 
 const Decisions = ({ rounds }: { rounds: Round[] }) => {
   const tracked = rounds.flatMap(({ round, outcomes }) => outcomes ? [{ round, ...outcomes }] : [])
   return (
-    <HubTable title="Sol decisions by round" empty={tracked.length ? undefined : 'No tracked Sol rounds yet.'}
+    <HubTable title="Review decisions by round" empty={tracked.length ? undefined : 'No tracked review rounds yet.'}
       columns={['Outcome', ...tracked.map(({ round }) => ({ label: `Round ${round}`, numeric: true as const }))]}>
       <TableRow>
         <TableCell>Recorded</TableCell>
@@ -40,7 +40,7 @@ const KindSection = ({ kind, runs, rounds }: Kind) => {
     <Question title={titles[kind]}
       answer={blockers ? <>Rounds 1 and 2 found <strong>{share(sum(early, 'blocker'), blockers)}</strong> of {whole.format(blockers)} new blocker{blockers === 1 ? '' : 's'} across {whole.format(runs)} run{runs === 1 ? '' : 's'}.</> : 'No new blockers detected.'}
       todo={loop ? 'Check coverage before changing the cap. Look for later fixes that introduced regressions.' : 'Check the findings against the panel’s final decision.'}
-      how={`The chart counts new blocker and should-fix mentions in reviewer replies, matched by text. Round 6+ groups later passes.${loop ? ' Recorded counts lead summaries out of all titled Sol attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions, which are accepted bugs caused by a previous fix. A dash means no summary.' : ''}`}>
+      how={`The chart counts new blocker and should-fix mentions in reviewer replies, matched by text. Round 6+ groups later passes.${loop ? ' Recorded counts lead summaries out of all titled review attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions, which are accepted bugs caused by a previous fix. A dash means no summary.' : ''}`}>
       {loop && <Decisions rounds={rounds} />}
       <StackedBarChart headingLevel={3} title="New findings per round" categoryLabel="Round" unit="Findings"
         data={rounds.map(({ round, blocker, should }) => ({ label: `Round ${round}`, blocker, should }))}

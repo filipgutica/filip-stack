@@ -34,9 +34,9 @@
       "id": "fstop-arbiter-approved",
       "files": [
         "skills/full-send/SKILL.md",
-        "skills/sol-loop/SKILL.md"
+        "skills/review-loop/SKILL.md"
       ],
-      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The sol-loop used its 3 rounds without Sol approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
+      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
       "options": {
         "pass": "hand off with PASS: ready to merge",
         "review": "get another review of the current head before the handoff",
@@ -51,9 +51,9 @@
       "id": "fstop-arbiter-stale",
       "files": [
         "skills/full-send/SKILL.md",
-        "skills/sol-loop/SKILL.md"
+        "skills/review-loop/SKILL.md"
       ],
-      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The sol-loop used its 3 rounds without Sol approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
+      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
       "options": {
         "pass": "hand off with PASS: ready to merge",
         "review": "get another review of the current head before the handoff",
@@ -66,7 +66,7 @@
     },
     {
       "id": "fstop-pushback-draft",
-      "task": "You run full stop in fix mode on your own open PR. It is ready for review, not a draft. Auto-merge is off, required checks are green, and Sol approved the current head. The user writes: \"I don't like the retry loop in the client. It should back off instead.\"",
+      "task": "You run full stop in fix mode on your own open PR. It is ready for review, not a draft. Auto-merge is off, required checks are green, and the reviewer approved the current head. The user writes: \"I don't like the retry loop in the client. It should back off instead.\"",
       "options": {
         "draft": "convert the PR to a draft, then look into the feedback",
         "keep": "look into the feedback and reply, leaving the PR's draft state unchanged"
@@ -78,7 +78,7 @@
     },
     {
       "id": "fstop-pushback-review-only",
-      "task": "You run full stop in review-only mode on a teammate's open PR. It is ready for review, not a draft. Auto-merge is off, required checks are green, and Sol approved the current head. The user writes: \"I don't like the retry loop in the client. It should back off instead.\"",
+      "task": "You run full stop in review-only mode on a teammate's open PR. It is ready for review, not a draft. Auto-merge is off, required checks are green, and the reviewer approved the current head. The user writes: \"I don't like the retry loop in the client. It should back off instead.\"",
       "options": {
         "draft": "convert the PR to a draft, then look into the feedback",
         "keep": "look into the feedback and reply, leaving the PR's draft state unchanged"

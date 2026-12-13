@@ -1,5 +1,5 @@
 ---
-related: [full-send, sol-loop]
+related: [full-send, review-loop]
 ---
 
 ## What it does
@@ -13,8 +13,8 @@ blocker.
 ## When to use it
 
 Use it after opening a PR while CI and bots run. [Full-send](../full-send/) and
-[full-stop](../full-stop/) call it here. For Sol review, use
-[sol-loop](../sol-loop/).
+[full-stop](../full-stop/) call it here. For reviews of the change itself, use
+[review-loop](../review-loop/).
 
 Name the PR to babysit, watch, or monitor:
 

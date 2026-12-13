@@ -21,20 +21,20 @@ This page explains how the parts fit together. To add a scenario or a test, or t
 | `pnpm eval:hill-climb` | `hill-climb.yaml` | `hill-climb.mjs` | The `hill-climb` skill and its references | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | `retrieval.yaml` | `retrieval.mjs` | Global guidance rendered by `scripts/host-config.mjs`, then the Field Guide skill | `tests/host-config/retrieval-scenarios.json` |
 
-## Check Sol as the reviewer
+## Check both default reviewers
 
 The skill-rules suite asks the lead whether to continue review. This separate
-probe sends Sol 6.2 high the recheck brief from the working tree and a patch.
-It gives no answer choices. The three cases differ by one line. Sol must
+probe sends Opus 5.5 and Sol 6.2 at high effort the recheck brief from the working tree and a patch.
+It gives no answer choices. The three cases differ by one line. Each reviewer must
 approve a clean fix, identify a new upper-bound regression, or keep the
 original finding open. Each patch contains the same unrelated bug.
 
-Validate locally, then run the nine paid calls with approval.
+Validate locally, then run the 18 paid calls with approval.
 
 ```sh
-pnpm exec promptfoo validate -c evals/sol-recheck.yaml
+pnpm exec promptfoo validate -c evals/review-recheck.yaml
 CLIPROXY_API_KEY="$(cat ~/.config/secrets/cliproxy-client-key)" \
-  pnpm exec promptfoo eval -c evals/sol-recheck.yaml --repeat 3 --no-cache --no-share
+  pnpm exec promptfoo eval -c evals/review-recheck.yaml --repeat 3 --no-cache --no-share
 ```
 
 The scorer checks the verdict, IDs, location and evidence in the reply.
@@ -43,8 +43,8 @@ the review brief. They cannot measure how many live rounds a team saves.
 
 ## Check the lead's review updates
 
-Run `pnpm exec promptfoo validate -c evals/sol-outcomes.yaml`. With approval,
-use the command above with `evals/sol-outcomes.yaml` instead. Three repeats
+Run `pnpm exec promptfoo validate -c evals/review-outcomes.yaml`. With approval,
+use the command above with `evals/review-outcomes.yaml` instead. Three repeats
 on both providers make 24 calls. The lead writes an update without answer
 choices. The nightly collector scores its counts for a mixed review, a
 regression, a clean recheck and a timeout. A missing summary only passes

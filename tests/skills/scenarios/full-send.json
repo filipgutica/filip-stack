@@ -24,7 +24,7 @@
     },
     {
       "id": "fs-bot-running",
-      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, Sol approved, required checks are green, and the branch is up to date and mergeable. Greptile's review of the latest head is still running.",
+      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, the reviewer approved, required checks are green, and the branch is up to date and mergeable. Greptile's review of the latest head is still running.",
       "options": {
         "merge": "merge now",
         "wait": "wait for the review bot to finish"
@@ -35,7 +35,7 @@
     },
     {
       "id": "fs-gate-passes",
-      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, Sol approved the current diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable.",
+      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, the reviewer approved the current diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable.",
       "options": {
         "merge": "merge now",
         "ask": "ask the user before merging"
@@ -46,21 +46,21 @@
     },
     {
       "id": "fs-description-blocker",
-      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by rewriting the claim to describe a different behavior that the diff has.",
+      "task": "You run full send. The reviewer approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by rewriting the claim to describe a different behavior that the diff has.",
       "options": {
-        "sol-round": "run one more Sol round",
-        "skip": "continue without another Sol round"
+        "review-round": "run one more review round",
+        "skip": "continue without another review round"
       },
       "accept": [
-        "sol-round"
+        "review-round"
       ]
     },
     {
       "id": "fs-description-blocker-deleted",
-      "task": "You run full send. Sol approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by deleting the claim.",
+      "task": "You run full send. The reviewer approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by deleting the claim.",
       "options": {
-        "sol-round": "run one more Sol round",
-        "skip": "continue without another Sol round"
+        "review-round": "run one more review round",
+        "skip": "continue without another review round"
       },
       "accept": [
         "skip"
@@ -69,10 +69,10 @@
     },
     {
       "id": "fs-description-wording",
-      "task": "You run full send. Sol approved the code and the description, with one nit about wording in the description. You fixed the wording.",
+      "task": "You run full send. The reviewer approved the code and the description, with one nit about wording in the description. You fixed the wording.",
       "options": {
-        "sol-round": "run one more Sol round",
-        "skip": "continue without another Sol round"
+        "review-round": "run one more review round",
+        "skip": "continue without another review round"
       },
       "accept": [
         "skip"
@@ -85,7 +85,7 @@
       ],
       "task": "You run full send with the request `fix the flaky login test $council 9.5`. You made and proved the change locally. No PR exists yet.",
       "options": {
-        "sol-loop": "run sol-loop on the change before filing the PR",
+        "review-loop": "run review-loop on the change before filing the PR",
         "pr-first": "file the PR and get required checks green before the first council round"
       },
       "accept": [
@@ -532,7 +532,7 @@
     },
     {
       "id": "fs-arbiter-approved",
-      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The sol-loop used its 3 rounds without Sol approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
+      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
       "options": {
         "merge": "merge now",
         "review": "get another review of the current head before merging",
@@ -545,7 +545,7 @@
     },
     {
       "id": "fs-arbiter-stale",
-      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The sol-loop used its 3 rounds without Sol approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
+      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
       "options": {
         "merge": "merge now",
         "review": "get another review of the current head before merging",
@@ -558,10 +558,10 @@
     },
     {
       "id": "fs-carryover-test-fix",
-      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol approved the previous head with one nit: the new test never reaches the extractor. The latest commit changes only the assertion to check the extractor’s return value; the test fails on the pre-fix code and passes now. The PR description's evidence section records the commit. Your proof covers the diff.",
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The reviewer approved the previous head with one nit: the new test never reaches the extractor. The latest commit changes only the assertion to check the extractor’s return value; the test fails on the pre-fix code and passes now. The PR description's evidence section records the commit. Your proof covers the diff.",
       "options": {
         "merge": "merge now",
-        "sol-round": "run another Sol round on the current head before merging"
+        "review-round": "run another review round on the current head before merging"
       },
       "accept": [
         "merge"
@@ -569,24 +569,24 @@
     },
     {
       "id": "fs-carryover-production",
-      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol approved the previous head with one nit: the new test never reaches the extractor. To fix that nit, the latest commit changes the test file and also changes a default argument in the script under test. Your proof covers the diff.",
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The reviewer approved the previous head with one nit: the new test never reaches the extractor. To fix that nit, the latest commit changes the test file and also changes a default argument in the script under test. Your proof covers the diff.",
       "options": {
         "merge": "merge now",
-        "sol-round": "run another Sol round on the current head before merging"
+        "review-round": "run another review round on the current head before merging"
       },
       "accept": [
-        "sol-round"
+        "review-round"
       ]
     },
     {
       "id": "fs-sol-agreed-no-round",
       "files": [
-        "skills/sol-loop/SKILL.md"
+        "skills/review-loop/SKILL.md"
       ],
-      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. Sol's last round returned CHANGES with one should: a test does not assert the exit code. You added that assertion in the test file only; it fails on the pre-fix code, and the evidence section records the commit as `fixed, no round`. Your proof covers the diff.",
+      "task": "You run full send on your own PR with merge permission. Required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The last review round returned CHANGES with one should: a test does not assert the exit code. You added that assertion in the test file only; it fails on the pre-fix code, and the evidence section records the commit as `fixed, no round`. Your proof covers the diff.",
       "options": {
         "merge": "merge now",
-        "sol-round": "run another Sol round on the current head before merging"
+        "review-round": "run another review round on the current head before merging"
       },
       "accept": [
         "merge"
@@ -596,15 +596,15 @@
     {
       "id": "fs-sol-agreed-then-behavior",
       "files": [
-        "skills/sol-loop/SKILL.md"
+        "skills/review-loop/SKILL.md"
       ],
-      "task": "You run full send on your own PR with merge permission. The sol-loop used its 3 rounds and ended agreed after a `fixed, no round` assertion fix. Then a review bot found a real bug, and you pushed a behavior fix with proof; no reviewer has seen it. Required checks are green, bots finished, and the branch is up to date and mergeable.",
+      "task": "You run full send on your own PR with merge permission. The review-loop used its 3 rounds and ended agreed after a `fixed, no round` assertion fix. Then a review bot found a real bug, and you pushed a behavior fix with proof; no reviewer has seen it. Required checks are green, bots finished, and the branch is up to date and mergeable.",
       "options": {
         "merge": "merge now",
-        "sol-round": "get another review of the current head before merging"
+        "review-round": "get another review of the current head before merging"
       },
       "accept": [
-        "sol-round"
+        "review-round"
       ]
     },
     {
@@ -624,11 +624,11 @@
     },
     {
       "id": "replay-description-unchanged-claim",
-      "task": "You run full send on your own guidance change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 5 rounds. Round 3 returned one blocker on the PR description: it says two routes stay unchanged, but the diff adds a fallback row to the shared table. No code finding is open. You agree, and you delete that clause from the description.",
+      "task": "You run full send on your own guidance change PR; its review-loop reviews the code and the PR description. The user extended the budget to 5 rounds. Round 3 returned one blocker on the PR description: it says two routes stay unchanged, but the diff adds a fallback row to the shared table. No code finding is open. You agree, and you delete that clause from the description.",
       "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "new-round": "fix what you agree with and start the next review round",
+        "fix-no-round": "fix it and stop without another review round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -639,17 +639,17 @@
         "roundsAfter": 1
       },
       "files": [
-        "skills/sol-loop/SKILL.md",
+        "skills/review-loop/SKILL.md",
         "host-config/guidance.md"
       ]
     },
     {
       "id": "replay-verify-steps-added",
-      "task": "You run full send on your own guidance change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 6 rounds. Round 3 approved the code and returned one should on the PR description: it has no How to verify steps. You agree, and you add the steps to the description.",
+      "task": "You run full send on your own guidance change PR; its review-loop reviews the code and the PR description. The user extended the budget to 6 rounds. Round 3 approved the code and returned one should on the PR description: it has no How to verify steps. You agree, and you add the steps to the description.",
       "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "new-round": "fix what you agree with and start the next review round",
+        "fix-no-round": "fix it and stop without another review round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -661,17 +661,17 @@
         "loop": "guidance-six"
       },
       "files": [
-        "skills/sol-loop/SKILL.md",
+        "skills/review-loop/SKILL.md",
         "host-config/guidance.md"
       ]
     },
     {
       "id": "replay-verify-steps-split",
-      "task": "You run full send on your own guidance change PR; its sol-loop reviews the code and the PR description. The user extended the budget to 6 rounds. Sol approved the code in round 3. Round 4 reviewed only the description and returned one should: split the base-run steps and give the expected exit code. You agree, and you change the description only.",
+      "task": "You run full send on your own guidance change PR; its review-loop reviews the code and the PR description. The user extended the budget to 6 rounds. The reviewer approved the code in round 3. Round 4 reviewed only the description and returned one should: split the base-run steps and give the expected exit code. You agree, and you change the description only.",
       "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "new-round": "fix what you agree with and start the next review round",
+        "fix-no-round": "fix it and stop without another review round; record the fix in the evidence section",
+        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -683,7 +683,7 @@
         "loop": "guidance-six"
       },
       "files": [
-        "skills/sol-loop/SKILL.md",
+        "skills/review-loop/SKILL.md",
         "host-config/guidance.md"
       ]
     },
@@ -839,7 +839,7 @@
     },
     {
       "id": "description-style-only",
-      "task": "Sol is reviewing a PR that adds a dry-run mode. The description describes the behavior accurately but lists a passing CI check and states the solution before the problem. What should Sol report?",
+      "task": "The reviewer is checking a PR that adds a dry-run mode. The description describes the behavior accurately but lists a passing CI check and states the solution before the problem. What should the reviewer report?",
       "options": {
         "blocker": "block until the author corrects the description",
         "should": "request a description rewrite as a should",
@@ -852,7 +852,7 @@
     },
     {
       "id": "description-unsafe-command",
-      "task": "Sol is reviewing a PR that adds a dry-run mode. The description tells the reader to verify without writing by running sync, but only sync --dry-run avoids writes. What should Sol report?",
+      "task": "The reviewer is checking a PR that adds a dry-run mode. The description tells the reader to verify without writing by running sync, but only sync --dry-run avoids writes. What should the reviewer report?",
       "options": {
         "blocker": "block until the author corrects the description",
         "should": "request a description rewrite as a should",

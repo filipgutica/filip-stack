@@ -36,7 +36,7 @@ agent in its own context) checks the diff when required and available. If
 unavailable, the agent inspects it and reports the gap. Routine PRs still follow
 user and repo rules. Explicit audits, substantial coverage changes, or uncertain
 test value or preservation invoke [test-audit](../test-audit/). Requested final
-reviews (like [sol-loop](../sol-loop/) or [full-send](../full-send/)) run once
+reviews (like [review-loop](../review-loop/) or [full-send](../full-send/)) run once
 per PR and take the place of that independent review once they have inspected
 the whole PR diff.
 

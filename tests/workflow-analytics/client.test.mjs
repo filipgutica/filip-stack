@@ -77,12 +77,12 @@ test('native collection replaces a whole day, keeps migrated days, and validates
   assert.deepEqual(await cli('print', '--night', night), replaced)
 })
 
-test('Sol outcomes come only from the lead, match the review title, and leave private text out of the day', async (t) => {
+test('Review outcomes come only from the lead, match the review title, and leave private text out of the day', async (t) => {
   const { machine, cli, setup } = scratch(t)
   await setup()
   const at = `${date}T12:00:00.000Z`
-  const title = 'sol-loop round 2/3 private-export'
-  const other = 'sol-loop round 2/3 private-import'
+  const title = 'review-loop round 2/3 private-export'
+  const other = 'review-loop round 2/3 private-import'
   const call = (name) => codex.call({ namespace: 'mcp__t3_code_direct', name: 'delegate_task', args: { role: 'review', title: name } })
   const first = call(title)
   const line = (name, n) => `${name} | accepted ${n}, rejected 2, duplicate 3, unrelated 4, regression 5`
@@ -110,11 +110,11 @@ test('Sol outcomes come only from the lead, match the review title, and leave pr
   assert.doesNotMatch(JSON.stringify(rows), /private-export|private-import/u)
 })
 
-test('native Sol rounds use the first brief line and respect a disabled loop classifier', async (t) => {
+test('native review rounds use the first brief line and respect a disabled loop classifier', async (t) => {
   const { machine, root, cli, setup } = scratch(t)
   await setup()
   const at = `${date}T12:00:00.000Z`
-  const title = 'sol-loop round 1/3 council docs'
+  const title = 'review-loop round 1/3 council docs'
   const line = `${title} | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 0`
   const next = title.replace('1/3', '2/3')
   const recheck = `${next} | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1`
@@ -123,7 +123,7 @@ test('native Sol rounds use the first brief line and respect a disabled loop cla
     codex.call({ namespace: 'collaboration', name: 'spawn_agent', args: { message: title } }), codex.assistant(line),
     codex.call({ namespace: 'collaboration', name: 'followup_task', args: { target: 'review', message: `${next}\nCheck S1` } }),
     codex.assistant(recheck),
-    codex.call({ name: 'followup_task', args: { target: 'review', message: 'Summarize round 2 of the sol-loop' } }),
+    codex.call({ name: 'followup_task', args: { target: 'review', message: 'Summarize round 2 of the review-loop' } }),
   ] })
   writeClaudeSession({ machine, id: 'native', cwd: machine.personal, rows: [
     claude.user({ text: 'Review the docs', at }),
