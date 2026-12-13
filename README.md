@@ -498,8 +498,6 @@ symlink.
   background compaction can start at 65% (260,000 tokens) for both main agents
   and subagents. Apply removes any top-level `model_auto_compact_token_limit`
   so Codex chooses the fallback limit. Profiles and unrelated settings stay local.
-  If you use an inline table for `features` or `features.async_compaction`,
-  expand it to a regular TOML table before applying.
 - Codex agent profiles and `~/.codex/rules/filip-stack.rules` (1Password prompt
   and `model-usage.mjs` sandbox exception).
 - `~/.agents/roles.md`, `~/.agents/CODING_STANDARDS.md`, and model names

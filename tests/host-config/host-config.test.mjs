@@ -132,16 +132,34 @@ test('Codex updates existing feature tables without changing unrelated flags or 
     compaction.replaceAll('features.', '') + 'other = true\n' + profile)
 })
 
-test('Codex leaves inline feature tables intact when it cannot merge defaults', () => {
+test('Codex merges inline feature tables, including nested values and shorthand flags', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
   const config = join(home, '.codex/config.toml')
   mkdirSync(dirname(config))
-  for (const local of ['features = { other = true }', '[features]\nasync_compaction = { enabled = false }']) {
+  const other = 'other = { items = ["a,b", "}"] }'
+  const settings = 'enabled = true, model_async_compact_threshold_percent = 65'
+  for (const [local, expected] of [
+    ['features = { }', 'features = {async_compaction_root_only = false, async_compaction.enabled = true, async_compaction.model_async_compact_threshold_percent = 65 }'],
+    [`features = { ${other}, async_compaction = false }`, `features = {async_compaction_root_only = false, ${other}, async_compaction = { ${settings} } }`],
+    ['[features]\nasync_compaction = { enabled = false }', '[features]\nasync_compaction_root_only = false\nasync_compaction = {model_async_compact_threshold_percent = 65, enabled = true }'],
+  ]) {
     writeFileSync(config, local)
-    const result = run({ home, command: 'apply', expectFailure: true })
-    assert.match(result.stderr, /Expand features.*into a TOML table/)
-    assert.equal(read(config), local)
+    assert.ok(states(home).some((line) => line.startsWith('update')))
+    run({ home, command: 'apply' })
+    assert.equal(read(config), 'model_context_window = 400000\n' + expected)
+    assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
   }
+})
+
+test('Codex recognizes escaped table names and leaves quoted dots literal', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
+  const config = join(home, '.codex/config.toml')
+  mkdirSync(dirname(config))
+  const header = '["featur\\u0065s"]\n'
+  const unrelated = '"async_compaction.enabled" = false\n'
+  writeFileSync(config, header + unrelated)
+  run({ home, command: 'apply' })
+  assert.equal(read(config), 'model_context_window = 400000\n' + header + compaction.replaceAll('features.', '') + unrelated)
 })
 
 // An external fleet updater reads the target states after exactly two header lines.
