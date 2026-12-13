@@ -78,8 +78,9 @@ blockers and shoulds with the smallest change, and decline nits. When `N` is
 above 9.5, also fix in-scope nits that hold a member below `N`, but never add
 a test or helper only for the score. Fixes stay
 within full send's routine fixes; anything else goes to the user. Prove each
-behavior fix before you push it. When only declined nits keep the
-head below `N`, the round stalls.
+behavior fix before you push it. A round stalls on declined nits only if
+they alone kept the scored head below `N`. If you also fixed a blocker or
+should, score the new head within the remaining budget.
 
 You may also decline a blocker or should, with evidence. When you do, or
 the panel cannot settle a finding, read [arbiter](council-arbiter.md).
