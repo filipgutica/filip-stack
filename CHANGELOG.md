@@ -1,3 +1,10 @@
+# [6.84.0](https://github.com/filipgutica/filip-stack/compare/v6.83.0...v6.84.0) (2026-12-13)
+
+
+### Features
+
+* **skills:** rename sol-loop to review-loop and default Astra reviews to Opus ([#418](https://github.com/filipgutica/filip-stack/issues/418)) ([e76a194](https://github.com/filipgutica/filip-stack/commit/e76a1949f4472f28db72cbc3ed9f9b27ab524cbf))
+
 # [6.83.0](https://github.com/filipgutica/filip-stack/compare/v6.82.0...v6.83.0) (2026-12-13)
 
 
