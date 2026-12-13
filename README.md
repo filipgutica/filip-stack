@@ -493,10 +493,11 @@ symlink.
   copied into a managed block in `~/.codex/AGENTS.md`.
 - Claude agent templates (`critic`, `explorer`, `planner`, `reviewer`,
   `worker`) and output styles.
-- The top-level `model_context_window = 400000` in `~/.codex/config.toml`,
-  from `host-config/codex-defaults.toml`. Apply removes any top-level
-  `model_auto_compact_token_limit` so Codex chooses when to compact.
-  Profiles and all other settings stay local.
+- Codex defaults in `~/.codex/config.toml` come from `host-config/codex-defaults.toml`.
+  The context window is 400,000 tokens. On supported providers, experimental
+  background compaction can start at 65% (260,000 tokens) for both main agents
+  and subagents. Apply removes any top-level `model_auto_compact_token_limit`
+  so Codex chooses the fallback limit. Profiles and unrelated settings stay local.
 - Codex agent profiles and `~/.codex/rules/filip-stack.rules` (1Password prompt
   and `model-usage.mjs` sandbox exception).
 - `~/.agents/roles.md`, `~/.agents/CODING_STANDARDS.md`, and model names

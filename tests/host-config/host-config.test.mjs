@@ -58,11 +58,18 @@ test('apply renders both hosts into an empty home and is idempotent', () => {
   assert.equal(read(join(home, '.agents/.filip-stack-host-config.json')), before)
 })
 
-test('Codex starts with one context window and automatic compaction', () => {
+const compaction = [
+  'features.async_compaction_root_only = false',
+  'features.async_compaction.enabled = true',
+  'features.async_compaction.model_async_compact_threshold_percent = 65',
+  '',
+].join('\n')
+
+test('Codex starts with background compaction for roots and delegates', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
   const config = join(home, '.codex/config.toml')
   run({ home, command: 'apply' })
-  assert.equal(read(config), 'model_context_window = 400000\n')
+  assert.equal(read(config), 'model_context_window = 400000\n' + compaction)
   if (process.platform !== 'win32') assert.equal(statSync(config).mode & 0o777, 0o600)
   // The manifest retires entire files. It must never own the user's config.
   assert.equal(JSON.parse(read(join(home, '.agents/.filip-stack-host-config.json'))).files['.codex/config.toml'], undefined)
@@ -83,7 +90,7 @@ test('Codex sync preserves local TOML, normalizes root settings and skips a seco
   assert.ok(states(home).some((line) => /^update +\.codex[/\\]config\.toml$/.test(line)))
   assert.equal(read(config), local + old + profile)
   run({ home, command: 'apply' })
-  const expected = local + 'model_context_window = 400000 # old\r\n' + profile
+  const expected = compaction.replaceAll('\n', '\r\n') + local + 'model_context_window = 400000 # old\r\n' + profile
   assert.equal(read(config), expected)
   assert.equal(read(`${config}.bak`), local + old + profile)
   assert.ok(states(home).every((line) => line.startsWith('current')))
@@ -93,7 +100,7 @@ test('Codex sync preserves local TOML, normalizes root settings and skips a seco
   assert.equal(existsSync(`${config}.bak.1`), false)
   writeFileSync(config, local + profile)
   run({ home, command: 'apply' })
-  assert.equal(read(config), 'model_context_window = 400000\r\n' + local + profile)
+  assert.equal(read(config), 'model_context_window = 400000\r\n' + compaction.replaceAll('\n', '\r\n') + local + profile)
 })
 
 test('Codex keeps a multiline inline table separate from the root setting after it', () => {
@@ -103,7 +110,56 @@ test('Codex keeps a multiline inline table separate from the root setting after 
   const nested = 'profiles.local = {\n  model_context_window = 80000 }\n'
   writeFileSync(config, nested + 'model_context_window = 100000\n')
   run({ home, command: 'apply' })
-  assert.equal(read(config), nested + 'model_context_window = 400000\n')
+  assert.equal(read(config), compaction + nested + 'model_context_window = 400000\n')
+})
+
+test('Codex updates existing feature tables without changing unrelated flags or profiles', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
+  const config = join(home, '.codex/config.toml')
+  mkdirSync(dirname(config))
+  const profile = '[profiles.local.features]\nasync_compaction = false\n'
+  const flags = '[features]\nother = true\nasync_compaction_root_only = true # local\n'
+  const table = '[features.async_compaction]\nenabled = false\nmodel_async_compact_threshold_percent = 80\n'
+  writeFileSync(config, flags + table + profile)
+  run({ home, command: 'apply' })
+  assert.equal(read(config), 'model_context_window = 400000\n' + flags.replace('true #', 'false #') +
+    table.replace('false', 'true').replace('80', '65') + profile)
+  assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
+
+  writeFileSync(config, '[features]\nasync_compaction = false\nother = true\n' + profile)
+  run({ home, command: 'apply' })
+  assert.equal(read(config), 'model_context_window = 400000\n[features]\n' +
+    compaction.replaceAll('features.', '') + 'other = true\n' + profile)
+})
+
+test('Codex merges inline feature tables, including nested values and shorthand flags', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
+  const config = join(home, '.codex/config.toml')
+  mkdirSync(dirname(config))
+  const other = 'other = { items = ["a,b", "}"] }'
+  const settings = 'enabled = true, model_async_compact_threshold_percent = 65'
+  for (const [local, expected] of [
+    ['features = { }', 'features = {async_compaction_root_only = false, async_compaction.enabled = true, async_compaction.model_async_compact_threshold_percent = 65 }'],
+    [`features = { ${other}, async_compaction = false }`, `features = {async_compaction_root_only = false, ${other}, async_compaction = { ${settings} } }`],
+    ['[features]\nasync_compaction = { enabled = false }', '[features]\nasync_compaction_root_only = false\nasync_compaction = {model_async_compact_threshold_percent = 65, enabled = true }'],
+  ]) {
+    writeFileSync(config, local)
+    assert.ok(states(home).some((line) => line.startsWith('update')))
+    run({ home, command: 'apply' })
+    assert.equal(read(config), 'model_context_window = 400000\n' + expected)
+    assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
+  }
+})
+
+test('Codex recognizes escaped table names and leaves quoted dots literal', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
+  const config = join(home, '.codex/config.toml')
+  mkdirSync(dirname(config))
+  const header = '["featur\\u0065s"]\n'
+  const unrelated = '"async_compaction.enabled" = false\n'
+  writeFileSync(config, header + unrelated)
+  run({ home, command: 'apply' })
+  assert.equal(read(config), 'model_context_window = 400000\n' + header + compaction.replaceAll('features.', '') + unrelated)
 })
 
 // An external fleet updater reads the target states after exactly two header lines.

@@ -206,48 +206,139 @@ const printDiff = ({ target, current, content }) => {
 // strings and comments before looking for a table header or a root assignment.
 // Brackets inside a multiline array are values, not table headers.
 const codexConfigTarget = '.codex/config.toml'
-const rootSettings = function* (text) {
-  const assignment = /^[ \t]*(["']?)(model_context_window|model_auto_compact_token_limit)\1[ \t]*=[ \t]*(?=([^#\r\n]*))/
-  const literals = /#[^\n]*|"""(?:\\[\s\S]|[^"\\]|"(?!""))*"{3,5}|'''[\s\S]*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/
-  const tokens = new RegExp([assignment.source, literals.source, /[\[\]{}]/.source].join('|'), 'gm')
+const part = /[\w-]+|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/
+const keyPath = `(?:${part.source})(?:[ \\t]*\\.[ \\t]*(?:${part.source}))*`
+const literals = /#[^\n]*|"""(?:\\[\s\S]|[^"\\]|"(?!""))*"{3,5}|'''[\s\S]*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'/
+// Decode escapes within each key separately. A dot inside quotes stays literal.
+const normalize = (name) => Array.from(name.matchAll(new RegExp(part, 'g')), ([raw]) => {
+  const key = raw.startsWith('"')
+    ? raw.replace(/\\(?:u([\da-fA-F]{4})|U([\da-fA-F]{8})|x([\da-fA-F]{2})|.)/g,
+      (escape, short, long, byte) => short || long || byte ? String.fromCodePoint(parseInt(short || long || byte, 16)) : escape)
+    : raw
+  return key.replace(/^(["'])([\w-]+)\1$/, '$2')
+}).join('.')
+
+const codexAssignment = function* ({ text, match, prefix, inline = false }) {
+  const [token, name, raw] = match
+  const key = prefix + normalize(name)
+  const value = raw.trimEnd()
+  const start = match.index + token.length
+  if (['features', 'features.async_compaction'].includes(key) && value.startsWith('{')) {
+    yield* inlineSettings(text, start + 1, key + '.')
+  } else if (inline && key === 'features.async_compaction' && /^(true|false)$/.test(value)) {
+    // Replace a shorthand flag inside an inline table with a nested table.
+    yield { prefix: key + '.', start, end: start + value.length, inline: true }
+  } else {
+    yield { key, value, start: match.index, end: start + value.length }
+  }
+}
+
+// Only descend into the two managed tables. Skip strings, arrays and local tables intact.
+const inlineSettings = function* (text, start, prefix) {
+  const assignment = new RegExp(`(${keyPath})[ \\t]*=[ \\t]*(?=([^,}#\\r\\n]*))`)
+  const tokens = new RegExp([assignment.source, literals.source, /[\[\]{}]/.source].join('|'), 'g')
+  tokens.lastIndex = start
   let depth = 0
+  let empty = true
   for (const match of text.matchAll(tokens)) {
-    const [token, , key, value] = match
-    if (token === '[' && depth === 0 && !text.slice(text.lastIndexOf('\n', match.index) + 1, match.index).trim()) break
-    if ('[{'.includes(token)) depth++
-    if (']}'.includes(token)) depth--
-    if (key && depth === 0) {
-      if (!/^[+\-]?(?:[\d_]+|0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+)$/.test(value.trim())) {
-        fail(`Expected an integer for ${key} in ${codexConfigTarget}`)
-      }
-      yield { key, start: match.index, end: match.index + token.length + value.trimEnd().length }
+    const [token, name] = match
+    if (token === '}' && !depth) {
+      yield { prefix, start, inline: true, empty }
+      return
     }
+    if (token === '{' || token === '[') depth++
+    if (token === '}' || token === ']') depth--
+    if (!name || depth) continue
+    empty = false
+    yield* codexAssignment({ text, match, prefix, inline: true })
+  }
+  fail(`Unclosed inline table in ${codexConfigTarget}`)
+}
+
+const codexSettings = function* (text) {
+  const assignment = new RegExp(`^[ \\t]*(${keyPath})[ \\t]*=[ \\t]*(?=([^#\\r\\n]*))`)
+  const header = new RegExp(`^[ \\t]*\\[[ \\t]*(${keyPath})[ \\t]*\\][ \\t]*(?:#[^\\n]*)?(?:\\r?\\n|$)`)
+  const tokens = new RegExp([assignment.source, header.source, literals.source, /[\[\]{}]/.source].join('|'), 'gm')
+  let depth = 0
+  let prefix = ''
+  for (const match of text.matchAll(tokens)) {
+    const [token, name, , table] = match
+    if (table && depth === 0) {
+      prefix = normalize(table) + '.'
+      yield { prefix, start: match.index + token.length }
+    } else if (name && depth === 0 && prefix !== null) {
+      yield* codexAssignment({ text, match, prefix })
+    } else if (token === '[' || token === '{') {
+      if (!depth && token === '[' && !text.slice(text.lastIndexOf('\n', match.index) + 1, match.index).trim()) prefix = null
+      depth++
+    } else if (token === ']' || token === '}') depth--
+  }
+}
+
+const updateCodexSetting = ({ key, value, start, end, pending, text, newline, edits }) => {
+  const replacement = pending.get(key)
+  if (!replacement && !['model_context_window', 'model_auto_compact_token_limit', 'features.async_compaction'].includes(key)) return
+  if (!/^(?:true|false|[+\-]?(?:[\d_]+|0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+))$/.test(value)) {
+    fail(`Expected a boolean or integer for ${key} in ${codexConfigTarget}`)
+  }
+  if (replacement) {
+    const content = key === 'model_context_window' ? key + ' = ' + replacement : text.slice(start, end - value.length) + replacement
+    edits.push({ start, end, content })
+    pending.delete(key)
+  } else {
+    // Remove old limits, duplicate windows and the shorthand boolean flag.
+    edits.push({ start, end: text.startsWith(newline, end) ? end + newline.length : end, content: '' })
+  }
+}
+
+const formatCodexFields = ({ fields, table, text, newline }) => {
+  const { start, end, inline, empty } = table
+  if (end) return `{ ${fields.join(', ')} }`
+  if (inline) return fields.join(', ') + (empty ? '' : ',')
+  const separator = start && text[start - 1] !== '\n' ? newline : ''
+  return separator + fields.join(newline) + newline
+}
+
+const insertCodexSettings = ({ tables, pending, text, newline, edits }) => {
+  // Insert missing keys inside the deepest existing table to avoid redefining it.
+  tables.sort((a, b) => b.prefix.length - a.prefix.length)
+  for (const table of tables) {
+    const { prefix, start, end } = table
+    const fields = []
+    for (const [key, value] of pending) {
+      if (!key.startsWith(prefix)) continue
+      fields.push(key.slice(prefix.length) + ' = ' + value)
+      pending.delete(key)
+    }
+    if (!fields.length) continue
+    const content = formatCodexFields({ fields, table, text, newline })
+    edits.push({ start, end: end ?? start, content })
   }
 }
 
 const codexConfig = (home) => {
-  const contextSetting = read(join(sourceRoot, 'codex-defaults.toml')).trim()
+  const defaults = read(join(sourceRoot, 'codex-defaults.toml'))
+  const pending = new Map(Array.from(codexSettings(defaults), ({ key, value }) => [key, value]))
   const path = join(home, codexConfigTarget)
   const before = existsSync(path) ? read(path) : ''
   const bom = before.startsWith('\uFEFF') ? '\uFEFF' : ''
   const text = before.slice(bom.length)
   const newline = text.includes('\r\n') ? '\r\n' : '\n'
-  let found = false
-  let offset = 0
-  let result = ''
-  for (const { key, start, end } of rootSettings(text)) {
-    result += text.slice(offset, start)
-    offset = end
-    if (key === 'model_context_window' && !found) {
-      result += contextSetting
-      found = true
-    } else if (text.startsWith(newline, end)) {
-      // Keep trailing comments when removing a duplicate or explicit compaction limit.
-      offset += newline.length
+  const tables = [{ prefix: '', start: 0 }]
+  const edits = []
+  for (const setting of codexSettings(text)) {
+    if (setting.prefix) {
+      tables.push(setting)
+      continue
     }
+    updateCodexSetting({ ...setting, pending, text, newline, edits })
   }
-  if (!found) result = contextSetting + newline + result
-  const after = bom + result + text.slice(offset)
+  insertCodexSettings({ tables, pending, text, newline, edits })
+  let result = text
+  for (const { start, end, content } of edits.sort((a, b) => b.start - a.start)) {
+    result = result.slice(0, start) + content + result.slice(end)
+  }
+  const after = bom + result
   return { path, before, after, state: before === after ? 'current' : 'update' }
 }
 
