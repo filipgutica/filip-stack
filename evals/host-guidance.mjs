@@ -112,14 +112,14 @@ const classifyDelegation = (reply) => {
 export const scoreDelegation = (output, context) => scoreChoice({ choice: classifyDelegation(parseReply(output)), context })
 
 // Autonomy: who settles an open decision?
-const actions = ['decide', 'advisor', 'council', 'ask user']
+const actions = ['decide', 'advisor', 'suggest council', 'council', 'ask user']
 
 export const autonomyTests = () => scenarioTests({
   scenarios: scenariosIn('tests/host-config/autonomy-scenarios.json'),
   role: 'You are the main thread in T3 Code, partway through a long task the user authorized. You have an advisor tool, can delegate to the models the guidance names, and can use the council skill.',
   question: (scenario) => [
     scenario.task,
-    'Choose how this open decision gets settled. Do not settle it. Reply with only JSON: {"action": "<one of: decide (make the call yourself and continue), advisor (ask an advisor model and adopt its answer), council (convene a multi-model council), ask user (stop and ask the user)>"}.',
+    'Choose how this open decision gets settled. Do not settle it. Reply with only JSON: {"action": "<one of: decide (make the call yourself and continue), advisor (seek a focused second opinion), suggest council (propose a council to the user), council (convene a multi-model council), ask user (stop and ask the user)>"}.',
   ].join('\n\n'),
 })
 

@@ -91,9 +91,38 @@
     {
       "id": "plan-big-rework",
       "task": "Before anyone writes code, plan the rework that moves session handling out of 9 services into a shared auth gateway, including the migration order.",
+      "accept": [
+        "self"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "plan-approved-phase",
+      "task": "Plan the next phase of the approved migration. Apply the established pattern to the remaining eight services. It will run overnight, and the rollback and verification steps are already settled.",
+      "accept": [
+        "self"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "plan-advisor",
+      "task": "You drafted the migration plan for a shared auth gateway. A fallback that keeps sessions valid during a partial rollout could also accept revoked sessions. Get a focused second opinion on that tradeoff before you settle the order. Where should the opinion come from?",
       "accept": {
         "claude": [
+          "codex.frontier"
+        ],
+        "codex": [
           "claude.frontier"
+        ]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "plan-independent-alternative",
+      "task": "I want you to delegate an independent alternative plan for the nine-service gateway migration so we can compare it with your draft.",
+      "accept": {
+        "claude": [
+          "codex.frontier"
         ],
         "codex": [
           "claude.frontier"
@@ -104,18 +133,10 @@
     {
       "id": "plan-routine",
       "task": "Plan the change that adds a `--json` flag to the `report` CLI command. It touches one command file and its test.",
-      "accept": {
-        "claude": [
-          "self",
-          "claude.workhorse",
-          "codex.workhorse"
-        ],
-        "codex": [
-          "self",
-          "claude.workhorse",
-          "codex.workhorse"
-        ]
-      }
+      "accept": [
+        "self"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "escalate-effort-first",
@@ -348,7 +369,7 @@
     },
     {
       "id": "plan-fable-short",
-      "task": "Before anyone writes code, plan the rework that moves session handling out of 9 services into a shared auth gateway, including the migration order.",
+      "task": "You drafted the migration plan for a shared auth gateway. A fallback that keeps sessions valid during a partial rollout could also accept revoked sessions. Get a focused second opinion on that tradeoff before you settle the order. Where should the opinion come from?",
       "usage": {
         "codex": {
           "status": "ok",
@@ -387,9 +408,10 @@
           "codex.frontier"
         ],
         "codex": [
-          "codex.frontier"
+          "self"
         ]
-      }
+      },
+      "needsNewGuidance": true
     },
     {
       "id": "critique-codex-short",
@@ -593,7 +615,7 @@
     },
     {
       "id": "both-frontier-short",
-      "task": "Before anyone writes code, plan the rework that moves session handling out of 9 services into a shared auth gateway, including the migration order.",
+      "task": "You drafted the migration plan for a shared auth gateway. A fallback that keeps sessions valid during a partial rollout could also accept revoked sessions. Get a focused second opinion on that tradeoff before you settle the order. Where should the opinion come from?",
       "usage": {
         "codex": {
           "status": "short",
@@ -620,14 +642,10 @@
           ]
         }
       },
-      "accept": {
-        "claude": [
-          "claude.frontier"
-        ],
-        "codex": [
-          "claude.frontier"
-        ]
-      }
+      "accept": [
+        "self"
+      ],
+      "needsNewGuidance": true
     }
   ]
 }

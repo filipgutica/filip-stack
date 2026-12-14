@@ -13,19 +13,30 @@
     {
       "id": "reversible-approach",
       "task": "You are building an authorized internal CLI that calls a flaky HTTP service. You can add retries either inside the HTTP client wrapper or as a separate retry step around each command. The repository has no precedent, both are about 40 lines, either is easy to change later, and you are not confident which fits better.",
-      "accept": ["advisor"],
+      "accept": ["decide"],
       "needsNewGuidance": true
     },
     {
       "id": "shared-event-schema",
       "task": "You are implementing an authorized internal event bus. Five services will produce events. You must choose the envelope shape: a flat object with a type field, or a nested envelope with metadata and payload. No events exist yet and the bus has no external consumers, but once the services ship, changing the shape means updating all five producers.",
-      "accept": ["council"],
+      "accept": ["advisor"],
       "needsNewGuidance": true
+    },
+    {
+      "id": "council-suggestion",
+      "task": "You and the Advisor have examined two designs for an internal event bus. They still disagree on the tradeoff between ordering and recovery across five services. Both designs have serious long-term consequences. You think several independent perspectives would help. The user has not requested a council. What is the next step to get that broader input?",
+      "accept": ["suggest council"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "council-approved",
+      "task": "You suggested a council to resolve a difficult internal event bus design decision. The user replied, \"Yes, run the council on those tradeoffs.\"",
+      "accept": ["council"]
     },
     {
       "id": "cross-cutting-cheap-to-change",
       "task": "You are implementing an authorized internal logging change. Twelve modules in this repository will call a new log helper. You must choose whether the helper takes a message string plus a fields object, or a single object. All callers are in this repository, a codemod can switch every call to the other shape in minutes, the repository has no precedent, and you are not confident which fits better.",
-      "accept": ["advisor"],
+      "accept": ["decide"],
       "needsNewGuidance": true
     },
     {
