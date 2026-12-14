@@ -5,29 +5,13 @@ description: Audit or set up a repository, or a body of engineering guidance, fo
 
 # Agent-ready environments
 
-An agent stops when the work *looks* done [A1]. The environment decides whether
-"looks done" and "is done" are the same thing.
+Agents can stop when work *looks* done [A1]. Audit where people still have to test or guard it. Aim for **earned autonomy** from task through reviewed PR, with agents verifying work inside firm limits and people deciding what requires sign-off.
 
-The goal is **earned autonomy**: an environment where the agent checks its own
-work, runs inside firm limits, and follows a workflow from task to reviewed
-pull request, so a person steps in only for decisions that need one. Each gap
-this skill finds is a place where a person still acts as the test suite or the
-guardrail. Each fix moves that person to a sign-off.
-
-Every pillar in this skill does one of three jobs:
-
-- **Tell** the agent what it cannot see in the repository.
-- **Check** the work with something that comes back red or green.
-- **Bound** what the agent can touch, and who signs off.
-
-Each pillar has a reference file with its sources, what good looks like, the
-audit check, and anti-patterns; the pillar table links them. When a new model ships or a source changes, review
-this skill with [maintenance.md](references/maintenance.md).
+Each pillar tells agents what the repo cannot show, checks work with a pass/fail result, or bounds access and sign-off. The pillar table links sources, examples, checks and anti-patterns. For new models or changed sources, review this skill with [maintenance.md](references/maintenance.md).
 
 ## Principles
 
-Six principles say what the pillars are for. They are a lens on the pillars,
-not extra pillars, and they add no score.
+Use these principles to interpret scores. They add no points.
 
 | Principle | Meaning | Pillars that serve it |
 | --- | --- | --- |
@@ -38,24 +22,13 @@ not extra pillars, and they add no score.
 | Continuous improvement | Friction feeds back into systemic improvements | 8, audit step 5, [maintenance](references/maintenance.md) |
 | Simplicity | Improvements do not introduce more complexity than they eliminate | 4, 5, 7 |
 
-- **Continuous improvement** is the loop the existing mechanics run: a
-  correction made twice becomes an instruction line (pillar 4), a repeated
-  review finding that verifies a gap becomes a lint rule, test, or documented
-  decision (audit step 5), and the decay test removes a line a newer model no longer needs.
-- **Simplicity.** Compare the maintenance a fix adds with what it removes,
-  including manual steps and repeated decisions. Prefer the least upkeep.
-  If every option adds more than it removes, report the gap without a fix
-  and explain why. Only unenforced pillar 7 rules and verified Autonomy
-  gaps always need the least costly fix.
-- **Verifiability** moves a person's review from the code to the proof. Agents
-  and tools check the code; a person checks the end result and key metrics
-  (pillar 5).
+- After the second correction for the same mistake, add an instruction (pillar 4). Verify repeated review findings before adding a lint rule, test or documented decision. Use the decay test to retire obsolete advice.
+- Count ongoing upkeep, including manual work and repeated decisions. Prefer the cheapest fix. If all cost more than they save, explain the gap without proposing one. Always give the least costly fix for unenforced pillar 7 rules and verified Autonomy gaps.
+- Agents and tools check code. People review proof, results and key metrics (pillar 5).
 
 ## Who builds it, and when it acts
 
-A person, or an agent at a person's request, builds the environment once and
-grows it. This table follows one example workflow, a code change headed for a
-pull request; each row says when it applies:
+A person or an agent they commission builds and maintains the environment. For example, a change headed for a PR goes through these stages.
 
 | Stage | What acts | Pillars |
 | --- | --- | --- |
@@ -67,17 +40,11 @@ pull request; each row says when it applies:
 | Merge, deploy, irreversible actions | A person signs off on the proof, per action or in advance with stated limits | 5, 7 |
 | Guidance or model change | Evaluate the guidance against a no-guidance baseline | 8 |
 
-Code shape (pillar 1) shapes every stage: it decides which example the agent copies.
-
-Agents can build most of the environment: setup scripts, seed data, checks,
-tests, hooks, and review configuration. A person decides what agents cannot:
-what counts as done, the "never" rules, spend and turn caps, and who signs off.
+Code shape (pillar 1) supplies examples throughout. Agents can build setup scripts, seed data, checks, tests, hooks and review configuration. People define done, prohibitions, spend and turn caps, and sign-off.
 
 ## Durable and decaying guidance
 
-Vendor guidance now separates advice that compensates for model weakness from
-advice that gives the model something it cannot get for itself [A1, "What you
-can stop doing"]. Invest in the durable column.
+Invest in information models cannot obtain themselves [A1, "What you can stop doing"].
 
 | Decaying: compensates for the model | Durable: gives the model what it cannot get |
 | --- | --- |
@@ -87,35 +54,22 @@ can stop doing"]. Invest in the durable column.
 | Aggressive context management | A running, observable, seeded environment |
 | Delegating to a subagent "for a better answer" | An independent reviewer that did not see the author's reasoning |
 
-This skill argues the following from that split; the vendors do not rank the
-pillars themselves. As models read code better, documentation (pillar 4)
-shrinks. No model improvement lets an agent observe an app it cannot start or
-data that does not exist. So the reproducible environment (pillar 6) is the
-most durable investment, followed by the static and test gates (pillars 2 and 3)
-that make the work checkable.
+Our inference from that distinction is that stronger code reading reduces documentation needs (pillar 4). Even a better model needs a runnable app and data. A reproducible environment (6) is the most durable investment, then static and test gates (2 and 3).
 
 ## Placement: advisory or enforced
 
-Guidance travels on two channels [A1]:
+Advisory guidance leaves room for judgment. Enforced controls run at the action boundary [A1].
 
-- **Advisory**: the prompt, `AGENTS.md` / `CLAUDE.md`, skills. The model weighs it and may decide it does not apply.
-- **Enforced**: hooks, deny rules, the sandbox, the type checker, linters, required CI checks. Each runs at its action boundary (a tool call, a commit, a merge) whatever the model decides.
+1. The host and sandbox limit access.
+2. Prompts, instruction files and skills advise.
+3. Hooks enforce rules on tool calls and completion attempts.
+4. Forge protections and required CI block unchecked or unreviewed merges by any author when configured together. Require checks on the exact merge commit (including any blocking review), latest-change approval with stale approvals dismissed on push or enforced advance authorization under pillar 7, no direct pushes and no agent-token bypass. Gate production deployments separately. Tests still miss uncovered behavior (pillars 3 and 5).
 
-Four layers carry these channels, from the agent outward:
+Name one cheap local command for fast tests, lint, type checks, complexity and coverage in the instructions. Low cost encourages use and agents usually follow named commands. Require hooks and CI wherever exceptions are unacceptable.
 
-1. **Host and sandbox**: the coding tool and its harness decide what the agent can reach at all.
-2. **Instruction files and skills**: advisory guidance.
-3. **Hooks**: enforced at each tool call and when the agent tries to finish.
-4. **Forge rules and required CI** (branch protection or rulesets on GitHub, GitLab, or similar): enforced at merge. With required checks on the commit being merged (including a review check, when review must block the merge), a required approval of the latest changes (stale approvals dismissed on push) or an advance authorization under pillar 7 that the rules enforce, no direct pushes, and no bypass for agent tokens, they physically stop code that fails its checks or skipped review from reaching the default branch, whoever wrote it. Production deploys need their own gate, such as deployment protection rules. A green check still misses behavior no test covers; pillars 3 and 5 address that.
-
-Put the fast verification checks (tests, lint, type checks, complexity, coverage) behind one cheap local command, and name it in the instruction files. People run checks that cost them nothing, and an agent usually runs the command its instructions name. Hooks and required CI enforce it where no exception is acceptable.
-
-Put each rule on the channel that matches its exceptions:
-
-- A rule with zero exceptions is enforced. OpenAI reported the same move in early 2026: when documentation falls short, the rule becomes code [O1].
-- An advisory line that keeps getting missed has one of two causes [A1]. Either it is a rule that cannot bend, so it becomes a hook or deny rule, or the file has grown long enough to bury it, so the file gets shorter. More emphasis fixes neither.
-- A preference stays advisory. A large enforced set means preferences have leaked into it; every hook fires wrongly sometimes and someone maintains it [A1].
-- An enforced check speaks to the agent. Error messages that state the fix let the agent repair its own work [O1, not yet confirmed by a current source].
+- Encode absolute rules in controls [O1]. For repeatedly missed advice, enforce inflexible rules with hooks or denials, or shorten the file if the rule is buried [A1].
+- Keep preferences advisory. Large enforcement sets suggest misplaced preferences. Hooks have false positives and maintenance costs [A1].
+- Give agents the fix in check errors [O1, not yet confirmed by a current source].
 
 ## The pillars
 
@@ -127,14 +81,9 @@ Put each rule on the channel that matches its exceptions:
 | 3 | Enforced and measured: it blocks the action it guards (a required check blocks merge; a hook blocks the tool call), and its results are tracked over at least 20 runs or 30 days |
 | N/A | Does not apply to this repository; give a one-line reason |
 
-Scoring rules:
+Score the weakest applicable artifact at the highest fully verified level. If a required artifact is missing, the pillar can still earn 1 but no higher. Optional CI that fails loudly without blocking merge caps it at 2. Reference Audit checks diagnose gaps and gate scores only when explicitly required.
 
-- A pillar's score is the highest level whose criteria all verified evidence meets. An unverified check cannot lift a pillar to a level; list it under Unverified.
-- Level 2 needs the pillar's Observable audit check, met on runnable evidence. Level 3 also needs that check to block its action and to be tracked over time, as defined above. Reference-file Audit check bullets diagnose the Top gap; they gate a level only where that reference says so.
-- When a pillar covers several artifacts (files, skills, or review angles), score the weakest applicable artifact. A missing artifact that the Observable audit check needs keeps the pillar below level 2; it does not by itself score the pillar 0.
-- Optional CI that fails loudly but does not block merge is level 2, not 3.
-- Mark a pillar N/A when it does not apply, and leave it out of totals. When a pillar applies only in part, score the parts that apply and name the checks you dropped.
-- In the Report, `Channel` describes the proposed fix, not the current state.
+List unverified checks under Unverified. Exclude N/A from totals. For partial applicability, score applicable parts and name omissions. Use `Channel` for the proposed fix.
 
 | # | Pillar | Job | Observable audit check |
 | --- | --- | --- | --- |
@@ -166,17 +115,9 @@ Evidence column:
 3. CI results on current `main`, labelled as a different commit.
 4. Source inspection: the script exists and reads correctly. This supports level 1 at most for runnable checks.
 
-For kind 1, record the sandbox configuration you ran under (host, sandbox
-mode, notable deny rules), so a failure can be traced to the repository or to
-the auditor's machine.
+For local runs record host, sandbox mode and notable denials to distinguish machine and repository failures. Charge failed fresh setup only to pillar 6. Other pillars can earn 2 with exact-commit CI or labeled runs using separately supplied dependencies.
 
-A failed fresh setup is scored once, in pillar 6. Other pillars can still reach
-level 2 on kind 2 evidence, or on a local run with dependencies supplied
-another way, labelled as such.
-
-A read-only audit uses kinds 2 to 4 and lists the local runs it skipped.
-Required checks, branch rules, and review history need read access to the
-forge API (for example `gh api`). Without it, mark them unverified.
+Read-only audits use evidence 2–4 and list skipped local runs. Mark required checks, branch rules and review history unverified without forge API read access (e.g. `gh api`).
 
 ### New project
 
@@ -222,29 +163,17 @@ running them needs).
 `Owner` says who makes the fix: `Agent` for work an agent can build, `Person`
 for a decision only a person can make (see the stage table above).
 
-**Autonomy** states, from verified workflow and authorization evidence:
+In **Autonomy**, use verified workflow and authorization evidence to show how far agents work unaided and the first human stop. Mark unverified stops explicitly.
 
-- How far an agent can carry a change in this repository without a person, by the stages above, and the first stage where it stops.
-- For each stop, whether it is a verified gap or a sign-off the owner chose (merge, deploy, irreversible actions). A gap is anything that makes a person step in where a gate could, for example a check the agent cannot run (an app that does not start in its sandbox), an agreed rule with no enforcement (a protected path with no deny rule), or a missing decision (an unattended run with no named sign-off). A missing decision has a `Person` owner. Keep chosen sign-offs as policy. Authorizing them in advance is an option for the owner under pillar 7, not a fix.
-- For a verified gap, the fix that unlocks the next stage, and its owner. When the first stop is a chosen sign-off, report that policy as the stopping point, with no fix.
-- A chosen sign-off checks proof, not code. When pull requests carry no proof (an end result, a reproducible run, and the key metrics the change can move), report a verified gap at the pull request stage with an `Agent` owner, whether or not the person who signs off reads the diff. The sign-off itself stays policy.
+- For each stop, distinguish a gap from a chosen sign-off (merge, deploy, irreversible actions). Keep chosen sign-offs as policy. If one is the first stop, report it without proposing a fix. Advance authorization is an owner option under pillar 7.
+- Identify gaps such as unrunnable checks, unenforced protected paths or missing unattended sign-off decisions. Give the unlocking fix and owner for each. A person owns missing decisions.
+- Even with chosen sign-off, missing PR proof is an agent-owned gap. Require the end result, reproducible run and relevant metrics so people can review proof.
 
-Mark any stop you could not verify as unverified. The fix list keeps its blast-radius order.
-
-Order fixes by blast radius first: any unenforced pillar 7 rule (secrets,
-protected paths, irreversible actions) comes first, together with any defect
-that can hide such a rule from the agent, such as instructions cut off by a
-size limit. Then order by durability (6, 3, 2, 5, 1, 8, 4), then by cost.
+Order fixes by blast radius. Start with unenforced pillar 7 rules (secrets, protected paths, irreversible actions) and anything that hides them, including instruction truncation. Then prioritize durability (6, 3, 2, 5, 1, 8, 4), then cost.
 
 ## Sources
 
-Vendor sources are primary unless marked otherwise. The *Why* paragraphs
-in the pillar references cite sources.
-*Good looks like* and *Audit check* are practitioner synthesis unless a source
-key appears. The principles, the 0–3 rubric, the fix order, and the durability ranking are this skill's
-synthesis, not vendor guidance. A source marked *predates the current model generation* only
-corroborates; a claim it alone supports needs a current source or the decay
-test in [maintenance.md](references/maintenance.md).
+Vendor sources are primary unless marked otherwise. Pillar references cite sources under *Why*. Unsourced *Good looks like* and *Audit check* guidance, principles, scoring, fix order and durability ranking are practitioner synthesis. Older sources marked *predates the current model generation* only corroborate. For claims relying solely on one, find a current source or run the decay test in [maintenance.md](references/maintenance.md).
 
 - **[A1]** Anthropic, *Best practices for Claude Code*. <https://code.claude.com/docs/en/best-practices> Verified 2026-11-01.
 - **[A2]** Anthropic Engineering, *Effective context engineering for AI agents*, 2025-09-29. Predates the current model generation. <https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents> Verified 2026-11-01.

@@ -6,23 +6,19 @@ disable-model-invocation: true
 
 # Home repo
 
-A **home repo** is where agent sessions and threads start for a body of work that spans several repos ([pattern](https://www.aihero.dev/the-home-repo-pattern)). It holds the skills, `AGENTS.md`, and path pointers for that body of work. The agent works in each product repo through its pointer. Product repos keep their own `AGENTS.md`, build commands, and code.
+In the [home repo pattern](https://www.aihero.dev/the-home-repo-pattern), agents start here and follow pointers to product repos, which keep their code, build commands and local rules.
 
-**Audit:** for an existing home repo, skip step 1, take its checkout model from its `AGENTS.md`, and apply step 1's checkout-model rule to it. Run step 2's inventory on the home repo and its member repos, report each gap against the layout in step 3, the AGENTS.md contents in step 4, and the checks in steps 5 and 7, and change nothing.
+**Audit** — Change nothing. Take the checkout model from `AGENTS.md`, apply step 1's model rule, inventory the home and member repos (step 2), then report gaps against steps 3–5 and 7. Skip setup.
 
 ## 1. Decide
 
-Settle these from the request, and ask only about what it leaves open:
+Fill every field from the request. Ask only for missing decisions.
 
-- **Name, owner, visibility**, and whether the repo is **team-shared** or **personal**.
-- **Member repos.** In T3 Code, a Workbench workspace's repos are the default list.
-- **Skills to move.** Move only skills used for this body of work. Generic skills stay where they live, such as a shared skills repo or the user level. A skill that already has a home repo stays there. Each skill has exactly one home.
-- **Plugin marketplaces** to register, if any.
-- **Checkout model.** The default is one home folder per task with member repos cloned into `workspace/` (step 3). When the user states another design, such as worktrees of each local clone, follow it: leave out step 3's checkout parts and write step 4's member-repo and repo-table lines for that design.
-
-Moving a skill out of a repo that another tool distributes, such as a fleet sync, stops that distribution. Confirm each such move with the user.
-
-Done when every field has a value.
+- Name, owner, visibility and team-shared or personal use.
+- Members (default to the T3 Code Workbench workspace's repos).
+- Skills specific to this work. Leave generic skills and skills with existing homes in place. Confirm each move that stops distribution by another tool, including fleet sync.
+- Plugin marketplaces, if any.
+- Checkout model. Default to step 3's per-task folder and `workspace/` clones. For user-specified alternatives such as local worktrees, omit step 3's checkout instructions and adapt step 4's member rules and table.
 
 ## 2. Inventory (read-only)
 
@@ -50,30 +46,30 @@ workspace/<repo>/       # gitignored: this task's member-repo checkouts
 
 Create a file only when it has content.
 
-**One home folder per task.** Each task runs in its own home folder: a clone or a git worktree of the home repo. Hosts that start each thread in its own worktree, such as T3 Code, give every thread one automatically. Elsewhere, add one per task with `git worktree add --detach ../<home>-<slug> origin/<default-branch>`.
+Use a separate home clone or worktree per task. T3 Code supplies one per thread. Where needed run `git worktree add --detach ../<home>-<slug> origin/<default-branch>`.
 
-**Member repos are clones in `workspace/`.** Check each member repo out into the home folder's `workspace/<repo>/` with `git clone --reference-if-able ${CODE_ROOT:-$HOME/code}/<repo> <remote> workspace/<repo>`, which borrows objects from the local clone, so it is fast. Clones, not worktrees of the local clone, keep every git write inside the home folder, where sandboxes allow it, and let two tasks branch the same member repo at once. The local clones stay read-only object sources. Give the repo a checkout script with these commands:
+Clone members with `git clone --reference-if-able ${CODE_ROOT:-$HOME/code}/<repo> <remote> workspace/<repo>`. Borrowing objects keeps local clones read-only and speeds setup. Independent clones keep Git writes inside the sandbox and allow concurrent branches. Provide a checkout script with these commands.
 
 - **add:** clone a repo into `workspace/` on a branch, optionally a named set of repos at once.
 - **status:** each checkout's branch, uncommitted files, unpushed commits, and stashes.
 - **clean:** delete checkouts, refusing any with uncommitted, unpushed, or stashed work.
 - **link:** when the design links member skills, link them, as below.
 
-Add a start-work skill that reads the task and runs **add**, and a wrap-up skill that checks PRs, updates the thread's tracking item when it has one, and runs **clean**. The wrap-up skill reads the item and its state and checks every PR it links. Wait for the user's request or approval of the draft before writing to a tracker.
+Add a start-work skill to read the task and run **add**. A wrap-up skill checks PRs, updates any tracking item and runs **clean**. Read the item's state and check every linked PR. Write only on request or draft approval.
 
-- When every linked PR is merged and the goal is met, draft the follow-ups and say whether the item will close or is already closed. Once authorized, file the follow-ups in the tracker for the repos they concern and post the outcome with their links. Mark the item done if it is still open.
-- Otherwise, explain what remains and ask about reopening if the item is already closed. Once authorized, post the outcome. Reopen the item only if the user says so.
+- If all linked PRs merged and the goal is met, draft follow-ups and state whether the item will close or already closed. Once authorized, file follow-ups in the relevant repos, post the outcome with links and close any open item.
+- Otherwise explain remaining work and ask before reopening a closed item. Post the outcome when authorized. Reopen only on instruction.
 
-Skills load because sessions start in this repo, so the repo needs no install script. When the design links member skills, the **link** command puts each one in front of every host: link each one into both `.agents/skills` and `.claude/skills`. Make it fail, naming the link, when any host path does not resolve to that skill, and treat the setup as incomplete until it succeeds. Add a folder for plans or artifacts only when a tracking item shows it needs one.
+Sessions discover skills here without installation. If linking member skills, **link** must create and verify each target in both `.agents/skills` and `.claude/skills`. Fail with the offending link until every target resolves correctly. Add plan or artifact folders only for demonstrated tracking needs.
 
 Done when the files match the approved plan table.
 
 ## 4. Write AGENTS.md
 
-- **Intro:** two or three lines naming the body of work and saying that sessions start here.
-- **Tracking:** name the tracker chosen for planned work, if any. Keep one item per body of work in that tracker, or use GitHub issues in the home repo when no tracker is named. Keep the goal, decisions, open questions, links, and updates with the item. GitHub hosts PRs and public bug reports. Reference the item in each PR description using the tracker's convention. For GitHub tracking issues, use `Part of <owner>/<repo>#<n>` until the PR whose merge finishes the issue. Only that PR uses `Closes <owner>/<repo>#<n>`, which closes the issue by default on merge into the default branch. Use it when every other linked PR has merged and this merge meets the goal.
-- **Working in a member repo:** the session stays in the home folder root. Run git as `git -C workspace/<repo> ...` and other commands with `workspace/<repo>` as the working directory. Before changing code, read its `AGENTS.md` or `CLAUDE.md` and any fitting `SKILL.md` by path, because hosts load no instruction files from folders below where the session started. A session restarted inside `workspace/<repo>` loses the home repo's guidance and skills.
-- **Repo table grouped by area:** `Repo | Owns | Remote`. Local clones live at `${CODE_ROOT:-$HOME/code}/<repo>`: read them to explore a repo before checking it out, and edit only in `workspace/`. When a clone is missing, ask once where clones live, then clone there.
+- Introduce the work and session starting point in two or three lines.
+- Name the tracker (default to home repo GitHub issues). Keep one item per body of work with goal, decisions, questions, links and updates. Use GitHub for PRs and public bugs. Reference the item in each PR description per tracker convention. On GitHub use `Part of <owner>/<repo>#<n>` until all other linked PRs merge and this merge meets the goal. Only then use `Closes <owner>/<repo>#<n>` for automatic closure on default-branch merge.
+- Stay in the home root to retain guidance and skills. Run Git from that root with `git -C workspace/<repo> ...` and other commands inside `workspace/<repo>`. Hosts can skip nested instructions. Read member `AGENTS.md` or `CLAUDE.md` and applicable `SKILL.md` files by path before changing code. Restarting under `workspace/<repo>/` loses home guidance and skills.
+- Group `Repo | Owns | Remote` by area. Explore read-only clones at `${CODE_ROOT:-$HOME/code}/<repo>`. For missing clones ask once for their location, then clone there. Edit only in `workspace/`.
 - **Skills:** one line per skill naming its trigger.
 
 Product-specific rules stay in the product repo.
@@ -106,8 +102,8 @@ Done when the user has the PR link and the tracking item reference.
 
 ## 7. Verify, then retire the old copies
 
-1. Clone the pushed branch into a temporary directory. With the default checkout script, run **add** for one member repo from the clone's root and confirm it lands in `workspace/<repo>` on the requested branch. When the home repo links member-repo skills, check out the members and run the linking command there until it succeeds. Start a fresh session in Claude Code, Codex, and Antigravity, and confirm that every skill, including each linked member-repo skill, loads from the clone's path. A listed name alone can come from an installed copy, so use a clean profile or another check that shows the path. For a team-shared repo, a teammate on a clean profile also runs one skill end to end.
-2. Retire each old copy only when every person and machine that still needs the skill can load it from the merged home repo. For a private repo, that includes repo access and a clone on each machine.
+1. Clone the pushed branch temporarily. From its root, test the default **add** script on one repo. Verify `workspace/<repo>` and the requested branch. If linking skills, check out members and run **link** until successful. Start fresh Claude Code, Codex and Antigravity sessions. Verify every skill, including linked ones, loads from the clone by path or clean profile. Names alone may reflect installed copies. For shared repos a teammate also runs one skill end to end on a clean profile.
+2. Retire an old copy only after all users and machines needing it can load the merged version, including private repo access and local clones.
    - Back it up outside every discovery root.
    - Remove its user-level links and its old source folder. When the old source lives in another repo, remove it there through that repo's own PR.
    - When a sync tool or a skills lock ships the old copy, remove it from that tool's policy and lock entries on every machine before its source goes away.

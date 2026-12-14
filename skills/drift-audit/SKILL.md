@@ -6,28 +6,28 @@ disable-model-invocation: true
 
 # Drift audit
 
-If we started today, knowing what we know now, what would we still build this way?
+Would we build this the same way today?
 
-Audit the current project unless the user names a narrower scope. Follow dependencies only far enough to understand their effects on that scope. This is read-only. Report in the conversation and stop before making changes, filing issues or starting follow-up work.
+Audit the current project or the narrower scope named. Trace dependencies only to understand effects in scope. Stay read-only. Report in conversation without edits, issues or follow-up work.
 
 ## Establish the goal
 
-Identify who relies on the project, what they need to accomplish and how they would know it worked. Use the current request and authoritative project sources. Label inferred intent and surface conflicting evidence. Consult raw session history only when the user asks for it.
+Use the request and authoritative sources to identify users, goals and signs of success. Label inferred intent and conflicting evidence. Read raw session history only on request.
 
-Trace a representative task from the user's starting point to the actual outcome. Check what the project's success measures count. Even when every target is met, look for evidence that the goal itself has become obsolete.
+Trace a representative task from user entry to outcome. Check what success measures count and whether the goal still matters even if every target passes.
 
-Where agents do the work, can a fresh agent easily verify that outcome end to end? Try the documented check with representative inputs when safe and read-only. Look for a clear result the agent can inspect and reproduce after a fix. Identify where a person still has to test for the agent, separately from decisions that need human approval.
+For agent work, check whether a fresh agent can easily verify the result end to end. Try documented checks with representative inputs when safe and read-only. Look for inspectable results reproducible after fixes. Distinguish human testing on the agent's behalf from required approvals.
 
 ## Reconsider the decisions
 
-Look across changes for costs that are easy to miss in a single review. Trace repeated fixes, duplicated decisions or unnecessary handoffs back to their cause. Check whether the same pattern occurs elsewhere before calling it systemic.
+Trace repeated fixes, duplicated decisions and unnecessary handoffs across changes. Confirm recurrence elsewhere before calling a problem systemic.
 
-For each consequential choice, find the strongest reason to keep it. What breaks without it? Similar steps can protect different obligations. Verify what each protects before recommending removal or consolidation. If missing evidence could reverse the decision, withhold the recommendation and name the check that would settle it.
+For each consequential choice, give the strongest reason to keep it and what breaks without it. Verify each similar step's obligations before suggesting removal or consolidation. Withhold recommendations when missing evidence could reverse them. Name the deciding check.
 
-Compare keeping the current approach with the simplest credible way to meet today's need, including dropping the work entirely. Account for migration cost, lost behavior and complexity pushed onto other people or systems. Judge the difference by the effort, risk or user outcome that would change.
+Compare keeping the approach with the simplest credible alternative, including dropping the work. Weigh migration, lost behavior and complexity shifted elsewhere against changes in effort, risk and user outcomes.
 
 ## Report the decision
 
-Lead with whether the project is on track for its goal, bounded by what you inspected. Rank only material findings by impact. For each, show the evidence someone can check, the consequence, and the smallest worthwhile next step with a way to verify it. Point out what deserves to stay and why.
+Lead with progress toward the goal within inspected scope. Rank material findings by impact, giving checkable evidence, consequences and the smallest worthwhile next step with verification. Identify what deserves to stay and why.
 
-Separate observations from hypotheses. If the evidence supports staying the course, say so. If it is too thin to judge, say what remains unknown.
+Separate observations from hypotheses. Say when evidence favors staying the course or leaves the decision open.

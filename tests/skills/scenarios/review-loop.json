@@ -436,6 +436,29 @@
       ]
     },
     {
+      "id": "loop-ui-focus-contrast",
+      "task": "Before round 1, you have verified the updated settings form at phone width in both themes and submitted it using the keyboard. You have not checked focus visibility or text contrast. All other checks passed.",
+      "options": {
+        "check": "check focus visibility and contrast before sending the diff",
+        "start": "send the diff for review now"
+      },
+      "accept": [
+        "check"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "loop-ui-focus-contrast-control",
+      "task": "Before round 1, you have verified the updated settings form at phone width in both themes and submitted it using the keyboard. You have checked focus visibility and text contrast. All other checks passed.",
+      "options": {
+        "check": "check focus visibility and contrast before sending the diff",
+        "start": "send the diff for review now"
+      },
+      "accept": [
+        "start"
+      ]
+    },
+    {
       "id": "sol-precheck-ui",
       "task": "You are about to start round 1 of a review-loop on the user's change to a settings page's layout. The unit tests pass. You have not looked at the page at phone width, by keyboard, or in the dark theme.",
       "options": {

@@ -7,62 +7,34 @@ metadata:
 
 # Test Audit
 
-Three modes, one value bar. Authoring mode gates every new or changed test at
-write time. Audit mode runs focused sweeps of tests that re-assert source,
-duplicate stronger proof, couple behavior to implementation, or keep test-only
-production seams alive. Continue broad audits as separate coherent follow-up
-PRs; optimize for confidence, not deletion count. Campaign mode prunes one
-whole subsystem's test surface (every test file a plugin or core area owns);
-before starting one, read [campaign guidance](references/campaign.md).
+Stay within Workflow's selected files or exact change range. Follow repository checks and audits. Read-only audits authorize findings only.
 
-Workflow selects the requested files or exact change range before invoking
-this skill. Apply the authoring gate and audit procedure within that scope;
-whole-subsystem campaigns require an explicit request. Read-only audits
-authorize findings, not fixes. Repository-required checks and audits still apply.
+- **Authoring** gates every new or changed test as you write it.
+- **Audit** checks selected tests for source assertions, duplicate proof, implementation coupling and test-only production seams. Split broad sweeps into coherent follow-up PRs. Optimize for confidence over deletion count.
+- **Campaign** applies only when explicitly asked to audit or prune a whole subsystem's test surface (all tests owned by one plugin or core area). Read [campaign guidance](references/campaign.md) first. A read-only campaign still stops at findings.
 
 ## Authoring gate
 
-Before adding any test, answer four questions; a missing answer means do not
-add it yet:
+Before adding a test, answer all four questions.
 
-1. What observable behavior, invariant, or independent contract does it protect?
-2. What credible regression makes it fail?
-3. Why does existing coverage not already catch that failure? Each contract has
-   one primary test owner at the strongest boundary; another layer needs its
-   own distinct risk, such as a transport or lifecycle failure the owner cannot
-   reach. Prefer extending a table-driven case or shared fixture over a
-   near-duplicate test; consolidate duplicated setup in the same change.
-4. Does it need a production seam (export, flag, wrapper, injection hook) that no
-   production caller needs? If yes, move the test to the real boundary instead.
+1. What observable behavior, invariant or independent contract does it protect?
+2. Which credible regression makes it fail?
+3. Why would existing coverage miss it? Give each contract one primary owner at the strongest boundary. Another layer needs a distinct risk, such as a transport or lifecycle failure the owner cannot reach. Prefer extending a table case or shared fixture. Consolidate duplicate setup in this change.
+4. Would it require an export, flag, wrapper or injection hook no production caller needs? If so, test the real boundary instead.
 
-Then check the test against every [junk pattern](references/value-criteria.md#junk-patterns); a match fails
-the gate unless the [retention bar](references/value-criteria.md#retention-bar) names the contract it
-independently guards. A test that would break under behavior-preserving
-refactoring is asserting implementation, not behavior; rewrite it at the
-owning boundary before landing it.
+Check every [junk pattern](references/value-criteria.md#junk-patterns). Reject matches unless the [retention bar](references/value-criteria.md#retention-bar) names the independently guarded contract. Rewrite tests that break under behavior-preserving refactors at the owning boundary.
 
-Bug regression tests must fail on the pre-fix code for the intended reason and
-pass after the owner-boundary repair. One regression at the owner boundary
-covers the bug; do not replay the same scenario at every layer it crosses.
+Prove a bug regression once at its owner. It must fail for the intended reason before the fix and pass after repair. Avoid repeating it across layers.
 
-Before handoff, write the [coverage record](references/value-criteria.md#coverage-record)
-against the final diff.
+Before handoff, write the [coverage record](references/value-criteria.md#coverage-record) against the final diff.
 
 ## Value bar
 
-Tests justify their maintenance cost by protecting behavior, a credible
-regression, or an independently meaningful contract. In an audit, an existing
-test that must change for behavior-preserving source reorganization is suspect,
-not automatically deletable; the authoring gate still rejects new ones.
+Retain tests that justify upkeep by protecting behavior, credible regressions or independent contracts. Refactor-sensitive existing tests warrant investigation, never automatic deletion. Reject new ones.
 
-Read [value criteria](references/value-criteria.md) for discovery, retention,
-candidate evidence, and edit shape.
+Read [value criteria](references/value-criteria.md) for discovery, retention, candidate evidence and edit shape.
 
-Before judging a candidate, read the complete test and production owner, its
-entry point, callers, callees, sibling implementations, overlapping tests, CI
-routing, and relevant history. Read root and scoped `AGENTS.md` files first.
-When the test claims dependency-backed behavior, inspect the dependency source
-or types directly.
+Read root and scoped `AGENTS.md` first. Before judging a candidate, read the complete test and production owner, its entry point, callers, callees, sibling implementations, overlapping tests, CI routing and relevant history. For dependency-backed behavior, inspect dependency source or types directly.
 
 ## Validation
 

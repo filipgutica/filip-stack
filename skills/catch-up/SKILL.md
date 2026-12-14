@@ -6,11 +6,9 @@ disable-model-invocation: true
 
 # Catch-up
 
-Answer from the conversation alone. A catch-up is a reminder of where the thread stands, so it costs the user seconds and you no tool calls.
+Use only the conversation. Make no tool calls. For verified branch state, check results or handoff to another person, recommend `checkpoint` and stop.
 
-When the user asks for verified branch state, check results, or a handoff to someone else, recommend `checkpoint` instead of a recap, and stop.
-
-Otherwise, reply with these four lines:
+Otherwise reply in four lines.
 
 ```text
 Goal: <the thread's overall goal, from the user's current ask>
@@ -19,6 +17,4 @@ Now: <what is in progress, or what the thread is waiting on>
 Next: <the next step, and who owns it>
 ```
 
-Keep each line to one sentence. Name a PR, file, or thread as a link when the conversation has one. Mark a claim the conversation states but has not verified as unverified.
-
-When the thread has no work in flight and nothing waits on the user, say so on the `Now` line, so the user knows they can close the thread.
+Use one sentence per line. Link PRs, files and threads when links exist. Label unverified claims. If work is idle and the user owes nothing, say so on `Now` to signal closure.

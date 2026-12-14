@@ -9,69 +9,36 @@ Have one independent reviewer check the change. Verify each finding and make the
 
 ## Budget
 
-- At most 2 rounds for a docs or guidance change, 3 for code. Round 1 is
-  full. Later rounds check pending IDs and regressions from the fix.
-- Add rounds only when the user asks.
-- Stop on nits alone once all pending IDs are resolved.
-- No new round, even after CHANGES, for a fix limited to adding or
-  tightening an assertion so the test exercises the fix and fails without
-  it. Record `fixed, no round` and the commit. Prior approval carries over.
-  Recheck changed test setup, weaker or removed assertions and production
-  changes.
-- The same exemption covers only comments, formatting, non-instructional
-  docs and deleted or narrowed PR claims. Recheck agent instructions.
-- One reviewer per round. The reviewer must not start subagents or reviewers.
-- Keep a ledger by stable ID with severity, disposition and usage if returned.
+- Allow 2 rounds at most for docs or guidance, 3 for code. Extend only on user request. Review the full change once, then only pending IDs and regressions from fixes. Stop on nits alone once pending IDs resolve.
+- Skip another round even after CHANGES for assertion-only additions or tightening that exercise the fix and fail without it. The same applies to comments, formatting, non-instructional docs and deleted or narrowed PR claims. Record `fixed, no round` and the commit. Prior approval carries over.
+- Recheck changed test setup, weaker or removed assertions, production changes and agent instructions.
+- One reviewer per round, with no subagents or reviewers of its own.
+- Track stable IDs, severity, disposition and any reported usage.
   Title each review `review-loop round <n>/<cap> <owner/repo#PR or stable task name>` and use it as the first brief line if the tool has no title.
 
 ## 1. Scope
 
-Run `git status --short`. Do not stash, discard, or include unrelated
-changes. Limit review to the change paths if they separate cleanly.
-Otherwise stop and ask.
+Run `git status --short`. Never stash, discard or include unrelated changes. Isolate the change paths or stop and ask.
 
-Find the base after `git fetch origin`:
+After `git fetch origin`, choose the base.
 
-- PR: `gh pr view <n> --json baseRefName,headRefOid`. Check out the branch
-  only if clean. Confirm `HEAD` is the PR head, or ahead only by this
-  change. Base: `git merge-base HEAD origin/<baseRefName>`.
-- Local: `git merge-base HEAD origin/<default-branch>`. No remote: a base
-  the user names, or `HEAD` for uncommitted changes only.
+- PR — `gh pr view <n> --json baseRefName,headRefOid`. Check out only if clean. Confirm `HEAD` matches the PR head or leads only by this change. Use `git merge-base HEAD origin/<baseRefName>`.
+- Local — `git merge-base HEAD origin/<default-branch>`. Without a remote use a user-named base, or `HEAD` for uncommitted changes only.
 
-Review the scoped base-to-working-tree diff once, including untracked files.
-Save each reviewed state so the next patch is exact. Use the commit for a
-clean tree or capture scoped contents, including new files and deletions,
-for a dirty tree. Do not stash or commit just to review.
-Run covering checks. Fix failures you caused and report missing or
-pre-existing failures.
+Review the scoped base-to-working-tree diff once, including untracked files. Save each state for exact rechecks. Use the commit for a clean tree, otherwise capture scoped contents including additions and deletions. Never commit just for review.
+Run covering checks. Fix failures you caused and report missing or pre-existing failures.
 
-Before round 1, fix what review would flag: docs and site pages that still
-describe the old behavior, changed UI you have not checked at phone width, by
-keyboard, and in both themes, and a new test that still passes with the fix
-reverted.
+Before round 1, update stale docs and site pages. Check any PR description claims against the diff and results. Check changed UI at phone width and in both themes, including keyboard use, focus and contrast. Fix new tests that still pass with the fix reverted.
 
 ## 2. Start the reviewer
 
-Use the reviewer the user names. Otherwise choose by the main thread's
-model: Astra or Sol uses Opus, every other lead uses Sol. Use high effort
-and the latest version of the chosen family unless the user specifies
-otherwise. Keep that reviewer model for the loop. If it is unavailable,
-report the blocker. Never silently substitute another model.
+Honor the user's reviewer, version and effort choices. Otherwise use the latest Opus for Astra or Sol leads and the latest Sol for other leads, at high effort. Keep that reviewer model throughout. Report unavailability as a blocker. Never silently substitute.
 
-In T3, call `orchestrator_capabilities` to resolve the provider, model and
-effort. Do not hardcode an ID. Record only exposed settings. Use
-`delegate_task` every round (`role: "review"`, `mode: "async"`). Save
-`taskId`. New `clientRequestId` per round. `childThreadId` is storage,
-not the next target. Do not use `t3_thread_send`, `create_threads`, or
-`t3_thread_launch` for review.
+In T3 resolve provider, model and effort with `orchestrator_capabilities`. Never hardcode IDs. Record only exposed settings. Each round use `delegate_task` (`role: "review"`, `mode: "async"`) with a fresh `clientRequestId`. Save `taskId`. Treat `childThreadId` as storage only. Never review through `t3_thread_send`, `create_threads` or `t3_thread_launch`.
 
-If T3 tools are not listed, try one direct capability call. Outside T3,
-use a native or configured custom subagent that runs the selected model
-and keep its ID.
+If T3 tools are unlisted, try one direct capability call. Outside T3 keep the ID of a native or configured custom subagent running the selected model.
 
-Do not edit scoped files while review runs. Wait for the notice. Do not
-poll or start a second reviewer. Timeout, error, or no reply is not
-approval. On failure, cancel, verify stop, restart with the ledger.
+While waiting for the notice, never edit scoped files, poll or start a second reviewer. Timeout, error or silence cannot approve. On failure cancel, verify stop and restart with the ledger.
 
 Round 1 brief (T3 children get no history):
 
@@ -93,25 +60,15 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)
 
 ## 3. Answer findings
 
-Verify severity yourself. When caller or input checks prove a failure
-unreachable, cite the guard and downgrade to a nit. Missing proof alone
-does not settle a dispute. Treat other paths, rare cases, small costs
-and unsupported test requests as nits. Without a repository testing bar,
-require a realistic regression that types, lint and existing tests miss.
+Verify severity yourself. When a caller or input guard proves a failure unreachable, cite it and downgrade the finding to a nit. Missing proof alone cannot settle disputes. Other paths, rare cases, small costs and unsupported test requests are nits. Without a repository testing bar, require a realistic regression that types, lint and existing tests miss.
 
-In the budget's last round, fix only a finding that would make someone do the
-wrong thing; file each other agreed finding as an issue.
+In the last budgeted round fix only findings that would make someone do the wrong thing. File other agreed findings as issues.
 
-- Agree: smallest fix. Prefer delete or narrow over new lock, cache,
-  helper, or option. Fix the case that happened and prove the fix with a
-  reproduction, a throwaway test, or a runtime check. Commit a test only
-  when it clears the testing bar; delete throwaway tests after the proof.
-  Never add a test only to satisfy a nit.
-- Disagree: say why, with evidence (file:line, test, output).
-- Out of scope or nit: decline in one line. List as follow-up.
+- Agree — fix the observed case. Prefer deleting or narrowing to adding a lock, cache, helper or option. Prove it with a reproduction, temporary test or runtime check. Delete temporary tests afterward. Commit tests only when they meet the testing bar, never just for a nit.
+- Disagree — cite evidence (`file:line`, test or output).
+- Out of scope or nit — decline in one line and list as follow-up.
 
-Update the ledger. Re-run checks and `git diff --shortstat <base>`. If
-review grew the diff, cut first. Do not agree just to end the loop.
+Update the ledger. Rerun checks and `git diff --shortstat <base>`. If review grew the diff, cut first. Never agree just to finish.
 
 After each completed round, include one plain line in your own update.
 Copy the exact title and replace the counts, including zeros:
@@ -125,10 +82,7 @@ Skip status checks on pending IDs. Never report a missing reply as zero.
 
 ## 4. Next round
 
-Within budget, recheck unresolved blockers or shoulds and any behavior
-or instruction change approval does not cover. Honor the Budget exceptions.
-Use a fresh T3 task or the saved native reviewer. Send this brief instead
-of round 1, with the read-only limits and verdict format from round 1:
+Within budget, recheck unresolved blockers or shoulds and any behavior or instruction change approval does not cover. Apply Budget exceptions. Use a fresh T3 task or the saved native reviewer. Replace the first brief with this one, keeping its read-only limits and verdict format.
 
 ```
 Repo: <path> Intent and scope: <summary> Checks: <results>
@@ -175,11 +129,9 @@ thing block approval. File other open findings as issues.
   patch for one final arbitration. Anything short of APPROVE is stuck.
 - No route runs the selected arbiter: the loop is stuck. Do not substitute a model.
 
-Do not push during the loop: each push restarts CI and review bots on a head that may still change. Push after agreement only if the user asked
-to push, ship, or update the PR.
+Push only after agreement and only when asked to push, ship or update the PR. Each push restarts CI and review bots.
 
-Report: rounds, model, what changed after review, diff size before/after, fixed and
-declined findings with reasons, usage if exposed (else say not), pushed or not.
+Report rounds, model, changes after review, before/after diff size, fixed and declined findings with reasons, usage (or unavailable) and push status.
 
 When the loop stops and you are authorized to update the PR, end its
 description with this section, replacing any earlier one. It is review

@@ -1,40 +1,30 @@
 # Delegation and review
 
-Keep focused or tightly coupled work in the main thread. Delegate substantial independent implementation, discovery, or verification when parallel work, context isolation, or independent judgment justifies the full coordination cost; a cheaper model alone is not a reason to delegate. Continue independent work while agents run.
+Keep focused or tightly coupled work in the main thread. Delegate substantial independent implementation, discovery or verification when parallelism, context isolation or independent judgment justifies coordination cost. Price alone never justifies delegation. Continue independent work meanwhile.
 
-Before starting a new agent, check whether an existing agent fits the role and responsibility. Reuse it for related follow-up work, corrections, and verification. Start a new agent when the role changes, parallel work requires another agent, independent judgment is needed, or the existing context is unsuitable. Do not use an implementation agent to independently review its own changes.
+Before starting an agent, check for one that fits the role and responsibility. Reuse it for follow-ups, corrections and verification. Start fresh for changed roles, parallelism requiring another agent, independent judgment or unsuitable context. Implementers cannot independently review their own changes.
 
 ## Task boundaries
 
-A delegated task must define:
+Give each task one outcome, owned files or read-only responsibility, inputs, constraints, an observable completion signal and explicit limits on authority.
 
-- one outcome
-- owned files or a read-only responsibility
-- required inputs and known constraints
-- an observable completion signal
-- actions that remain unauthorized
+Parallelize only independent tasks with disjoint writes. Otherwise follow dependency order with one writer per overlapping area. Return concise evidence without transcripts.
 
-Use dependency order. Run tasks in parallel only when neither task needs the other's result and their writes cannot overlap. Keep one writer for an overlapping area. Return compact evidence instead of a transcript.
-
-The main thread owns integration, scope, and acceptance. Validate delegated results against source and checks; a worker does not accept its own work.
-
-Workers and reviewers do the brief's work themselves. Delegate further only when the brief explicitly allows it.
+The main thread owns integration, scope, and acceptance. Check delegated results against source and relevant checks. Workers cannot accept their own work. Workers and reviewers may delegate only with explicit permission in the brief.
 
 ## Delegated verification
 
-Routine checks belong to the main thread or implementer. For a substantial delegated verification batch, use the implementation profile with a check-only assignment: do not change source, tests, configuration, or documentation; allow required build outputs and caches; return exact commands, outcomes, and relevant failure evidence; do not fix failures.
+Keep routine checks with the lead or implementer. For substantial check-only batches use the implementation profile. Allow necessary build outputs and caches. Forbid edits to source, tests, configuration and documentation. Return exact commands, results and relevant failure evidence without fixing failures.
 
 ## Escalation and recovery
 
-Escalate early when uncertainty could change correctness, architecture, public contracts, dependencies, security, ownership, or authority. Pause dependent work while continuing independent investigation that cannot be invalidated by the decision.
+Escalate uncertainty about correctness, architecture, public contracts, dependencies, security, ownership or authority early. Pause dependent work. Continue investigations the answer cannot invalidate.
 
-Return the evidence, unresolved decision, viable options, a recommendation, and what is blocked. Do not broaden the assignment or assume new authority to resolve the blocker.
+Return evidence, the unresolved decision, viable options, recommendation and blocked work. Stay within scope and authority. For truncated output, read the named artifact before rerunning checks or reporting missing evidence.
 
-When output is truncated, read the named artifact before rerunning checks or reporting evidence as missing.
+Report failed tasks, unmet completion signals and unverified checks. The main thread may retry, narrow, reassign or take over within existing authority. Retry only with new evidence or a changed approach.
 
-When a delegated task fails or cannot meet its completion signal, report the failure and checks that remain unverified. The main thread chooses whether to retry, narrow the task, reassign it, or take over within existing authority. Do not repeat failed attempts without new evidence or a changed approach.
-
-Before claiming completion, account for every required delegated task, integrate its result or complete its replacement, and confirm the required verification. Report unresolved failures and blocked checks as incomplete work, not success.
+Before claiming completion, account for every required task, integrate results or finish replacements, and confirm verification. Report unresolved failures and blocked checks as incomplete.
 
 ## Independent review
 

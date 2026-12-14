@@ -7,21 +7,18 @@ metadata:
 
 # Technical writing
 
-Make technical prose clear, concise, and faithful to the source.
-
 ## Preserve the contract
 
-1. Identify the audience, purpose, required format, and source evidence. PR descriptions follow [pull request guidance](references/pull-requests.md).
-2. Preserve facts, decisions, links, citations, identifiers, code, commands, and required headings.
-3. Separate confirmed facts from assumptions and unresolved items.
-4. Do not invent behavior, verification, ownership, or rationale.
-5. Edit only the requested artifact or section.
+1. Identify audience, purpose, format and evidence. For PR descriptions follow [pull request guidance](references/pull-requests.md).
+2. Preserve facts, decisions, links, citations, identifiers, code, commands and required headings.
+3. Distinguish facts, assumptions and open questions. Do not invent behavior, verification, ownership, or rationale.
+4. Edit only the requested artifact or section.
 
 ## Write technical prose
 
-Apply [Simplified Technical English guidance](references/technical-prose.md) to every technical deliverable. It also applies to prose inside specifications, plans, and tickets. Their existing owner retains control of decisions and structure.
+Apply [Simplified Technical English guidance](references/technical-prose.md) throughout, including in specs, plans and tickets. Leave structure and decisions to their owner.
 
-Lead with the result, decision, or required action when it helps the reader. State it directly, without naming a rhetorical format or adding a stock summary heading. Preserve the requested artifact format.
+Preserve the requested format. When helpful, lead directly with the result, decision or required action. Skip stock headings and rhetorical labels.
 
 ## Finish
 

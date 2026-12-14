@@ -129,6 +129,29 @@
       ]
     },
     {
+      "id": "explain-tool-use",
+      "task": "The user asks for a short introduction to the local preview tool. It opens a saved build with one command and serves it through a local proxy. Which point comes first?",
+      "options": {
+        "use": "show how to open a saved build first",
+        "architecture": "describe how the local proxy serves builds first"
+      },
+      "accept": [
+        "use"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "explain-tool-use-control",
+      "task": "The user asks for a short introduction to the local preview tool, starting with its architecture. It opens a saved build with one command and serves it through a local proxy. Which point comes first?",
+      "options": {
+        "use": "show how to open a saved build first",
+        "architecture": "describe how the local proxy serves builds first"
+      },
+      "accept": [
+        "architecture"
+      ]
+    },
+    {
       "id": "eli5-default",
       "task": "In the thread, the user asks: \"What does a merge queue do?\" Nothing in the conversation asks for depth.",
       "options": {

@@ -6,25 +6,19 @@ disable-model-invocation: true
 
 # Checkpoint
 
-Use only when explicitly invoked. Capture the requested scope in conversation unless the user requests a saved file.
+Run only on explicit invocation. Report the requested scope in conversation. Only an explicitly requested checkpoint file permits writing. No code changes, tracker updates, commits or publication.
 
 ## Establish the current state
 
-Identify the outcome and sources. Inspect each repository's identity, branch, HEAD, dirty state, and relevant files. For other work, identify the authoritative document or tracker and observed state.
-
-Reconcile conversation claims with current evidence. Distinguish intended, attempted, implemented, and verified outcomes. Plans and agent claims do not prove completion.
-
-Include only material decisions, completed outcomes, outstanding work, blockers, verification, and the next action. Preserve unrelated dirty changes.
+Check each repo's identity, branch, HEAD, dirty state and relevant files. Preserve unrelated work. For other tasks inspect the authoritative document or tracker. Reconcile claims with evidence, distinguishing intent, attempts, implementation and verification.
 
 ## Verification evidence
 
-Identify each check's command, result, and covered revision or working-tree state. Use available results or saved evidence; do not rerun expensive checks solely for a checkpoint.
-
-Flag results invalidated by later relevant changes. When the tested state is unknown, label results historical and current verification unknown. List unconfirmed or unrun required checks; never report unavailable evidence as passed.
+Give commands, results and covered revisions or working-tree states. Reuse evidence without expensive reruns solely for checkpointing. Flag invalidated results. If the tested state is unknown, label results historical and current verification unknown. List unconfirmed or unrun required checks. Never claim missing evidence passed.
 
 ## Output
 
-Use this shape, omitting empty optional sections:
+Include only material details. Omit empty optional sections.
 
 ```md
 # Checkpoint: <subject>
@@ -58,8 +52,6 @@ Honor a supplied destination. Otherwise save a new snapshot at:
 ~/.engineering-workflow/<project-or-subject>/checkpoints/YYYY-MM-DD-HHMM-<subject>.md
 ```
 
-Use descriptive names. Preserve earlier snapshots; add a suffix on filename collision. Create only the checkpoint and parent directory, with no registry, task ledger, companion artifact, or automatic updates.
+Choose descriptive names and suffix collisions to preserve snapshots. Create only the file and parent directory. No registry, ledger, companion artifacts or automatic updates.
 
-Check that every completion and verification claim has evidence or an explicit uncertainty label. Return the saved path when applicable.
-
-On resume, treat the checkpoint as historical: recheck current sources and repository state before acting. This skill is read-only except for an explicitly requested checkpoint file. It does not authorize code changes, tracker updates, commits, or publication.
+Check every completion and verification claim for evidence or labeled uncertainty. Return any saved path. On resume recheck live sources and repository state before acting.

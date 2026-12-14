@@ -7,70 +7,53 @@ metadata:
 
 # Engineering
 
-Deliver the smallest authorized change and prove the requested contract.
-
 ## Work the change
 
-1. Inspect Git state, the requested behavior, the supplied diff, nearby implementations, the production owner, and the nearest existing test.
-2. Define behavior to preserve and boundary checks before editing. For nontrivial work, state a plan and check it against a simpler alternative. Do nothing when no change is needed.
-3. Run the nearest existing test that observes the requested contract when suitable coverage exists, and record the baseline.
-4. Fix the production owner before changing a correct existing test.
-5. Change an existing test only when repository evidence proves that its contract changed or the test is wrong.
-6. Add focused coverage for a credible regression that existing tests would miss. Confirm that a new bug regression test fails on the pre-fix code for the expected reason. For reversible, low-impact changes, prefer existing checks over tests that mirror the implementation.
-7. Make the smallest causal change. Avoid speculative options, abstractions, dependencies, and adjacent cleanup.
-8. Rerun the same test and only the affected existing checks. Repeat or broaden verification when the changed code, an observed failure, or an unresolved risk justifies it.
-9. Inspect the final diff and affected callers for accidental changes, duplication, dead code, redundant state or branches, needless indirection, and test value. Simplify changed code if useful, preserving behavior; rerun affected checks after edits. Stop when the contract passes and required checks and review gates pass.
+1. Inspect Git state, the request and supplied diff, nearby code, the production owner and the nearest test.
+2. Define what must stay true and how to check boundaries. For nontrivial work, state a plan and compare a simpler option. Skip unnecessary changes.
+3. Run the nearest suitable existing test and record the baseline.
+4. Fix the production owner before changing a correct existing test. Change an existing test only when repository evidence shows its contract changed or the test is wrong.
+5. Cover credible regressions existing tests miss. Confirm each new bug regression test fails on the pre-fix code for the expected reason. Prefer existing checks to implementation-mirroring tests for reversible, low-impact edits.
+6. Make the smallest causal change that delivers the authorized contract. Avoid speculative options, abstractions, dependencies and adjacent cleanup.
+7. Rerun the same test and affected checks. Repeat or broaden only for changed code, observed failures or unresolved risk.
+8. Check the final diff and callers for accidental changes, duplication, dead code, redundant state or branches, needless indirection and test value. Simplify where useful, preserve behavior and rerun affected checks. Finish when the contract, required checks and review gates pass.
 
 ## Work in loops
 
-Split work that spans several tasks or PRs into tasks, each with a completion signal. Run each task as a loop: plan it, make and verify the change with the steps above, review it at the level its risk needs, and fix agreed findings. Repeat until its signal holds. Do not start a task that depends on an unverified one.
+Split multi-task or multi-PR work into tasks with completion signals. Plan, implement and verify each as above, review according to risk and fix agreed findings until the signal holds. Verify prerequisites before starting dependent tasks.
 
-Each PR is a review boundary. Before a PR goes to the user, run the independent review that [delegation and review](references/delegation-and-review.md) describes on the whole PR diff and resolve its findings, even when every task passed its checks. A PR that is one routine, bounded change needs only focused checks and diff inspection.
+Judge each PR separately, even in a multi-PR plan. A PR with just one routine, bounded change needs only focused checks and diff inspection. Otherwise, before handing it over, get an independent [review](references/delegation-and-review.md) of the whole PR diff and resolve findings, even if each task passed.
 
-When the user asked for a final review, such as `review-loop`, `full-send`, `full-stop`, or a council, it counts as the PR's independent review once it has inspected the whole PR diff, so skip the separate independent review pass above. Run it on each finished PR after that PR's loop, before the next PR starts. Do not run it on each task, and do not add one the user did not ask for.
+Run a user-requested final review (`review-loop`, `full-send`, `full-stop` or council) on each finished PR before starting the next. It replaces the independent PR review if it inspects the whole diff. Never add an unrequested final review or run one per task.
 
 ## Keep the design small
 
-Prefer existing local code, standard library or native framework features, and installed dependencies before bespoke code. Choose the simplest maintainable option matching the contract and repository conventions.
+Choose the simplest maintainable option that fits the contract and local conventions. Prefer existing code, standard library or framework features and installed dependencies over bespoke code.
 
-Keep one clear owner per responsibility. Fix behavior at that owner, preserve established boundaries, and extend existing seams. Add helpers or modules for current reuse, clearer ownership, or simpler code. Share duplicated knowledge without coupling unrelated responsibilities merely because their code looks similar.
+Fix behavior at its owner. Preserve boundaries and extend existing seams. Add helpers or modules for current reuse, clearer ownership or simplicity. Share duplicated knowledge without coupling unrelated responsibilities that merely look similar.
 
 Minimality must not remove correctness, data integrity, type safety, runtime validation, error handling, security, accessibility, or meaningful tests.
 
-Surface a material ambiguity before it changes the solution.
-Stop when the work needs new authority or a material user decision.
+Surface material ambiguity before it affects the solution. Stop for new authority or a material user decision.
 
 ## Check test value
 
-For ordinary test edits, consider:
+For ordinary test edits, identify the observable behavior, invariant or independent contract, a credible regression existing coverage misses, and how to test the owning boundary without exposing internals unnecessarily.
 
-- the observable behavior, invariant, or independent contract protected
-- a credible regression that would fail the test
-- the distinct risk that existing coverage misses
-- whether the test exercises the owning boundary without unnecessary exposure of internals
+Extend existing cases where possible. Another layer needs a distinct risk. Inject clocks, network or storage at real boundaries for deterministic tests when useful.
 
-Prefer extending existing cases over duplicating proof. Another test layer can protect a distinct risk. Dependency injection for clocks, network, or storage can support deterministic tests at real boundaries.
-
-Before removing coverage, write its [coverage record](../test-audit/references/value-criteria.md#coverage-record) entry. Preserve correct assertions rather than weakening them to pass.
+Preserve correct assertions. Before removing coverage, write its [coverage record](../test-audit/references/value-criteria.md#coverage-record) entry.
 
 ## Load only what the route needs
 
-Read [testing and debugging](references/testing-and-debugging.md) when reproduction, regression coverage, or refactor verification is uncertain. Use credible repository checks for mechanical or prose-only changes.
-
-Read [verification tools](references/verification-tools.md) only when repository checks cannot cover the affected contract.
-
-Read [hygiene](references/commit-and-pr-hygiene.md) before subtasks, commits, PRs.
-
-Invoke $workflow:test-audit for an explicit test audit or cleanup, substantial coverage changes, or uncertainty about test value or preservation. Bound it to the affected tests and owners; routine test edits use the questions above.
-
-Read [delegation and review](references/delegation-and-review.md) before delegating, when checking review feedback, and for consequential, hard-to-reverse, broad, ambiguous, security, public-contract, concurrency, or ownership risk. Follow its review requirements and any user or repository requirements. Routine bounded changes can use focused checks and final diff inspection.
-
-Do not use review as a substitute for a blocked or failed test.
+- Read [testing and debugging](references/testing-and-debugging.md) for uncertain reproduction, regression coverage or refactor verification. Use credible repository checks for mechanical or prose-only edits.
+- Read [verification tools](references/verification-tools.md) only when repository checks cannot cover the contract.
+- Read [hygiene](references/commit-and-pr-hygiene.md) before subtasks, commits or PRs.
+- Invoke $workflow:test-audit for an explicit test audit or cleanup, substantial coverage changes, or uncertainty about test value or preservation. Limit it to affected tests and owners.
+- Read [delegation and review](references/delegation-and-review.md) before delegating, when checking feedback, or for consequential, hard-to-reverse, broad, ambiguous, security, public-contract, concurrency or ownership risk. Follow its review rules and user and repository requirements. Review cannot replace a blocked or failed test.
 
 ## Finish
 
-Map every completion claim to an exact command result or bounded direct evidence. Record the reviewed change range and any version, seed, or environment detail needed to reproduce a result. Do not report unavailable evidence as passed.
+Support each claim with exact command results or bounded direct evidence. Give the reviewed range, relevant versions, seeds and environment, checks, results and remaining risk. Do not report unavailable evidence as passed or self-review as independent.
 
-Report results, checks, and remaining risk plainly.
-Do not describe self-review as independent review.
 Do not commit, push, publish, deploy, or modify external work without user authority.
