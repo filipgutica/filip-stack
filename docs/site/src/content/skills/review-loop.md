@@ -37,11 +37,12 @@ One read-only reviewer grades each finding:
 | `should` | Real bug callers will hit within intent |
 | `nit` | Rare cases, other paths, or small speedups |
 
-1. **Check and review.** Your agent runs checks, fixes stale docs, unchecked
-   UI, and tests that pass without the fix, excludes unrelated edits, and sends
-   the full diff to the reviewer once. Later rounds check unresolved findings
-   and the patch since the last review. That includes a fix that breaks a
-   caller elsewhere. Unrelated bugs stay separate.
+1. **Check and review.** Your agent checks PR claims, updates stale docs
+   and fixes new tests that pass without the fix. For UI changes it checks
+   phone layouts, keyboard use, focus and contrast in both themes.
+   It excludes unrelated edits and sends the full diff once. Later rounds
+   check unresolved findings and regressions from the latest patch, even in
+   unchanged callers. Unrelated bugs stay separate.
 2. **Fix or reply.** It fixes agreed blockers and shoulds with the smallest
    edit and proves each fix, committing a test only when it clears the
    repository's testing bar. It answers disputes with evidence, and declines

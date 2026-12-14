@@ -5,37 +5,29 @@ description: Build, refactor, or review Vue components, composables, component c
 
 # Vue Best Practices
 
-Use this skill for Vue applications and component libraries. Project instructions and established public contracts take precedence over this skill's style defaults.
+For Vue apps and libraries, inspect the component and nearby package patterns before editing. Follow project rules, public contracts and established component, package and test conventions over style defaults.
 
 ## Core Defaults
 
-- Use Vue 3, Composition API, and `<script setup lang="ts">` unless nearby code clearly uses another style.
-- This skill's style default is `<script>` (including `<script setup lang="ts">`), then `<template>`, then `<style>`. This is a maintained preference, not a Vue requirement; follow explicit project or user instructions when they differ.
-- Follow nearby component, package, and test conventions before introducing a new pattern.
-- Check the installed Vue version: reactive props destructuring is enabled by default in 3.5+, `defineModel` is stable in 3.4+, and getter-based `toRef`, `defineSlots`, and named-tuple emits require 3.3+.
-- In Vue 3.5+, prefer `useTemplateRef('name')` for static template refs matching `ref="name"`; add a generic when type inference needs help. Keep `ref` and `shallowRef` for reactive state or older Vue versions.
-- In Vue 3.5+, prefer reactive prop destructuring in `<script setup>` when it matches local style; pass `toRef(() => prop)` to composables expecting a ref. In earlier versions, retain `props.foo` or use a compatible prop ref.
-- Prefer `v-model:prop` plus `defineModel` for true two-way component contracts; use props plus emits for ordinary parent-owned updates.
-- Keep source state minimal, derive with `computed`, and use `watch` for side effects.
-- Prefer typed `defineProps`, `defineEmits`, `defineSlots`, and `defineModel`.
-- Keep components focused. Extract pure logic into utilities/helpers; extract local composables when Vue reactivity, side effects, lifecycle hooks, or orchestration make a component hard to scan.
+- Default to Vue 3, Composition API and `<script setup lang="ts">`. Prefer `<script>`, `<template>`, `<style>` order unless project or user instructions differ.
+- Check the installed version. Getter-based `toRef`, `defineSlots` and named-tuple emits require 3.3+. `defineModel` is stable from 3.4.
+- In 3.5+ prefer `useTemplateRef('name')` for static `ref="name"`, adding a generic when inference needs help. Keep `ref` and `shallowRef` for reactive state or older Vue.
+- Reactive props destructuring defaults on in 3.5+. Prefer it in `<script setup>` where consistent. Pass `toRef(() => prop)` to ref consumers. Earlier versions need `props.foo` or a compatible prop ref.
+- Prefer typed `defineProps`, `defineEmits`, `defineSlots` and `defineModel`. Use `v-model:prop` with `defineModel` for true two-way contracts, props and emits for parent-owned updates.
+- Minimize source state. Derive with `computed` and reserve `watch` for side effects.
 
 ## Utilities vs Composables
 
-- Prefer reusable utilities/helpers for pure logic such as parsing, formatting, mapping, validation, and other deterministic transformations that do not need Vue APIs.
-- Use composables when extracted logic depends on reactive state, shared/reusable reactive state, watchers, computed refs, side effects tied to reactivity, dependency injection, or Vue lifecycle hooks.
-- Do not wrap pure logic in a composable just because it is used from a component; keep composables focused on Vue-aware orchestration.
+Keep pure parsing, formatting, mapping and validation in utilities even when components call them. Extract local composables when Vue orchestration obscures a component, including shared reactive state, watchers, computed refs, reactive effects, injection and lifecycle hooks.
 
 ## Local Composable Defaults
 
-These ownership conventions are project defaults, not Vue requirements. The examples in `references/composables.md` illustrate these defaults; preserve established contracts when a different shape is intentional.
+Preserve intentional contracts. See `references/composables.md` for examples.
 
-- Prefer these shapes for feature/project composables:
-  - API-style composables expose domain functions as the primary return surface, like `useDashboardApi`. They may keep local mutable refs internally and may expose owned readonly/computed coordination signals only when needed.
-  - Reactive-state composables accept `Readonly<Ref<T>>` or `ComputedRef<T>` inputs, own every ref, computed value, and local variable they create, and return readonly refs/computed values plus narrow domain actions by default.
-- Reactive-state composables may return owned mutable refs only when those refs are explicitly UI model state for child component `v-model`/`v-bind` binding. Arbitrary caller mutation should still go through named actions unless the mutable ref is part of that UI model contract.
-- Do not mix ownership. Do not mutate caller-owned refs, return mutable refs as a general escape hatch, or combine externally mutable inputs with unrelated internally mutable outputs.
-- Prefer narrow behavior methods over setter-style APIs when a composable must expose actions. Expose domain actions such as `refresh`, `open`, or `selectRow`; avoid leaking internal state management through methods like `setLoading`, `setError`, or `setRows`.
+- API composables like `useDashboardApi` primarily return domain functions. Keep mutable refs internal. Expose owned readonly or computed coordination signals only as needed.
+- Reactive-state composables take `Readonly<Ref<T>>` or `ComputedRef<T>` inputs and own all refs, computed values and locals they create. Return readonly refs or computed values and narrow actions.
+- Expose owned mutable refs only as explicit child UI models for `v-model` or `v-bind`. Route other mutations through named actions. Never mutate caller refs or mix externally mutable inputs with unrelated mutable outputs.
+- Prefer `refresh`, `open` or `selectRow` over setters like `setLoading`, `setError` or `setRows`.
 
 ## Reference Guide
 
@@ -62,7 +54,6 @@ Use the installed package version and current official docs for version-sensitiv
 
 ## Working Rules
 
-- Before editing Vue code, inspect the current component and nearby package patterns.
 - Keep templates declarative; move non-trivial branching, formatting, and derived data into script-level helpers or computed values.
 - Prefer clear consumer-facing slot payloads. For row/table slots, prefer `{ row, column, rowIndex, selected }` over convenience values that hide data flow.
 - As a local style default, prefer overload-style emits. Vue 3.3+ also supports named tuples; preserve the surrounding convention:

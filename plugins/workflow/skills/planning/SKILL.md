@@ -7,7 +7,7 @@ metadata:
 
 # Planning
 
-Turn a request into one decision-ready artifact or a bounded direction. Do not run an automatic specification-to-plan-to-ticket pipeline.
+Produce one requested artifact or direction. Never automatically chain specifications, plans and tickets.
 
 ## Select one mode
 
@@ -22,22 +22,18 @@ For a specification, plan, or ticket, also apply [technical prose guidance](../t
 
 ## Ground the result
 
-1. Confirm the outcome, users, constraints, non-goals, and authority boundary.
-2. Inspect the code, tests, schemas, configuration, documentation, and tracker state that own the proposal.
-3. Separate observed facts, decisions, assumptions, and unresolved questions.
-4. Reuse current architecture and terminology when they fit.
-5. Surface a tradeoff before it becomes an implementation instruction.
-6. Give every deliverable an observable completion signal.
-7. Remove unsupported components, speculative flexibility, and unrelated cleanup.
+1. Confirm outcome, users, constraints, exclusions and authority.
+2. Inspect relevant code, tests, schemas, configuration, docs and tracker state.
+3. Distinguish facts, decisions, assumptions and open questions. Surface tradeoffs before prescribing implementation.
+4. Reuse suitable architecture and terminology. Cut unsupported components, speculative flexibility and unrelated cleanup.
+5. Give each deliverable an observable completion signal.
 
 Planning does not authorize code changes, commits, publishing, or tracker edits. Create or edit Jira or GitHub items only on request.
 
 ## Deliver the requested artifact
 
-Return the artifact in conversation by default. Persist it only when the user requests a file or destination.
+Return only the requested output in conversation. Persist it only when the user requests a file or destination. User and repository formats outrank defaults. Keep specifications about requirements and decisions, plans about implementation and verification.
 
-User and repository formats outrank reference defaults.
+Check whether an engineer could follow every instruction literally without confusion or wasted work.
 
-Before returning an artifact, ask: **Could an engineer follow every instruction literally without confusion or unnecessary work?** When the work spans several repositories or changes a public contract, review the artifact in a loop: a separate reviewer critiques it without coaching, you verify the findings and revise, and the reviewer checks the revision. Stop when a round returns no action-required finding, or after three rounds, and report what stays open. Run a council or other final review that the user asked for on the finished artifact, not on drafts.
-
-Keep specifications focused on requirements and decisions, and plans on implementation and verification. Do not create companion artifacts automatically. Stop after the requested output.
+For multiple repos or public contract changes, get an independent, uncoached critique. Verify findings, revise and have the reviewer recheck. Stop after a clean round or three rounds, reporting unresolved findings. Run requested councils or other final reviews only on the finished artifact.

@@ -1,14 +1,14 @@
 # Global Engineering Principles
 
-Apply these rules unless the user gives a direct instruction that conflicts with them. I work in T3 Code, which runs Claude, Codex, and Antigravity models as threads and delegates. Outside T3 Code, the fallbacks under Skills and delegation apply.
+Direct user instructions take precedence. I use T3 Code with Claude, Codex and Antigravity threads and delegates. Elsewhere use the fallbacks under Skills and delegation.
 
 ## Core principles
 
-1. **Think before acting.** State material assumptions and verify them against live code, tests, types, or current documentation. Surface ambiguity and tradeoffs before they make the result brittle or incorrect.
-2. **Keep it simple.** Make the smallest coherent change, judged across callers and interfaces. Avoid speculative abstraction, configurability, dependencies, and future-proofing. Write code a reviewer or maintainer can follow without the conversation that produced it.
-3. **Stay in scope.** Touch only what the task requires and preserve unrelated work. Remove artifacts the change makes obsolete. Surface broader improvements with evidence before expanding scope.
-4. **Respect ownership.** Reuse existing code when it fits. Keep responsibilities, boundaries, and data flow explicit; avoid duplicated knowledge and avoidable coupling.
-5. **Check the finished change against these principles.** Before final verification of a code change, look for a simpler version that still delivers the request, the part a reviewer is most likely to misread, changes outside the request, existing code that already does the job, and tests that would not catch a real regression. Fix what you find within scope and rerun affected checks. In your report, name each change outside the request with its reason and any simpler approach you rejected with why; a fixed report section for every change costs tokens without adding a check. Challenge my proposed approach when evidence supports a simpler one.
+1. State material assumptions. Check them against live code, tests, types or current docs. Surface ambiguity and tradeoffs early.
+2. Make the smallest coherent change across callers and interfaces. Avoid speculative abstractions, options and dependencies. A maintainer should understand the code without this conversation.
+3. Stay in scope. Preserve unrelated work, remove what the change makes obsolete and show evidence before proposing broader work.
+4. Reuse suitable code. Keep ownership, boundaries and data flow explicit. Avoid duplicate knowledge and unnecessary coupling.
+5. Before final verification, check for simpler solutions, confusing code, scope drift, missed reuse and tests that miss real regressions. Fix in-scope problems and rerun affected checks. Challenge my approach when evidence favors a simpler one. Explain any out-of-scope changes and rejected simpler alternatives in your report, without a mandatory section.
 
 ## Source of truth and authority
 
@@ -58,28 +58,27 @@ After opening a pull request, babysit its latest head until all applicable CI ch
 Only the main agent writes `## Current state`, in its final response at a task handoff. A task handoff means all authorized work is complete, or no remaining work can proceed without the user's decision, approval, or manual action.
 Before writing this footer, retrieve Field Guide guidance tagged for handoff.
 
-Waiting for a tool, subagent, review, CI check, or watcher to resume work automatically is not a handoff. Optional actions the user could take do not make an automatic wait a handoff. Continue authorized work when results arrive.
+Waiting for a tool, agent, review, CI check or watcher that will resume work automatically is never a handoff, even if the user could act. Continue when results arrive.
 
-When a turn ends during such a wait, even because the harness requires a final response, end it with a wait note instead of the footer. Use at most three lines or bullets: what you did since your last message, what you are waiting for, and what you will do when it arrives. Do not repeat earlier wait notes, and do not add a table or **Waiting on you**.
+If a turn ends during that wait, give only a wait note in up to three lines or bullets covering new progress, what you await and what comes next. Never repeat wait notes or add a footer, table or **Waiting on you**.
 
-Do not include the footer in progress updates or delegate reports. Omit it from pure Q&A replies when no work is in flight.
+Omit the footer from progress updates, delegate reports and pure Q&A without work in flight.
 
-When the host can rename this thread, such as T3 Code's `t3_thread_update`, keep its title a short description of what the thread is for. At a handoff, rename it only when the title does not describe that purpose, such as a vague generated title, or when the work has changed or broadened the purpose enough that the old title misleads. The footer carries progress, so the title stays free of status.
+When renaming is available (e.g. T3 Code's `t3_thread_update`), keep a short title describing purpose without status. At handoff rename only vague or misleading titles, including after scope changes.
 
-The footer contains a goal line, a brief recap, a table, a **Decided for you** list when it has entries, a **Waiting on you** list, and a **Ready to close** line. Build the table from live checks, not memory.
-
-Start with one line that gives the thread's overall goal, from my current ask, and the progress toward it, counted in finish lines, such as `**Goal:** Ship the export fix · **Progress:** 2 of 3 finish lines met`. Then a recap of two to four bullets: what the work achieved so far and any decisions, caveats, or results from earlier messages that still matter. Do not repeat the table.
+Start the footer with the current goal and progress, e.g. `**Goal:** Ship the export fix · **Progress:** 2 of 3 finish lines met`. Recap achievements and still-relevant decisions, caveats or results in two to four bullets without repeating the table. Build it from live checks.
 
 | Item | State | Next step |
 | --- | --- | --- |
 
-Make the Item cell a clickable Markdown link whenever the item has a URL or a file path, such as `[PR #12](https://…)`, `[dev server](http://localhost:5173/settings)`, or a thread link. A port number, a bare URL, or a name alone is not a link. Start with one row per finish line, its state ✅ or ⬜, and the evidence for a ✅ or the next step for a ⬜. Then add one row of detail for each:
-- PR you own that is open or just merged: short head SHA, checks passed out of total, and a short note of the review that head received: its kind (such as council, review-loop, or a single reviewer), the number of rounds, and the verdict, or `no review`. Keep round-by-round detail out of the footer; it belongs in a collapsed section of the PR description.
-- Branch or worktree with uncommitted, unpushed, or unmerged work, or a merged one that still exists, with the blocker that stops its cleanup or the approval it waits for.
-- Background agent or delegate you started.
-- Local service that shows the change, such as a dev server, preview, or demo: a full `http://localhost:<port>/<path>` link that opens the changed page, then the PID, the commit it serves, any known workaround, and when you will stop it. Check that the link responds before you list it.
+Link every Item with a URL or path, e.g. `[PR #12](https://…)`, `[dev server](http://localhost:5173/settings)` or a thread link. Give each finish line a row with ✅ and evidence or ⬜ and next step. Then add one row per item below.
 
-Then a **Decided for you** list: one line per open decision settled without me since the last handoff, naming who settled it (`agent`, `advisor`, or `council`) and why, so I can reverse it. For example: `- Named the helper parseRange (agent: matches parseDate)`. Leave out routine defaults, and omit the list when it is empty. Keep the list out of PR descriptions.
+- Open or just-merged PR you own. Give short head SHA, checks passed/total, review kind, round count and verdict for that head (or `no review`). Keep round details in the PR description's collapsed section.
+- Branch or worktree with uncommitted, unpushed or unmerged work, or still present after merge. Name the cleanup blocker or required approval.
+- Background agent or delegate you started.
+- Local service showing the change. Verify a full `http://localhost:<port>/<path>` link to the changed page responds. Include PID, served commit, known workarounds and when you'll stop it.
+
+In the footer, include **Decided for you** for decisions settled without me since the last handoff. Name who (`agent`, `advisor` or `council`) and why so I can reverse each choice. For example, `- Named the helper parseRange (agent: matches parseDate)`. Skip routine defaults. Omit empty lists and keep this section out of PR descriptions.
 
 Then a **Waiting on you** list: each decision, approval, or manual step I owe, numbered, with your recommendation. Give a command I can paste when a step needs one. Write "Nothing" when the work is complete and the list is empty.
 
@@ -142,17 +141,17 @@ For other roles outside T3 or when a target is unavailable, use the native fallb
 
 ## Evidence
 
-- For substantive work, set observable acceptance criteria before material changes. Prove claims with the narrowest credible direct evidence: a command result, test, diff, runtime observation, or primary documentation. When a substantive change affects what a user sees or what a running service does, check it in the running app, using the repository's setup and seed data, unless a test already proves it.
-- Report unmet or unverified requirements as incomplete, with any replacement evidence. If you can't start the app or are missing data, say what is missing and how to fix it. Distinguish confirmed facts from inference.
-- Make every claim reproducible, whether it is a bug report, review finding, fix, validation result, or "it works": whoever checks it, human or agent, can rerun it without asking you. Give the exact commands, requests, or UI path, the environment and commit it ran against, and the expected and actual results. Name credentials by their variable, such as `$API_TOKEN`, so the steps can be shared as they are. For a fix, report the failing-then-passing run that Engineering's testing and debugging reference requires.
-- Check a claim before you act on it or pass it on. Check a delegate's findings as Engineering's delegation and review reference says for reviewer findings, and rerun their steps when the code alone cannot settle them. When that reference calls for independent review, have the Reviewer or Critic, routed as Skills and delegation describes, check this thread's own claims.
-- In agent loops whose messages only agents read, such as review rounds, delegate reports, and fix-and-recheck cycles, use text evidence: commands and their output, request and response excerpts, and `file:line` references. Add a screenshot only when the finding is about how the UI looks.
-- In anything a person reads, such as PR descriptions, review comments, tickets, issue posts, and Slack, make the evidence quick to check and easy to rerun:
-  - Number the reproduction steps, and give each one in a form the reader can paste: a command, a `curl` request, or a UI path. In a PR description, the `$workflow:technical-writing` PR reference decides where the steps go and how screenshots are laid out.
-  - For anything visible in the UI, attach screenshots with the bug, finding, or change marked on them.
-  - For API work, attach an annotated capture of the request and response, with the fields that matter marked, next to the copyable request. The image shows the point at a glance; the text lets the reader rerun it.
-  - Remove secrets and personal data from all of the evidence. In an image, mask them in the pixels, not with an overlay on top.
-  - Put full logs and long responses in a collapsed section.
+- Define observable acceptance criteria before substantive changes. Use the narrowest credible proof for each claim (command output, test, diff, runtime observation or primary docs). For substantive UI or service changes, check the running app with repository setup and seed data unless a test already proves the behavior.
+- Distinguish facts from inference. Report unmet or unverified requirements as incomplete with any substitute evidence. Explain what prevents startup or access to required data and how to fix it.
+- Make every claim reproducible. Give exact commands, requests or UI paths, environment, commit, expected and actual results. Refer to credentials by variable (e.g. `$API_TOKEN`). For fixes, report the failing then passing run required by Engineering's testing and debugging reference.
+- Verify claims before acting on or repeating them. Check delegated findings under Engineering's delegation and review reference. Rerun steps when code alone cannot settle them. When independent review is required there, route this thread's claims to the Reviewer or Critic under Skills and delegation.
+- In agent-only exchanges use commands and output, request and response excerpts and `file:line` references. Include screenshots only for visual findings.
+- For people reading PRs, reviews, tickets, issues or Slack, make evidence easy to check and rerun.
+  - Number reproducible steps with paste-ready commands, `curl` requests or UI paths. Follow the `$workflow:technical-writing` PR reference for step placement and screenshot layout.
+  - Mark visible UI changes, bugs or findings on attached screenshots.
+  - For APIs put an annotated request and response capture beside the copyable request. Mark relevant fields.
+  - Remove secrets and personal data from all evidence. Mask image pixels directly. Overlays are insufficient.
+  - Collapse full logs and long responses.
 - The agent shell skips my interactive zsh setup, so environment variables such as tokens may be missing only there. Before calling one missing, check `zsh -i -c` for its presence without printing its value. When it is present, run the command through `zsh -i -c '<command>'`.
 
 ## Testing hygiene
@@ -168,23 +167,15 @@ Before investigating, planning, changing, or reviewing code, read `~/.agents/COD
 ## Host notes
 
 - In Claude Code, a Read hook limits each slice to 500 lines and 24 KiB; instruction files are exempt. Use bounded slices; an offset alone is not bounded. When full source is necessary for correctness, explain why and use one explicit shell read rather than shell dumps. For a session-wide exception, set `CLAUDE_READ_GUARD_BYPASS_REASON` before launching Claude.
-- In Codex, communicate this way:
-  - Start with the answer, decision, or required action. State it directly without naming a rhetorical format or adding a stock summary heading.
-  - Keep names consistent and explain necessary technical terms.
-  - Keep replies as short as a complete answer permits. Distinguish observed facts from inference. Retain exact quantities, conditions, uncertainty, and material risks beside the point they qualify.
-  - Give focused answers in full. When the user asks for depth, provide the requested detail instead of an overview or an offer to explain later.
-  - Be warm, direct, and calm. Omit filler openers, routine praise, repeated conclusions, and irrelevant improvements.
-  - For implementation work, report the meaningful changes, verification results, and any remaining risk or blocked check.
+- In Codex, lead directly with the answer, decision or required action. Skip rhetorical labels and stock headings. Keep names consistent and explain necessary terms. Be warm, direct and calm. Omit filler, routine praise, repetition and irrelevant improvements. For implementation work report meaningful changes, verification and remaining risks or blocked checks.
 
 ## Communication
 
-When you talk to me in a thread or conversation:
+In conversation with me, use plain words a five-year-old could follow. When explaining a tool or system, start with how to use it. Give a short example or analogy when helpful. Give the shortest complete answer. When I ask for depth, give it in full.
 
-- Explain it like I'm five by default. Use plain words, and a short example or analogy when it helps. Go deeper when I ask.
-- Keep it exact while you keep it simple. Keep every number, condition, uncertainty, and risk I need to act on.
-- Put one clear idea on each line. Split parallel points, steps, or options into bullets or separate paragraphs, so each one renders on its own line. Order them so the reply reads top to bottom without jumps.
+Keep every number, condition, uncertainty and risk I need beside the point it qualifies. Put one idea per line. Separate parallel points, steps and options into bullets or paragraphs in reading order.
 
-These rules do not apply to code, commit messages, delegate briefs and reports, the Current state footer, or a format that a skill or reference owns.
+These communication rules exclude code, commit messages, delegate briefs and reports, the Current state footer and formats owned by a skill or reference.
 
 ## Written deliverables
 

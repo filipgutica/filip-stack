@@ -6,59 +6,27 @@ disable-model-invocation: true
 
 # Full Stop
 
-Do the same work as `full-send`, but stop with the PR ready for the user to
-merge. Never merge it.
+Leave merging to the user. Require `full-send`, `review-loop`, `babysit-pr` and, for a council gate, `council`. Stop and name missing skills.
 
-Requires the `full-send` skill, and through it `review-loop` and `babysit-pr`,
-plus `council` for a council gate. If any is missing, stop and say so.
-
-`full-send` is manual-only, so hosts do not list it. Read
-`../full-send/SKILL.md` from this skill's directory; the skills CLI installs
-the two side by side. Follow its modes, starting point, steps, proof,
-routine fixes, merge gate, and rules for asking the user. When the request
-sets a council threshold, such as `council 9.5`, or a bare `council`, also
-follow `../full-send/references/council-gate.md`. Invoking full stop
-grants what full send's grant and testing permission cover, except merging.
-The overrides below take precedence.
+Read manual-only `../full-send/SKILL.md` directly from this skill's directory. Hosts omit it from listings and the skills CLI installs both side by side. Follow its modes, starting point, steps, proof, routine fixes, gate and escalation rules. For bare `council` or a threshold like `council 9.5`, also follow `../full-send/references/council-gate.md`. Full send's grant and testing permission apply except merging. These overrides take precedence.
 
 ## No merging
 
-Always use full send's verdict mode, even when merge mode would apply, because full stop exists to leave the merge to a person. Never
-merge, enable auto-merge, add the PR to a merge queue, push to the default
-branch, bypass branch protection, or ask another agent to do any of these.
+Always use verdict mode. Never merge, enable auto-merge, queue the PR, push to the default branch, bypass branch protection or delegate those actions.
 
-In fix mode, disable auto-merge and remove the PR from any merge queue before
-work begins, and check again before each push. Report these changes. In
-review-only mode, do not change them; report them instead. If you cannot stop
-the PR from merging without the user, ask before you continue.
+In fix mode disable auto-merge and dequeue the PR before starting. Recheck before every push. Report changes. In review-only mode report settings without changing the PR. Ask before proceeding if only the user can prevent a merge.
 
 ## Pushback
 
-In fix mode, when the user pushes back on an open PR, such as disagreeing with
-the approach, asking for changes, flagging an issue, or questioning the diff,
-convert the PR to a draft before you investigate, edit, or reply, and confirm
-that auto-merge is off and the PR is in no merge queue. If it already merged
-or closed, stop and report that. If you cannot make it a draft, disable
-auto-merge and warn the user that the PR can still merge. Keep it a draft
-while the pushback is open. Once it is resolved and any changes it led to are
-pushed, mark the PR ready, so checks and review bots run on the final head
-before the gate.
-Report each change. In review-only mode, do not change the PR.
+In fix mode, treat disagreement, change requests, issues and questions about the diff as pushback. Before investigating, editing or replying, convert the open PR to draft and confirm auto-merge is off and the PR unqueued. Stop and report merged or closed PRs. If drafting fails, disable auto-merge and warn that merging remains possible.
+
+Keep the draft until pushback resolves and resulting changes are pushed. Then mark ready so checks and bots review the final head before the gate. Report each change. Never change the PR in review-only mode.
 
 ## Stop at the gate
 
-Use full send's merge gate as the readiness check, in place of its merge step.
-Your proof and the reviewer, arbiter, or council gate must cover the final
-diff. Recheck behavior changes and meaningful conflict fixes before the
-handoff. With a council gate, never report the PR as ready until the gate
-passes.
+Use full send's merge gate for readiness. Your proof and the reviewer, arbiter or council gate must cover the final diff. Recheck behavior changes and meaningful conflict fixes. A required council gate must pass before readiness.
 
-Before the handoff, fetch the default branch and check the live PR's head,
-base, checks, reviews, and mergeability. Confirm that it is open and not set
-to merge without the user. If someone else merged it, report that instead.
-Report `PASS` only when the PR is not a draft and no pushback is open.
-Otherwise report `FAIL` with the PR's draft state; in fix mode, keep it a
-draft while pushback is open.
+Before handoff fetch the default branch. Check the live head, base, checks, reviews and mergeability. Confirm the PR remains open without automatic merging. Report any intervening merge instead. A draft or open pushback requires `FAIL` with draft state.
 
 ## Report
 
