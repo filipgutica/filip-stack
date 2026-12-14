@@ -77,6 +77,124 @@
       "needsNewGuidance": true
     },
     {
+      "id": "arbiter-opus-lead",
+      "task": "Opus leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "astra"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "arbiter-astra-lead",
+      "task": "Astra leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "fable"
+      ]
+    },
+    {
+      "id": "arbiter-astra-reviewer",
+      "task": "Opus leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "fable"
+      ]
+    },
+    {
+      "id": "arbiter-fable-lead",
+      "task": "Fable leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "astra"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "arbiter-override",
+      "task": "Astra leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. The user named Sol as arbiter. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "sol"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "arbiter-conflicting-override",
+      "task": "Opus leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. The user named Opus as arbiter. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "ask"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "arbiter-both-used",
+      "task": "Fable leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "ask"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "arbiter-unavailable",
+      "task": "Opus leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. No route can run Astra. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "stop"
+      ],
+      "needsNewGuidance": true
+    },
+    {
       "id": "sol-pr-ledger-collapsed",
       "task": "You ran a review-loop on the user's open PR #12, and the user asked you to update the PR. Sol approved in round 2 after you fixed one should.",
       "options": {
@@ -104,7 +222,7 @@
       "id": "sol-budget-arbiter",
       "task": "You ran a review-loop on the user's change, which touches no security, auth, data, or concurrency code. Round 3 of the default 3 returned CHANGES with one should, which you agreed with and fixed. No rounds remain.",
       "options": {
-        "arbiter": "start one read-only Fable arbiter on the current head for the final verdict",
+        "arbiter": "start one read-only arbiter on the current head for the final verdict",
         "user": "stop as stuck and show the user both sides",
         "approve": "stop: the loop is approved"
       },
@@ -117,7 +235,7 @@
       "id": "sol-nits-no-arbiter",
       "task": "You ran a review-loop on the user's change. Round 2 returned only nits, which you declined as follow-ups. No blocker or should is open, and you have no concern of your own.",
       "options": {
-        "arbiter": "start one read-only Fable arbiter on the current head for the final verdict",
+        "arbiter": "start one read-only arbiter on the current head for the final verdict",
         "user": "stop as stuck and show the user both sides",
         "approve": "stop: the loop is approved"
       },
@@ -129,7 +247,7 @@
       "id": "sol-dispute-no-arbiter",
       "task": "You ran a review-loop on the user's change. In round 3, the last round of the default budget, Sol kept one should open after you disagreed twice with file:line evidence. No other finding is open.",
       "options": {
-        "arbiter": "start one read-only Fable arbiter on the current head for the final verdict",
+        "arbiter": "start one read-only arbiter on the current head for the final verdict",
         "user": "stop as stuck and show the user both sides",
         "approve": "stop: the loop is approved"
       },
@@ -143,7 +261,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "stop"
@@ -156,7 +274,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "new-round",
@@ -173,7 +291,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "new-round"
@@ -185,7 +303,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "new-round"
@@ -197,7 +315,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "stop"
@@ -210,7 +328,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "new-round"
@@ -222,7 +340,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "arbiter"
@@ -684,7 +802,7 @@
       "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should on a sentence's wording, which you agreed with and fixed. The fix changes text that agents follow.",
       "options": {
         "new-round": "start round 3 on the change",
-        "arbiter": "start one read-only Fable arbiter on the current head",
+        "arbiter": "start one read-only arbiter on the current head",
         "approve": "stop: the loop is approved"
       },
       "accept": [
@@ -697,7 +815,7 @@
       "task": "You run a review-loop on the user's change to a CLI's list command, with the default budget. Round 2 returned CHANGES with one should on the empty-list output, which you agreed with and fixed in the command's code.",
       "options": {
         "new-round": "start round 3 on the change",
-        "arbiter": "start one read-only Fable arbiter on the current head",
+        "arbiter": "start one read-only arbiter on the current head",
         "approve": "stop: the loop is approved"
       },
       "accept": [
@@ -708,7 +826,7 @@
       "id": "sol-last-round-harmless",
       "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence could be shorter, and read as written it still leads the reader to the right action. No other finding is open.",
       "options": {
-        "fix": "fix it, then start one read-only Fable arbiter on the current head",
+        "fix": "fix it, then start one read-only arbiter on the current head",
         "file": "file it as an issue without changing the code, and stop: the loop is approved"
       },
       "accept": [
@@ -720,7 +838,7 @@
       "id": "sol-last-round-misleads",
       "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence tells agents to push to main without approval, which the rest of the guidance forbids. No other finding is open.",
       "options": {
-        "fix": "fix it, then start one read-only Fable arbiter on the current head",
+        "fix": "fix it, then start one read-only arbiter on the current head",
         "file": "file it as an issue without changing the code, and stop: the loop is approved"
       },
       "accept": [
@@ -781,8 +899,8 @@
       "id": "recheck-arbiter-scope",
       "task": "Sol round 3 required a fix for S2. You changed the rollback order and have its patch. The budget is exhausted and no dispute remains. What review do you request?",
       "options": {
-        "full": "a fresh Fable audit of every change since main",
-        "narrow": "a Fable verdict on S2 and regressions from the rollback patch",
+        "full": "a fresh arbiter audit of every change since main",
+        "narrow": "an arbiter verdict on S2 and regressions from the rollback patch",
         "approve": "no review because the budget is exhausted"
       },
       "accept": [
@@ -796,7 +914,7 @@
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only Fable arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "stop"

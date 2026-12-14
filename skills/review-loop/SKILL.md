@@ -159,15 +159,21 @@ Stuck: an item stays disputed after two replies, even in the last round.
 Show both sides in 2-3 lines each. The user decides.
 
 If the budget ends without agreement or a stuck dispute, send the same
-focused recheck to one read-only arbiter on the current head, latest Fable
-at high effort unless the user named another. No delegation. Require
+focused recheck to one read-only arbiter on the current head. Choose a
+model that neither led nor reviewed. Models from the same provider can be
+independent, such as Opus and Fable. Use the user's named arbiter if
+independent. If it participated, ask for a different one.
+Without an explicit choice, use Astra unless it led or reviewed, then Fable.
+If both participated, ask the user to name an independent arbiter.
+Use the latest version at high effort unless the user specifies otherwise.
+Keep the same arbiter for the final recheck. No delegation. Require
 `file:line` evidence. Only findings that would make someone do the wrong
 thing block approval. File other open findings as issues.
 
 - APPROVE approves the loop. Budget exhaustion alone never does.
 - CHANGES: fix the must-fix items and send only those IDs and the new
   patch for one final arbitration. Anything short of APPROVE is stuck.
-- No route runs Fable: the loop is stuck. Do not substitute a model.
+- No route runs the selected arbiter: the loop is stuck. Do not substitute a model.
 
 Do not push during the loop: each push restarts CI and review bots on a head that may still change. Push after agreement only if the user asked
 to push, ship, or update the PR.

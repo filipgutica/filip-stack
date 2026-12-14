@@ -1,7 +1,7 @@
 # Third-party notices
 
 `review-loop` adapts the `sol-loop` skill from Theo Browne's tstack. The local
-adaptation selects a reviewer by lead model or explicit request,
+adaptation selects a reviewer and an independent arbiter by role or explicit request,
 adds `agents/openai.yaml` for Codex and drops the "Reviewed with
 sol-loop" line that upstream adds to the PR description, because pull requests
 here carry no AI attribution. Rechecks and arbitration cover pending

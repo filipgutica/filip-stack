@@ -56,12 +56,17 @@ One read-only reviewer grades each finding:
    Fixes that touch only docs or comments (not agent instructions), or only
    add test assertions that fail without the fix, need no new round.
 4. **Arbiter at the cap.** Running out of rounds is not approval. When the
-   rounds run out without approval of the current diff, a read-only Fable
-   arbiter checks the same limited scope on the current head. It holds
+   rounds run out without approval of the current diff, a read-only arbiter
+   checks the same limited scope on the current head. By default, Astra
+   arbitrates at high effort. If Astra led or reviewed, Fable takes that role.
+   You can name another arbiter, for example `review loop with Neon as arbiter`.
+   The agent asks you to choose an independent model if your pick already
+   participated, or if both defaults participated and you gave no override.
+   The arbiter holds
    back approval only for a finding that would make someone do the wrong
    thing; the other open findings become issues. A dispute
    still open after two replies comes to you instead, and so does the loop
-   when no Fable route exists or the arbiter does not approve.
+   when the selected arbiter is unavailable or the arbiter does not approve.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/review-loop/SKILL.md)
 has the exact scope, round, and approval rules.
