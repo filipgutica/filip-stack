@@ -1,3 +1,10 @@
+## [6.85.1](https://github.com/filipgutica/filip-stack/compare/v6.85.0...v6.85.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **workflow:** clarify review checks and shorten skill and host guidance ([#425](https://github.com/filipgutica/filip-stack/issues/425)) ([9ecf3f1](https://github.com/filipgutica/filip-stack/commit/9ecf3f18f838b2b2676d1c5b3b7137d23af67d8f))
+
 # [6.85.0](https://github.com/filipgutica/filip-stack/compare/v6.84.1...v6.85.0) (2026-12-14)
 
 
