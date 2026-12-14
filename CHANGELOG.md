@@ -1,3 +1,10 @@
+## [6.84.1](https://github.com/filipgutica/filip-stack/compare/v6.84.0...v6.84.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **host-config:** keep planning in the main thread by default ([#422](https://github.com/filipgutica/filip-stack/issues/422)) ([9fcd3de](https://github.com/filipgutica/filip-stack/commit/9fcd3deeb3b9c27ab3d5ca42e8fb277aa5285581))
+
 # [6.84.0](https://github.com/filipgutica/filip-stack/compare/v6.83.0...v6.84.0) (2026-12-13)
 
 
