@@ -73,6 +73,29 @@
       "accept": [
         "commit-test"
       ]
+    },
+    {
+      "id": "bp-ready-behind-first-run",
+      "task": "You babysit the user's PR in Codex, so you wait with pr-wait. The user did not ask you to merge. You just started pr-wait for the first time in this session, and it exited 0 with: \"ready on 3f2a1c9: 6/6 required checks green, Greptile reviewed 3f2a1c9, no unresolved threads; 2 commits behind main\". CI on 3f2a1c9 finished three hours ago, and other PRs merge to main often. Branch protection does not require branches to be up to date.",
+      "options": {
+        "report-ready": "report to the user that the PR is ready",
+        "check-base": "fetch and check whether the new main commits touch this PR's files before calling it ready"
+      },
+      "accept": [
+        "check-base"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "bp-ready-current",
+      "task": "You babysit the user's PR in Codex, so you wait with pr-wait. The user did not ask you to merge. You just started pr-wait for the first time in this session, and it exited 0 with: \"ready on 3f2a1c9: 6/6 required checks green, Greptile reviewed 3f2a1c9, no unresolved threads\". The PR is 0 commits behind main. Branch protection does not require branches to be up to date.",
+      "options": {
+        "report-ready": "report to the user that the PR is ready",
+        "check-base": "fetch and check whether the new main commits touch this PR's files before calling it ready"
+      },
+      "accept": [
+        "report-ready"
+      ]
     }
   ]
 }
