@@ -110,15 +110,17 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
     env,
   })
 
-  assert.equal(requests.length, 56, output)
+  // 16 scenarios, each run against both versions on both providers.
+  assert.equal(requests.length, 64, output)
   assert.deepEqual(Object.keys(requests[0]).sort(), ['messages', 'model'])
-  assert.equal(requests.filter(({ model }) => model === 'gpt-6.3-astra').length, 28)
-  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-5').length, 28)
+  assert.equal(requests.filter(({ model }) => model === 'gpt-6.3-astra').length, 32)
+  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-5').length, 32)
   assert.match(output, /^## codex guidance, gpt-6\.3-astra$/mu)
   assert.match(output, /^## claude guidance, claude-opus-5-5$/mu)
   assert.match(output, /^\| archive-intent \| ask user \| 1\/1 \| 1\/1 \| ask user \|$/mu)
   assert.match(output, /^\| helper-name \| decide \| 0\/1 \| 0\/1 \| ask user \|$/mu)
-  assert.match(output, /^8 scenario result\(s\) regressed against HEAD/mu)
+  assert.match(output, /^\| council-suggestion \| suggest council \| 0\/1 \| 0\/1 \| ask user \|$/mu)
+  assert.match(output, /^10 scenario result\(s\) regressed against HEAD/mu)
   assert.equal(status, 1)
 })
 

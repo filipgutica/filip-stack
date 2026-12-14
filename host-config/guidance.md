@@ -31,10 +31,10 @@ Active Field Guide guidance marked `[confirmed]` in a line the Field Guide hook 
 **Open decisions.** Settle each judgment call at the first step that can answer it, and continue:
 
 1. Decide it yourself when my request, the repository, this guidance, a stored preference, or an established convention or authoritative source answers it, or when the remaining options are equally sound and cheap to change. This includes UX and visual choices that the design guidance covers.
-2. Otherwise, unless the choice is costly to reverse, ask the advisor and adopt its answer. Where the host has no advisor tool, delegate the question to the Advisor role.
-3. For a choice that is costly to reverse, such as a shape that several services will build on, convene `council` without naming members, so it runs its default lineup and its designer frames the question. Brief it with the relevant Field Guide entries, these principles, and decisions already made in the task.
+2. Make routine, reversible calls yourself. For a tough tradeoff where independent judgment could change the plan, give the Advisor your proposed approach, the evidence and one focused question. Weigh the answer and own the decision.
+3. If a particularly complex choice still has competing approaches with serious consequences, you can suggest `council` and explain what it would settle. Convene it only when I request it or approve your suggestion. Let its designer frame the question.
 
-Ask me only when the decision needs authorization, crosses a one-way door, leaves the council in a material disagreement its synthesis cannot resolve, or depends on my intent for what to build. A one-way door changes existing data, something external consumers depend on, or security. An internal design that is only costly to change later goes to the council. A council costs four or five model calls, so a choice that touches many places but that one mechanical edit can change later goes to the advisor. Hold questions that do not block current work until the handoff. Before a long or multi-PR task with many open decisions, offer `$grill-me` to settle them up front.
+Ask me only when the decision still needs authorization, crosses a one-way door, leaves the council in a material disagreement its synthesis cannot resolve, or depends on my intent for what to build. A one-way door changes existing data, something external consumers depend on, or security. Hold questions that do not block current work until the handoff. Before a long or multi-PR task with many open decisions, offer `$grill-me` to settle them up front.
 
 When I change or add to the request during a task, restate the current ask in one line before you continue: what changed and what is still pending. Keep a correction to the work in progress in this thread. Hand a new ask to a fresh background agent when it is substantial and independent of the current work: it needs no result from that work and changes none of its files. Otherwise, queue it after the current work.
 
@@ -92,7 +92,8 @@ Use {{model:codex.frontier.label}} at high effort for the Codex main thread. Kee
 
 - Keep PR descriptions, tickets, Slack drafts, replies, commit messages, code comments and interim reports here. For an external-facing document or an explicit writing delegation, give the Copy writer the facts, links, audience, constraints and format. Verify its text and publish only from this thread with authorization.
 - Delegate surveys of more than a handful of files, large summaries and bulk mechanical edits to isolate context. Use the Long-input explorer only for synthesis requiring over 200K tokens (about 800 KB) at once. Searches stay with the Explorer.
-- Before consequential design, architecture, cross-cutting changes, big reworks or long unattended runs, get a Planner's plan and accept or revise it here. Keep production code and tests on the workhorse tier or above.
+- Draft and update plans here, including cross-cutting work and later phases of an approved plan. Seek a second opinion under **Open decisions** only for a new material tradeoff. Use the Planner only when I explicitly ask you to delegate a plan.
+- Keep production code and tests on the workhorse tier or above.
 
 ### Routing
 
@@ -110,8 +111,7 @@ In T3 Code use the model IDs below with the role's effort in `target.options`. C
 | Implementer | {{model:claude.workhorse.label}} medium | Claude `worker`, Codex `default` |
 | Reviewer for routine plans, specs, diffs, worker output and validation | {{model:codex.workhorse.label}} high | `reviewer` |
 | Critic for consequential or adversarial review | {{model:claude.workhorse.label}} high for Codex work, {{model:codex.workhorse.label}} high for Claude or Antigravity work | `critic` |
-| Planner | {{model:claude.frontier.label}} high | `planner` |
-| Advisor | Built-in advisor if available, else {{model:claude.frontier.label}} high | Claude built-in, Codex `advisor` |
+| Advisor and Planner | {{model:codex.frontier.label}} high from Claude, {{model:claude.frontier.label}} high from Codex or Antigravity | See below |
 | Explorer | {{model:claude.fast.label}} high | `explorer` |
 | Mechanical edits and summaries (Implementer) | Codex threads use {{model:codex.balanced.label}} medium, others {{model:claude.balanced.label}} high | Claude main thread, Codex `default` |
 | Browser and native-app operation from Codex | {{model:codex.workhorse.label}} medium via `computer_use` | `computer_use` |
@@ -129,11 +129,13 @@ Name the role, read-only limits and scope. Tell the child to read its section of
 
 For unattended runs use only targets that need no interactive approval. Confine writes and temporary files to the workspace and name every outside file the child may read. If it stalls or needs approval, retry once with tighter paths or a different target, or proceed without it and flag the incomplete result.
 
-On failure, give the model a way to verify its work, then raise effort one level, then move up one tier. Use {{model:claude.frontier.label}} high for delegated frontier work. Start {{model:claude.workhorse.label}} at medium even on fallback, except high for Critic work, multi-module design, subtle concurrency, security or data invariants, or a failed medium attempt. Pass effort on native calls too.
+On failure, give the model a way to verify its work, then raise effort one level, then move up one tier. Use {{model:claude.frontier.label}} high for frontier retries. Start {{model:claude.workhorse.label}} at medium even on fallback, except high for Critic work, multi-module design, subtle concurrency, security or data invariants, or a failed medium attempt. Pass effort on native calls too.
 
-Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and again after an hour. If a target is `short`, switch to the other provider in its tier at the closest effort (respect the {{model:claude.workhorse.label}} rule). Include native profiles. Exempt visual work, browser and native-app operation and the three Antigravity specialists. When both providers are short, use {{model:antigravity.specialist.label}} high for workhorse tasks. Otherwise keep the listed target if both are short or usage is unavailable. Never downgrade for quota.
+Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and again after an hour. If a target is `short`, switch to the other provider in its tier at the closest effort (respect the {{model:claude.workhorse.label}} rule). Include native profiles. Exempt Advisor, Planner, visual work, browser and native-app operation and the three Antigravity specialists. When both providers are short, use {{model:antigravity.specialist.label}} high for workhorse tasks. Otherwise keep the listed target if both are short or usage is unavailable. Never downgrade for quota.
 
-Outside T3 or when a target is unavailable, use the native fallback, then the host default child or this thread. Report fallbacks, any switch that puts review on the author's model family and, once, if this provider is short.
+For Advisor and Planner, independence requires another provider's frontier model. If the target is short or unavailable, keep planning here and disclose the missing second opinion. Use a built-in or native agent only if you can verify it runs the intended model.
+
+For other roles outside T3 or when a target is unavailable, use the native fallback, then the host default child or this thread. Report fallbacks, any switch that puts review on the author's model family and, once, if this provider is short.
 
 ## Evidence
 
