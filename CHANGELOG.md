@@ -1,3 +1,10 @@
+# [6.86.0](https://github.com/filipgutica/filip-stack/compare/v6.85.1...v6.86.0) (2026-12-14)
+
+
+### Features
+
+* **babysit-pr:** upstream sync tstack and check base commits before calling a behind PR ready ([#427](https://github.com/filipgutica/filip-stack/issues/427)) ([e78f57a](https://github.com/filipgutica/filip-stack/commit/e78f57a4052136990e509d0cf2dca50c42cb65f1))
+
 ## [6.85.1](https://github.com/filipgutica/filip-stack/compare/v6.85.0...v6.85.1) (2026-12-14)
 
 
