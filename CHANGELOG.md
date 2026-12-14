@@ -1,3 +1,10 @@
+# [6.85.0](https://github.com/filipgutica/filip-stack/compare/v6.84.1...v6.85.0) (2026-12-14)
+
+
+### Features
+
+* **review-loop:** choose an independent arbiter from Astra and Fable ([#424](https://github.com/filipgutica/filip-stack/issues/424)) ([7e1474e](https://github.com/filipgutica/filip-stack/commit/7e1474e38d2558323b7524d18202aa4e312b0be0))
+
 ## [6.84.1](https://github.com/filipgutica/filip-stack/compare/v6.84.0...v6.84.1) (2026-12-14)
 
 
