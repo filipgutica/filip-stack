@@ -65,8 +65,10 @@ When posting for the user, lead with the conclusion, cite code, checks or output
 
 Keep an eye on changes to `main` and rebase when needed. `pr-wait` reports when
 new base commits touch this PR's files, and when the PR becomes BEHIND or DIRTY.
-`watch_pull_request` reports conflicts only, so check for BEHIND yourself
-before you call the PR ready.
+`watch_pull_request` reports conflicts only, and `pr-wait` reports only base
+moves it sees while it runs. Before you call the PR ready, check whether it is
+behind its base. If it is, run `git fetch` and apply the same rebase checks as
+before a merge.
 If an overlapping PR makes this one obsolete, stop monitoring, report it to the
 user, and ask before closing the PR unless closure was explicitly authorized.
 

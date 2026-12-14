@@ -32,7 +32,8 @@ Name the PR to babysit, watch, or monitor:
    flakes, declines out-of-scope items, and checks CodeRabbit without waiting
    on it.
 3. **Rebase when base moves.** Before reporting ready, it rebases, pushes, and
-   waits for green checks if base commits conflict with or touch PR files.
+   waits for green checks if base commits conflict with the PR or touch its
+   files after the last green run.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/babysit-pr/SKILL.md)
 has watcher, Macroscope, and rate-limit rules.

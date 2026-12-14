@@ -15,7 +15,7 @@ and advances the baseline after review.
 
 Source: https://github.com/t3dotgg/tstack
 Tracked path: `skills/sol-loop`
-Baseline: `1b7c50ecfdd8` (default branch, reviewed 2026-12-11)
+Baseline: `b4260d887cf2` (default branch, reviewed 2026-12-14)
 
 MIT License
 
