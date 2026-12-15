@@ -1,3 +1,10 @@
+# [6.87.0](https://github.com/filipgutica/filip-stack/compare/v6.86.0...v6.87.0) (2026-12-15)
+
+
+### Features
+
+* **skills:** add short-film for animated films and vertical cuts ([#428](https://github.com/filipgutica/filip-stack/issues/428)) ([d34c5f4](https://github.com/filipgutica/filip-stack/commit/d34c5f44df3976de55cf5894aeb3be9f6fe86a9f))
+
 # [6.86.0](https://github.com/filipgutica/filip-stack/compare/v6.85.1...v6.86.0) (2026-12-14)
 
 
