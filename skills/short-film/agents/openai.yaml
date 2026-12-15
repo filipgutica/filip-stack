@@ -1,0 +1,4 @@
+interface:
+  display_name: "Short Film"
+  short_description: "Direct animated films and cut vertical shorts from longer edits"
+  default_prompt: "Use $short-film to turn this brief into a short film with editable shots and sound."
