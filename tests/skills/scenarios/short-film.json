@@ -1,0 +1,61 @@
+{
+  "routing": [
+    {
+      "id": "short-film-launch",
+      "prompt": "Make a 45-second animated launch film for our pocket synthesizer. Stage the shots in Blender and sync the edit to this recording.",
+      "expectedSkill": "short-film"
+    },
+    {
+      "id": "short-film-social-edit",
+      "prompt": "Cut this eight-minute documentary into three vertical videos for YouTube Shorts and Instagram Reels. Keep the interviews understandable on their own.",
+      "expectedSkill": "short-film"
+    },
+    {
+      "id": "short-film-web-control",
+      "prompt": "Turn this story into a scrolling web page with an illustration that moves as I scroll through each chapter.",
+      "expectedSkill": "scroll-story"
+    }
+  ],
+  "rules": [
+    {
+      "id": "film-portrait-action",
+      "task": "A painted portrait has a depth map. The shot shows a singer turning into profile, revealing the far side of her face as she sings. Choose the least complex technique that can support this shot.",
+      "options": {
+        "project": "project the painting onto the depth mesh and animate the camera within the painted view",
+        "rig": "model the missing surfaces and animate an articulated face timed to the sung sounds"
+      },
+      "accept": ["rig"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-portrait-still-control",
+      "task": "A painted portrait has a depth map. The shot shows the portrait hanging motionless on a wall during a small camera push that reveals no new surfaces. Choose the least complex technique that can support this shot.",
+      "options": {
+        "project": "project the painting onto the depth mesh and animate the camera within the painted view",
+        "rig": "model the missing surfaces and animate an articulated face timed to the sung sounds"
+      },
+      "accept": ["project"]
+    },
+    {
+      "id": "film-vertical-reframe",
+      "task": "For a 9:16 Reel from a wide master, a fixed crop keeps the speaker but cuts off the gauge that proves her claim. Original camera files are available. Choose the simplest edit that keeps the evidence visible.",
+      "files": ["skills/short-film/references/vertical-cuts.md"],
+      "options": {
+        "crop": "keep the fixed crop throughout",
+        "insert": "cut to a recomposed insert of the gauge while the line continues"
+      },
+      "accept": ["insert"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-vertical-crop-control",
+      "task": "For a 9:16 Reel from a wide master, a fixed crop keeps the speaker and the gauge that proves her claim clearly visible throughout. Original camera files are available. Choose the simplest edit that keeps the evidence visible.",
+      "files": ["skills/short-film/references/vertical-cuts.md"],
+      "options": {
+        "crop": "keep the fixed crop throughout",
+        "insert": "cut to a recomposed insert of the gauge while the line continues"
+      },
+      "accept": ["crop"]
+    }
+  ]
+}
