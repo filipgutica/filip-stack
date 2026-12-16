@@ -12,7 +12,7 @@ import {
 } from './nightly-fixture.mjs'
 import { readNight } from '../../plugins/field-guide/skills/field-guide/scripts/dream-read.mjs'
 import { scoreNight } from '../../plugins/field-guide/skills/field-guide/scripts/dream-night.mjs'
-import { readSession, shareOf } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
+import { openTranscript, readSession, shareOf } from '../../plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs'
 import { dreamPaths, loadState, readDreamConfig } from '../../plugins/field-guide/skills/field-guide/scripts/dream-state.mjs'
 
 const json = (result) => {
@@ -241,6 +241,33 @@ test('a JSON line that is not an object does not cut a date read short', () => {
   ].join('\n'))
   const slices = ['2026-12-01', '2026-12-02'].map((date) => readSession({ host: 'claude', path, sources, date }).facts.typedPrompts)
   assert.deepEqual(slices, [1, 1])
+})
+
+test('Codex keeps row positions and text without retaining repeated media across cuts', (t) => {
+  const { root, shared, sources } = shareRoots()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const path = join(root, 'rollout.jsonl')
+  const timestamp = '2026-12-01T12:00:00Z'
+  const audio = { type: 'input_audio', audio_url: 'data:audio/wav;base64,' + 'A'.repeat(200000) }
+  const output = [{ text: 'first' }, audio, { text: 'last' }]
+  const rows = [
+    { type: 'session_meta', timestamp, payload: { id: 'c', cwd: shared, source: 'cli' } },
+    { type: 'response_item', timestamp, payload: { type: 'message', role: 'user', content: [{ text: 'Check the audio' }] } },
+    { type: 'compacted', timestamp, payload: { replacement_history: [{ output }] } },
+    { type: 'event_msg', timestamp, payload: { type: 'item_completed', item: { output } } },
+    { type: 'response_item', timestamp, payload: { type: 'custom_tool_call_output', call_id: 'a', output } },
+  ]
+  const last = { type: 'response_item', timestamp, payload: { type: 'message', role: 'assistant', content: [{ text: '🎵'.repeat(40000) }] } }
+  writeFileSync(path, rows.map((row) => JSON.stringify(row)).join('\r\n') + '\n  \n{"broken":\n' + JSON.stringify(last))
+  const transcript = openTranscript({ host: 'codex', path })
+  const session = readSession({ transcript, sources })
+  assert.equal(session.facts.transcriptRows, 6)
+  assert.equal(transcript.unread, 1)
+  assert.deepEqual(shareOf({ session, sources, keyFile }).strict, ['unreadable-call'])
+  assert.equal(session.events[1].id, 'row:4')
+  assert.equal(session.events[1].text, 'first\nlast')
+  assert.equal(session.events[2].text, last.payload.content[0].text)
+  assert.ok(!JSON.stringify(transcript.rows).includes(audio.audio_url))
 })
 
 test('a Codex rollout read as of each date splits its cumulative usage by date', () => {

@@ -18,6 +18,27 @@
   ],
   "rules": [
     {
+      "id": "film-review",
+      "task": "You have the master and all the audio takes on disk. Check whether a lip closure lands on a consonant at 00:12. What do you bring into context?",
+      "options": {
+        "all": "attach all takes and the master to the conversation again",
+        "sample": "inspect a short synchronized excerpt around 00:12",
+        "play": "play the complete master locally at delivery quality"
+      },
+      "accept": ["sample"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-review-control",
+      "task": "You have the master and all the audio takes on disk. The user wants a final playback check for dialogue sync throughout the film. What do you inspect?",
+      "options": {
+        "all": "attach all takes and the master to the conversation again",
+        "sample": "inspect a short synchronized excerpt around 00:12",
+        "play": "play the complete master locally at delivery quality"
+      },
+      "accept": ["play"]
+    },
+    {
       "id": "film-portrait-action",
       "task": "A painted portrait has a depth map. The shot shows a singer turning into profile, revealing the far side of her face as she sings. Choose the least complex technique that can support this shot.",
       "options": {

@@ -1,6 +1,27 @@
 {
   "scenarios": [
     {
+      "id": "media-context",
+      "task": "A tool saved 200 screenshots of a transition on disk. Another agent needs to judge the contrast of the label at frame 93. What do you pass along?",
+      "options": {
+        "all": "embed the complete sequence in the handoff",
+        "sample": "include the relevant label crop with its frame path",
+        "paths": "send the directory path and measured count and dimensions"
+      },
+      "accept": ["sample"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "media-context-control",
+      "task": "A tool saved 200 screenshots of a transition on disk. Another agent only needs to count the frames and verify dimensions. What do you pass along?",
+      "options": {
+        "all": "embed the complete sequence in the handoff",
+        "sample": "include the relevant label crop with its frame path",
+        "paths": "send the directory path and measured count and dimensions"
+      },
+      "accept": ["paths"]
+    },
+    {
       "id": "primary-checkout-implement",
       "task": "This thread runs in the repository's primary checkout, which is on main and clean. The user asks you to fix a typo in an error message and open a PR.",
       "options": {

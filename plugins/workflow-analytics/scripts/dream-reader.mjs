@@ -2,9 +2,10 @@
 // its text may enter a model payload. Everything here is read-only and stays in memory; callers
 // persist only counts and scrubbed fields.
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { claudeUsage, codexUsage, usageSince } from './dream-sessions.mjs'
 import { escapeRegExp, sha256Hex } from './dream-text.mjs'
 import { unwrapToolCall } from './dream-tool-calls.mjs'
@@ -67,15 +68,16 @@ export const transcriptFiles = ({ minMtimeMs }) => {
   ]
 }
 
-/** Parses JSONL text; a line cut short by a writer that was still appending is skipped. */
-export const parseJsonLines = (text) => text.split('\n').flatMap((line) => {
-  if (!line.trim()) return []
+const parseLine = (line) => {
   try {
-    return [JSON.parse(line)]
+    return JSON.parse(line)
   } catch {
-    return []
+    return undefined
   }
-})
+}
+
+/** Parses JSONL text; a line cut short by a writer that was still appending is skipped. */
+export const parseJsonLines = (text) => text.split('\n').filter((line) => line.trim()).map(parseLine).filter((row) => row !== undefined)
 
 const textOf = (content) => {
   if (typeof content === 'string') return content
@@ -140,18 +142,56 @@ const claudeFacts = ({ rows, session }) => {
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-// A transcript's rows, and how many of its non-blank lines are not a JSON object: a line cut
-// short, or one this reader cannot read. Only the share rules count them.
-const transcriptRows = (path) => {
-  const text = readFileSync(path, 'utf8')
-  const rows = parseJsonLines(text)
-  return { rows, unread: text.split('\n').filter((line) => line.trim()).length - rows.filter(isRecord).length }
+// Rollouts can exceed V8's string limit. Split only the new chunk so a long line
+// is scanned once, and let the decoder carry partial UTF-8 characters across reads.
+function* transcriptLines(path) {
+  const decoder = new StringDecoder('utf8')
+  const buffer = Buffer.allocUnsafe(64 * 1024)
+  const fd = openSync(path, 'r')
+  try {
+    let pending = ''
+    for (let n = readSync(fd, buffer); n; n = readSync(fd, buffer)) {
+      const lines = decoder.write(buffer.subarray(0, n)).split('\n')
+      pending += lines[0]
+      if (lines.length === 1) continue
+      yield pending
+      for (let i = 1; i < lines.length - 1; i++) yield lines[i]
+      pending = lines.at(-1)
+    }
+    yield pending + decoder.end()
+  } finally {
+    closeSync(fd)
+  }
+}
+
+// Preserve row indices and timestamps for date cuts. Codex repeats media in
+// compactions and completion events. Only response items supply the result text.
+const trimCodexRow = (row) => {
+  const payload = row.payload
+  if (row.type === 'compacted' || (row.type === 'event_msg' && payload?.type === 'item_completed')) {
+    delete row.payload
+  } else if (row.type === 'response_item' && (payload?.type === 'function_call_output' || payload?.type === 'custom_tool_call_output')) {
+    payload.output = textOf(payload.output)
+  }
+}
+
+const transcriptRows = (path, host) => {
+  const rows = []
+  let unread = 0
+  for (const line of transcriptLines(path)) {
+    if (!line.trim()) continue
+    const row = parseLine(line)
+    if (!isRecord(row)) unread++
+    else if (host === 'codex') trimCodexRow(row)
+    if (row !== undefined) rows.push(row)
+  }
+  return { rows, unread }
 }
 
 // Claude rows after deduplicating repeated row UUIDs. A repeat that differs from the row it
 // repeats is dropped unread, so it counts as unread too.
 const uniqueClaudeRows = (path) => {
-  const { rows, unread } = transcriptRows(path)
+  const { rows, unread } = transcriptRows(path, 'claude')
   const seen = new Map()
   let changed = 0
   const unique = rows.filter((row) => {
@@ -753,7 +793,7 @@ const sessionPrompts = ({ session, scope, kind }) => {
  * the file cannot be read.
  */
 export const transcriptSessionHashes = ({ host, path, native = false }) => {
-  const { rows } = transcriptRows(path)
+  const { rows } = transcriptRows(path, host)
   if (host === 'codex') {
     const named = rows.filter((row) => row?.type === 'session_meta' && typeof row.payload?.id === 'string').map((row) => row.payload.id)
     return [...new Set([codexSessionId({ meta: codexMeta(rows), path }), ...named])].map(sessionHash)
@@ -792,7 +832,7 @@ const withRowTimes = (rows) => {
  * file again. Pass the same sources to every read of one transcript: digests are kept by cut.
  */
 export const openTranscript = ({ host, path, native = false }) => {
-  const { rows, unread } = host === 'claude' ? uniqueClaudeRows(path) : transcriptRows(path)
+  const { rows, unread } = host === 'claude' ? uniqueClaudeRows(path) : transcriptRows(path, host)
   return { host, path, native, rows: withRowTimes(rows), unread, digests: new Map() }
 }
 

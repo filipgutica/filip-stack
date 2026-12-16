@@ -18,6 +18,8 @@ Start at the requested stage. If the user wants a treatment, storyboard, auditio
 
 Choose the smallest test that could change the production method. Include the lead-in and the consequence. A still cannot tell you whether a hand stays on a moving handle. Check the test at playback speed and step through contact frames. Measure render time and paid usage before scaling up.
 
+Keep full renders, audio takes and frame sequences on disk. Track them by path and timecode. For a review in context, select the smallest clip, crop or contact sheet that shows the issue. Reuse notes on unchanged shots instead of attaching the same media again. Still watch and listen through the final cut at delivery quality.
+
 Choose tools per shot. Reuse the working project pipeline for existing edits. For new 3D work, use [Baku](https://github.com/anomalyco/baku) through its CLI or MCP to drive Blender. Script scenes in Baku’s JavaScript and render through Baku.
 
 - **Characters and physical scenes.** Use modeled geometry, articulated rigs, cameras and lights. Block silhouettes, eyelines, weight transfer and contact points first. Check inertia, gravity, collisions and occlusion at the scene's scale. Keep purposeful stylization consistent.
