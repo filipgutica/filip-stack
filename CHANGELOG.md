@@ -1,3 +1,10 @@
+## [6.87.1](https://github.com/filipgutica/filip-stack/compare/v6.87.0...v6.87.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **analytics:** read large transcripts one record at a time ([#432](https://github.com/filipgutica/filip-stack/issues/432)) ([f8ff17d](https://github.com/filipgutica/filip-stack/commit/f8ff17d129b2d04dc243ae1367afcfe25d40c423))
+
 # [6.87.0](https://github.com/filipgutica/filip-stack/compare/v6.86.0...v6.87.0) (2026-12-15)
 
 
