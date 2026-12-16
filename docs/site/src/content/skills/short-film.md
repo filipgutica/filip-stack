@@ -9,6 +9,11 @@ Tell the agent who will watch, where they will watch and how far to take the
 work. A rough cut is enough to judge the timing. A finished film also needs
 a sound mix, captions and a playback check.
 
+For a product launch, the agent can use [Baku](https://github.com/anomalyco/baku)
+to animate a 3D model of the product and [HyperFrames](https://github.com/heygen-com/hyperframes)
+to add labels over the shot. You can then change a label without rendering
+the model again.
+
 ## When to use it
 
 Use it to test a difficult shot before committing to a full production.
