@@ -18,11 +18,11 @@ Start at the requested stage. If the user wants a treatment, storyboard, auditio
 
 Choose the smallest test that could change the production method. Include the lead-in and the consequence. A still cannot tell you whether a hand stays on a moving handle. Check the test at playback speed and step through contact frames. Measure render time and paid usage before scaling up.
 
-Choose tools per shot. Reuse a working project pipeline where possible.
+Choose tools per shot. Reuse the working project pipeline for existing edits. For new 3D work, use [Baku](https://github.com/anomalyco/baku) through its CLI or MCP to drive Blender. Script scenes in Baku’s JavaScript and render through Baku.
 
-- **Characters and physical scenes.** Use modeled geometry, articulated rigs, cameras and lights in Blender with Python or an equivalent renderer. Block silhouettes, eyelines, weight transfer and contact points first. Check inertia, gravity, collisions and occlusion at the scene's scale. Keep purposeful stylization consistent.
-- **Procedural scenes.** Use WebGL or OpenGL geometry, instancing and shaders for repeated objects or changing fields. Give moving parts real pivots. Anchor brushwork to surfaces and check thin edges for shimmer in motion.
-- **Graphic and interface sequences.** Animate editable layers, type and actual interface states with a timeline such as HyperFrames or Python. Stage a clear cause and effect. Hold important text long enough to read on the target display.
+- **Characters and physical scenes.** Use modeled geometry, articulated rigs, cameras and lights. Block silhouettes, eyelines, weight transfer and contact points first. Check inertia, gravity, collisions and occlusion at the scene's scale. Keep purposeful stylization consistent.
+- **Procedural scenes.** Use instancing and shaders in Baku for repeated objects or changing fields. Give moving parts real pivots. Anchor brushwork to surfaces and check thin edges for shimmer in motion.
+- **Graphic and interface sequences.** Use [HyperFrames](https://github.com/heygen-com/hyperframes) to animate type, graphics and actual interface states in HTML and CSS. For mixed shots, layer them over the Baku render so copy and timing can change without rendering the 3D scene again. Stage a clear cause and effect. Hold important text long enough to read on the target display.
 
 Use generated paintings for design, backgrounds or surface textures. A depth projection can support a small camera move within the painted view. For an actor turning, a hand making contact or a camera revealing a hidden surface, construct the missing anatomy or geometry. Avoid stretching or morphing a flat painting to simulate the action.
 

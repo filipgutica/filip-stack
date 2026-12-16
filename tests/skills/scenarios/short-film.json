@@ -56,6 +56,27 @@
         "insert": "cut to a recomposed insert of the gauge while the line continues"
       },
       "accept": ["crop"]
+    },
+    {
+      "id": "film-product-3d",
+      "task": "For a product launch film, choose the workflow for this revision. Animate a new 3D camera move around the synthesizer, revealing the rear ports.",
+      "options": {
+        "direct": "script Blender directly in Python",
+        "baku": "build and render the scene through Baku",
+        "hyperframes": "compose editable graphics over the footage in HyperFrames"
+      },
+      "accept": ["baku"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-product-labels",
+      "task": "For a product launch film, choose the workflow for this revision. Add editable animated port labels over the approved turntable clip.",
+      "options": {
+        "direct": "script Blender directly in Python",
+        "baku": "build and render the scene through Baku",
+        "hyperframes": "compose editable graphics over the footage in HyperFrames"
+      },
+      "accept": ["hyperframes"]
     }
   ]
 }
