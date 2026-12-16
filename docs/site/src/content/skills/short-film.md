@@ -14,6 +14,9 @@ to animate a 3D model of the product and [HyperFrames](https://github.com/heygen
 to add labels over the shot. You can then change a label without rendering
 the model again.
 
+For feedback, point to a shot and timecode. The agent can show a short clip
+or a detail of the frame while keeping full-quality renders on disk.
+
 ## When to use it
 
 Use it to test a difficult shot before committing to a full production.
