@@ -22,7 +22,7 @@ Keep full renders, audio takes and frame sequences on disk. Track them by path a
 
 Choose tools per shot. Reuse the working project pipeline for existing edits. For new 3D work, use [Baku](https://github.com/anomalyco/baku) through its CLI or MCP to drive Blender. Script scenes in Baku’s JavaScript and render through Baku.
 
-- **Characters and physical scenes.** Use modeled geometry, articulated rigs, cameras and lights. Block silhouettes, eyelines, weight transfer and contact points first. Check inertia, gravity, collisions and occlusion at the scene's scale. Keep purposeful stylization consistent.
+- **3D characters and physical scenes.** Use modeled geometry, articulated rigs, cameras and lights. Block silhouettes, eyelines, weight transfer and contact points first. Check inertia, gravity, collisions and occlusion at the scene's scale. Keep purposeful stylization consistent.
 - **Procedural scenes.** Use instancing and shaders in Baku for repeated objects or changing fields. Give moving parts real pivots. Anchor brushwork to surfaces and check thin edges for shimmer in motion.
 - **Graphic and interface sequences.** Use [HyperFrames](https://github.com/heygen-com/hyperframes) to animate type, graphics and actual interface states in HTML and CSS. For mixed shots, layer them over the Baku render so copy and timing can change without rendering the 3D scene again. Stage a clear cause and effect. Hold important text long enough to read on the target display.
 
@@ -32,7 +32,11 @@ Use generated paintings for design, backgrounds or surface textures. A depth pro
 
 Cast with a short line that exposes the emotion. Keep clean recordings and log the selected take, permitted uses and cost. Use a local guide if service access or spending is unresolved. Check available credits and estimate the batch before generating. Recover a pending job by its ID before considering a paid retry.
 
-Time acting to the selected recording. Mark stresses, pauses and speech sounds. Shape the lips, jaw and cheeks independently. Close the lips for M, B and P, round them for W, and ease between poses. Let the eyes lead a turn. Use amplitude for a meter, never as the sole driver of speech. Preserve the take's speed and adjust the cut around it.
+Keep the take at its recorded speed and adjust the cut around it. Mark stresses, pauses and speech sounds. Let the eyes lead a turn and give the next thought time to register. Choose the simplest performance that reads at delivery size.
+
+- **Narration or listening.** Act on what the character hears. Hold a pose, shift the gaze or start a gesture. Never mouth the narrator’s or another speaker’s words.
+- **Graphic, non-human or distant speakers.** For a cookie with an icing smile, draw a few mouth shapes in the same icing. Change them on stressed sounds, hold between beats and let the pose carry the line. Skip a human face rig.
+- **Visible human speech.** Shape the jaw, lips and cheeks independently. Close the lips for M, B and P and round them for W. For detailed illustrated close-ups, read [Illustrated dialogue](references/illustrated-dialogue.md) to fit the drawing and direct contacts by hand. A local NVIDIA Audio2Face pass is optional when subtle movement matters. Never drive speech from volume alone.
 
 Keep dialogue, effects, ambience and score separable. Establish room tone, bridge cuts with sound where useful, and leave space for silence. Check dialogue against the loudest cue.
 

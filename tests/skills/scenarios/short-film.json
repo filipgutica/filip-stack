@@ -11,12 +11,84 @@
       "expectedSkill": "short-film"
     },
     {
+      "id": "short-film-illustrated-dialogue",
+      "prompt": "Use $short-film to repair the lip sync on a painted human close-up. The lips never meet on the P in 'please'.",
+      "activation": "explicit",
+      "expectedSkill": "short-film",
+      "expectedReference": "illustrated-dialogue.md"
+    },
+    {
       "id": "short-film-web-control",
       "prompt": "Turn this story into a scrolling web page with an illustration that moves as I scroll through each chapter.",
       "expectedSkill": "scroll-story"
     }
   ],
   "rules": [
+    {
+      "id": "film-cookie-narration",
+      "task": "In a close-up of a gingerbread character with an icing smile, the offscreen narrator says 'Stop!' A local Audio2Face model is available. What do you animate?",
+      "options": {
+        "listen": "hold the icing smile, look toward the noise and freeze mid-step",
+        "draw": "switch between a few icing mouth drawings on the stressed sounds",
+        "solve": "fit the voice to a human jaw and two lip edges with Audio2Face"
+      },
+      "accept": ["listen"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-cookie-speaking",
+      "task": "In a close-up of a gingerbread character with an icing smile, the gingerbread character says 'Stop!' A local Audio2Face model is available. What do you animate?",
+      "options": {
+        "listen": "hold the icing smile, look toward the noise and freeze mid-step",
+        "draw": "switch between a few icing mouth drawings on the stressed sounds",
+        "solve": "fit the voice to a human jaw and two lip edges with Audio2Face"
+      },
+      "accept": ["draw"]
+    },
+    {
+      "id": "film-human-close-up",
+      "task": "An illustrated human says 'Maybe' with a restrained smile. The director wants subtle lip and cheek motion where visible. You have the isolated line, a fitted rig and an approved local model. The face fills the shot. Choose a first pass.",
+      "options": {
+        "pose": "use the body pose and a few broad mouth shapes on the stresses",
+        "fit": "try local Audio2Face motion, direct the M closure and release by hand and hold the smile",
+        "emotion": "layer automatic emotion detection over Audio2Face to animate the whole face"
+      },
+      "accept": ["fit"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-human-wide",
+      "task": "An illustrated human says 'Maybe' with a restrained smile. The director wants subtle lip and cheek motion where visible. You have the isolated line, a fitted rig and an approved local model. The face is 12 pixels high in the wide shot. Choose a first pass.",
+      "options": {
+        "pose": "use the body pose and a few broad mouth shapes on the stresses",
+        "fit": "try local Audio2Face motion, direct the M closure and release by hand and hold the smile",
+        "emotion": "layer automatic emotion detection over Audio2Face to animate the whole face"
+      },
+      "accept": ["pose"]
+    },
+    {
+      "id": "film-human-rest",
+      "task": "A detailed human close-up has a tiny lip gap in the raw solve. The character has finished speaking and listens with a closed-mouth smile. What happens to speech motion?",
+      "files": ["skills/short-film/references/illustrated-dialogue.md"],
+      "options": {
+        "rest": "fade speech to zero and keep the directed listening pose",
+        "seal": "keep the jaw moving and seal the lip edges for this exposure before releasing",
+        "keep": "preserve the raw gap because the solver measured it"
+      },
+      "accept": ["rest"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-human-contact",
+      "task": "A detailed human close-up has a tiny lip gap in the raw solve. The character is speaking and this exposure is the B closure before a vowel. What happens to speech motion?",
+      "files": ["skills/short-film/references/illustrated-dialogue.md"],
+      "options": {
+        "rest": "fade speech to zero and keep the directed listening pose",
+        "seal": "keep the jaw moving and seal the lip edges for this exposure before releasing",
+        "keep": "preserve the raw gap because the solver measured it"
+      },
+      "accept": ["seal"]
+    },
     {
       "id": "film-review",
       "task": "You have the master and all the audio takes on disk. Check whether a lip closure lands on a consonant at 00:12. What do you bring into context?",

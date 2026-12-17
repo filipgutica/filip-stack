@@ -14,6 +14,12 @@ to animate a 3D model of the product and [HyperFrames](https://github.com/heygen
 to add labels over the shot. You can then change a label without rendering
 the model again.
 
+Say who speaks. A gingerbread character might glance at the oven and freeze
+during narration. A few changes to its icing smile can carry its own lines.
+
+For an illustrated human close-up, supply a clean voice take. The agent can
+time lip sync by hand or start with an optional local NVIDIA Audio2Face model.
+
 For feedback, point to a shot and timecode. The agent can show a short clip
 or a detail of the frame while keeping full-quality renders on disk.
 
