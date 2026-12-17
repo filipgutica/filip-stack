@@ -1,3 +1,10 @@
+# [6.89.0](https://github.com/filipgutica/filip-stack/compare/v6.88.0...v6.89.0) (2026-12-17)
+
+
+### Features
+
+* **catch-up:** check whether thread work still needs attention ([#435](https://github.com/filipgutica/filip-stack/issues/435)) ([e2894ff](https://github.com/filipgutica/filip-stack/commit/e2894fff7e546e80845cf02303188b364e906a44))
+
 # [6.88.0](https://github.com/filipgutica/filip-stack/compare/v6.87.1...v6.88.0) (2026-12-17)
 
 
