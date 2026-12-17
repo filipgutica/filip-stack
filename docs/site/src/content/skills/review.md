@@ -14,11 +14,11 @@ impact, or none.
 
 Install [Workflow](../../#install), then name what to review:
 
-> Review this branch against main before I open the PR.
+> Review the changes on this branch against main.
 
-Use it for a read-only check of a working tree, branch, PR, commit range, or
-document. Fix findings with [engineering](../engineering/), draft plans with
-[planning](../planning/), or tour a change with [walkthrough](../walkthrough/).
+Ask for a read-only inspection of a working tree, branch, PR, commit range or
+document. [Engineering](../engineering/) checks its own work as it goes. For
+independent review and fixes before opening a PR, use [review-loop](../review-loop/).
 
 ## How it works
 

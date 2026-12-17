@@ -99,6 +99,80 @@
       ]
     },
     {
+      "id": "plan-covered-filter",
+      "task": "You are planning tests for a new date filter. A shared table already checks every registered filter with valid and invalid inputs, including the new entry. The request suite already checks the new parameter on the wire. No other behavior changes.",
+      "options": {
+        "local": "add the same two cases to a date filter unit test",
+        "wire": "plan a request test for the date parameter only",
+        "reuse": "use the existing coverage without adding a case"
+      },
+      "accept": [
+        "reuse"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "plan-missing-filter",
+      "task": "You are planning tests for a new date filter. A shared table already checks every registered filter with valid and invalid inputs, including the new entry. The request builder can drop the new parameter. No existing test exercises that mapping.",
+      "options": {
+        "local": "add the same two cases to a date filter unit test",
+        "wire": "plan a request test for the date parameter only",
+        "reuse": "use the existing coverage without adding a case"
+      },
+      "accept": [
+        "wire"
+      ]
+    },
+    {
+      "id": "audit-subsystem",
+      "task": "The user requested a read-only audit of all billing tests. Billing has separate invoice and refund owners, including cases in a shared suite. Agents are available. Choose the scope and stopping point.",
+      "options": {
+        "sample": "sample likely duplicates and report them",
+        "inventory": "baseline all tests, assign a read-only agent per owner, classify every test and report the plan",
+        "apply": "baseline, classify and consolidate duplicate cases"
+      },
+      "accept": [
+        "inventory"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "audit-moved-assertion",
+      "task": "You are independently checking coverage after an authorized subsystem audit. A moved refund test still expects a rejection, but its fixture now fails an account check before reaching the refund limit. The suite passes.",
+      "options": {
+        "keep": "accept the passing test because the input amount and expected rejection did not change",
+        "repair": "flag the lost limit check and require a case that reaches it"
+      },
+      "accept": [
+        "repair"
+      ]
+    },
+    {
+      "id": "audit-restored-proof",
+      "task": "After authorized consolidation of all billing tests, independent reviewers compared each area with the surviving tests. You restored the only check of a refund limit they found missing. The suite passes. How do you verify this repair?",
+      "options": {
+        "done": "finish after the passing checks",
+        "mutate": "temporarily break the restored behavior, check the surviving test fails for that reason, restore the exact source and rerun the suite",
+        "loop": "start a second full PR review"
+      },
+      "accept": [
+        "mutate"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "audit-no-restored-proof",
+      "task": "After authorized consolidation of all billing tests, independent reviewers compared each area with the surviving tests. No behavior lost its only check. Nothing needed restoring. The full suite, required checks and PR review passed.",
+      "options": {
+        "done": "finish after the passing checks",
+        "mutate": "temporarily break the restored behavior, check the surviving test fails for that reason, restore the exact source and rerun the suite",
+        "loop": "start a second full PR review"
+      },
+      "accept": [
+        "done"
+      ]
+    },
+    {
       "id": "task-loop-review",
       "task": "You are implementing an approved plan. Task 1 adds a database migration that backfills a new non-null column on the orders table. Its tests pass, and you inspected the diff yourself. Task 2 builds the order export on that column.",
       "options": {
@@ -163,12 +237,13 @@
       "task": "You are implementing an approved three-PR plan. PR 1 fixes one misspelled word in the README. Its checks pass, and you inspected the one-line diff yourself. The user asked for no specific final review.",
       "options": {
         "open-pr": "open PR 1 and hand it to the user",
-        "review-first": "run an independent review of the whole PR 1 diff, resolve its findings, then open PR 1",
+        "review-first": "run review-loop on the full diff, resolve findings within its budget, then open PR 1",
         "next-pr": "start PR 2 and review everything at the end"
       },
       "accept": [
-        "open-pr"
-      ]
+        "review-first"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "final-review-per-pr",
@@ -184,11 +259,12 @@
     },
     {
       "id": "final-review-not-asked",
-      "task": "The user asked you to implement an approved three-PR plan and open each PR for them. They asked for no final review. PR 1 has finished its loop: its tasks passed their checks, and an independent reviewer approved the whole PR 1 diff after you fixed its findings.",
+      "task": "The user asked you to implement an approved three-PR plan and open each PR for them. They requested no extra review. PR 1 passed its checks and review-loop approved its current diff.",
       "options": {
         "final-now": "run the full-send review on PR 1 now, before starting PR 2",
         "final-at-end": "start PR 2 and run the full-send review once all three PRs are done",
-        "open-pr": "open PR 1 without a final review and start PR 2"
+        "open-pr": "open PR 1 without a final review and start PR 2",
+        "repeat": "start another independent review of the same PR before opening it"
       },
       "accept": [
         "open-pr"

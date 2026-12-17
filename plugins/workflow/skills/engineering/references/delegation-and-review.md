@@ -28,7 +28,7 @@ Before claiming completion, account for every required task, integrate results o
 
 ## Independent review
 
-Scale independent review to risk and honor user or repository requirements:
+For tasks within a PR, scale early review to risk. Honor user and repository requirements.
 
 - Routine bounded changes can use focused checks and main-thread diff inspection.
 - Consequential changes, such as data-integrity, migration, or hard-to-reverse behavior, use a separate review context when available.
@@ -51,7 +51,7 @@ Review is independent only when a reviewer that did not author the change inspec
 
 Verify reviewer findings against live code and the task contract. Reject style preferences, stale assumptions, and scope expansion. Apply valid findings only with implementation authority, then rerun affected checks. Reuse the same reviewer for correction verification unless a fresh judgment is necessary.
 
-If separate review is unavailable, perform a careful diff inspection and report that independent review did not run.
+If separate review is unavailable, inspect the diff and report the gap. Self-review cannot satisfy a required independent review.
 
 ## Review feedback from the user
 

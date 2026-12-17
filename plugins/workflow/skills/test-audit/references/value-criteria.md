@@ -101,5 +101,5 @@ run parallel discovery lanes when available:
 - UI, apps, scripts, and tooling;
 - a cross-cutting pattern sweep.
 
-Outside campaign mode, prefer a few high-confidence candidates over a large
+For focused audits, prefer a few high-confidence candidates over a large
 speculative inventory. Hunt for the [junk patterns](#junk-patterns).

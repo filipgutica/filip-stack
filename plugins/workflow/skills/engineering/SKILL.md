@@ -20,11 +20,11 @@ metadata:
 
 ## Work in loops
 
-Split multi-task or multi-PR work into tasks with completion signals. Plan, implement and verify each as above, review according to risk and fix agreed findings until the signal holds. Verify prerequisites before starting dependent tasks.
+For each task, define a completion signal. Plan, implement, run focused checks and review your own diff before committing or starting dependent work. Fix issues and rerun affected checks. For consequential changes, get [independent review](references/delegation-and-review.md) before other tasks depend on them.
 
-Judge each PR separately, even in a multi-PR plan. A PR with just one routine, bounded change needs only focused checks and diff inspection. Otherwise, before handing it over, get an independent [review](references/delegation-and-review.md) of the whole PR diff and resolve findings, even if each task passed.
+Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise complete `review-loop` before opening each PR, including routine ones.
 
-Run a user-requested final review (`review-loop`, `full-send`, `full-stop` or council) on each finished PR before starting the next. It replaces the independent PR review if it inspects the whole diff. Never add an unrequested final review or run one per task.
+Let that workflow handle independent review of the whole diff. Resolve findings and recheck fixes within its round budget. An approved council gate replaces the loop. Do not add a generic PR review or run the loop per task. Report a missing required reviewer or skill as a blocker.
 
 ## Keep the design small
 
@@ -38,9 +38,9 @@ Surface material ambiguity before it affects the solution. Stop for new authorit
 
 ## Check test value
 
-For ordinary test edits, identify the observable behavior, invariant or independent contract, a credible regression existing coverage misses, and how to test the owning boundary without exposing internals unnecessarily.
+Before proposing or changing a test, identify the observable behavior and a credible failure. Check related suites, shared fixtures and table cases. If existing tests catch that failure, skip the duplicate. Otherwise extend a case at the narrowest boundary that can expose it. Add a separate test only for a distinct gap.
 
-Extend existing cases where possible. Another layer needs a distinct risk. Inject clocks, network or storage at real boundaries for deterministic tests when useful.
+Avoid exposing internals. Inject clocks, network or storage at real boundaries for deterministic tests when useful.
 
 Preserve correct assertions. Before removing coverage, write its [coverage record](../test-audit/references/value-criteria.md#coverage-record) entry.
 

@@ -19,7 +19,7 @@
     ],
     "defaultPrompt": [
       "Use $workflow:engineering for authorized code changes, debugging, refactoring, and review corrections.",
-      "Use $workflow:review for read-only review or final verification of an exact range or artifact.",
+      "Use $workflow:review for a read-only review of an exact range or artifact.",
       "Use $workflow:planning for specs, plans, tickets, or exploration; use $workflow:technical-writing for prose."
     ]
   }

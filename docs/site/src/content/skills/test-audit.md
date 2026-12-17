@@ -14,17 +14,13 @@ real boundaries. You get findings, kept tests, and edit summaries.
 
 Install [Workflow](../../#install) and name what to audit.
 [Engineering](../engineering/) and [review](../review/) invoke it for explicit
-audits, substantial coverage changes, or uncertain test value or preservation
-(routine edits stay in Engineering). Say read-only for no edits:
+audits, substantial coverage changes or doubts about what a test protects.
+Routine edits stay in Engineering. You can ask for findings only.
 
 > Audit the tests in `src/billing/` for duplicates and implementation-coupled
 > assertions. Read-only, please.
 
 ## How it works
-
-- **Authoring:** new or changed tests as written.
-- **Audit:** existing tests in the named scope.
-- **Campaign:** one subsystem (explicit request only).
 
 1. It checks the guarded behavior, what bug breaks it, and why other tests miss
    it.
@@ -34,10 +30,15 @@ audits, substantial coverage changes, or uncertain test value or preservation
 4. After edits, it reruns affected tests. Before landing removal batches, it
    runs available unused file, export, and dependency checks.
 
-**Campaign mode:** On request, it baselines a subsystem and plans suite changes,
-ending there with findings for read-only runs. Authorized campaigns apply edits
-and have independent reviewers verify no behavior lost its last guard
-([campaign.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/test-audit/references/campaign.md)).
+For a **whole subsystem**, the agent records the
+initial results and assigns a separate read-only agent to each area. Each
+agent recommends whether to keep, repair, combine or delete each test and
+names the tests that will still protect each behavior. A read-only audit
+ends with that plan and the findings.
+
+If you authorize edits, an independent reviewer checks each area for lost
+coverage. For each gap the agent repairs, it temporarily breaks the behavior
+to confirm that the test catches it. It restores the source and reruns the suite.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/test-audit/SKILL.md)
 and
