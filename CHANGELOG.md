@@ -1,3 +1,10 @@
+# [6.88.0](https://github.com/filipgutica/filip-stack/compare/v6.87.1...v6.88.0) (2026-12-17)
+
+
+### Features
+
+* **workflow:** check test value and use one review loop per PR ([#436](https://github.com/filipgutica/filip-stack/issues/436)) ([437a595](https://github.com/filipgutica/filip-stack/commit/437a5951a328307a28ea003100b06b09ac1eb34b))
+
 ## [6.87.1](https://github.com/filipgutica/filip-stack/compare/v6.87.0...v6.87.1) (2026-12-16)
 
 
