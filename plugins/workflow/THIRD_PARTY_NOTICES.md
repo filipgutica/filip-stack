@@ -74,7 +74,7 @@ SOFTWARE.
 ## ASD-STE100 skill
 
 Source: https://github.com/danyuchn/asd-ste100-skill
-Baseline: `c5026c9e262e` (default branch, reviewed 2026-12-04)
+Baseline: `3ff5599c0212` (default branch, reviewed 2026-12-17)
 Adapted in: `technical-writing`
 
 The technical-prose reference adapts its guidance on sentence structure,
