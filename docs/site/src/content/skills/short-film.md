@@ -14,20 +14,28 @@ to animate a 3D model of the product and [HyperFrames](https://github.com/heygen
 to add labels over the shot. You can then change a label without rendering
 the model again.
 
-For feedback, point to a shot and timecode. The agent can show a short clip
-or a detail of the frame while keeping full-quality renders on disk.
+Say who speaks. A gingerbread character might glance at the oven and freeze
+during narration. A few changes to its icing smile can carry its own lines.
+
+For an illustrated human close-up, supply a clean voice take. The agent can
+time lip sync by hand or start with an optional local NVIDIA Audio2Face model.
+
+For feedback, point to a shot and timecode. Share the last cut you liked
+and a frame that captures the look. The agent keeps full renders on disk
+and notes what worked, what failed and what to try next.
 
 ## When to use it
 
 Use it to test a difficult shot before committing to a full production.
 
 > Use $short-film to test a ten-second shot of a pianist missing a note.
-> Keep the camera close enough to see the key go down. Use the recording I
-> supplied and show me the test before making the rest of the film.
+> Use my recording. Can we tell when she realizes her mistake? Try one
+> change to her reaction and stop after one preview.
 
-Look for the finger touching the key on the beat and the pianist reacting
-afterward. You can change the angle or timing while only one shot needs work.
-If the shot works, ask the agent to use the same scene for the next take.
+If viewers miss the wrong note, fix that first in the rough cut. In the
+approved take, she glances at the keys. Compare it with a take where she
+flinches, at normal speed with sound. If both show the moment equally
+well, keep the glance.
 
 ## How it works
 

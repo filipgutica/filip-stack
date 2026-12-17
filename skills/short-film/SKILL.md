@@ -5,47 +5,63 @@ description: Direct, animate, edit or finish a short film or product launch vide
 
 # Short film
 
-Start at the requested stage. If the user wants a treatment, storyboard, audition or test shot, deliver that stage. For an existing cut, inspect the footage, timeline and available sound tracks before proposing new production. Preserve approved takes, shots and edits.
+Deliver the requested stage. For revisions, start with the local shot notes, footage, timeline and sound. Preserve approved takes, shots and edits.
 
 ## Find the film
 
-- Identify the audience, the change they should notice and the last image or sound that gives it meaning. For a product demo, show an actual action and its consequence. Verify the screen states against the product.
-- Establish runtime, delivery format, available assets, rights and budget. State reversible assumptions. Resolve material choices before they affect production. Keep spending, external uploads and publication within explicit authorization.
-- Translate references into decisions about staging, lens, palette, movement, pacing and sound. Build original scenes. Compare a few representative frames when the look is open. Carry agreed proportions, props, lighting direction and recurring motifs into a compact continuity sheet.
-- For a new film, board the turning points and time a rough cut with dialogue, effects and silence. Watch it muted and listen without picture. Cut redundant narration. Let reactions finish before cutting away.
+- Identify the audience, the change they should notice and the final image or sound. For demos, verify screen states and show the action and its consequence.
+- Check runtime, format, assets, rights and budget. State reversible assumptions and settle consequential choices early. Spending, uploads and publication require explicit authorization.
+- Use references to choose staging, lens, palette, motion, pacing and sound for original scenes. Compare style frames. Save an approved one and track proportions, props, lighting direction and motifs.
+- For a new film, board turning points and time a rough cut with dialogue, effects and silence. Watch muted and listen without picture. Trim redundant narration. Let reactions finish.
 
-## Prove the hardest shot
+Before polish, can a viewer tell who wants what, what changed and why the next action follows? If a reaction feels unearned, show its cause in the boards or cut. Fix pacing locally unless the problem recurs elsewhere.
 
-Choose the smallest test that could change the production method. Include the lead-in and the consequence. A still cannot tell you whether a hand stays on a moving handle. Check the test at playback speed and step through contact frames. Measure render time and paid usage before scaling up.
+## Test the hardest shot
 
-Keep full renders, audio takes and frame sequences on disk. Track them by path and timecode. For a review in context, select the smallest clip, crop or contact sheet that shows the issue. Reuse notes on unchanged shots instead of attaching the same media again. Still watch and listen through the final cut at delivery quality.
+Save the last approved cut. Name the question and what viewers should notice. Set small limits on time, renders, tokens and spending. Track actual use. Test one hard line or action, then the exchange with props and reactions, before a whole sequence.
 
-Choose tools per shot. Reuse the working project pipeline for existing edits. For new 3D work, use [Baku](https://github.com/anomalyco/baku) through its CLI or MCP to drive Blender. Script scenes in Baku’s JavaScript and render through Baku.
+Change one thing. Compare at normal speed with sound and the surrounding shots fixed. Check both sides of each cut against the approved art. Even perfect sync can leave a reaction unclear. Keep extra motion, stronger filters or 3D only if the beat improves.
 
-- **Characters and physical scenes.** Use modeled geometry, articulated rigs, cameras and lights. Block silhouettes, eyelines, weight transfer and contact points first. Check inertia, gravity, collisions and occlusion at the scene's scale. Keep purposeful stylization consistent.
-- **Procedural scenes.** Use instancing and shaders in Baku for repeated objects or changing fields. Give moving parts real pivots. Anchor brushwork to surfaces and check thin edges for shimmer in motion.
-- **Graphic and interface sequences.** Use [HyperFrames](https://github.com/heygen-com/hyperframes) to animate type, graphics and actual interface states in HTML and CSS. For mixed shots, layer them over the Baku render so copy and timing can change without rendering the 3D scene again. Stage a clear cause and effect. Hold important text long enough to read on the target display.
+Stop if the beat reads no better or the budget runs out. Keep the stronger cut. If the change is merely more noticeable, keep the approved one. Retry only if you can test a different explanation within the remaining budget.
 
-Use generated paintings for design, backgrounds or surface textures. A depth projection can support a small camera move within the painted view. For an actor turning, a hand making contact or a camera revealing a hidden surface, construct the missing anatomy or geometry. Avoid stretching or morphing a flat painting to simulate the action.
+Keep media on disk. Share paths, timecodes and only the excerpt or crop needed. Reuse notes on unchanged shots. Limit delegated reviews to named shots, one question and a budget. Say which parts you watched, heard or only measured.
+
+## Choose tools per shot
+
+Reuse the working pipeline. For new 3D work, prefer [Baku](https://github.com/anomalyco/baku) to script and render Blender scenes in JavaScript via CLI or MCP.
+
+- **3D characters and physical scenes.** Block silhouettes, eyelines, weight transfer and contact with articulated models, cameras and lights. Check inertia, gravity, collisions and occlusion at scene scale. Keep stylization consistent.
+- **Procedural scenes.** Use instancing and shaders for repeated objects or changing fields. Give moving parts real pivots. Anchor brushwork to surfaces and check for shimmer.
+- **Graphic and interface sequences.** [HyperFrames](https://github.com/heygen-com/hyperframes) can animate type, graphics and real interface states in HTML and CSS. Layer them over a 3D render to edit copy or timing independently. Show cause and effect. Allow reading time at delivery size.
+
+Use paintings for design, backgrounds or textures. Limit depth projection to small moves within the painted view. Build missing surfaces for turns, contact and reveals. Never stretch or morph a flat painting to simulate action.
+
+Step through contact and occlusion against the original shapes before regenerating or debugging a model. If a pose drifts, fix the source or staging, or cut on a clean pose. Avoid filtering or interpolating mismatched drawings.
 
 ## Direct sound and performance
 
-Cast with a short line that exposes the emotion. Keep clean recordings and log the selected take, permitted uses and cost. Use a local guide if service access or spending is unresolved. Check available credits and estimate the batch before generating. Recover a pending job by its ID before considering a paid retry.
+Cast with a short line that reveals emotion. Keep clean takes and log permissions and cost. Use a local guide until access and spending are clear. Check credits and estimate batch cost before generating.
 
-Time acting to the selected recording. Mark stresses, pauses and speech sounds. Shape the lips, jaw and cheeks independently. Close the lips for M, B and P, round them for W, and ease between poses. Let the eyes lead a turn. Use amplitude for a meter, never as the sole driver of speech. Preserve the take's speed and adjust the cut around it.
+Mark stresses, pauses and speech sounds. Cut around the take at its recorded speed. Let the eyes lead a turn and give the next thought time to register. Choose the simplest performance that reads at delivery size.
 
-Keep dialogue, effects, ambience and score separable. Establish room tone, bridge cuts with sound where useful, and leave space for silence. Check dialogue against the loudest cue.
+- **Narration or listening.** React with a hold, glance or gesture. Never mouth the narrator’s or another speaker’s words.
+- **Graphic, non-human or distant speakers.** Skip a human rig. For a cookie, draw a few icing mouth shapes. Change them on stressed sounds, hold between beats and let the pose carry the line.
+- **Visible human speech.** Shape jaw, lips and cheeks independently. Close the lips for M, B and P. Round them for W. For detailed illustrated close-ups, read [Illustrated dialogue](references/illustrated-dialogue.md) to fit the drawing and direct contacts by hand. Local NVIDIA Audio2Face is optional. Never drive speech from volume alone.
+
+Keep dialogue, effects, ambience and score separate. Use room tone and sound bridges. Leave space for silence. Check dialogue against the loudest cue.
 
 ## Build and verify the cut
 
-Keep shot IDs stable across revisions. Use one frame rate, inclusive in frames and exclusive out frames. Record the source take, camera, action, cue and render path per shot. At 24 fps and 48 kHz, frame 72 starts at sample 144000. For fractional rates, convert absolute boundaries using the exact rate to avoid accumulated rounding errors.
+Keep shot IDs stable. Use one frame rate, inclusive in frames and exclusive out frames. Convert absolute boundaries at the exact rate to prevent drift. At 24 fps and 48 kHz, frame 72 starts at sample 144000.
+
+Keep local shot notes brief. Record the accepted take’s path and timecode, camera, action, cue and render path. Note reusable inputs, cost, what failed and why, and the next open test. Check completed jobs and recover pending ones by ID before rerunning.
 
 Render shots independently. Preserve inputs, random seeds, dependency versions and build commands. Rebuild changed shots and their dependent transitions, captions and mix. Save each new cut separately.
 
 - Decode the delivered file end to end. Confirm dimensions, rate, frame count, audio channels and duration against the timeline. Check captions against the final dialogue.
-- Inspect moving footage at delivery size for framing, black edges, unintended holds, clipping, sync and continuity across cuts. Listen for edits, abrupt changes in ambience and buried words. Distinguish measured checks from what someone actually watched or heard.
+- Watch and listen through the final cut at delivery quality. Check framing, black edges, unintended holds, clipping, sync and continuity. Listen for rough edits, abrupt ambience changes and buried words.
 - Deliver the requested review copy or master with its editable sources, sound tracks, captions, credits and rebuild instructions as applicable. Flag remaining limitations.
 
 ## Cut YouTube Shorts and Instagram Reels
 
-For vertical edits, read [Cut a film into shorts](references/vertical-cuts.md). Use it for selecting excerpts, rebuilding the composition for a phone, retiming sound and captions, and checking each independent export. Keep the long cut intact.
+For vertical edits, read [Cut a film into shorts](references/vertical-cuts.md) to select excerpts, recompose for phones, retime sound and captions and check each export. Keep the long cut intact.
