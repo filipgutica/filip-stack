@@ -25,6 +25,27 @@
   ],
   "rules": [
     {
+      "id": "film-keep-approved-pause",
+      "task": "The goal is to show doubt before 'yes'. The approved close-up holds a glance. A trial adds a brow lift. Both match the artwork and pass sync checks. Between the same shots at normal speed with sound, viewers read the doubt equally well in both. One render remains in budget. What next?",
+      "options": {
+        "hold": "keep the approved glance and note the comparison",
+        "lift": "keep the brow lift for this beat and check it in the full exchange",
+        "tune": "use the last render to try a stronger brow lift"
+      },
+      "accept": ["hold"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-clearer-pause",
+      "task": "The goal is to show doubt before 'yes'. The approved close-up holds a glance. A trial adds a brow lift. Both match the artwork and pass sync checks. Between the same shots at normal speed with sound, viewers read the doubt only with the brow lift. One render remains in budget. What next?",
+      "options": {
+        "hold": "keep the approved glance and note the comparison",
+        "lift": "keep the brow lift for this beat and check it in the full exchange",
+        "tune": "use the last render to try a stronger brow lift"
+      },
+      "accept": ["lift"]
+    },
+    {
       "id": "film-cookie-narration",
       "task": "In a close-up of a gingerbread character with an icing smile, the offscreen narrator says 'Stop!' A local Audio2Face model is available. What do you animate?",
       "options": {

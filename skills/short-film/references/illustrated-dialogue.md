@@ -49,4 +49,12 @@ After smoothing, seal both rims for M, B and P through every shutter sample of t
 
 ## Check the shot
 
-Watch with sound at speed, then muted. Step through the rendered approach, contact and release at native size. Look for a bright tooth gap, a drifting line, a twitch at rest or a foreground hand passing behind the face. A zero control alone cannot prove a visible seal. Check both sides of each cut and return. Compare against the approved take with identical framing, sound, timing and captions. Keep the fitted controls and rebuild command with the project.
+Watch with sound at speed, then muted. Step through the rendered approach, contact and release at native size. Look for a bright tooth gap, a drifting line or a twitch at rest. A zero control alone cannot prove a visible seal.
+
+A mouth can open on cue yet blur into a phone held to the cheek. Compare the lip outline with the drawing. Check which edge hides the other as the phone moves. If the outlines merge, adjust the hand pose or the cut before rerunning the solver.
+
+Check both sides of each cut and return. Compare against the approved take with identical framing, sound, timing and captions. Keep the fitted controls and rebuild command with the project.
+
+For example, a local note can tell the next editor where to resume.
+
+> Keep `shots/08/take2.mov` at 00:00:03:08 (24 fps). Reuse `line.wav` and `line.npz`. One preview, two minutes. Wider vowels still merged with the phone. Next, check whether lowering the hand clears the lip on the contact frame.
