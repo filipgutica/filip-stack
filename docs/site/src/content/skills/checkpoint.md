@@ -4,8 +4,7 @@ related: [review, walkthrough]
 
 ## What it does
 
-Run checkpoint on the work to record, and ask to save it for a file. Unlike
-[catch-up](../catch-up/), which reads only chat, checkpoint inspects your live
+Run checkpoint to record the current state of your work. It inspects your live
 repo, branch, commit, uncommitted changes, or tracker. It separates intended,
 attempted, implemented, and verified work from current evidence. You get a
 handoff summary in chat or a saved Markdown file.

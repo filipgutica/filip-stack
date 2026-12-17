@@ -102,7 +102,7 @@ Install only the standalone skills you need with the
 | --- | --- |
 | `agent-ready-environments` | Audits or sets up a repository or its agent guidance so agents can check their own work. |
 | `babysit-pr` | Watches a PR through CI and automated review and fixes verified problems within its scope. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
-| `catch-up` | Recaps a thread's goal, progress, and next step in four lines when you return to it. |
+| `catch-up` | Recommends whether to continue or drop the work when you return to a thread, in four lines. |
 | `checkpoint` | Records current work, evidence, and next actions for a pause or handoff. |
 | `council` | Asks several models separately to answer a question, review a plan, or gate a PR. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `drift-audit` | Checks whether a project still serves the people it was built for and which decisions are worth revisiting. |

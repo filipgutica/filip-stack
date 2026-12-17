@@ -4,28 +4,31 @@ related: [checkpoint]
 
 ## What it does
 
-Run catch-up in any thread with no input. The agent reads only chat with no
-tool calls, replying in seconds without checking your repo. You get four
-one-sentence lines covering goal, progress, current state, and next step.
-Unlike [checkpoint](../checkpoint/), it skips branch checks and handoffs.
+Catch-up checks whether the problem you left is still open. It leaves your
+branch, PRs, issues, and thread untouched.
 
 ## When to use it
 
 Run `/catch-up` in Claude or `$catch-up` in Codex when returning to a thread.
-It runs only when called. If you invoke it for verified branch state, check
-results, or a handoff, it points you to [checkpoint](../checkpoint/) and stops.
+It runs only when called. If you ask for a verified branch or check report
+or a handoff, it points you to [checkpoint](../checkpoint/) and stops.
 
 ## How it works
 
-The agent links PRs, files, and threads from chat, flags unverified claims, and
-notes on `Now` when a thread can close.
+For repo work, the agent checks linked PRs and issues and reads the relevant
+part of the current default branch when available. It uses the conversation
+for other threads and flags anything it could not verify.
+
+A closed PR alone does not mean the problem is fixed. Catch-up recommends
+**Drop** only when the whole goal is clearly met or obsolete. If work remains
+or the evidence is unclear, it recommends **Continue**.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/catch-up/SKILL.md)
 has the format.
 
 ## What you get
 
-- **Goal:** objective.
+- **Goal:** what you wanted to achieve.
 - **Done:** progress so far.
-- **Now:** active, waiting, or ready to close.
-- **Next:** next step and owner.
+- **Now:** the recommendation and why.
+- **Next:** one action and its owner, or none if the work is complete.
