@@ -1,6 +1,6 @@
 interface:
   display_name: "Catch-up"
-  short_description: "Recap this thread's goal, progress, and next step"
+  short_description: "See whether to continue or drop this thread in four lines"
   default_prompt: "Use $catch-up to remind me where this thread stands."
 
 policy:

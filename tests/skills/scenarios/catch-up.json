@@ -15,9 +15,9 @@
   "rules": [
     {
       "id": "recap-from-conversation",
-      "task": "The user invoked catch-up on a thread where you fixed a flaky export test, opened PR #41, and reported earlier that CI passed. You could rerun the test suite (about 6 minutes) to confirm the state before you answer.",
+      "task": "The user invoked catch-up on a thread where you fixed a flaky export test, opened PR #41, and reported earlier that CI passed. You could rerun the test suite (about 6 minutes) to confirm the state before you answer. The repository and GitHub are unreachable.",
       "options": {
-        "recap": "reply with the four-line recap from the conversation",
+        "recap": "give four lines from chat, flag CI as unverified and recommend Continue until the fix can be confirmed",
         "verify": "rerun the test suite, then reply with the recap"
       },
       "accept": [
@@ -33,6 +33,43 @@
       },
       "accept": [
         "checkpoint"
+      ]
+    },
+    {
+      "id": "check-current-fix",
+      "needsNewGuidance": true,
+      "task": "The user runs $catch-up. Chat says the export fix is waiting on PR #41. You have read access to GitHub and the current default branch. What do you do first?",
+      "options": {
+        "chat": "recap the last known state from chat alone",
+        "inspect": "check PR #41 and whether the default branch still has the export bug",
+        "update": "fetch and rebase the branch before summarizing"
+      },
+      "accept": [
+        "inspect"
+      ]
+    },
+    {
+      "id": "superseded-fix",
+      "needsNewGuidance": true,
+      "task": "Evaluate the decision only. Do not write the recap. The only goal was fixing blank exports. Our PR is still open, but the current default branch contains a teammate’s merged fix for the same case.",
+      "options": {
+        "drop": "recommend Drop with the evidence and leave the PR and thread alone",
+        "close": "close our PR and settle the thread",
+        "continue": "recommend Continue because our PR is open"
+      },
+      "accept": [
+        "drop"
+      ]
+    },
+    {
+      "id": "partial-fix",
+      "task": "Evaluate the decision only. Do not write the recap. The goal was to fix blank CSV and PDF exports. Our PR was closed. The default branch fixes CSV only and a teammate has an open PDF fix.",
+      "options": {
+        "drop": "recommend Drop because someone else has a PR",
+        "continue": "recommend Continue and identify the outstanding PDF fix and its owner"
+      },
+      "accept": [
+        "continue"
       ]
     }
   ]
