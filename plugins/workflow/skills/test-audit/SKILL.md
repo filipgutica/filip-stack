@@ -9,9 +9,18 @@ metadata:
 
 Stay within Workflow's selected files or exact change range. Follow repository checks and audits. Read-only audits authorize findings only.
 
-- **Authoring** gates every new or changed test as you write it.
+- **Authoring** checks proposed or changed tests in scope.
 - **Audit** checks selected tests for source assertions, duplicate proof, implementation coupling and test-only production seams. Split broad sweeps into coherent follow-up PRs. Optimize for confidence over deletion count.
-- **Campaign** applies only when explicitly asked to audit or prune a whole subsystem's test surface (all tests owned by one plugin or core area). Read [campaign guidance](references/campaign.md) first. A read-only campaign still stops at findings.
+
+## Whole-subsystem audits
+
+Only when explicitly asked to audit an entire subsystem, use the [value criteria](references/value-criteria.md) across all its suites.
+
+1. Pin the baseline revision and record each test file’s result. Report existing failures separately.
+2. Assign one read-only agent per production area. Include shared suites and assign each case once. Classify every test as retain, repair, consolidate or delete with evidence. Split table rows when their decisions differ.
+3. Name the surviving test for each behavior and the assertions to move before removing duplicates. For read-only requests, report this plan and findings, then stop.
+4. For authorized edits, move assertions first. Update CI routing and give shared fixtures one writer. Have an independent reviewer per area compare removed cases with surviving tests and flag new or moved assertions that cannot fail. Resolve each gap with evidence or restore coverage.
+5. For each restored behavior, temporarily break it in the local implementation. Confirm the surviving test fails for that reason. Restore the exact source even on failure. Reconcile upstream changes and rerun the whole subsystem suite before handoff.
 
 ## Authoring gate
 

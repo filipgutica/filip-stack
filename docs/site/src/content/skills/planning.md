@@ -34,7 +34,9 @@ Tighten finished wording with [technical-writing](../technical-writing/).
 2. It reads the code, tests, docs, and tracker items involved and surfaces real
    tradeoffs.
 3. It drafts only the requested output using your format or repository template
-   first, with observable checks.
+   first, with observable checks. Before proposing a test, it checks other
+   suites for the same case. It names the failure they miss and where to
+   catch it, or reuses existing coverage.
 4. For multi-repo or public-contract work, a separate reviewer critiques the
    draft for up to three rounds.
 

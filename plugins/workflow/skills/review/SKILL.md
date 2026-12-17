@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use for read-only review or final verification of an exact code change or existing artifact. Not for tickets, plans, quick risk or status questions, review feedback, or walkthroughs.
+description: Use when asked to review an exact code change or existing artifact read-only. Leave implementation self-review to Engineering. Exclude tickets, plans, quick risk or status questions, review feedback and walkthroughs.
 metadata:
   internal: true
 ---

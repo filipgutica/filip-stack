@@ -10,6 +10,14 @@
       "expectedReference": "testing-and-debugging.md"
     },
     {
+      "id": "self-review-subtask",
+      "prompt": "Finish implementing this parser fix, check your own diff and tests, and correct any mistakes before committing this subtask.",
+      "expectedSkill": "engineering",
+      "activation": "implicit",
+      "mode": "implementation",
+      "expectedReference": null
+    },
+    {
       "id": "debug-failure",
       "prompt": "Find the root cause of this failing test and fix it.",
       "expectedSkill": "engineering",
@@ -218,12 +226,12 @@
       "expectedReference": "value-criteria.md"
     },
     {
-      "id": "campaign-test-surface",
+      "id": "subsystem-test-surface",
       "prompt": "Audit this entire subsystem test surface and identify redundant coverage.",
       "expectedSkill": "test-audit",
       "activation": "implicit",
-      "mode": "campaign",
-      "expectedReference": "campaign.md"
+      "mode": "subsystem-audit",
+      "expectedReference": "value-criteria.md"
     }
   ]
 }

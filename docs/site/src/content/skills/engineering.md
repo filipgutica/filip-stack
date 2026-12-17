@@ -26,19 +26,19 @@ verify and apply when authorized. For plans or tickets without edits, use
 1. It reads owning code and tests, runs a baseline test when suitable coverage
    exists, and stops if nothing needs editing.
 2. For larger work, it states a plan and checks a simpler option.
-3. It edits source code and changes a test only when evidence shows it is wrong
-   or its contract changed.
-4. It reruns affected checks and inspects the diff for accidental edits,
-   duplication, and dead code.
+3. Before adding a test, it checks which failures other suites already catch.
+   It extends an existing case where possible and skips duplicate coverage.
+4. It reviews its own changes and reruns affected checks before finishing each
+   task. Risky changes get an independent review before other work relies on them.
 
-Before a PR reaches you, an **independent reviewer** (a separate non-author
-agent in its own context) checks the diff when required and available. If
-unavailable, the agent inspects it and reports the gap. Routine PRs still follow
-user and repo rules. Explicit audits, substantial coverage changes, or uncertain
-test value or preservation invoke [test-audit](../test-audit/). Requested final
-reviews (like [review-loop](../review-loop/) or [full-send](../full-send/)) run once
-per PR and take the place of that independent review once they have inspected
-the whole PR diff.
+For explicit audits, substantial coverage changes or doubts about what a
+test protects, it uses [test-audit](../test-audit/).
+
+Before opening each PR, the agent uses the standalone
+[review-loop](../review-loop/) skill. An independent reviewer checks the full
+diff once, then rechecks fixes within the round limit.
+[Full-send](../full-send/) and [full-stop](../full-stop/) already include this
+review. An approved [council](../council/) gate can replace it.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/engineering/SKILL.md)
 and

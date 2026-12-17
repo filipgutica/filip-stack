@@ -27,7 +27,14 @@ codex plugin marketplace add filipgutica/filip-stack
 codex plugin add workflow@filip-stack
 ```
 
-Open a repository with changes on a branch and ask:
+Before asking Engineering to open PRs, install its default independent reviewer
+separately. Run this command from your home directory.
+
+```sh
+npx skills add filipgutica/filip-stack -g -a claude-code codex -s review-loop -y
+```
+
+To try a read-only review, open a repository with changes on a branch and ask:
 
 > Review the changes on this branch against main.
 
@@ -36,8 +43,6 @@ findings ranked by impact with file and line numbers, or says it found nothing
 backed by evidence. It changes no files.
 
 ## What else is here
-
-Workflow is enough to start. Every other part is optional.
 
 | Part | What it is | How it installs |
 | --- | --- | --- |
@@ -56,10 +61,10 @@ loads the references the task needs.
 
 | Skill | Use |
 | --- | --- |
-| `engineering` | Makes the code change you ask for and proves it with tests and checks. |
+| `engineering` | Makes and verifies code changes. Install `review-loop` for PRs. |
 | `planning` | Writes a direction, specification, PRD, ADR, implementation plan, or tickets from what the repository shows. |
-| `test-audit` | Gates new tests, and audits or cleans up tests that duplicate coverage, break on harmless refactors, or need test-only production code. |
-| `review` | Reviews one exact change or document and reports only the findings it can back with evidence. |
+| `test-audit` | Checks for duplicate or weak tests and verifies that removing tests preserves coverage. |
+| `review` | Inspects one change or document read-only and reports findings with evidence. |
 | `technical-writing` | Writes or revises technical documents so readers can act on them without guessing. |
 
 Plans and other writing stay in the conversation, and ordinary changes create

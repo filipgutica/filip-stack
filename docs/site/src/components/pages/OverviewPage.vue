@@ -43,7 +43,7 @@ const turns: Turn[] = [
   {
     request: "Implement the spec and open a PR.",
     skill: "engineering",
-    does: "It makes the smallest change that meets the spec and reruns affected checks. A separate reviewer checks it first, or the agent says none was available.",
+    does: "It checks its own changes and reruns affected tests. Before opening the PR, it uses review-loop to get independent review and fix issues.",
     reads: [
       {
         file: "testing-and-debugging.md",
@@ -106,7 +106,7 @@ onMounted(() => {
     <p class="lede">
       Reusable skills and optional setup for Claude Code and Codex. A skill
       gives your agent task instructions, such as reviewing a branch or writing
-      a plan. Start with Workflow. Everything else is optional.
+      a plan. Start with Workflow.
     </p>
     <dl class="fg-site-facts">
       <div>
@@ -146,6 +146,18 @@ onMounted(() => {
       </li>
       <li>
         <div>
+          <p>
+            For PRs, Engineering also requires
+            <a href="/filip-stack/skills/review-loop/"><code>review-loop</code></a>
+            by default. Install it from your home directory.
+          </p>
+          <UiCodeBlock
+            :code="commands.standalone.replace('<name>', 'review-loop')"
+            language="bash"
+            variant="compact"
+            :copyable="enhanced"
+            :wrap="true"
+          />
           <p>In Codex, restart to load the plugin.</p>
         </div>
       </li>
@@ -212,13 +224,10 @@ onMounted(() => {
     <SkillList :skills="catalog.workflow" :trait="false" />
     <p class="hint">
       Use <a href="/filip-stack/skills/grill-me/"><code>grill-me</code></a> to
-      question an idea before writing a spec. Use
-      <a href="/filip-stack/skills/review-loop/"><code>review-loop</code></a> to
-      review code in rounds, or
+      question an idea before writing a spec. Ask for
       <a href="/filip-stack/skills/full-stop/"><code>full-stop</code></a> to
       take a change through review and CI with an optional council threshold
-      (minimum multi-model score). These standalone skills run only when you
-      ask.
+      (minimum multi-model score).
     </p>
   </section>
 

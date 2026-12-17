@@ -109,7 +109,7 @@ Source: https://github.com/openclaw/openclaw/tree/main/.agents/skills/test-audit
 Baseline: `1584a62f7b5d` (last change to that path, reviewed 2026-12-12)
 Adapted in: `test-audit`
 
-Workflow retains the authoring gate, test value criteria, and campaign guide,
+Workflow retains the authoring gate, test value criteria, and subsystem audit safeguards,
 with local adaptations for activation, scope, and authority boundaries.
 Repository-specific commands are replaced by the receiving repository's
 validation and landing policy.

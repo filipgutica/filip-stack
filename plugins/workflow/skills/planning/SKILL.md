@@ -28,6 +28,8 @@ For a specification, plan, or ticket, also apply [technical prose guidance](../t
 4. Reuse suitable architecture and terminology. Cut unsupported components, speculative flexibility and unrelated cleanup.
 5. Give each deliverable an observable completion signal.
 
+Before proposing a test, apply [Engineering’s test-value check](../engineering/SKILL.md#check-test-value). Name the failure existing suites miss and the narrowest boundary that can catch it. Reuse existing coverage when it suffices.
+
 Planning does not authorize code changes, commits, publishing, or tracker edits. Create or edit Jira or GitHub items only on request.
 
 ## Deliver the requested artifact
