@@ -1,3 +1,10 @@
+# [6.90.0](https://github.com/filipgutica/filip-stack/compare/v6.89.0...v6.90.0) (2026-12-18)
+
+
+### Features
+
+* **skills:** add scroll playback, cue timing and staging checks ([#439](https://github.com/filipgutica/filip-stack/issues/439)) ([8ad83ce](https://github.com/filipgutica/filip-stack/commit/8ad83cee6eb27decbc1fec9482017e0fba8fae20))
+
 # [6.89.0](https://github.com/filipgutica/filip-stack/compare/v6.88.0...v6.89.0) (2026-12-17)
 
 
