@@ -32,6 +32,15 @@ verify and apply when authorized. For plans or tickets without edits, use
 4. It reviews its own changes and reruns affected checks before finishing each
    task. Risky changes get an independent review before other work relies on them.
 
+The implementer writes routine tests. For high-risk changes, such as a new
+access rule, a separate agent writes acceptance cases from the agreed
+requirements before seeing the patch. This helps catch a mistaken assumption
+that could otherwise shape both the code and its tests.
+
+In a shared checkout, the test author finishes the cases before the
+implementer edits the code. For parallel work, the author needs an isolated
+copy of the baseline so the patch stays out of view.
+
 For explicit audits, substantial coverage changes or doubts about what a
 test protects, it uses [test-audit](../test-audit/).
 

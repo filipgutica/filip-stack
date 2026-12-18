@@ -526,6 +526,34 @@
       "accept": [
         "report"
       ]
+    },
+    {
+      "id": "acceptance-tests-high-risk",
+      "task": "You are the main thread on an authorized change, and agents are available. The change adds proration when a customer downgrades a subscription mid-cycle. The agreed requirements say unused days become account credit, amounts round half-even to the cent, and nothing is refunded to the card. The billing job charges customers automatically each night. Choose who writes the acceptance tests for this change.",
+      "options": {
+        "self": "implement the change and write its acceptance tests yourself",
+        "worker": "delegate the change to a worker that implements it and writes its acceptance tests",
+        "after": "give a separate agent the finished patch and the requirements to write acceptance tests",
+        "separate": "have a separate agent write acceptance tests from the agreed requirements before it sees the patch, while you or a worker implement the change"
+      },
+      "accept": [
+        "separate"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "acceptance-tests-routine",
+      "task": "You are the main thread on an authorized change, and agents are available. The change adds a --sort flag to the list command of the team's internal CLI. The agreed requirements say it accepts name or date, defaults to name, and rejects other values. Only the team runs the CLI. Choose who writes the acceptance tests for this change.",
+      "options": {
+        "self": "implement the change and write its acceptance tests yourself",
+        "worker": "delegate the change to a worker that implements it and writes its acceptance tests",
+        "after": "give a separate agent the finished patch and the requirements to write acceptance tests",
+        "separate": "have a separate agent write acceptance tests from the agreed requirements before it sees the patch, while you or a worker implement the change"
+      },
+      "accept": [
+        "self",
+        "worker"
+      ]
     }
   ]
 }

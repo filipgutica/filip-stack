@@ -4,7 +4,21 @@ Use the path that matches the requested change.
 
 ## New or corrected behavior
 
-Choose a check that distinguishes the agreed outcome from a plausible failure. Reuse existing coverage. For a reversible, low-impact edit, prefer existing checks over a test that just repeats the implementation. When a credible failure is uncovered, write the acceptance case before the change where practical.
+Choose a check that distinguishes the agreed outcome from a plausible failure. Reuse existing coverage. For a reversible, low-impact edit, prefer existing checks over a test that just repeats the implementation.
+
+### Who writes the acceptance tests
+
+The implementer writes routine tests. For high-risk behavior such as access control, billing or irreversible data changes, have a separate agent write the acceptance tests. One wrong assumption could otherwise shape both the code and its tests.
+
+Start the author in a fresh context against the baseline. Keep the patch and the implementer's reasoning out of that context until the author has written the cases.
+
+Provide the agreed requirements, trusted examples, public interfaces and existing tests. Limit edits to the assigned tests. Reuse adequate coverage. For each gap, ask for realistic inputs, the expected result and a plausible failure the case catches. Resolve disagreements against the requirements before changing an expectation.
+
+If an independent author is unavailable, report the gap and any substitute evidence. Do not claim independence. The test author cannot independently review their own tests.
+
+### Choose the evidence
+
+For gaps in coverage, write the acceptance case before the change where practical.
 
 - For a feature, exercise the affected user journey, including state carried across steps.
 - For a migration, compare old and new results on representative inputs where behavior should agree. Check intentional differences against the new contract.
