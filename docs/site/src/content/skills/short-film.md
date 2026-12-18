@@ -20,6 +20,12 @@ during narration. A few changes to its icing smile can carry its own lines.
 For an illustrated human close-up, supply a clean voice take. The agent can
 time lip sync by hand or start with an optional local NVIDIA Audio2Face model.
 
+You can tie an action to a particular word or sound. If a character turns
+two frames after the second bell, a new recording moves that turn while
+her earlier glance stays put. For 3D scenes, the agent can check measurements
+from the renderer for floating feet, hidden faces, cropped details and camera
+collisions before spending time on the full render.
+
 For feedback, point to a shot and timecode. Share the last cut you liked
 and a frame that captures the look. The agent keeps full renders on disk
 and notes what worked, what failed and what to try next.
