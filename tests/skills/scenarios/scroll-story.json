@@ -271,6 +271,31 @@
       "accept": [
         "publish"
       ]
+    },
+    {
+      "id": "story-scrub",
+      "task": "A reader should turn a mechanism by scrolling through a supplied sequence, pausing on the open position. The final still explains the result. All frames decoded and motion is enabled. What should the page show?",
+      "options": {
+        "scrub": "map scroll position to the frame with a hold at the open position",
+        "still": "show the final still at normal content height",
+        "play": "start a timed playback on entry"
+      },
+      "accept": [
+        "scrub"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-scrub-control",
+      "task": "A reader should turn a mechanism by scrolling through a supplied sequence, pausing on the open position. The final still explains the result. The reader requested reduced motion. What should the page show?",
+      "options": {
+        "scrub": "map scroll position to the frame with a hold at the open position",
+        "still": "show the final still at normal content height",
+        "play": "start a timed playback on entry"
+      },
+      "accept": [
+        "still"
+      ]
     }
   ]
 }

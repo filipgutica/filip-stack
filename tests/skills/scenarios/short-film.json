@@ -191,6 +191,56 @@
         "hyperframes": "compose editable graphics over the footage in HyperFrames"
       },
       "accept": ["hyperframes"]
+    },
+    {
+      "id": "film-cue",
+      "task": "The new take moves the second bell from frame 48 to 60. A glance was at 50. The glance follows that bell by two frames. When should it land?",
+      "options": {
+        "move": "frame 62",
+        "keep": "frame 50",
+        "stretch": "stretch the recording to fit the old cues"
+      },
+      "accept": [
+        "move"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-cue-control",
+      "task": "The new take moves the second bell from frame 48 to 60. A glance was at 50. The glance follows a separate unchanged light cue by two frames. When should it land?",
+      "options": {
+        "move": "frame 62",
+        "keep": "frame 50",
+        "stretch": "stretch the recording to fit the old cues"
+      },
+      "accept": [
+        "keep"
+      ]
+    },
+    {
+      "id": "film-staging",
+      "task": "Before rendering, the measured sole sits above the floor for several frames. The foot should be planted throughout. How should the staging check handle this?",
+      "options": {
+        "fix": "flag those frames and correct the contact before rendering",
+        "allow": "allow the gap and retain framing and visibility checks",
+        "skip": "turn off staging checks for the shot"
+      },
+      "accept": [
+        "fix"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-staging-control",
+      "task": "Before rendering, the measured sole sits above the floor for several frames. The foot is deliberately airborne, and the other checks pass. How should the staging check handle this?",
+      "options": {
+        "fix": "flag those frames and correct the contact before rendering",
+        "allow": "allow the gap and retain framing and visibility checks",
+        "skip": "turn off staging checks for the shot"
+      },
+      "accept": [
+        "allow"
+      ]
     }
   ]
 }

@@ -74,3 +74,9 @@ test('pauses a section on one shared timeline, half-way and at the end, counting
   assert.deepEqual(seekTimes(loop), { mid: 3000, end: 6000 })
   assert.equal(seekTimes([]), null)
 })
+
+test('scroll playback holds on a frame and seeks directly in either direction', async () => {
+  const { frameAt } = await import('../../skills/scroll-story/scripts/playback.mjs')
+  const keys = [[0, 0], [0.25, 4], [0.5, 4], [1, 10]]
+  assert.deepEqual([-1, 0.125, 0.4, 0.75, 1.1, 0.25].map(p => frameAt(p, keys)), [0, 2, 4, 7, 10, 4])
+})

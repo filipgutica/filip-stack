@@ -16,6 +16,8 @@ Deliver the requested stage. For revisions, start with the local shot notes, foo
 
 Before polish, can a viewer tell who wants what, what changed and why the next action follows? If a reaction feels unearned, show its cause in the boards or cut. Fix pacing locally unless the problem recurs elsewhere.
 
+For actions tied to words or sounds, or shots with scene geometry, read [Shot timing and staging](references/staging.md). Recalculate only linked actions from the current recording. Before rendering, check framing, sight lines, camera clearance and planted contacts against the shot’s intent. Allow deliberate exits and lifts only where planned.
+
 ## Test the hardest shot
 
 Save the last approved cut. Name the question and what viewers should notice. Set small limits on time, renders, tokens and spending. Track actual use. Test one hard line or action, then the exchange with props and reactions, before a whole sequence.
