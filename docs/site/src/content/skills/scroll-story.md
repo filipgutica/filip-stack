@@ -16,6 +16,14 @@ bottom.
 
 > Use $scroll-story to turn this proposal into a page I can share.
 
+If you have a short sequence of images, tell the agent where readers need
+a closer look.
+
+> Let me open the latch by scrolling. Pause just as the lever clears the catch.
+
+Scroll back to see the lever return. Readers who turn motion off see the
+open latch and the same explanation.
+
 Use the dashboard, slides, or docs artifact types for data, decks, or editable
 documents, and [interface-design](../interface-design/) for app screens.
 

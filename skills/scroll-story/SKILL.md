@@ -47,9 +47,13 @@ dashboard voice, and no extra charts.
    [the illustration catalogue](references/illustrations.md) to choose. A
    staged progression (levels, phases, a pipeline) whose every stage carries
    a paragraph of its own detail gets a pinned scrollytelling graphic; stages
-   of a line or two get a static figure, such as the staircase. Done when
-   each figure maps to one idea, each figure shows its final state without
-   motion, and no body section is mostly empty.
+   of a line or two get a static figure, such as the staircase.
+   When the reader should control a continuous move through supplied frames,
+   use [Scroll playback](references/playback.md). Map scroll position to frames
+   and hold on the key views. Keep the final still at normal content height
+   for reduced motion, missing frames or disabled scripts. Done when each
+   figure maps to one idea, its final state works without motion, and no
+   body section is mostly empty.
 3. **Build the page.** Read [layout and motion patterns](references/patterns.md)
    and build from them: one reading column at the design system's measure, a
    full-screen section per idea, no cards, panels, or side-by-side columns
@@ -58,8 +62,9 @@ dashboard voice, and no extra charts.
    phones, and at every width when it has no figure, so short screens do not
    leave gaps. The cover keeps a full screen. Inline the design tokens: for
    the design-system plugin, `language/tokens.css` sits at `../../language/tokens.css` from its
-   skill's base directory. Done when the page has no external assets beyond
-   allowed font and script hosts.
+   skill's base directory. Done when the page has only bundled assets and
+   allowed font and script hosts. Inline sequence images as data URLs
+   for single-file delivery.
 4. **Verify.** Read [verification](references/verify.md) and run its checks at
    phone and laptop widths in light and dark themes. Done when there is no
    horizontal overflow, no script error, every animated figure reaches its
