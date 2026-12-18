@@ -111,6 +111,52 @@
       "accept": ["seal"]
     },
     {
+      "id": "film-painted-mouth-hold",
+      "task": "A painted close-up plays at 24 fps. A glance leads a head turn during a camera push. The exposure sheet marks a four-frame hold on the mouth drawing alone. How do you time those frames?",
+      "files": ["skills/short-film/references/illustrated-dialogue.md"],
+      "options": {
+        "actor": "hold the actor's pose and advance only the camera",
+        "mouth": "keep the mouth drawing and advance the glance, turn and camera every frame",
+        "all": "repeat the entire frame until the hold ends"
+      },
+      "accept": ["mouth"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-painted-actor-hold",
+      "task": "A painted close-up plays at 24 fps. A glance leads a head turn during a camera push. The exposure sheet marks a four-frame hold on the whole actor for a deliberate pause mid-turn. How do you time those frames?",
+      "files": ["skills/short-film/references/illustrated-dialogue.md"],
+      "options": {
+        "actor": "hold the actor's pose and advance only the camera",
+        "mouth": "keep the mouth drawing and advance the glance, turn and camera every frame",
+        "all": "repeat the entire frame until the hold ends"
+      },
+      "accept": ["actor"]
+    },
+    {
+      "id": "film-painted-curl",
+      "task": "In a new painted angle, a bright stroke beside the temple stays fixed to the room as the speaker turns. The drawing shows it is the lit rim of an outer curl. The lip contacts already match. What do you change?",
+      "files": ["skills/short-film/references/illustrated-dialogue.md"],
+      "options": {
+        "head": "include the stroke in the head outline, share the skull pivot and match depth at the temple",
+        "room": "keep the stroke outside the head outline on the background",
+        "jaw": "attach the stroke to the jaw so it follows the cheek through each syllable"
+      },
+      "accept": ["head"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-painted-wall",
+      "task": "In a new painted angle, a bright stroke beside the temple stays fixed to the room as the speaker turns. The drawing shows it is a stripe of light on the wall behind the curl. The lip contacts already match. What do you change?",
+      "files": ["skills/short-film/references/illustrated-dialogue.md"],
+      "options": {
+        "head": "include the stroke in the head outline, share the skull pivot and match depth at the temple",
+        "room": "keep the stroke outside the head outline on the background",
+        "jaw": "attach the stroke to the jaw so it follows the cheek through each syllable"
+      },
+      "accept": ["room"]
+    },
+    {
       "id": "film-review",
       "task": "You have the master and all the audio takes on disk. Check whether a lip closure lands on a consonant at 00:12. What do you bring into context?",
       "options": {
