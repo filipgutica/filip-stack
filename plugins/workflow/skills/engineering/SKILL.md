@@ -9,18 +9,13 @@ metadata:
 
 ## Work the change
 
-1. Inspect Git state, the request and supplied diff, nearby code, the production owner and the nearest test.
-2. Define what must stay true and how to check boundaries. For nontrivial work, state a plan and compare a simpler option. Skip unnecessary changes.
-3. Run the nearest suitable existing test and record the baseline.
-4. Fix the production owner before changing a correct existing test. Change an existing test only when repository evidence shows its contract changed or the test is wrong.
-5. Cover credible regressions existing tests miss. Confirm each new bug regression test fails on the pre-fix code for the expected reason. Prefer existing checks to implementation-mirroring tests for reversible, low-impact edits.
-6. Make the smallest causal change that delivers the authorized contract. Avoid speculative options, abstractions, dependencies and adjacent cleanup.
-7. Rerun the same test and affected checks. Repeat or broaden only for changed code, observed failures or unresolved risk.
-8. Check the final diff and callers for accidental changes, duplication, dead code, redundant state or branches, needless indirection and test value. Simplify where useful, preserve behavior and rerun affected checks. Finish when the contract, required checks and review gates pass.
+1. Inspect Git state, the request, the diff, the production owner, callers and tests. Pause affected work for missing authority or a material user decision. For nontrivial work, state a plan and compare a simpler option.
+2. Before editing, define each task's observable outcome and what must stay true. Identify a plausible wrong result that could still pass the suite. Run the nearest suitable test and record the baseline. Cover gaps before changing behavior where practical.
+3. Fix the production owner before changing a correct existing test. Change a test only with evidence that its contract changed or the test is wrong. Confirm each new bug regression test fails on the pre-fix code for the expected reason.
+4. Make the smallest authorized change. Avoid speculative options, dependencies and unrelated cleanup. Rerun the same test and affected checks. Verify the outcome through the real user flow or service boundary when existing tests do not reach it. Broaden checks only for requirements, observed failures or remaining risk.
+5. Before committing or starting dependent work, inspect the diff and callers for scope drift, duplication, needless complexity and test value. Fix in-scope issues and rerun affected checks. Get [independent review](references/delegation-and-review.md) before other work depends on a consequential change.
 
-## Work in loops
-
-For each task, define a completion signal. Plan, implement, run focused checks and review your own diff before committing or starting dependent work. Fix issues and rerun affected checks. For consequential changes, get [independent review](references/delegation-and-review.md) before other tasks depend on them.
+## Review each PR
 
 Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise complete `review-loop` before opening each PR, including routine ones.
 
@@ -34,11 +29,9 @@ Fix behavior at its owner. Preserve boundaries and extend existing seams. Add he
 
 Minimality must not remove correctness, data integrity, type safety, runtime validation, error handling, security, accessibility, or meaningful tests.
 
-Surface material ambiguity before it affects the solution. Stop for new authority or a material user decision.
-
 ## Check test value
 
-Before proposing or changing a test, identify the observable behavior and a credible failure. Check related suites, shared fixtures and table cases. If existing tests catch that failure, skip the duplicate. Otherwise extend a case at the narrowest boundary that can expose it. Add a separate test only for a distinct gap.
+Before proposing or changing a test, derive the expected result from the agreed behavior, independently of the implementation. Choose realistic inputs and a credible failure. Check related suites, shared fixtures and table cases. If existing tests catch that failure, skip the duplicate. Otherwise extend a case at the narrowest boundary that can expose it. Add a separate test only for a distinct gap.
 
 Avoid exposing internals. Inject clocks, network or storage at real boundaries for deterministic tests when useful.
 
@@ -46,7 +39,7 @@ Preserve correct assertions. Before removing coverage, write its [coverage recor
 
 ## Load only what the route needs
 
-- Read [testing and debugging](references/testing-and-debugging.md) for uncertain reproduction, regression coverage or refactor verification. Use credible repository checks for mechanical or prose-only edits.
+- Read [testing and debugging](references/testing-and-debugging.md) for acceptance checks, uncertain reproduction, regression coverage or refactor verification. Use credible repository checks for mechanical or prose-only edits.
 - Read [verification tools](references/verification-tools.md) only when repository checks cannot cover the contract.
 - Read [hygiene](references/commit-and-pr-hygiene.md) before subtasks, commits or PRs.
 - Invoke $workflow:test-audit for an explicit test audit or cleanup, substantial coverage changes, or uncertainty about test value or preservation. Limit it to affected tests and owners.

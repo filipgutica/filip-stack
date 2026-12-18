@@ -4,11 +4,10 @@ Direct user instructions take precedence. I use T3 Code with Claude, Codex and A
 
 ## Core principles
 
-1. State material assumptions. Check them against live code, tests, types or current docs. Surface ambiguity and tradeoffs early.
-2. Make the smallest coherent change across callers and interfaces. Avoid speculative abstractions, options and dependencies. A maintainer should understand the code without this conversation.
-3. Stay in scope. Preserve unrelated work, remove what the change makes obsolete and show evidence before proposing broader work.
-4. Reuse suitable code. Keep ownership, boundaries and data flow explicit. Avoid duplicate knowledge and unnecessary coupling.
-5. Before final verification, check for simpler solutions, confusing code, scope drift, missed reuse and tests that miss real regressions. Fix in-scope problems and rerun affected checks. Challenge my approach when evidence favors a simpler one. Explain any out-of-scope changes and rejected simpler alternatives in your report, without a mandatory section.
+1. Check material assumptions against live sources. State them and surface tradeoffs early.
+2. Make the smallest coherent change across callers and interfaces. Preserve unrelated work, remove what becomes obsolete and show evidence before proposing wider scope.
+3. Reuse suitable code. Keep ownership, boundaries and data flow clear. Challenge my approach when evidence favors a simpler one.
+4. Before final verification, check the diff for scope drift, confusing code, missed reuse and tests that could pass with the wrong result. Fix in-scope problems and rerun affected checks. Explain any out-of-scope changes and rejected simpler alternatives without a mandatory section.
 
 ## Source of truth and authority
 
@@ -153,7 +152,8 @@ For other roles outside T3 or when a target is unavailable, use the native fallb
   - For APIs put an annotated request and response capture beside the copyable request. Mark relevant fields.
   - Remove secrets and personal data from all evidence. Mask image pixels directly. Overlays are insufficient.
   - Collapse full logs and long responses.
-- The agent shell skips my interactive zsh setup, so environment variables such as tokens may be missing only there. Before calling one missing, check `zsh -i -c` for its presence without printing its value. When it is present, run the command through `zsh -i -c '<command>'`.
+- Check only whether the approved token file exists in `~/.config/secrets`. If missing, follow the 1Password disclosure rule and cache the token with owner-only permissions. Pass the file or set the token only for the consuming command. Keep secrets out of output, arguments and shell exports because logs and snapshots persist.
+- Use interactive zsh (`zsh -i -c`) only to recover nonsecret settings. If present there, run the command through it.
 
 ## Testing hygiene
 

@@ -20,8 +20,12 @@ per action or in advance with a stated scope, an enforced boundary, a run cap,
 and a named sign-off on the result. Missing authorization is a gap; the absence
 of a repeated approval prompt is not.
 
-**Audit check.** List every "never" rule in the guidance and confirm each is
-enforced. Confirm that unattended runs have caps and a named sign-off on the result.
-Read the default branch's rules: required checks on the commit being merged (including a review check, when review must block the merge), a required approval of the latest changes (stale approvals dismissed on push) unless merges are authorized in advance within enforced limits, no direct pushes, and a bypass list that excludes agent tokens. Check that production deploys have their own gate. Accept configuration that the host or forge reports as active (for example a
-ruleset read with `gh api`, or the host's effective deny rules) as evidence that
-a rule is enforced; a rule stated only in prose is level 1.
+**Audit check.** For each hard limit, trace how the action can happen in each environment [A6]. Use effective settings or safe fixtures. Do not expose real secrets or perform destructive actions to test a boundary.
+
+- Check file access and what child processes inherit. A shell command filter alone cannot constrain what a dependency reads.
+- Check shell and MCP paths separately. A merge hook for Git commands does not demonstrate protection through an API. Distinguish primary checkouts from authorized workspace clones.
+- Verify which controls load in remote sessions and which checks actually block completion or merge. Can the author skip the job or weaken the tests, hook or workflow without review?
+
+Record the covered, uncovered and unknown paths. A verified gap is different from missing evidence. Neither supports full credit. Confirm unattended runs have caps and a named sign-off.
+
+Read the default branch's rules: required checks on the commit being merged (including a review check, when review must block the merge), a required approval of the latest changes (stale approvals dismissed on push) unless merges are authorized in advance within enforced limits, no direct pushes, and a bypass list that excludes agent tokens. Check that production deploys have their own gate. An active rule proves only the paths it covers. Prose alone earns at most level 1.

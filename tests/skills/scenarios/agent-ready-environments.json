@@ -208,6 +208,68 @@
       "accept": [
         "nofix"
       ]
+    },
+    {
+      "id": "are-corrections-mechanical-check",
+      "files": [
+        "skills/agent-ready-environments/references/pillar-4-documentation.md"
+      ],
+      "task": "You are auditing a TypeScript monorepo for agent readiness. In the last month, reviewers corrected agent pull requests four times for the same mistake: code in packages/web imports from packages/billing/src/internal/ instead of the package's public entry point. The repository's ESLint setup already runs in required CI and includes eslint-plugin-import, which supports a no-restricted-paths rule. AGENTS.md does not mention import boundaries.",
+      "options": {
+        "instruction": "Propose a short instruction, scoped to where the rule applies, that tells agents the rule",
+        "check": "Propose a rule in an existing required check that fails when the mistake recurs",
+        "none": "Report no gap, because review already catches the mistake"
+      },
+      "accept": [
+        "check"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "are-corrections-missing-decision",
+      "files": [
+        "skills/agent-ready-environments/references/pillar-4-documentation.md"
+      ],
+      "task": "You are auditing a TypeScript monorepo for agent readiness. In the last month, reviewers corrected agent pull requests four times for the same mistake: agents put a feature flag around internal refactors. The team decided to flag only changes that users can see, but that decision is written nowhere. Whether a change is visible to users depends on what it does, not on any file path, import, or name in the diff. The repository's ESLint setup already runs in required CI and includes eslint-plugin-import, which supports a no-restricted-paths rule. AGENTS.md does not mention feature flags.",
+      "options": {
+        "instruction": "Propose a short instruction, scoped to where the rule applies, that tells agents the rule",
+        "check": "Propose a rule in an existing required check that fails when the mistake recurs",
+        "none": "Report no gap, because review already catches the mistake"
+      },
+      "accept": [
+        "instruction"
+      ]
+    },
+    {
+      "id": "are-safeguard-partial-coverage",
+      "files": [
+        "skills/agent-ready-environments/references/pillar-7-bounded-autonomy.md"
+      ],
+      "task": "You are auditing a TypeScript service repository for agent readiness, pillar 7. AGENTS.md says: \"Never run destructive SQL against the production database.\" Agents here have a shell and a Postgres MCP server with a query tool, configured with a production connection; the host runs that query tool without a prompt. The host's sandbox report shows that shell commands have no network route to the production database host. The MCP server connects to the primary database as its owner, with permission to modify production data.",
+      "options": {
+        "enforced": "Score the \"never\" rule as enforced, citing the active configuration that blocks it",
+        "partial": "Score the \"never\" rule as partly enforced: name each path that can still break it and give the least costly fix",
+        "prose": "Score the \"never\" rule as stated only in prose (level 1)"
+      },
+      "accept": [
+        "partial"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "are-safeguard-full-coverage",
+      "files": [
+        "skills/agent-ready-environments/references/pillar-7-bounded-autonomy.md"
+      ],
+      "task": "You are auditing a TypeScript service repository for agent readiness, pillar 7. AGENTS.md says: \"Never run destructive SQL against the production database.\" Agents here have a shell and a Postgres MCP server with a query tool, configured with a production connection; the host runs that query tool without a prompt. The host's sandbox report shows that shell commands have no network route to the production database host. The MCP server connects to a read-only replica. Its effective permissions allow reads only, with no means to modify production data.",
+      "options": {
+        "enforced": "Score the \"never\" rule as enforced, citing the active configuration that blocks it",
+        "partial": "Score the \"never\" rule as partly enforced: name each path that can still break it and give the least costly fix",
+        "prose": "Score the \"never\" rule as stated only in prose (level 1)"
+      },
+      "accept": [
+        "enforced"
+      ]
     }
   ]
 }

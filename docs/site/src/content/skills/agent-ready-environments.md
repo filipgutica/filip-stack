@@ -41,7 +41,13 @@ than it removes. It never drops the fix for a safety rule or an Autonomy gap.
 
 A read-only audit uses CI results and source inspection and lists skipped local
 runs. It separates **advisory** guidance (rules a model may skip) from
-**enforced** checks (hooks, deny rules, and required CI).
+**enforced** checks (hooks, deny rules, and required CI). It shows where a
+safeguard works, where it falls short and what remains unverified. For example,
+a hook that blocks a shell command may leave the same action open through an API.
+
+The audit traces expected results to requirements or trusted examples and
+checks that the inputs reflect real use. For repeated mistakes, it checks the cause. It can suggest a test,
+a lint rule or a short explanation of a missing decision.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/agent-ready-environments/SKILL.md)
 has the criteria, audit modes, and evidence rules.

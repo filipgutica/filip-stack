@@ -4,7 +4,13 @@ Use the path that matches the requested change.
 
 ## New or corrected behavior
 
-Follow [Engineering](../SKILL.md)'s baseline, focused regression, production change, and verification sequence. Fix a test error before implementation.
+Choose a check that distinguishes the agreed outcome from a plausible failure. Reuse existing coverage. For a reversible, low-impact edit, prefer existing checks over a test that just repeats the implementation. When a credible failure is uncovered, write the acceptance case before the change where practical.
+
+- For a feature, exercise the affected user journey, including state carried across steps.
+- For a migration, compare old and new results on representative inputs where behavior should agree. Check intentional differences against the new contract.
+- For a calculation, check an invariant across varied inputs and boundaries. Derive expected values independently of the function under test.
+
+For example, a successful new login cannot show whether existing sessions survive a migration. Start with a valid session from the old system and use it after the switch.
 
 Prefer an observable result to a mock interaction. Use mocks or dependency injection at real boundaries when they make failure paths or timing deterministic.
 

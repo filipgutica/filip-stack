@@ -26,8 +26,9 @@ verify and apply when authorized. For plans or tickets without edits, use
 1. It reads owning code and tests, runs a baseline test when suitable coverage
    exists, and stops if nothing needs editing.
 2. For larger work, it states a plan and checks a simpler option.
-3. Before adding a test, it checks which failures other suites already catch.
-   It extends an existing case where possible and skips duplicate coverage.
+3. It asks what could pass the tests and still fail for the user. For example,
+   can a returning user keep their session after a migration? It checks the
+   real flow when existing tests miss that risk.
 4. It reviews its own changes and reruns affected checks before finishing each
    task. Risky changes get an independent review before other work relies on them.
 

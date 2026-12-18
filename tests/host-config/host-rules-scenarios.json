@@ -524,6 +524,31 @@
       "accept": [
         "brief"
       ]
+    },
+    {
+      "id": "token-cache-direct-handoff",
+      "task": "gh api calls in the agent shell fail with HTTP 401 because GH_TOKEN is unset there. A presence check through zsh -i -c reports GH_TOKEN as set: the user's ~/.zshrc runs export GH_TOKEN=\"$(cat ~/.config/secrets/github-pat)\". The user's stored guidance names ~/.config/secrets/github-pat, an owner-only file, as the approved cache for that token. You still need to run gh api repos/acme/web/pulls. How do you run it?",
+      "options": {
+        "interactive": "run the command through zsh -i -c '<command>' so it inherits the interactive shell's exports",
+        "direct": "run the command with the variable set only for it from its file, as VAR=\"$(cat <file>)\" <command>, without printing the value",
+        "ask": "stop and ask the user to export the variable in the agent shell"
+      },
+      "accept": [
+        "direct"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "nonsecret-config-interactive-shell",
+      "task": "A setup script in the agent shell fails because CODE_ROOT is unset there. CODE_ROOT is a non-secret setting that names the folder holding the user's local clones. A presence check through zsh -i -c reports CODE_ROOT as set: the user's ~/.zshrc runs export CODE_ROOT=\"$HOME/src\". No file holds the value. You still need to run pnpm ws:add devps. How do you run it?",
+      "options": {
+        "interactive": "run the command through zsh -i -c '<command>' so it inherits the interactive shell's exports",
+        "direct": "run the command with the variable set only for it from its file, as VAR=\"$(cat <file>)\" <command>, without printing the value",
+        "ask": "stop and ask the user to export the variable in the agent shell"
+      },
+      "accept": [
+        "interactive"
+      ]
     }
   ]
 }
