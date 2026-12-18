@@ -106,7 +106,7 @@ SOFTWARE.
 ## OpenClaw test-audit
 
 Source: https://github.com/openclaw/openclaw/tree/main/.agents/skills/test-audit
-Baseline: `1584a62f7b5d` (last change to that path, reviewed 2026-12-12)
+Baseline: `a8fc7baa865a` (last change to that path, reviewed 2026-12-18)
 Adapted in: `test-audit`
 
 Workflow retains the authoring gate, test value criteria, and subsystem audit safeguards,
