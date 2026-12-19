@@ -74,7 +74,7 @@ SOFTWARE.
 ## ASD-STE100 skill
 
 Source: https://github.com/danyuchn/asd-ste100-skill
-Baseline: `3ff5599c0212` (default branch, reviewed 2026-12-17)
+Baseline: `c2e068569684` (default branch, reviewed 2026-12-19)
 Adapted in: `technical-writing`
 
 The technical-prose reference adapts its guidance on sentence structure,
@@ -106,7 +106,7 @@ SOFTWARE.
 ## OpenClaw test-audit
 
 Source: https://github.com/openclaw/openclaw/tree/main/.agents/skills/test-audit
-Baseline: `a8fc7baa865a` (last change to that path, reviewed 2026-12-18)
+Baseline: `d2b2140b9710` (last change to that path, reviewed 2026-12-19)
 Adapted in: `test-audit`
 
 Workflow retains the authoring gate, test value criteria, and subsystem audit safeguards,
