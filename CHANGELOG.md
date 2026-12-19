@@ -1,3 +1,10 @@
+# [6.92.0](https://github.com/filipgutica/filip-stack/compare/v6.91.0...v6.92.0) (2026-12-19)
+
+
+### Features
+
+* **workflow:** replace role lookups with task briefs ([#441](https://github.com/filipgutica/filip-stack/issues/441)) ([05940cf](https://github.com/filipgutica/filip-stack/commit/05940cf2c6c5bb9c187faa8cbd100312d27fd174))
+
 # [6.91.0](https://github.com/filipgutica/filip-stack/compare/v6.90.0...v6.91.0) (2026-12-19)
 
 
