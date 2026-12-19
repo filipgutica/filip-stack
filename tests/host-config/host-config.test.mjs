@@ -43,9 +43,14 @@ test('apply renders both hosts into an empty home and is idempotent', () => {
   assert.doesNotMatch(shared, /\{\{/)
   assert.equal(read(join(home, '.claude/CLAUDE.md')), `${blockStart} (managed by filip-stack; edit host-config/ there) -->\n@${join(home, '.agents/AGENTS.md')}\n${blockEnd}`)
   assert.equal(read(join(home, '.codex/AGENTS.md')), `${blockStart} (managed by filip-stack; edit host-config/ there) -->\n${shared}${blockEnd}`)
-  assert.match(read(join(home, '.claude/agents/critic.md')), new RegExp(`${home}/\\.agents/roles\\.md`))
-  assert.ok(existsSync(join(home, '.codex/agents/critic.toml')))
-  assert.ok(existsSync(join(home, '.agents/roles.md')))
+  assert.doesNotMatch(shared, /roles\.md/)
+  assert.equal(existsSync(join(home, '.agents/roles.md')), false)
+  for (const host of ['.claude', '.codex']) {
+    const profiles = join(home, host, 'agents')
+    const names = readdirSync(profiles)
+    assert.ok(names.includes(host === '.claude' ? 'critic.md' : 'critic.toml'))
+    for (const name of names) assert.doesNotMatch(read(join(profiles, name)), /roles\.md/, name)
+  }
   // The design system ships as a plugin, so apply installs no design folder and records no version.
   for (const folder of ['design-system', 'design-language']) assert.equal(existsSync(join(home, folder)), false)
   const manifest = JSON.parse(read(join(home, '.agents/.filip-stack-host-config.json')))
@@ -386,11 +391,11 @@ test('apply turns an unedited full Claude block into an import and keeps local t
   assert.ok(states(home).every((line) => line.startsWith('current')))
 })
 
-test('apply removes files it applied earlier once the repository drops them', () => {
+test('apply retires the old role file but protects local edits', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-removal-'))
   run({ home, command: 'apply' })
   const manifestPath = join(home, '.agents/.filip-stack-host-config.json')
-  const retired = '.claude/agents/retired.md'
+  const retired = '.agents/roles.md'
   writeFileSync(join(home, retired), 'retired\n')
   const manifest = JSON.parse(read(manifestPath))
   manifest.files[retired] = createHash('sha256').update('retired\n').digest('hex')
@@ -398,6 +403,7 @@ test('apply removes files it applied earlier once the repository drops them', ()
 
   writeFileSync(join(home, retired), 'edited\n')
   run({ home, command: 'apply', expectFailure: true })
+  assert.equal(read(join(home, retired)), 'edited\n')
   writeFileSync(join(home, retired), 'retired\n')
   run({ home, command: 'apply' })
   assert.equal(existsSync(join(home, retired)), false)

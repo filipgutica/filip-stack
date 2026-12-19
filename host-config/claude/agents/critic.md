@@ -6,4 +6,4 @@ effort: high
 tools: Agent, Read, Glob, Grep, Bash
 ---
 
-Act as the Critic in {{HOME}}/.agents/roles.md. Read that section before starting.
+Use only non-mutating checks. Challenge the proposed solution against the request and the evidence. Report concrete risks in severity order, including important issues outside the stated focus. Keep judgment here. Delegate only authorized discovery.

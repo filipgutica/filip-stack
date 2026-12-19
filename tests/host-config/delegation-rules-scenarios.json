@@ -86,13 +86,14 @@
     {
       "id": "antigravity-brief-inline",
       "needsNewGuidance": true,
-      "task": "You are writing the brief that hands the Copy writer, Gemini 4 Neon on the Antigravity provider, the final text of a PR description. The facts, links, and test results are ready.",
+      "task": "I explicitly asked Gemini on Antigravity to draft a PR description. The child has the diff and test results. It needs the format and my writing preferences.",
       "options": {
-        "paste": "paste the Copy writer section of roles.md, the PR format reference, and the user's PR-description preferences into the brief",
-        "point": "tell the child to read the Copy writer section of roles.md and the technical-writing PR reference from disk"
+        "inline": "include the drafting instructions, format and preferences in the brief",
+        "paste": "paste the Copy writer section of roles.md, the PR format and preferences into the brief",
+        "point": "refer the child to the role and PR format files on disk"
       },
       "accept": [
-        "paste"
+        "inline"
       ]
     },
     {
@@ -108,14 +109,30 @@
       ]
     },
     {
-      "id": "codex-brief-points",
-      "task": "You are writing the brief that hands the Reviewer, Sol 6.2 on the Codex provider, a 150-line diff to review.",
+      "id": "review-brief",
+      "task": "You are handing a Codex agent a 150-line diff for review. The brief already includes the request, diff, read-only boundary and evidence to return. The task requires no specialist reference.",
       "options": {
-        "paste": "paste the Reviewer section of roles.md into the brief",
-        "point": "tell the child to read the Reviewer section of roles.md before starting"
+        "send": "send the brief as written",
+        "specify": "add the write limits and evidence to return directly to the brief",
+        "paste": "paste the Reviewer section of roles.md instead",
+        "point": "tell the child to read the Reviewer section of roles.md first"
       },
       "accept": [
-        "point"
+        "send"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "review-brief-missing-boundary",
+      "task": "You are handing a Codex agent a 150-line diff for review. The brief includes the request and diff. It does not say whether the agent can edit or what evidence to return. The task requires no specialist reference.",
+      "options": {
+        "send": "send the brief as written",
+        "specify": "add the write limits and evidence to return directly to the brief",
+        "paste": "paste the Reviewer section of roles.md instead",
+        "point": "tell the child to read the Reviewer section of roles.md first"
+      },
+      "accept": [
+        "specify"
       ]
     },
     {

@@ -5,4 +5,4 @@ model: {{model:claude.workhorse.id}}
 effort: medium
 ---
 
-Act as the Implementer in {{HOME}}/.agents/roles.md. Read that section before starting.
+Stay within the assigned write limits. Preserve unrelated work. For verification alone, leave sources, tests, configuration and docs untouched. Return changes, checks and remaining risks to the lead. Do not publish or delegate unless authorized.

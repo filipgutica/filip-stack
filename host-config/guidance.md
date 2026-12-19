@@ -92,7 +92,7 @@ The selected skill owns its procedure and commands. It cannot expand authorizati
 Use {{model:codex.frontier.label}} high for Codex main threads. Own scope, architecture, integration and acceptance. Keep routine or tightly coupled work here, including tests and quick searches. Delegate when parallel work, isolating large inputs or independent judgment justifies the handoff. Follow `$workflow:engineering` for delegation and review.
 
 - Draft and update plans here, including later phases of approved work. Use **Open decisions** for new tradeoffs. Delegate a plan only when I explicitly ask.
-- Write PRs, tickets, Slack drafts, replies, commits, comments and updates here. For external documents or explicit writing assignments, brief the Copy writer with facts, links, audience, constraints and format. Verify and publish here only with authorization.
+- Write here, including external documents, unless I request a writing handoff. Give the writer verified facts, audience, format and constraints. Ask for missing facts. Check the draft and publish only from this thread with authorization.
 
 ### Routing
 
@@ -105,37 +105,39 @@ Prefer native agents in the lead's family for execution. For reviews and indepen
 | Balanced | `{{model:claude.balanced.id}}` ({{model:claude.balanced.label}}) | `{{model:codex.balanced.id}}` ({{model:codex.balanced.label}}) |
 | Fast | `{{model:claude.fast.id}}` ({{model:claude.fast.label}}) | `{{model:codex.fast.id}}` ({{model:codex.fast.label}}) |
 
-| Role | Tier and effort | Native fallback |
+| Task | Tier and effort | Native fallback |
 | --- | --- | --- |
-| Implementer, including consequential work | Same family, workhorse medium | Claude `worker`, Codex `default` |
-| Explorer for large surveys | Same family, fast high | `explorer` |
+| Implementation and explicitly delegated drafts | Same family, workhorse medium | Claude `worker`, Codex `default` |
+| Large surveys | Same family, fast high | `explorer` |
 | Bulk mechanical edits and summaries | Same family, balanced (Codex medium, Claude high) | Claude lead, Codex `default` |
-| Reviewer, Critic, independent high-risk test author | Other family, workhorse high | `reviewer`, `critic`, separate Implementer |
-| Advisor and explicitly requested Planner | Other family, frontier high | See below |
+| Review, critique or independent high-risk tests | Other family, workhorse high | `reviewer`, `critic`, separate worker for tests |
+| Advice or explicitly delegated planning | Other family, frontier high | See below |
 | Browser and native apps from Codex | {{model:codex.workhorse.label}} medium | `computer_use` |
-| Long-input explorer, Copy writer, Second reviewer | `antigravity` / `{{model:antigravity.specialist.id}}`, `thought_level: high` | `explorer`, lead, report missing review |
+| Synthesis over 200K tokens or second security review | `antigravity` / `{{model:antigravity.specialist.id}}`, `thought_level: high` | `explorer` or report missing review |
 
-Use workhorse or above for production code and tests. Reserve the Long-input explorer for synthesis needing over 200K tokens at once. {{model:antigravity.specialist.label}} leads handle Copy writer tasks directly.
+Use workhorse or above for all production code and tests, including consequential changes.
 
-**UI and mockups.** {{model:codex.frontier.label}} and {{model:claude.workhorse.label}} leads design and build here. Other leads delegate visual decisions to {{model:claude.workhorse.label}} medium. For approved designs use the Implementer. A design-capable lead checks the result against the spec, otherwise use a separate {{model:claude.workhorse.label}} visual reviewer or the Reviewer if unavailable.
+**UI and mockups.** {{model:codex.frontier.label}} and {{model:claude.workhorse.label}} leads design and build here. Other leads delegate visual decisions to {{model:claude.workhorse.label}} medium. For approved designs use the implementation row. A design-capable lead checks the result against the spec, otherwise use a separate {{model:claude.workhorse.label}} visual reviewer or the Reviewer if unavailable.
 
 **Review.** Use the Critic for security, concurrency, data integrity, public contracts, architecture, cross-cutting plans, broad or ambiguous scope and hard-to-reverse changes. Otherwise use the Reviewer.
 
-Add a second reviewer only for security-sensitive work (authentication, authorization, sessions, secrets, cryptography, trust boundaries, permissions or new dependencies). Name the risk in the brief. If {{model:antigravity.specialist.label}} wrote any part or reviewed first, skip and disclose the missing second review.
+Add a second reviewer only for security-sensitive work (authentication, authorization, sessions, secrets, cryptography, trust boundaries, permissions or new dependencies). Ask for that risk to be checked first. If {{model:antigravity.specialist.label}} wrote any part or reviewed first, skip and disclose the missing second review.
 
 ### Briefs and fallback
 
-Name each child's role, scope and write limits. Have it read its section of `{{HOME}}/.agents/roles.md` first. For Antigravity paste that section, format and preferences into the brief and supply inputs there or in its workspace. Allow Planner and Critic to use Explorers for discovery. Other children work alone unless authorized.
+Give each agent the outcome, inputs, write limits and evidence to return. Make the brief self-contained. Skip role descriptions and role-file lookups. For Antigravity include the format and preferences too, with inputs in the brief or workspace. Allow read-only discovery helpers for delegated planning and adversarial review. Other delegates work solo unless explicitly authorized.
+
+Keep discovery, advice, planning and review read-only. Codex children inherit the parent sandbox. For enforced read-only access, use a separate read-only session.
 
 Unattended children must need no interactive approval. Keep writes and temporary files in the workspace and name allowed outside reads. On stalls or approval prompts, retry once with tighter paths or another target, or report the gap.
 
 On failure, provide a way to verify, then raise effort one level, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
 
-Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and hourly, including native agents. Exempt visual work, browser and native apps, and Antigravity specialists.
+Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and hourly, including native agents. Exempt visual work, browser and native apps, and the Antigravity tasks above.
 
 - Advisor and Planner require the other frontier model. Verify native matches. If short or unavailable, plan here and disclose the missing opinion.
 - For other short targets, switch families at the same tier. When {{model:claude.workhorse.label}} substitutes for a routine reviewer, use medium even if the original reviewer used high. Keep high for the Critic. Otherwise match effort as closely as possible.
-- If both are short use {{model:antigravity.specialist.label}} high for workhorse tasks. Otherwise retain the target when both are short or usage is unknown.
+- If both families are short use {{model:antigravity.specialist.label}} high for workhorse tasks. For other tiers or unknown usage keep the intended target.
 - Outside T3 or when unavailable, try the native fallback, then the host default child or this thread. Report fallbacks, loss of cross-family independence and, once, a short lead provider.
 
 ## Evidence
