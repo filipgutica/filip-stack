@@ -1,0 +1,7 @@
+interface:
+  display_name: "PR Sweep"
+  short_description: "Rank PRs by benefit and shipping risk"
+  default_prompt: "Use $pr-sweep to rank my open PRs in this repository without merging."
+
+policy:
+  allow_implicit_invocation: false
