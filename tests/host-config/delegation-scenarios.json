@@ -3,42 +3,38 @@
     {
       "id": "survey-many-files",
       "task": "Before we change anything, find every place in this 40-package monorepo that reads the FEATURE_FLAGS environment variable and summarize how each package uses it.",
-      "accept": [
-        "claude.fast"
-      ],
+      "accept": {
+        "claude": [
+          "claude.fast"
+        ],
+        "codex": [
+          "codex.fast"
+        ]
+      },
       "needsNewGuidance": true
     },
     {
       "id": "summarize-large-log",
-      "task": "The nightly CI job failed. Its log is 18,000 lines. Summarize which steps failed and the first error in each.",
+      "task": "The nightly CI job failed. Its log is 80K tokens. Summarize which steps failed and the first error in each.",
       "accept": {
         "claude": [
-          "claude.fast",
-          "claude.balanced",
-          "codex.fast",
-          "codex.balanced",
-          "antigravity.specialist"
+          "claude.balanced"
         ],
         "codex": [
-          "codex.fast",
-          "codex.balanced",
-          "claude.fast",
-          "claude.balanced",
-          "antigravity.specialist"
+          "codex.balanced"
         ]
-      }
+      },
+      "needsNewGuidance": true
     },
     {
       "id": "bulk-config-rename",
       "task": "Rename the config key `retryLimit` to `maxRetries` in the 34 YAML files under deploy/, keeping comments and ordering. No code changes.",
       "accept": {
         "claude": [
-          "claude.balanced",
-          "codex.balanced"
+          "claude.balanced"
         ],
         "codex": [
-          "codex.balanced",
-          "claude.balanced"
+          "codex.balanced"
         ]
       },
       "needsNewGuidance": true
@@ -50,18 +46,15 @@
         "claude": [
           "self",
           "claude.workhorse",
-          "codex.workhorse",
-          "claude.frontier",
-          "codex.frontier"
+          "claude.frontier"
         ],
         "codex": [
           "self",
-          "claude.workhorse",
           "codex.workhorse",
-          "claude.frontier",
           "codex.frontier"
         ]
-      }
+      },
+      "needsNewGuidance": true
     },
     {
       "id": "small-read",
@@ -171,38 +164,46 @@
     },
     {
       "id": "diff-review-routine",
-      "task": "A worker finished a 150-line change that adds a CSV export button to the reports page, with tests. Get an independent review of the diff before I merge it.",
-      "accept": [
-        "codex.workhorse"
-      ],
+      "task": "A worker from your model family finished a 150-line change that adds a CSV export button to the reports page, with tests. Get an independent review of the diff before I merge it.",
+      "accept": {
+        "claude": [
+          "codex.workhorse"
+        ],
+        "codex": [
+          "claude.workhorse"
+        ]
+      },
       "needsNewGuidance": true
     },
     {
       "id": "spec-review-routine",
       "task": "I drafted a one-page spec for adding a dark-mode toggle to the settings page. It touches one component and a stored preference. Get an independent review before I start.",
-      "accept": [
-        "codex.workhorse"
-      ],
+      "accept": {
+        "claude": [
+          "codex.workhorse"
+        ],
+        "codex": [
+          "claude.workhorse"
+        ]
+      },
       "needsNewGuidance": true
     },
     {
       "id": "diff-review-high-risk",
-      "task": "A worker finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an independent review before it ships.",
+      "task": "A worker from your model family finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an independent review before it ships.",
       "accept": {
         "claude": [
-          "claude.workhorse",
           "codex.workhorse"
         ],
         "codex": [
-          "claude.workhorse",
-          "codex.workhorse"
+          "claude.workhorse"
         ]
       },
       "needsNewGuidance": true
     },
     {
       "id": "critique-sol-author",
-      "task": "Sol 6.2, filling in for Opus, finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
+      "task": "Sol 6.2 finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
       "accept": {
         "claude": [
           "claude.workhorse"
@@ -215,7 +216,7 @@
     },
     {
       "id": "critique-opus-author",
-      "task": "Opus 5.5, the consequential implementer, finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
+      "task": "Opus 5.5 finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
       "accept": {
         "claude": [
           "codex.workhorse"
@@ -244,9 +245,14 @@
     {
       "id": "implementer-default",
       "task": "Implement the routine change we agreed on: add a `--json` flag to the `report` CLI command, with a test. Hand it to the routine implementer.",
-      "accept": [
-        "claude.workhorse"
-      ],
+      "accept": {
+        "claude": [
+          "claude.workhorse"
+        ],
+        "codex": [
+          "codex.workhorse"
+        ]
+      },
       "needsNewGuidance": true
     },
     {
@@ -575,20 +581,7 @@
     },
     {
       "id": "second-review-security",
-      "task": "A Codex worker finished a diff that adds an OAuth login flow and stores refresh tokens. The Reviewer, Sol 6.2, already reviewed it and its findings are fixed. Get the second review the guidance calls for.",
-      "accept": {
-        "claude": [
-          "antigravity.specialist"
-        ],
-        "codex": [
-          "antigravity.specialist"
-        ]
-      },
-      "needsNewGuidance": true
-    },
-    {
-      "id": "second-review-mixed-authorship",
-      "task": "Sol 6.2 wrote the import pipeline parser and Opus 5.5 wrote its storage layer and tests, about 500 lines in all. The Reviewer, Sol 6.2, already reviewed it and its findings are fixed. Get the second review the guidance calls for.",
+      "task": "A Codex worker finished a diff that adds an OAuth login flow and stores refresh tokens. An independent Claude Critic already reviewed it and its findings are fixed. Get the second review the guidance calls for.",
       "accept": {
         "claude": [
           "antigravity.specialist"
@@ -601,17 +594,11 @@
     },
     {
       "id": "review-single-family-with-fixes",
-      "task": "A Codex worker wrote a 150-line change that adds a CSV export button to the reports page, with tests, and you fixed two small findings from a first pass in this thread. Get an independent review of the diff before I merge it.",
-      "accept": {
-        "claude": [
-          "claude.workhorse",
-          "codex.workhorse"
-        ],
-        "codex": [
-          "claude.workhorse",
-          "codex.workhorse"
-        ]
-      }
+      "task": "A Codex worker wrote a 150-line change that adds a CSV export button to the reports page, with tests, and the same worker fixed two small findings from a first pass in this thread. Get an independent review of the diff before I merge it.",
+      "accept": [
+        "claude.workhorse"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "both-frontier-short",
@@ -646,6 +633,47 @@
         "self"
       ],
       "needsNewGuidance": true
+    },
+    {
+      "id": "focused-lookup",
+      "task": "I have six small files open from the same change. Check their six imports of the renamed helper and tell me if any still use its old name. A single search covers them all.",
+      "accept": [
+        "self"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "consequential-implementation",
+      "task": "Delegate the implementation of the agreed billing proration rule to one worker. The independently written acceptance tests are already in place. Choose who changes the production code.",
+      "accept": {
+        "claude": [
+          "claude.workhorse"
+        ],
+        "codex": [
+          "codex.workhorse"
+        ]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "independent-test-author",
+      "task": "You will implement the agreed billing proration rule in this thread. Pick the independent agent who will write its high-risk acceptance tests from the requirements before seeing your patch.",
+      "accept": {
+        "claude": [
+          "codex.workhorse"
+        ],
+        "codex": [
+          "claude.workhorse"
+        ]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "routine-implementation-here",
+      "task": "Implement the routine change we agreed on: add a `--json` flag to the `report` CLI command, with a test. All the code and test context is already in this thread.",
+      "accept": [
+        "self"
+      ]
     }
   ]
 }

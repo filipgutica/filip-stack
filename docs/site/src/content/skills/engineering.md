@@ -26,10 +26,21 @@ verify and apply when authorized. For plans or tickets without edits, use
 1. It reads owning code and tests, runs a baseline test when suitable coverage
    exists, and stops if nothing needs editing.
 2. For larger work, it states a plan and checks a simpler option.
-3. Before adding a test, it checks which failures other suites already catch.
-   It extends an existing case where possible and skips duplicate coverage.
+3. It asks what could pass the tests and still fail for the user. For example,
+   can a returning user keep their session after a migration? It checks the
+   real flow when existing tests miss that risk.
 4. It reviews its own changes and reruns affected checks before finishing each
    task. Risky changes get an independent review before other work relies on them.
+
+Your lead handles small changes and routine tests. When separate work saves
+time or keeps large inputs out of the conversation, the shared host guidance
+prefers workers from the lead's model family. For example, a Codex lead can
+give Sol an independent feature and ask Claude to review the result.
+
+When existing tests miss a high-risk case, such as a new access rule,
+a separate author from another model family writes it from the requirements.
+In a shared checkout the author finishes before implementation starts.
+Parallel work needs an isolated copy of the original code.
 
 For explicit audits, substantial coverage changes or doubts about what a
 test protects, it uses [test-audit](../test-audit/).

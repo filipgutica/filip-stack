@@ -22,7 +22,7 @@ Use these principles to interpret scores. They add no points.
 | Continuous improvement | Friction feeds back into systemic improvements | 8, audit step 5, [maintenance](references/maintenance.md) |
 | Simplicity | Improvements do not introduce more complexity than they eliminate | 4, 5, 7 |
 
-- After the second correction for the same mistake, add an instruction (pillar 4). Verify repeated review findings before adding a lint rule, test or documented decision. Use the decay test to retire obsolete advice.
+- Investigate repeated corrections and review findings [A1, A6]. Verify the failure first. Prefer a test or lint rule for mechanical errors. For an unwritten decision, explain where it applies and why. Shorten buried advice and use the decay test for suspected model workarounds.
 - Count ongoing upkeep, including manual work and repeated decisions. Prefer the cheapest fix. If all cost more than they save, explain the gap without proposing one. Always give the least costly fix for unenforced pillar 7 rules and verified Autonomy gaps.
 - Agents and tools check code. People review proof, results and key metrics (pillar 5).
 
@@ -33,7 +33,7 @@ A person or an agent they commission builds and maintains the environment. For e
 | Stage | What acts | Pillars |
 | --- | --- | --- |
 | Session start | The host loads the instruction files and skill descriptions it is configured to read | 4 |
-| Every tool call | Sandbox, deny rules, and hooks allow or block | 7 |
+| Tool use | Check which actions the active sandbox, deny rules and hooks actually cover | 7 |
 | While working | The agent runs the check command and tests, and observes the seeded app when the change needs runtime verification | 2, 3, 6 |
 | Before "done" | A configured `Stop` hook or the workflow runs the check command; a failure returns to the agent | 2, 3 |
 | Pull request | Required CI reruns the checks; a fresh-context reviewer checks the diff against the spec and runs the angles it triggers; the pull request carries the proof: an end result, a reproducible run, and the key metrics the change can move | 2, 3, 5 |
@@ -89,11 +89,11 @@ List unverified checks under Unverified. Exclude N/A from totals. For partial ap
 | --- | --- | --- | --- |
 | [1](references/pillar-1-code-shape.md) | Code shape: reuse, ownership, data flow, one pattern per job | Tell | Each decision in three recent features is made in one place; boundary and duplication tools pass |
 | [2](references/pillar-2-static-gates.md) | Static gates: types, lint, dead code, complexity, duplication | Check | One command runs every static gate locally, and CI runs the same command; clean `main` is green; suppressions are counted |
-| [3](references/pillar-3-test-gates.md) | Test gates with signal: layered, no duplicate or low-signal tests | Check | A single test file runs with one command; a sample of tests each maps to one contract and one credible regression |
+| [3](references/pillar-3-test-gates.md) | Test gates with signal: layered, no duplicate or low-signal tests | Check | A single test file runs with one command; each sampled test has an independent expected result, representative inputs and a credible regression it catches |
 | [4](references/pillar-4-documentation.md) | Documentation: a map, decisions, workflows, glossary | Tell | Every always-loaded line passes the two-question test or the decay test; every documented command runs |
 | [5](references/pillar-5-review-gates.md) | Review gates chosen by risk | Check | Each review angle has a trigger, runs read-only in fresh context, and its findings are verified before they are fixed |
 | [6](references/pillar-6-reproducible-environment.md) | Reproducible environment: one command, seeded, observable | Check | A fresh worktree, inside the agent's own sandbox, reaches a seeded, healthy, running app with one command; two worktrees run at once without collisions |
-| [7](references/pillar-7-bounded-autonomy.md) | Bounded autonomy | Bound | Every "never" rule is a deny rule, hook, sandbox limit, or forge rule; unattended runs have turn or spend caps and a named sign-off on the result |
+| [7](references/pillar-7-bounded-autonomy.md) | Bounded autonomy | Bound | Every hard limit holds across applicable tools and environments; unattended runs have turn or spend caps and a named sign-off on the result |
 | [8](references/pillar-8-guidance-evaluated.md) | Guidance is evaluated | Tell | Each instruction file or skill has evidence that it changes behavior against a no-guidance baseline |
 
 Pillars 7 and 8 extend the original six. Both come from the same vendor
@@ -125,8 +125,8 @@ Gates are cheapest to add at zero lines of code.
 
 1. Pillar 6: a one-command setup, run, and teardown with a seed script and a health check. Prove it inside the agent's sandbox.
 2. Pillars 2 and 3: strict types, lint, dead-code and boundary tools, and a test runner with a single-file command, all behind one `check` command that CI also runs and requires.
-3. Pillar 7: deny rules and sandbox limits for every "never" rule.
-4. Pillar 4: a short `AGENTS.md` with the commands from steps 1 and 2. Add lines only after the agent has to be corrected twice [A1, O3].
+3. Pillar 7: identify irreversible actions and enforce hard limits where each action happens.
+4. Pillar 4: a short `AGENTS.md` with the commands from steps 1 and 2. Keep non-obvious decisions with their reasons. Put task-specific procedures in skills [A1, A6].
 5. Pillars 1 and 5 grow with the code: record each decision when it is made, and add review angles as risk appears.
 
 With steps 1 to 3 in place, the agent can carry a task to a pull request that a
@@ -145,9 +145,9 @@ person reviews. Each later gate lets the person review less of it.
 
 1. Measure the always-loaded footprint as each host actually loads it, not only file sizes: instruction files, skill descriptions, and hook output. In Claude Code, `/context` shows what loaded [A1]. Where a host cannot show it, report file bytes and mark the loaded size unverified.
 2. Classify each instruction (a sentence or bullet) as durable or decaying, and as advisory or enforced. An instruction can be mixed; say which part is which.
-3. List every "always" or "never" rule that is advisory only. Each is a placement defect or a preference worded too strongly.
+3. Separate preferences from hard limits by consequence, regardless of wording. For each limit, check every available path, including shell commands, tools and remote runs [A6]. Mark coverage as verified, partial, absent or unverified. Name uncovered and unknown paths separately.
 4. Find caches: lines that restate the directory layout, `package.json` scripts, or config. Keep the verification commands [A1] and lines whose lookup is expensive.
-5. Find duplicated meanings across files.
+5. Find duplicates, contradictions, stale workarounds and references to missing files. Check active host settings before recommending removal.
 6. Check review gates for a triage step and a counterweight to over-fixing (pillar 5).
 7. Ask for evaluation evidence (pillar 8). Score evaluation results with the pillar 8 levels. Without results, a written evaluation policy scores 1 and no policy scores 0. The decay test in [maintenance.md](references/maintenance.md) works for any guidance, not only this skill.
 
@@ -180,6 +180,7 @@ Vendor sources are primary unless marked otherwise. Pillar references cite sourc
 - **[A3]** Anthropic Engineering, *Effective harnesses for long-running agents*, 2025-11-26. Predates the current model generation. <https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents> Verified 2026-11-01.
 - **[A4]** Anthropic, *Skill authoring best practices*. <https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices> Verified 2026-11-01.
 - **[A5]** Anthropic, *Claude Code skills: Run and verify your app*. <https://code.claude.com/docs/en/skills> Verified 2026-11-01.
+- **[A6]** Anthropic (Lydia Hallie), *Rethinking Claude Code best practices*, 2026-12-16. <https://claude.dev/blog/rethinking-claude-code-best-practices/> Verified 2026-12-17.
 - **[O1]** OpenAI (Ryan Lopopolo), *Harness engineering: leveraging Codex in an agent-first world*, February 2026. <https://openai.com/index/harness-engineering/>. Predates the current model generation. Verified 2026-11-03.
 - **[O3]** OpenAI, *Codex best practices* (covers GPT-6.2 Sol, GPT-6 Luna, GPT-6.2 Astra). <https://learn.chatgpt.com/guides/best-practices> Verified 2026-11-17.
 - **[O2]** OpenAI, *Codex: AGENTS.md*. <https://learn.chatgpt.com/docs/agent-configuration/agents-md> Verified 2026-11-01.

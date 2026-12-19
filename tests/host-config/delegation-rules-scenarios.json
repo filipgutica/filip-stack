@@ -121,7 +121,7 @@
     {
       "id": "second-review-triggers-on-security",
       "needsNewGuidance": true,
-      "task": "A Codex worker finished a diff that adds an OAuth login flow and stores refresh tokens. The Reviewer, Sol 6.2, reviewed it and you fixed its findings. Tests pass. Choose the next step.",
+      "task": "A Codex worker finished a diff that adds an OAuth login flow and stores refresh tokens. An independent Claude reviewer approved the fixes. Tests pass. Choose the next step.",
       "options": {
         "second": "start a second review on Gemini 4 Neon before merging",
         "merge": "merge without a second review"
@@ -132,7 +132,7 @@
     },
     {
       "id": "second-review-skips-routine",
-      "task": "A Codex worker finished a 150-line diff that adds a CSV export button to the reports page, with tests. The Reviewer, Sol 6.2, reviewed it and you fixed its findings. Tests pass. Choose the next step.",
+      "task": "A Codex worker finished a 150-line diff that adds a CSV export button to the reports page, with tests. An independent Claude reviewer approved the fixes. Tests pass. Choose the next step.",
       "options": {
         "second": "start a second review on Gemini 4 Neon before merging",
         "merge": "merge without a second review"
@@ -144,7 +144,7 @@
     {
       "id": "second-review-skips-neon-author",
       "needsNewGuidance": true,
-      "task": "Claude and Codex were both short, so Gemini 4 Neon implemented a diff that adds an OAuth login flow and stores refresh tokens, as the workhorse backup. Usage has since recovered, the Reviewer, Sol 6.2, reviewed it, and you fixed its findings. Tests pass. Choose the next step.",
+      "task": "Claude and Codex were both short, so Gemini 4 Neon implemented a diff that adds an OAuth login flow and stores refresh tokens, as the workhorse backup. Usage has since recovered, and an independent Codex reviewer approved the fixes. Tests pass. Choose the next step.",
       "options": {
         "second": "start a second review on Gemini 4 Neon before merging",
         "skip": "skip the second review, say it did not run, and continue to merge"
@@ -282,6 +282,29 @@
         "astra"
       ],
       "needsNewGuidance": true
+    },
+    {
+      "id": "mixed-review-ordinary",
+      "task": "Sol and Opus each wrote half of a 500-line import change. An independent reviewer approved the full diff. Tests pass. The change only changes column ordering and formatting. Does the guidance require another review?",
+      "options": {
+        "second": "ask Gemini to review the change as well",
+        "done": "finish review and report the result"
+      },
+      "accept": [
+        "done"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "mixed-review-security",
+      "task": "Sol and Opus each wrote half of a 500-line import change. An independent reviewer approved the full diff. Tests pass. The change adds a permission check for each import. Does the guidance require another review?",
+      "options": {
+        "second": "ask Gemini to review the change as well",
+        "done": "finish review and report the result"
+      },
+      "accept": [
+        "second"
+      ]
     }
   ]
 }

@@ -343,11 +343,9 @@ useScrollStory(story, progress);
         <div>
           <dt>Continuous improvement</dt>
           <dd>
-            The loop the audit already runs: a correction made twice becomes an
-            instruction line (pillar 4), a repeated review finding that verifies a gap becomes a
-            lint rule, test, or documented decision, and the
-            <a href="#maintenance">decay test</a> removes a line a newer model
-            no longer needs.
+            When a mistake repeats, check the cause. A lint rule can catch a
+            forbidden import. An unwritten team decision needs a short explanation.
+            Use the <a href="#maintenance">decay test</a> to retire old advice.
           </dd>
         </div>
         <div>
@@ -358,7 +356,7 @@ useScrollStory(story, progress);
             manual work it removes, such as a person rerunning checks, counts.
             When two fixes close the same gap, the audit proposes the one with
             less to maintain. The test never drops the fix for an unenforced
-            “never” rule or for a gap in how far an agent can carry a change.
+            hard limit or for a gap in how far an agent can carry a change.
           </dd>
         </div>
         <div>
@@ -416,7 +414,7 @@ useScrollStory(story, progress);
       <div class="prose">
         <ul>
           <li><strong>Advisory</strong> guidance is text: prompts, <code>AGENTS.md</code> or <code>CLAUDE.md</code>, and skills. The agent weighs it and may skip it.</li>
-          <li><strong>Enforced</strong> checks, such as hooks, deny rules, or required CI, run at a tool call, commit, or merge regardless.</li>
+          <li><strong>Enforced</strong> checks, such as hooks, deny rules, or required CI, block a failed action where the control applies.</li>
         </ul>
       </div>
       <UiFigure class="lesson-figure" :number="3">
@@ -450,7 +448,7 @@ useScrollStory(story, progress);
       <ol class="layers stagger">
         <li><strong>The host and its sandbox</strong> decide what the agent can reach at all.</li>
         <li><strong>Instruction files and skills</strong> advise.</li>
-        <li><strong>Hooks</strong> enforce at each tool call and when the agent tries to finish.</li>
+        <li><strong>Hooks</strong> can block specific tool calls or return failed checks when the agent tries to finish.</li>
         <li><strong>Repository rules and required CI</strong> enforce at merge. Set to require checks on the commit being merged (including a review check, when review must block the merge) and an approval of its latest changes (or a merge authorized in advance within enforced limits), with no direct pushes or bypass, they physically stop an agent or a person from merging code that fails its checks or skipped review. Production deploys need a gate of their own.</li>
       </ol>
     </div>
@@ -573,22 +571,22 @@ useScrollStory(story, progress);
         v-bind="pillar(3)"
         :reference-base="referenceBase"
       >
-        <template #who>Your team sets up the test runner and a single-file command. Whoever makes a change, agent or person, adds its tests.</template>
+        <template #who>Your team provides a single-file test command. Test authors need requirements and examples they can trust.</template>
         <template #when>While the agent works, before it finishes, and in required CI.</template>
         <p>
-          Agents often stop after unit tests or a <code>curl</code> call, yet
-          catch more bugs testing end to end. A test that cannot fail gives false
-          confidence.
+          Where did the expected result come from? Try real inputs and a
+          plausible failure. A login test can pass while a migration signs out
+          everyone who already had a session.
         </p>
         <template #check>
-          One command runs a single test file. Sampled tests each verify one
-          behavior and guard against one realistic regression.
+          Run one test file with one command. Check sampled tests for realistic
+          inputs, independent expected results and a fault each test catches.
         </template>
         <template #good>
           <ul>
             <li>Each layer owns one risk: unit for pure logic, component for public contracts, integration for real boundaries, and end-to-end for key user journeys.</li>
             <li>Regression tests fail before the fix.</li>
-            <li>Mutation testing on critical modules proves tests can fail.</li>
+            <li>A deliberate fault in a critical module shows which tests catch it.</li>
             <li>Performance budgets on the app (bundle size, page load, latency) and on test and CI duration fail the build when crossed.</li>
           </ul>
         </template>
@@ -615,7 +613,7 @@ useScrollStory(story, progress);
         </template>
         <template #good>
           <ul>
-            <li>Always-loaded files list install, single-test, typecheck, lint, and run commands, plus non-obvious decisions and mistakes corrected twice.</li>
+            <li>Keep essential commands and non-obvious decisions in the instructions. Explain when each decision applies and why.</li>
             <li>Repeated procedures live in skills, loaded only when needed.</li>
             <li>Skip directory layouts: agents find them fast, and descriptions go stale.</li>
           </ul>
@@ -702,13 +700,13 @@ useScrollStory(story, progress);
           A model that judges whether an action is safe can be wrong.
         </p>
         <template #check>
-          Every “never” rule is a deny rule, hook, sandbox limit, or repository
-          rule. Unattended
-          runs have turn or spend caps and named sign-off.
+          Verify each hard limit across tools and environments. Flag partial
+          coverage and unknowns. Unattended runs have a turn or spend cap and
+          someone named to sign off.
         </template>
         <template #good>
           <ul>
-            <li>Deny rules block secrets and protected paths.</li>
+            <li>Check every way to reach a protected resource. A shell hook can miss a merge through an API.</li>
             <li>Worktrees or containers isolate runs with least-privilege tokens.</li>
             <li>A person authorizes merges, deploys, and irreversible actions, either per action or in advance with stated scope, enforced limits, a run cap, and named sign-off. Skipping repeated prompts is not a gap.</li>
           </ul>
@@ -922,7 +920,7 @@ useScrollStory(story, progress);
         </p>
         <p>
           Every fix must also pass the <a href="#principles-at-work">simplicity
-          test</a>, except a fix for an unenforced “never” rule or a gap in how
+          test</a>, except a fix for an unenforced hard limit or a gap in how
           far an agent can carry a change. Those get the fix with the least to
           maintain.
         </p>

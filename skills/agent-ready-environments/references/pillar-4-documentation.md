@@ -39,7 +39,7 @@ The positions agree once you separate two axes:
 
 **Good looks like.**
 
-- The always-loaded file holds the commands (install, single test, typecheck, lint, run the app), misleading places in the code, decisions that are not in the code, and anything corrected twice [A1].
+- The always-loaded file holds the commands (install, single test, typecheck, lint, run the app), misleading places in the code, and decisions missing from the code [A1]. A second correction prompts investigation. Check whether a tool could catch the error before adding prose [A6].
 - Repeated procedures live in skills, which load only when a task needs them [A1].
 - Decision records explain *why*. A glossary maps domain terms to code names where they differ.
 - CI runs the documented commands and checks the links.
