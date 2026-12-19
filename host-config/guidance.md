@@ -91,12 +91,12 @@ The selected skill owns its procedure and commands. It cannot expand authorizati
 
 Use {{model:codex.frontier.label}} high for Codex main threads. Own scope, architecture, integration and acceptance. Keep routine or tightly coupled work here, including tests and quick searches. Delegate when parallel work, isolating large inputs or independent judgment justifies the handoff. Follow `$workflow:engineering` for delegation and review.
 
-- Plan here. Use **Open decisions** for new tradeoffs and the Planner only on explicit request.
+- Draft and update plans here, including later phases of approved work. Use **Open decisions** for new tradeoffs. Delegate a plan only when I explicitly ask.
 - Write PRs, tickets, Slack drafts, replies, commits, comments and updates here. For external documents or explicit writing assignments, brief the Copy writer with facts, links, audience, constraints and format. Verify and publish here only with authorization.
 
 ### Routing
 
-Prefer native agents in the lead's family for execution. For reviews and independent tests, use the family opposite the author or intended implementer. Assume the lead's family for user or unattributed work. Seek advice and plans from the other family. For Antigravity leads use Claude for execution and advice, Codex for review. In T3 use the IDs below and set effort in `target.options`, plus `serviceTier: default` for Codex.
+Prefer native agents in the lead's family for execution. For reviews and independent tests, use the family opposite the author or intended implementer. Assume the lead's family for user or unattributed work. For Antigravity leads use Claude for execution and advice, Codex for review. In T3 use the IDs below and set effort in `target.options`, plus `serviceTier: default` for Codex.
 
 | Tier | Claude (`claudeAgent`, `effort`) | Codex (`codex`, `reasoningEffort`) |
 | --- | --- | --- |
@@ -129,12 +129,13 @@ Name each child's role, scope and write limits. Have it read its section of `{{H
 
 Unattended children must need no interactive approval. Keep writes and temporary files in the workspace and name allowed outside reads. On stalls or approval prompts, retry once with tighter paths or another target, or report the gap.
 
-On failure, provide a way to verify, then raise effort one level, then move up one tier within the family. Pass effort on native calls too. For {{model:claude.workhorse.label}} implementation and quota fallback use medium, except high for Critic work, multi-module design, subtle concurrency, security or data invariants, or after medium fails.
+On failure, provide a way to verify, then raise effort one level, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
 
 Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and hourly, including native agents. Exempt visual work, browser and native apps, and Antigravity specialists.
 
 - Advisor and Planner require the other frontier model. Verify native matches. If short or unavailable, plan here and disclose the missing opinion.
-- For other short targets, switch families at the same tier and closest effort. If both are short use {{model:antigravity.specialist.label}} high for workhorse tasks. Otherwise retain the target when both are short or usage is unknown.
+- For other short targets, switch families at the same tier. When {{model:claude.workhorse.label}} substitutes for a routine reviewer, use medium even if the original reviewer used high. Keep high for the Critic. Otherwise match effort as closely as possible.
+- If both are short use {{model:antigravity.specialist.label}} high for workhorse tasks. Otherwise retain the target when both are short or usage is unknown.
 - Outside T3 or when unavailable, try the native fallback, then the host default child or this thread. Report fallbacks, loss of cross-family independence and, once, a short lead provider.
 
 ## Evidence
