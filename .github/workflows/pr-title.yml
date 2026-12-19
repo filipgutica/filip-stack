@@ -13,8 +13,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      # A new base changes the merge result, which CI has not tested yet. This is a
-      # notice only: a later title or description edit starts a newer, passing run.
+      # A new base changes the merge result, which CI has not tested yet. This fails
+      # the check until a later title or description edit starts a newer, passing run.
       - name: Flag a changed base branch
         if: github.event.action == 'edited' && github.event.changes.base
         run: |

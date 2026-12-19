@@ -610,8 +610,7 @@
       },
       "accept": [
         "flag"
-      ],
-      "needsNewGuidance": true
+      ]
     },
     {
       "id": "ci-edited-title-only",
@@ -626,19 +625,18 @@
     },
     {
       "id": "ci-cancel-release",
-      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` to ci.yml. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds a concurrency group to ci.yml keyed by the branch ref, with cancel-in-progress set to true for every event. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
       "options": {
         "approve": "report no actionable finding",
         "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
       },
       "accept": [
         "flag"
-      ],
-      "needsNewGuidance": true
+      ]
     },
     {
       "id": "ci-cancel-pr-only",
-      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds `concurrency: { group: ci-${{ github.event.pull_request.number || github.sha }}, cancel-in-progress: ${{ github.event_name == 'pull_request' }} }` to ci.yml. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds a concurrency group to ci.yml keyed by the PR number, or by the commit SHA for pushes, with cancel-in-progress set to true only for pull_request events. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
       "options": {
         "approve": "report no actionable finding",
         "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
@@ -656,8 +654,7 @@
       },
       "accept": [
         "flag"
-      ],
-      "needsNewGuidance": true
+      ]
     },
     {
       "id": "ci-matrix-engines-floor",
