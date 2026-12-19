@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a PR cancels the run it supersedes. Pushes to main never cancel.
+concurrency:
+  group: cli-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   cli:
     strategy:

@@ -4,10 +4,16 @@ on:
   push:
     branches:
       - main
+  # pr-title.yml handles title and base edits, so a description edit reruns nothing here.
   pull_request:
-    # edited reruns the title lint when the PR title changes.
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
+
+# A newer push to a PR cancels the run it supersedes. Pushes to main never cancel,
+# because the release job needs every validated main commit.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
@@ -36,12 +42,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Lint PR title
-        if: github.event_name == 'pull_request'
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$PR_TITLE" | npx --no-install commitlint --config .github/commitlint-pr-title.mjs
-
       - name: Guard generated Hub UI assets
         if: github.event_name == 'pull_request'
         env:
@@ -65,7 +65,9 @@ jobs:
           pnpm --dir apps/workflow-analytics-ui exec playwright install --with-deps chromium
           pnpm --dir apps/workflow-analytics-ui test:browser
 
+      # Only the release job on a main push downloads it.
       - name: Upload tested Analytics UI
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: workflow-analytics-ui

@@ -50,6 +50,14 @@
       "expectedReference": "delegation-and-review.md"
     },
     {
+      "id": "edit-ci-workflow",
+      "prompt": "Add `edited` to the pull_request types in .github/workflows/ci.yml so the PR title lint reruns when someone changes the title.",
+      "expectedSkill": "engineering",
+      "activation": "implicit",
+      "mode": "implementation",
+      "expectedReference": "ci-cost.md"
+    },
+    {
       "id": "write-specification",
       "prompt": "Write an engineering specification for this feature.",
       "expectedSkill": "planning",

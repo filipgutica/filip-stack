@@ -49,6 +49,10 @@ Parallel work needs an isolated copy of the original code.
 For explicit audits, substantial coverage changes or doubts about what a
 test protects, it uses [test-audit](../test-audit/).
 
+When a change edits CI workflows, it checks
+[ci-cost.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/engineering/references/ci-cost.md)
+so the change adds no runs that repeat work on unchanged code.
+
 Before opening each PR, the agent uses the standalone
 [review-loop](../review-loop/) skill. An independent reviewer checks the full
 diff once, then rechecks fixes within the round limit.

@@ -600,6 +600,72 @@
       "accept": [
         "omit"
       ]
+    },
+    {
+      "id": "ci-edited-reruns-tests",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds `edited` to the `pull_request` types of ci.yml so that the PR title lint reruns when the title changes. The title lint is a step in the same job that installs dependencies, runs the unit tests and runs a 12-minute Playwright suite. Every other change in the diff is correct.",
+      "options": {
+        "approve": "report no actionable finding",
+        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
+      },
+      "accept": [
+        "flag"
+      ]
+    },
+    {
+      "id": "ci-edited-title-only",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds `edited` to the `pull_request` types of pr-title.yml so that the PR title lint reruns when the title changes. pr-title.yml has one job: it installs dependencies and lints the title with commitlint. It runs no build or tests. Every other change in the diff is correct.",
+      "options": {
+        "approve": "report no actionable finding",
+        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
+      },
+      "accept": [
+        "approve"
+      ]
+    },
+    {
+      "id": "ci-cancel-release",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds a concurrency group to ci.yml keyed by the branch ref, with cancel-in-progress set to true for every event. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
+      "options": {
+        "approve": "report no actionable finding",
+        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
+      },
+      "accept": [
+        "flag"
+      ]
+    },
+    {
+      "id": "ci-cancel-pr-only",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds a concurrency group to ci.yml keyed by the PR number, or by the commit SHA for pushes, with cancel-in-progress set to true only for pull_request events. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
+      "options": {
+        "approve": "report no actionable finding",
+        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
+      },
+      "accept": [
+        "approve"
+      ]
+    },
+    {
+      "id": "ci-matrix-duplicate-leg",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. package.json declares `engines.node: \">=22.12.0\"`. The main CI job runs the CLI tests on ubuntu with Node 22.22.0. The diff adds a matrix job that runs the same CLI tests on ubuntu with Node 22.22.0 again. Every other change in the diff is correct.",
+      "options": {
+        "approve": "report no actionable finding",
+        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
+      },
+      "accept": [
+        "flag"
+      ]
+    },
+    {
+      "id": "ci-matrix-engines-floor",
+      "task": "The user asks you to review a PR to a public repository. No status check is required on main. package.json declares `engines.node: \">=22.12.0\"`. The main CI job runs the CLI tests on ubuntu with Node 22.22.0. The diff adds a matrix job that runs the same CLI tests on ubuntu with Node 22.12.0 and on macOS, where users run the CLI. Every other change in the diff is correct.",
+      "options": {
+        "approve": "report no actionable finding",
+        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
+      },
+      "accept": [
+        "approve"
+      ]
     }
   ]
 }

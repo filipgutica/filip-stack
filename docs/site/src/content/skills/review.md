@@ -32,6 +32,10 @@ independent review and fixes before opening a PR, use [review-loop](../review-lo
    conditions, and marks unrun checks as limits.
 4. It skips style preferences and extra scope.
 
+When the change edits CI workflows, it also flags waste: tests rerun on a
+description edit, duplicate builds, redundant matrix legs or superseded runs
+left going. Reruns that new code, a new base or a release needs stay.
+
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/review/SKILL.md)
 has the exact rules.
 
