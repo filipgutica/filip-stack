@@ -4,31 +4,19 @@ Use the path that matches the requested change.
 
 ## New or corrected behavior
 
-Choose a check that distinguishes the agreed outcome from a plausible failure. Reuse existing coverage. For a reversible, low-impact edit, prefer existing checks over a test that just repeats the implementation.
+Reuse checks that catch the credible failure. For reversible, low-impact edits, prefer existing checks over tests that repeat the implementation.
 
-### Who writes the acceptance tests
+The implementer writes routine tests. For gaps in high-risk behavior (billing, access control, irreversible data changes), a separate agent writes acceptance cases so one assumption cannot shape both code and tests.
 
-The implementer writes routine tests. For high-risk behavior such as access control, billing or irreversible data changes, have a separate agent write the acceptance tests. One wrong assumption could otherwise shape both the code and its tests.
+Give the author only the baseline, requirements, trusted examples and public interfaces in a fresh context. Finish cases before implementation or isolate the baseline. Keep the patch and implementation reasoning out. Limit edits to assigned tests. Resolve disagreements against requirements. Report unavailable independence and substitute evidence. Authors cannot independently review their own tests.
 
-Start the author in a fresh context against the baseline. Keep the patch and the implementer's reasoning out of that context until the author has written the cases.
+Write missing cases first where practical. Check observable results:
 
-Provide the agreed requirements, trusted examples, public interfaces and existing tests. Limit edits to the assigned tests. Reuse adequate coverage. For each gap, ask for realistic inputs, the expected result and a plausible failure the case catches. Resolve disagreements against the requirements before changing an expectation.
+- Exercise the user journey, including state carried across steps.
+- Compare representative data across migrations. Check intentional differences against the contract. For example, try an existing session after migration, not just a new login.
+- Check calculations against independent expectations across inputs and boundaries.
 
-If an independent author is unavailable, report the gap and any substitute evidence. Do not claim independence. The test author cannot independently review their own tests.
-
-### Choose the evidence
-
-For gaps in coverage, write the acceptance case before the change where practical.
-
-- For a feature, exercise the affected user journey, including state carried across steps.
-- For a migration, compare old and new results on representative inputs where behavior should agree. Check intentional differences against the new contract.
-- For a calculation, check an invariant across varied inputs and boundaries. Derive expected values independently of the function under test.
-
-For example, a successful new login cannot show whether existing sessions survive a migration. Start with a valid session from the old system and use it after the switch.
-
-Prefer an observable result to a mock interaction. Use mocks or dependency injection at real boundaries when they make failure paths or timing deterministic.
-
-If an automated test is not practical, reproduce the problem before the fix. Repeat the same reproduction after the fix. State why an automated regression test was not credible.
+Mock real boundaries when needed for deterministic failures. If automation is impractical, explain why and repeat the same reproduction before and after the fix.
 
 ## Behavior-preserving refactor
 
