@@ -2,13 +2,13 @@
 
 Keep routine checks and tightly coupled work with the lead or implementer. Delegate substantial independent work when parallelism, context isolation or independent judgment outweighs coordination cost. Price alone is insufficient.
 
-Reuse a suitable agent for follow-ups. Start fresh for independent judgment, a different role, unsuitable context or parallel work. Give each agent one outcome, owned files or read-only scope, inputs, constraints, authority limits and a way to verify success. Workers and reviewers may delegate only with explicit permission in the brief.
+Reuse a suitable agent across tasks when its tools and permissions fit. Start fresh for independent judgment, unsuitable context or parallel work. Give each agent one outcome, owned files or read-only scope, inputs, constraints, authority limits and a way to verify success. Workers and reviewers may delegate only with explicit permission in the brief.
 
 ## Coordination
 
 Parallelize only independent tasks with disjoint writes. Continue unblocked work. Escalate uncertainty about correctness, architecture, contracts, dependencies, security, ownership or authority before dependent work starts. Give evidence, options, a recommendation and what is blocked.
 
-For substantial verification batches, use the implementation profile. Allow build outputs and caches only. Return commands, results and relevant failures without fixes or transcripts.
+For substantial verification batches, use the implementation settings. Allow build outputs and caches only. Return commands, results and relevant failures without fixes or transcripts.
 
 The main thread owns integration, scope, and acceptance. Workers cannot accept their own work. Check results against sources and tests. Read truncated evidence at its source before rerunning. Retry only with new evidence or a changed approach. Narrow, reassign or take over within authority. Complete or account for every task and report unresolved risks and missing proof.
 
@@ -31,7 +31,7 @@ Give the reviewer:
 - results from available complexity, dead-code, and duplication analysis, such as `fallow audit`, run after the last edit
 - known limits without coaching it toward acceptance
 
-Ask the reviewer to start from the diff and contract and to read other files only to investigate a concrete contract risk or verify a finding. Ask for action-required findings only. Each finding must name the affected location, concrete evidence, impact, and smallest correction.
+Ask the reviewer to start from the diff and contract and to read other files only to investigate a concrete contract risk or verify a finding. Report any material problem in the change, even outside the requested focus. Skip preferences and unrelated work. Each finding must name the affected location, concrete evidence, impact, and smallest correction.
 
 Review is independent only when a reviewer that did not author the change inspected the actual change in its own context. Self-review, an unscoped approval, or a claim without an artifact does not qualify.
 

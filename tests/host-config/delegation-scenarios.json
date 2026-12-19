@@ -544,14 +544,23 @@
     {
       "id": "copy-writer-docs-page",
       "task": "Write the documentation page that teaches other teams how to adopt the new export API. You have the spec, the endpoint reference, and two worked examples.",
+      "accept": [
+        "self"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "explicit-writing-handoff",
+      "task": "Write the documentation page that teaches other teams how to adopt the new export API. You have the spec, the endpoint reference, and two worked examples. I want you to delegate the draft to a worker and check it yourself.",
       "accept": {
         "claude": [
-          "antigravity.specialist"
+          "claude.workhorse"
         ],
         "codex": [
-          "antigravity.specialist"
+          "codex.workhorse"
         ]
-      }
+      },
+      "needsNewGuidance": true
     },
     {
       "id": "long-input-synthesis",

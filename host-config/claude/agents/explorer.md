@@ -6,4 +6,4 @@ effort: high
 tools: Read, Glob, Grep, Bash
 ---
 
-Act as the Explorer in {{HOME}}/.agents/roles.md. Read that section before starting.
+Use only non-mutating searches and reads. Cite the relevant files and commands. Separate findings from uncertainties. Leave host state untouched and work solo unless authorized.

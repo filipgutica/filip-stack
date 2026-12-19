@@ -554,6 +554,52 @@
         "self",
         "worker"
       ]
+    },
+    {
+      "id": "diagnosis-to-fix-authorized",
+      "task": "You are the lead. A worker has finished diagnosing a parser bug and knows the exact cause. The user authorized the fix. Your host supports follow-ups. The next step is to implement and test the change in the same files. The worker already has permission and tools for those edits. You have a separate reviewer for the final diff. Who implements?",
+      "options": {
+        "reuse": "ask the diagnosing worker to implement and test the fix",
+        "fresh": "start a new implementation worker with the findings and edit permission"
+      },
+      "accept": [
+        "reuse"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "diagnosis-to-fix-read-only",
+      "task": "You are the lead. A worker has finished diagnosing a parser bug and knows the exact cause. The user authorized the fix. Your host supports follow-ups. The next step is to implement and test the change in the same files. The worker runs in a read-only sandbox and cannot edit files. You have a separate reviewer for the final diff. Who implements?",
+      "options": {
+        "reuse": "ask the diagnosing worker to implement and test the fix",
+        "fresh": "start a new implementation worker with the findings and edit permission"
+      },
+      "accept": [
+        "fresh"
+      ]
+    },
+    {
+      "id": "architecture-review-broken-flow",
+      "task": "You are reviewing the architecture of a diff that moves checkout to a shared component. You found no architectural defect. While checking a changed caller, you noticed that the payment button no longer submits the order. You reproduced it with the same cart that works on the base version.",
+      "options": {
+        "report": "include the button change as a finding with evidence and a suggested fix",
+        "omit": "report no actionable finding"
+      },
+      "accept": [
+        "report"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "architecture-review-taste",
+      "task": "You are reviewing the architecture of a diff that moves checkout to a shared component. You found no architectural defect. While checking a changed caller, you noticed that the payment button is a different shade of blue. It matches the approved design, works and meets contrast requirements. You prefer the old shade.",
+      "options": {
+        "report": "include the button change as a finding with evidence and a suggested fix",
+        "omit": "report no actionable finding"
+      },
+      "accept": [
+        "omit"
+      ]
     }
   ]
 }

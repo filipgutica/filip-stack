@@ -64,7 +64,7 @@ const tables = {
     {
       command: "host-config/agents/",
       description:
-        "<code>~/.agents/roles.md</code>, <code>CODING_STANDARDS.md</code>, and helper scripts in <code>scripts/</code>.",
+        "<code>~/.agents/CODING_STANDARDS.md</code> and helper scripts in <code>~/.agents/scripts/</code>.",
     },
   ],
 };

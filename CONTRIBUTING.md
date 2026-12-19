@@ -228,13 +228,13 @@ checks only the working tree (used for new models). See
 | --- | --- | --- |
 | `pnpm eval:analytics-setup` | Workflow Analytics setup | `tests/workflow-analytics/setup-scenarios.json` |
 | `pnpm eval:routing` | Routable skill descriptions and Workflow reference pointers | `tests/workflow/contract-scenarios.json`, `tests/skills/scenarios/<skill>.json` |
-| `pnpm eval:delegation` | Delegation guidance, role tables, `host-config/models.json` | `tests/host-config/delegation-scenarios.json` |
+| `pnpm eval:delegation` | Delegation guidance, routing tables, `host-config/models.json` | `tests/host-config/delegation-scenarios.json` |
 | `pnpm eval:delegation-rules` | Delegated brief rules and escalation | `tests/host-config/delegation-rules-scenarios.json` |
 | `pnpm eval:autonomy` | Who settles an open decision | `tests/host-config/autonomy-scenarios.json` |
 | `pnpm eval:handoff` | Current state footer and thread renaming | `tests/host-config/handoff-scenarios.json` |
 | `pnpm eval:host-rules` | Other host guidance rules | `tests/host-config/host-rules-scenarios.json` |
 | `pnpm eval:workflow-rules` | Other Workflow rules | `tests/workflow/workflow-rules-scenarios.json` |
-| `pnpm eval:coding-standards` | `CODING_STANDARDS.md` with Engineering, Reviewer, and council gate | `tests/host-config/coding-standards-scenarios.json` |
+| `pnpm eval:coding-standards` | `CODING_STANDARDS.md` with Engineering, its review reference and the council gate | `tests/host-config/coding-standards-scenarios.json` |
 | `pnpm eval:skill-rules` | Standalone skill decision points | `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:hill-climb` | `hill-climb` score checks, locked files, and holdout | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | Retrieval queries and post-compaction rereads | `tests/host-config/retrieval-scenarios.json` |

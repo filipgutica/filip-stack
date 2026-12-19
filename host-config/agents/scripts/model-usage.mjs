@@ -2,7 +2,7 @@
 // Prints remaining Codex and Claude usage as JSON, for choosing delegation targets.
 // Codex comes from the CodexBar CLI. Claude comes from claude-swap when it manages an
 // active account, otherwise from CodexBar. A provider without a usable reading reports
-// `no signal`, which means: use the role table as written.
+// `no signal`, which means: use the routing table as written.
 import { execFile } from 'node:child_process'
 
 const shortPercent = 90

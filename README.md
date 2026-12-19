@@ -499,8 +499,9 @@ symlink.
 - Global guidance in `~/.agents/AGENTS.md` (for T3 Code, with Claude Code and
   Codex fallbacks), imported by a managed block in `~/.claude/CLAUDE.md` and
   copied into a managed block in `~/.codex/AGENTS.md`.
-- Claude agent templates (`critic`, `explorer`, `planner`, `reviewer`,
-  `worker`) and output styles.
+- Claude agent templates and output styles. Claude and Codex profiles carry
+  their own instructions. Give delegates a task, inputs, write limits and
+  expected evidence. No separate role file is needed.
 - Codex defaults in `~/.codex/config.toml` come from `host-config/codex-defaults.toml`.
   The context window is 400,000 tokens. On supported providers, experimental
   background compaction can start at 65% (260,000 tokens) for both main agents
@@ -508,7 +509,7 @@ symlink.
   so Codex chooses the fallback limit. Profiles and unrelated settings stay local.
 - Codex agent profiles and `~/.codex/rules/filip-stack.rules` (1Password prompt
   and `model-usage.mjs` sandbox exception).
-- `~/.agents/roles.md`, `~/.agents/CODING_STANDARDS.md`, and model names
+- `~/.agents/CODING_STANDARDS.md` and model names
   rendered from `host-config/models.json`.
 - Helper scripts `~/.agents/scripts/model-usage.mjs` and
   `~/.agents/scripts/check-secret-exposure.mjs`.
@@ -528,7 +529,7 @@ delegating and shift work to the other provider when one runs low. It needs
 [CodexBar](https://codexbar.app) (`brew install --cask codexbar` on macOS,
 `brew install steipete/tap/codexbar` on Linux) and uses
 [claude-swap](https://github.com/realiti4/claude-swap) when active; without
-CodexBar, threads follow the role tables as written. Because it needs network
+CodexBar, threads follow the routing tables as written. Because it needs network
 and Keychain access, it runs outside the sandbox (configured automatically on
 Codex; on Claude Code, add this to `~/.claude/settings.json` with your home
 directory):

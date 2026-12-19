@@ -37,6 +37,10 @@ time or keeps large inputs out of the conversation, the shared host guidance
 prefers workers from the lead's model family. For example, a Codex lead can
 give Sol an independent feature and ask Claude to review the result.
 
+A worker that diagnosed a bug can fix it if its permissions and assignment
+allow edits. A separate reviewer checks the result. Someone checking the
+architecture can also flag a broken user flow they spot in the diff.
+
 When existing tests miss a high-risk case, such as a new access rule,
 a separate author from another model family writes it from the requirements.
 In a shared checkout the author finishes before implementation starts.
