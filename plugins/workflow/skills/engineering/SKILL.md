@@ -42,6 +42,7 @@ Preserve correct assertions. Before removing coverage, write its [coverage recor
 - Read [testing and debugging](references/testing-and-debugging.md) for acceptance checks, uncertain reproduction, regression coverage or refactor verification. Use credible repository checks for mechanical or prose-only edits.
 - Read [verification tools](references/verification-tools.md) only when repository checks cannot cover the contract.
 - Read [hygiene](references/commit-and-pr-hygiene.md) before subtasks, commits or PRs.
+- Read [CI cost](references/ci-cost.md) when the change edits CI workflows, triggers, matrices, caches, artifacts or runners.
 - Invoke $workflow:test-audit for an explicit test audit or cleanup, substantial coverage changes, or uncertainty about test value or preservation. Limit it to affected tests and owners.
 - Read [delegation and review](references/delegation-and-review.md) before delegating, when checking feedback, or for consequential, hard-to-reverse, broad, ambiguous, security, public-contract, concurrency or ownership risk. Follow its review rules and user and repository requirements. Review cannot replace a blocked or failed test.
 

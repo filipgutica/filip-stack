@@ -31,9 +31,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a PR cancels the build it supersedes. Deploys from main never cancel.
 concurrency:
   group: github-pages-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
