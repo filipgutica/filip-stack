@@ -1,3 +1,10 @@
+# [6.93.0](https://github.com/filipgutica/filip-stack/compare/v6.92.0...v6.93.0) (2026-12-19)
+
+
+### Features
+
+* **workflow:** flag CI waste in reviews and stop description edits rerunning CI ([#445](https://github.com/filipgutica/filip-stack/issues/445)) ([eb68c23](https://github.com/filipgutica/filip-stack/commit/eb68c23d7978dd89afc0ea1b16452313f3fa2d96))
+
 # [6.92.0](https://github.com/filipgutica/filip-stack/compare/v6.91.0...v6.92.0) (2026-12-19)
 
 
