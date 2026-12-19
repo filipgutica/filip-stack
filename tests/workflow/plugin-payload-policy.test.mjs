@@ -1,6 +1,33 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { isDevelopmentOnlyPluginPath } from '../../scripts/plugin-payload-policy.mjs'
+
+test('a Windows-style checkout preserves every plugin blob byte for byte', (t) => {
+  const root = new URL('../../', import.meta.url)
+  const checkout = mkdtempSync(join(tmpdir(), 'plugin-checkout-'))
+  t.after(() => rmSync(checkout, { recursive: true, force: true }))
+
+  const listing = execFileSync('git', ['ls-files', '-z', '--format=%(objectname)%x09%(path)', '--', 'plugins/'], {
+    cwd: root, encoding: 'utf8',
+  })
+  const files = listing.split('\0').filter(Boolean).map(entry => entry.split('\t'))
+  assert.ok(files.length > 0)
+  const paths = files.map(([, path]) => path)
+  execFileSync('git', ['-c', 'core.autocrlf=true', 'checkout-index', `--prefix=${checkout}/`, '-z', '--stdin'], {
+    cwd: root, input: paths.join('\0') + '\0',
+  })
+
+  // Normal Git filters would turn CRLF back into LF and hide the mismatch.
+  const hashes = execFileSync('git', ['hash-object', '--no-filters', '--stdin-paths'], {
+    cwd: checkout, input: paths.join('\n'), encoding: 'utf8',
+  })
+  const actual = hashes.trim().split(/\r?\n/u)
+  assert.deepEqual(paths.filter((_, i) => actual[i] !== files[i][0]), [])
+})
 
 test('runtime payload policy rejects development-only test assets', () => {
   const rejected = [
