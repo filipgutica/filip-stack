@@ -1,3 +1,10 @@
+# [6.91.0](https://github.com/filipgutica/filip-stack/compare/v6.90.0...v6.91.0) (2026-12-19)
+
+
+### Features
+
+* **workflow:** verify user outcomes and audit safeguard coverage ([#440](https://github.com/filipgutica/filip-stack/issues/440)) ([e4f788a](https://github.com/filipgutica/filip-stack/commit/e4f788aa2b508d59522893891f76759be3136530)), closes [hi#risk](https://github.com/hi/issues/risk)
+
 # [6.90.0](https://github.com/filipgutica/filip-stack/compare/v6.89.0...v6.90.0) (2026-12-18)
 
 
