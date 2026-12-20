@@ -1,3 +1,10 @@
+# [6.95.0](https://github.com/filipgutica/filip-stack/compare/v6.94.1...v6.95.0) (2026-12-20)
+
+
+### Features
+
+* **host-config:** make the Brief output style the Claude default ([#448](https://github.com/filipgutica/filip-stack/issues/448)) ([bc776f1](https://github.com/filipgutica/filip-stack/commit/bc776f1c15439048912090c55d6ff91d495a30c8))
+
 ## [6.94.1](https://github.com/filipgutica/filip-stack/compare/v6.94.0...v6.94.1) (2026-12-20)
 
 
