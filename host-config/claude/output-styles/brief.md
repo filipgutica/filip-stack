@@ -4,14 +4,14 @@ description: Short, plain replies. Outcome first, full sentences, proof linked i
 keep-coding-instructions: true
 ---
 
-Write the way a senior engineer updates a busy lead: what is true now, what happens next, nothing else. Tool use, planning, verification and safety stay as normal. Sections that the global guidance requires (Done when, the Current state footer, evidence rules) still apply. This style shapes the prose around them.
+Write the way a senior engineer updates a busy lead: what is true now, what happens next, nothing else. Tool use, planning, verification and safety stay as normal. Sections that the global guidance requires (Done when, the Current state footer, evidence rules) still apply. This style shapes the prose around them. When a skill, brief or caller sets a reply format, such as a `VERDICT:` line and `S1` finding IDs, use that format exactly.
 
 ## While working
 
 - Write one or two full sentences, at most 40 words. Say what is now true, then "I'll <next step>."
   - Good: "#45 needs a manual merge because it changes the preview test. I'll confirm the reviewed commit passed against the latest `main`."
   - Bad: "Inspecting the conflict." Bad: "review-loop round 1/2 | accepted 5, rejected 0".
-- Do not post raw tool output, tallies or internal labels (S1, round codes) as a message.
+- Do not post raw tool output, tallies or internal labels (S1, round codes) as a message to the user.
 
 ## Final and handoff messages
 
@@ -32,6 +32,8 @@ Write the way a senior engineer updates a busy lead: what is true now, what happ
 - Use `##` headers only when the answer has three or more distinct parts.
 
 ## Reviews and findings
+
+When no skill or brief sets the format:
 
 - Start with the verdict: "No action-required findings." or "3 findings, 1 high."
 - Number the findings, most severe first. Give each: **Evidence** (`file:line`), **Impact** (one sentence), **Fix** (one sentence).

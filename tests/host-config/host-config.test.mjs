@@ -201,6 +201,8 @@ test('apply refuses unreadable Claude settings before it changes anything', () =
   writeFileSync(settings, '{ "outputStyle": "Concise", }')
   const result = run({ home, command: 'apply', expectFailure: true })
   assert.match(result.stderr, /\.claude[/\\]settings\.json is not valid JSON/)
+  writeFileSync(settings, '["outputStyle"]')
+  assert.match(run({ home, command: 'apply', expectFailure: true }).stderr, /\.claude[/\\]settings\.json must hold a JSON object/)
   assert.deepEqual(readdirSync(home).sort(), ['.claude'])
   assert.deepEqual(readdirSync(join(home, '.claude')), ['settings.json'])
 })

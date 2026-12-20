@@ -520,8 +520,8 @@ symlink.
 - The default Claude output style. Apply sets `outputStyle` in
   `~/.claude/settings.json` to `Brief`, from `host-config/claude-settings.json`.
   Brief keeps replies short: outcome first, full sentences, proof linked
-  instead of pasted. Other settings stay local, and apply backs the file up
-  before it changes it.
+  instead of pasted. Other settings, the indent unit, line endings and key
+  order stay. Apply backs the file up before it changes it.
 - Codex defaults in `~/.codex/config.toml` come from `host-config/codex-defaults.toml`.
   The context window is 400,000 tokens. On supported providers, experimental
   background compaction can start at 65% (260,000 tokens) for both main agents

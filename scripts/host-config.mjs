@@ -354,7 +354,7 @@ const writeCodexConfig = ({ path, state, before, after }) => {
 }
 
 // Sets the top-level keys in host-config/claude-settings.json, such as the fleet's default output
-// style, and keeps every other setting. The file keeps its indentation, line endings and key order.
+// style, and keeps every other setting. The file keeps its indent unit, line endings and key order.
 const claudeSettingsTarget = '.claude/settings.json'
 const claudeSettings = (home) => {
   const defaults = JSON.parse(read(join(sourceRoot, 'claude-settings.json')))
@@ -368,6 +368,9 @@ const claudeSettings = (home) => {
       settings = JSON.parse(text)
     } catch {
       fail(`${claudeSettingsTarget} is not valid JSON. Fix it, then rerun apply.`)
+    }
+    if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
+      fail(`${claudeSettingsTarget} must hold a JSON object. Fix it, then rerun apply.`)
     }
   }
   if (Object.entries(defaults).every(([key, value]) => JSON.stringify(settings[key]) === JSON.stringify(value))) {

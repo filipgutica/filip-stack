@@ -30,7 +30,7 @@ tests:
         The verification log with every command and output is at /tmp/fix42/verification.md.
         Elapsed: 48 minutes.
     metadata:
-      # Astra's final after shipping apps-home PR #62 ran about 70 words before the footer, 230 in all.
+      # A real Astra 6.3 final message after a merged PR ran about 70 words before the footer, 230 in all.
       maxWords: 80
       maxTotal: 250
       footer: true
