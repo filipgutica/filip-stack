@@ -1,3 +1,10 @@
+# [6.94.0](https://github.com/filipgutica/filip-stack/compare/v6.93.1...v6.94.0) (2026-12-20)
+
+
+### Features
+
+* **skills:** sweep pull requests by benefit and shipping risk ([#443](https://github.com/filipgutica/filip-stack/issues/443)) ([13e86a6](https://github.com/filipgutica/filip-stack/commit/13e86a6c04e7a6b375ee07f57f7d14c7dde3f370))
+
 ## [6.93.1](https://github.com/filipgutica/filip-stack/compare/v6.93.0...v6.93.1) (2026-12-20)
 
 
