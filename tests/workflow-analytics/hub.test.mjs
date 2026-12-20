@@ -304,6 +304,39 @@ test('a truncated whois response returns 403 and leaves the hub running', async 
   assert.equal((await push(config, envelope)).status, 403)
 })
 
+test('weekly budget hits require the full limit without approval or arbitration, once per loop', () => {
+  const rows = (run, rounds) => rounds.map((round) => ({ ...review, run, round }))
+  const loops = [...rows('docs', [1, 2, 2]), ...rows('code', [1, 2, 3]), ...rows('short', [1, 2, 2]),
+    ...rows('approved', [1, 2]), ...rows('disputed', [1, 2, 3]), { ...review, reviewKind: 'review-panel' }]
+  const evidence = new Map([
+    ['docs', { budget: 2, approved: false, arbiterCalls: 0 }],
+    ['code', { budget: 3, approved: false, arbiterCalls: 0 }],
+    ['short', { budget: 3, approved: false, arbiterCalls: 0 }],
+    ['approved', { budget: 2, approved: true, arbiterCalls: 0 }],
+    ['disputed', { budget: 3, approved: false, arbiterCalls: 2 }],
+  ])
+  assert.equal(reviewSummary(rows('docs', [1, 2]), evidence).share_hit_budget, 1)
+  assert.equal(reviewSummary(rows('disputed', [1, 2, 3]), evidence).share_hit_budget, 0)
+  const summary = reviewSummary(loops, evidence)
+  assert.equal(summary.share_hit_budget, 0.4)
+  assert.equal(summary.arbiter_runs, 1)
+  assert.equal(summary.arbiter_calls, 2)
+})
+
+test('incomplete evidence leaves the full cohort rate unknown, including legacy three-round runs', () => {
+  const rows = [1, 2, 3].map((round) => ({ ...review, round }))
+  const legacy = reviewSummary(rows)
+  assert.equal(legacy.share_hit_budget, null)
+  assert.equal(legacy.arbiter_calls, null)
+  for (const missing of ['budget', 'approved', 'arbiterCalls']) {
+    const partial = { budget: 3, approved: false, arbiterCalls: 0, [missing]: null }
+    const evidence = new Map([[review.run, partial], ['known', { budget: 2, approved: true, arbiterCalls: 0 }]])
+    const summary = reviewSummary([...rows, { ...review, run: 'known' }], evidence)
+    assert.equal(summary.share_hit_budget, null, missing)
+    assert.equal(summary.arbiter_runs, missing === 'arbiterCalls' ? null : 0, missing)
+  }
+})
+
 test('review metrics handle both many runs and a long run without a call-argument limit', () => {
   const singleRounds = Array.from({ length: 140_000 }, (_, run) => ({ ...review, run, round: 1 }))
   assert.equal(reviewSummary(singleRounds).rounds_per_run.max, 1)
@@ -311,5 +344,5 @@ test('review metrics handle both many runs and a long run without a call-argumen
   const { review_loop_runs, rounds_per_run, share_hit_budget } = reviewSummary(singleRounds.concat(longRun))
   assert.equal(review_loop_runs, 140_001)
   assert.deepEqual(rounds_per_run, { mean: 2, median: 1, max: 140_000 })
-  assert.equal(share_hit_budget, 0)
+  assert.equal(share_hit_budget, null)
 })

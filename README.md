@@ -206,7 +206,21 @@ An installed hub includes the compiled UI. Run
 `node <plugin>/scripts/workflow-analytics-hub.mjs serve --dev` and open
 `/overview` at the loopback URL it prints.
 
-On **Review loops**, the chart estimates new findings from reviewer text.
+**Overview** shows token use by model and the share spent on sub-agents.
+The hub cannot attribute tokens to a PR or task, or measure the cost of
+individual guidance entries.
+
+On **Review loops**, the charts estimate new findings from reviewer text
+across all retained days. The hub distinguishes loops from panels.
+It cannot identify critics separately or split councils from other panels.
+
+A loop hits its budget if it uses all allowed rounds without approval
+or arbitration. The usual limit is two rounds for docs and guidance
+and three for code. Retries of the same round do not use another round.
+Two calls to an arbiter in one loop count as two calls in one arbitrated run.
+Stored rounds lack the agreed limit, final approval and arbiter history,
+so budget hits and arbiter calls remain unknown.
+
 The table counts the lead's decisions in titled review rounds. Accepted bugs
 and regressions caused by earlier fixes are separate. Rejected, duplicate
 and unrelated findings each have their own count. A pending finding's

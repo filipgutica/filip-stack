@@ -22,20 +22,37 @@ const median = (values) => {
 
 const mean = (values) => (values.length ? Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(2)) : null)
 
-/** The audit's review numbers for a set of review rows. */
-export const reviewSummary = (rows) => {
+// A round verdict cannot establish final approval, the agreed limit, or whether an
+// arbiter ran. Current ledger rows supply none of this separate run-level evidence.
+const budgetSummary = ({ loopRuns, loopRounds, evidence }) => {
+  const unknown = { share_hit_budget: null, arbiter_runs: null, arbiter_calls: null }
+  if (!loopRuns.length || !evidence) return unknown
+  const runs = loopRuns.map(([first]) => evidence.get(first.run))
+  if (runs.some((run) => !Number.isSafeInteger(run?.arbiterCalls) || run.arbiterCalls < 0)) return unknown
+  const complete = runs.every(({ budget, approved }, index) =>
+    Number.isSafeInteger(budget) && budget > 0 && loopRounds[index] <= budget && typeof approved === 'boolean')
+  const hits = runs.filter(({ budget, approved, arbiterCalls }, index) =>
+    loopRounds[index] === budget && !approved && arbiterCalls === 0)
+  return {
+    share_hit_budget: complete ? Number((hits.length / runs.length).toFixed(2)) : null,
+    arbiter_runs: runs.filter(({ arbiterCalls }) => arbiterCalls > 0).length,
+    arbiter_calls: runs.reduce((sum, { arbiterCalls }) => sum + arbiterCalls, 0),
+  }
+}
+
+/** The audit's review numbers for a set of review rows, with optional final evidence keyed by run. */
+export const reviewSummary = (rows, evidence) => {
   const runList = [...Map.groupBy(rows, ({ run }) => run).values()]
   const loopRuns = runList.filter((run) => run[0].reviewKind === 'review-loop')
   const panelRuns = runList.filter((run) => run[0].reviewKind === 'review-panel')
   const roundsOf = (run) => run.reduce((max, { round }) => Math.max(max, round), 0)
   const loopRounds = loopRuns.map(roundsOf)
-  const hitBudget = loopRuns.filter((run, index) => loopRounds[index] >= 3 && run.at(-1).verdict !== 'approve').length
   const prs = new Map()
   rows.filter(({ pr }) => pr).forEach((row) => prs.set(row.pr, (prs.get(row.pr) ?? 0) + 1))
   return {
     review_loop_runs: loopRuns.length,
     rounds_per_run: { mean: mean(loopRounds), median: median(loopRounds), max: loopRounds.reduce((max, rounds) => Math.max(max ?? rounds, rounds), null) },
-    share_hit_budget: loopRuns.length ? Number((hitBudget / loopRuns.length).toFixed(2)) : null,
+    ...budgetSummary({ loopRuns, loopRounds, evidence }),
     findings: rows.reduce((sum, { findings }) => ({ blocker: sum.blocker + findings.blocker, should: sum.should + findings.should, nit: sum.nit + findings.nit }), { blocker: 0, should: 0, nit: 0 }),
     review_panel_runs: panelRuns.length,
     panel_rounds_mean: mean(panelRuns.map(roundsOf)),
