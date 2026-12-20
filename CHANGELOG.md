@@ -1,3 +1,10 @@
+## [6.93.1](https://github.com/filipgutica/filip-stack/compare/v6.93.0...v6.93.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **plugins:** preserve LF line endings on Windows checkouts ([#444](https://github.com/filipgutica/filip-stack/issues/444)) ([4fea447](https://github.com/filipgutica/filip-stack/commit/4fea44710bf94541a82134c059da7c2f10f06bc5))
+
 # [6.93.0](https://github.com/filipgutica/filip-stack/compare/v6.92.0...v6.93.0) (2026-12-19)
 
 
