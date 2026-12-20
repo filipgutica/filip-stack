@@ -50,6 +50,17 @@ choices. The nightly collector scores its counts for a mixed review, a
 regression, a clean recheck and a timeout. A missing summary only passes
 on timeout. This tests the skill in isolation, not live adoption.
 
+## Compare Claude output styles
+
+`evals/output-style.yaml` gives Opus 5.5 the rendered Claude guidance and either
+Claude Code's built-in Concise style or host-config's Brief style. It then asks
+for a final message after a merged PR, a progress update, and a recommendation.
+The scorer checks a word budget before the Current state footer, the footer
+itself, a bold first line where the test asks for one, and that no bullets are
+nested. Validate locally, then, with approval, run the command above with
+`evals/output-style.yaml`. Three repeats make 18 calls. Compare the two
+columns: the probe shows length and shape, not whether the reply is right.
+
 ## Files
 
 | File | Role |

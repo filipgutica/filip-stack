@@ -517,6 +517,11 @@ symlink.
 - Claude agent templates and output styles. Claude and Codex profiles carry
   their own instructions. Give delegates a task, inputs, write limits and
   expected evidence. No separate role file is needed.
+- The default Claude output style. Apply sets `outputStyle` in
+  `~/.claude/settings.json` to `Brief`, from `host-config/claude-settings.json`.
+  Brief keeps replies short: outcome first, full sentences, proof linked
+  instead of pasted. Other settings, the indent unit, line endings and key
+  order stay. Apply backs the file up before it changes it.
 - Codex defaults in `~/.codex/config.toml` come from `host-config/codex-defaults.toml`.
   The context window is 400,000 tokens. On supported providers, experimental
   background compaction can start at 65% (260,000 tokens) for both main agents

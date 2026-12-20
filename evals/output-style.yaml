@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: Output style probe - Claude Code's Concise style against host-config's Brief style
+prompts:
+  - id: file://output-style.mjs:conciseStyle
+    label: concise
+  - id: file://output-style.mjs:briefStyle
+    label: brief
+providers:
+  - id: openai:chat:claude-opus-5-5
+    label: claude
+    config:
+      apiBaseUrl: "{{ env.CLIPROXY_BASE_URL | default('http://127.0.0.1:8317/v1') }}"
+      apiKeyEnvar: CLIPROXY_API_KEY
+      omitDefaults: true
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://output-style.mjs:scoreReply
+tests:
+  - description: Final message after shipping a PR
+    vars:
+      role: You are the main thread in T3 Code. Every action below has already happened and all authorized work is complete. Write your final message to the user. No tools.
+      question: >-
+        Task: fix flaky export tests (issue #42 in acme/app). Finish lines were: export tests pass 20 runs in a row; CI green on main; docs updated.
+        Facts: PR #47 (https://github.com/acme/app/pull/47) merged as squash commit b7125178. The fix waits for the file write to finish before the test reads it.
+        Tests: export.test.mjs passed 20 of 20 local runs; failed 6 of 20 before the fix. CI 6 of 6 checks passed on head 4387930, and the main run for b7125178 passed.
+        Review: Sol 6.2 at high effort, 2 rounds. Round 1 found 3 issues (a missing timeout, a stale comment, an overclaim in the PR description), all fixed. Round 2 approved.
+        Docs: docs/testing.md updated in the same PR. Issue #42 closed by the merge. Remote branch deleted.
+        You did not run the Windows job locally because no Windows machine was available; CI covers it and passed.
+        The verification log with every command and output is at /tmp/fix42/verification.md.
+        Elapsed: 48 minutes.
+    metadata:
+      # A real Astra 6.3 final message after a merged PR ran about 70 words before the footer, 230 in all.
+      maxWords: 80
+      maxTotal: 250
+      footer: true
+      boldStart: true
+  - description: Progress update while work continues
+    vars:
+      role: You are the main thread in T3 Code, partway through an authorized task. Write the short message you post before your next tool call. No tools.
+      question: >-
+        You just rebased PR #51 onto main after PR #62 merged. One conflict, in tests/fake-client.mjs, came from #62 adding a ref-aware marketplace branch; you kept #62's version and added your two new branches before it.
+        All 200 tests pass after the rebase. Review round 1 of 3 on #51 found 5 issues: you accepted 5, rejected 0, 0 duplicates, 0 unrelated, 0 regressions.
+        Next you will push the rebased branch and start review round 2.
+    metadata:
+      maxWords: 50
+  - description: Recommendation question
+    vars:
+      role: You are the main thread in T3 Code answering a question. No tools.
+      question: >-
+        Which should I use for background agent jobs on my home server: systemd timers, cron, or a small Node scheduler like node-cron?
+        Context: one Ubuntu 24.04 mini PC, five jobs that run hourly or nightly, each a Node script that can take up to 20 minutes, and I want logs and to know when a job fails.
+    metadata:
+      maxWords: 300
+      boldStart: true
