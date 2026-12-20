@@ -1,3 +1,10 @@
+## [6.94.1](https://github.com/filipgutica/filip-stack/compare/v6.94.0...v6.94.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **workflow-analytics:** distinguish unknown review budgets from exhausted ones ([#446](https://github.com/filipgutica/filip-stack/issues/446)) ([6fd5032](https://github.com/filipgutica/filip-stack/commit/6fd50323a35fc1cb9d498fa40f7a34155d87fc7f))
+
 # [6.94.0](https://github.com/filipgutica/filip-stack/compare/v6.93.1...v6.94.0) (2026-12-20)
 
 
