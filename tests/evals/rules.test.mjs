@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { headRetrieval, retrievalTests } from '../../evals/retrieval.mjs'
 import { scoreRule } from '../../evals/rules.mjs'
+import { briefStyle, conciseStyle, scoreReply } from '../../evals/output-style.mjs'
 import { scoreOutcome } from '../../evals/review-outcomes.mjs'
 import { recheckPrompt, scoreRecheck } from '../../evals/review-recheck.mjs'
 
@@ -73,4 +74,23 @@ test('a recheck must distinguish a new regression, an unresolved ID and a clean 
   assert.ok(!passes('approve', clean + '\nS10 [should] rows.js:2 another issue'))
   assert.ok(!passes('approve', 'VERDICT: APPROVE\nS1 not resolved'))
   assert.ok(!passes('regression', 'VERDICT: CHANGES\nS1 resolved at rows.js:2 with limit 10\nS2 [should] rename variable'))
+})
+
+test('the output-style probe renders each style and scores replies by budget, footer, lead and nesting', () => {
+  const vars = { role: 'Write your final message.', question: 'Facts.' }
+  const [concise] = conciseStyle({ vars })
+  const [brief, user] = briefStyle({ vars })
+  assert.match(concise.content, /# Output Style: Concise\n/u)
+  assert.match(brief.content, /# Output Style: Brief\nWrite the way a senior engineer/u)
+  assert.doesNotMatch(brief.content, /keep-coding-instructions/u)
+  assert.equal(user.content, 'Facts.')
+
+  const final = { test: { metadata: { maxWords: 8, footer: true, boldStart: true } } }
+  assert.deepEqual(scoreReply('**Merged:** PR #47.\n\n- 20 of 20 runs.\n\n## Current state\n' + 'word '.repeat(50), final), { pass: true, score: 1, reason: '8 words before the footer, 61 in all' })
+  assert.match(scoreReply('**Merged:** PR #47 with nine words in this line.\n\n## Current state', final).reason, /9 words before the footer, budget 8/u)
+  assert.match(scoreReply('Merged PR #47.', final).reason, /no Current state footer; first line is not a bold outcome/u)
+  assert.match(scoreReply('**Done.**\n- a\n  - b\n## Current state', final).reason, /nested bullets/u)
+  assert.match(scoreReply('**Done.**\n## Current state\n' + 'word '.repeat(60), { test: { metadata: { maxWords: 8, maxTotal: 50, footer: true } } }).reason, /64 words in all, budget 50/u)
+  const update = { test: { metadata: { maxWords: 50 } } }
+  assert.match(scoreReply('Rebased.\n\n## Current state', update).reason, /unexpected Current state footer/u)
 })

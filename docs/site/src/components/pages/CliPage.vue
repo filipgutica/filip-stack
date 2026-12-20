@@ -57,6 +57,11 @@ const tables = {
         "<code>~/.claude</code>: agent templates (critic, explorer, planner, reviewer, worker) and output styles.",
     },
     {
+      command: "host-config/claude-settings.json",
+      description:
+        "Sets <code>outputStyle</code> to <code>Brief</code> in <code>~/.claude/settings.json</code>. Other settings stay, and apply backs the file up before it changes it.",
+    },
+    {
       command: "host-config/codex/",
       description:
         "<code>~/.codex</code>: agent profiles and <code>rules/filip-stack.rules</code>.",

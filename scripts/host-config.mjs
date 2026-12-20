@@ -353,11 +353,50 @@ const writeCodexConfig = ({ path, state, before, after }) => {
   process.stdout.write(`wrote ${codexConfigTarget}\n`)
 }
 
+// Sets the top-level keys in host-config/claude-settings.json, such as the fleet's default output
+// style, and keeps every other setting. The file keeps its indentation, line endings and key order.
+const claudeSettingsTarget = '.claude/settings.json'
+const claudeSettings = (home) => {
+  const defaults = JSON.parse(read(join(sourceRoot, 'claude-settings.json')))
+  const path = join(home, claudeSettingsTarget)
+  const before = existsSync(path) ? read(path) : ''
+  const bom = before.startsWith('﻿') ? '﻿' : ''
+  const text = before.slice(bom.length)
+  let settings = {}
+  if (text.trim()) {
+    try {
+      settings = JSON.parse(text)
+    } catch {
+      fail(`${claudeSettingsTarget} is not valid JSON. Fix it, then rerun apply.`)
+    }
+  }
+  if (Object.entries(defaults).every(([key, value]) => JSON.stringify(settings[key]) === JSON.stringify(value))) {
+    return { path, before, after: before, state: 'current' }
+  }
+  const newline = text.includes('\r\n') ? '\r\n' : '\n'
+  const indent = text.match(/^([ \t]+)"/m)?.[1] ?? '  '
+  const trailing = text.trim() && !/\r?\n$/.test(text) ? '' : newline
+  const after = bom + JSON.stringify({ ...settings, ...defaults }, null, indent).replaceAll('\n', newline) + trailing
+  return { path, before, after, state: 'update' }
+}
+
+// Like the Codex config, this file stays out of the manifest and gets a backup before each change.
+const writeClaudeSettings = ({ path, state, before, after }) => {
+  if (state === 'current') return
+  mkdirSync(dirname(path), { recursive: true })
+  const current = existsSync(path) ? read(path) : ''
+  if (current !== before) fail(`${claudeSettingsTarget} changed during apply. Retry sync.`)
+  if (existsSync(path)) backUp(path)
+  writeFileSync(path, after, { mode: 0o600 })
+  process.stdout.write(`wrote ${claudeSettingsTarget}\n`)
+}
+
 // An external fleet updater reads the target states after exactly two header lines.
 const status = ({ home }) => {
   const { manifest, entries } = plan({ home })
   process.stdout.write(`applied: ${manifest.commit ?? 'never'}\nrepository: ${sourceCommit()}\n`)
   entries.push({ target: codexConfigTarget, state: codexConfig(home).state })
+  entries.push({ target: claudeSettingsTarget, state: claudeSettings(home).state })
   for (const { target, state } of entries) process.stdout.write(`${state.padEnd(13)} ${target}\n`)
 }
 
@@ -456,6 +495,7 @@ const apply = ({ home, force }) => {
   const { manifest, entries } = plan({ home })
   refuseLocalEdits({ entries, force })
   const config = codexConfig(home)
+  const settings = claudeSettings(home)
   const files = { ...manifest.files }
   // Record each change at once, so an interrupted apply still tracks exactly the files it manages.
   const saveProgress = () => writeManifest({ home, commit: manifest.commit, files })
@@ -481,6 +521,7 @@ const apply = ({ home, force }) => {
     process.stdout.write(`wrote ${entry.target}\n`)
   }
   writeCodexConfig(config)
+  writeClaudeSettings(settings)
   writeManifest({ home, commit: sourceCommit(), files })
   const retiredFolders = new Set(entries.filter(({ content }) => content === null).map(({ target }) => designFolderOf(target)).filter(Boolean))
   removeEmptyDesignFolders({ home, folders: retiredFolders })

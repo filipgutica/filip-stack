@@ -167,6 +167,44 @@ test('Codex recognizes escaped table names and leaves quoted dots literal', () =
   assert.equal(read(config), 'model_context_window = 400000\n' + header + compaction.replaceAll('features.', '') + unrelated)
 })
 
+test('Claude starts with the Brief output style, kept out of the manifest', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-claude-'))
+  const settings = join(home, '.claude/settings.json')
+  run({ home, command: 'apply' })
+  assert.equal(read(settings), '{\n  "outputStyle": "Brief"\n}\n')
+  assert.ok(existsSync(join(home, '.claude/output-styles/brief.md')))
+  if (process.platform !== 'win32') assert.equal(statSync(settings).mode & 0o777, 0o600)
+  // The manifest retires entire files. It must never own the user's settings.
+  assert.equal(JSON.parse(read(join(home, '.agents/.filip-stack-host-config.json'))).files['.claude/settings.json'], undefined)
+})
+
+test('Claude sync sets only the output style, keeps local settings and skips a second write', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-claude-'))
+  const settings = join(home, '.claude/settings.json')
+  mkdirSync(dirname(settings))
+  const local = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Concise",\r\n\t"permissions": { "allow": ["Bash(ls)"] }\r\n}'
+  writeFileSync(settings, local)
+  assert.ok(states(home).some((line) => /^update +\.claude[/\\]settings\.json$/.test(line)))
+  run({ home, command: 'apply' })
+  const expected = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Brief",\r\n\t"permissions": {\r\n\t\t"allow": [\r\n\t\t\t"Bash(ls)"\r\n\t\t]\r\n\t}\r\n}'
+  assert.equal(read(settings), expected)
+  assert.equal(read(`${settings}.bak`), local)
+  assert.ok(states(home).every((line) => line.startsWith('current')))
+  assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
+  assert.equal(existsSync(`${settings}.bak.1`), false)
+})
+
+test('apply refuses unreadable Claude settings before it changes anything', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-claude-'))
+  const settings = join(home, '.claude/settings.json')
+  mkdirSync(dirname(settings))
+  writeFileSync(settings, '{ "outputStyle": "Concise", }')
+  const result = run({ home, command: 'apply', expectFailure: true })
+  assert.match(result.stderr, /\.claude[/\\]settings\.json is not valid JSON/)
+  assert.deepEqual(readdirSync(home).sort(), ['.claude'])
+  assert.deepEqual(readdirSync(join(home, '.claude')), ['settings.json'])
+})
+
 // An external fleet updater reads the target states after exactly two header lines.
 test('status prints a two-line header, then one state line per target', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-status-'))
