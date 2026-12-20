@@ -101,7 +101,9 @@ const contents = skill && content
           />
           <h1 id="title">Workflow Analytics</h1>
           <p class="lede">View counts of coding sessions, reviews, and delegates in a separate hub.</p>
-          <p>Overview answers one question per section, such as where tokens go and whether review costs too much, with a daily trend for each machine and what to do next. Review loops separates reviewer findings from the lead’s decisions and shows how many rounds have a recorded outcome. Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
+          <p>Overview shows daily trends by machine. It cannot measure guidance cost or assign tokens to a PR or task.</p>
+          <p>On Review loops, compare loop and panel findings by round. The table shows how many review attempts have a recorded decision. Separate critic and council counts, budget hits and arbiter calls are unknown.</p>
+          <p>Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
         </section>
         <section aria-labelledby="stored-data">
           <h2 id="stored-data">What the hub stores</h2>

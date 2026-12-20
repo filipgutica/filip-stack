@@ -129,7 +129,7 @@ const TokensQuestion = ({ days, chart, tokens }: Context) => {
     todo={subAgents === null ? 'Nothing to read yet: no session has sent token counts.' : subAgents >= 50
       ? 'Most new tokens go to sub-agents. Try the next model tier down for routine sub-agent work and compare this line next week.'
       : 'Nothing to change: main threads use most new tokens.'}
-    how="New tokens are input, output, and cache writes. Sub-agents are delegate and agent-launched sessions. Tokens per PR and per sub-agent task need collector data that arrives after the 2026-12-14 cutover.">
+    how="New tokens are input, output, and cache writes. Sub-agents are delegate and agent-launched sessions. Tokens per PR and per sub-agent task are unknown. The hub cannot link usage to individual PRs or tasks.">
     <MachineChart {...chart} title="Share spent by sub-agents" unit="Percent of new tokens" value={daily.subAgentShare}
       format={(value) => `${Math.round(value)}%`} />
     <div className="analytics-chart-group">
@@ -208,11 +208,11 @@ const FieldGuideQuestion = ({ fieldGuide: days, chart }: Context) => {
   </Question>
 }
 
-const GuidanceQuestion = ({ days, chart }: Context) => <Question title="Is guidance costing more than it buys?"
-  answer={<>Review rounds raised <strong>{whole.format(total(days, 'preventable'))}</strong> findings that guidance should prevent. What guidance costs per session reaches the hub after the 2026-12-14 cutover.</>}
-  todo="If these findings do not fall, rewrite or drop the guidance that targets them."
-  how="Guidance targets four finding types: docs drift, PR claims, phone-width and keyboard checks, and tests without a fix. Field Guide sends each entry's size and use after the cutover.">
-  <MachineChart {...chart} title="Findings guidance should prevent" unit="Findings" value={daily.preventable}
+const GuidanceQuestion = ({ days, chart }: Context) => <Question title="How often do reviews flag guidance topics?"
+  answer={<><strong>{whole.format(total(days, 'preventable'))}</strong> findings matched guidance topics. Guidance cost is unknown.</>}
+  todo="Check recurring findings before changing guidance."
+  how="Guidance targets four finding types: docs drift, PR claims, phone-width and keyboard checks, and tests without a fix. The hub lacks entry sizes and use counts.">
+  <MachineChart {...chart} title="Findings on guidance topics" unit="Findings" value={daily.preventable}
     format={(value) => whole.format(value)} />
 </Question>
 

@@ -49,6 +49,11 @@ const key = (char) => `k:${char.repeat(64)}`
 const seedAnalytics = async (url) => {
   for (const offset of [8, 3, 1]) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
+    const review = { kind: 'review-round', date, host: 'claude', session: key('a'), id: key('b'), reviewKind: 'review-loop',
+      run: key('c'), round: offset === 1 ? 2 : 1, pr: key('d'),
+      findings: { blocker: 1, should: 1, nit: 0 }, newFindings: { blocker: 1, should: 1 },
+      preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes' }
+    const loop = offset === 8 ? review : { ...review, outcomes: offset === 3 ? null : { accepted: 0, rejected: 0, duplicate: 1, unrelated: 0, regression: 1 } }
     const body = serializeEnvelope({ date, rows: [
       { kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts: offset + 4, eligiblePrompts: offset + 2,
         scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
@@ -59,11 +64,8 @@ const seedAnalytics = async (url) => {
       { kind: 'session', date, host: 'claude', session: key('7'), sessionKind: 'delegate', source: 'work',
         typedPrompts: 0, turns: 3, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
         wallMinutes: 2, transcriptRows: 4, models: [{ model: 'claude-opus-5-5', input: 40000 * offset, output: 8000, cacheRead: 50000, cacheWrite: 2000 }] },
-      { kind: 'review-round', date, host: 'claude', session: key('a'), id: key('b'), reviewKind: 'review-loop',
-        run: key('c'), round: offset === 1 ? 2 : 1, pr: key('d'),
-        ...(offset === 8 ? {} : { outcomes: offset === 3 ? null : { accepted: 0, rejected: 0, duplicate: 1, unrelated: 0, regression: 1 } }),
-        findings: { blocker: 1, should: 1, nit: 0 }, newFindings: { blocker: 1, should: 1 },
-        preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes' },
+      loop,
+      ...(offset === 1 ? [{ ...review, id: key('8'), run: key('9'), reviewKind: 'review-panel', round: 1 }] : []),
       { kind: 'delegate', date, host: 'claude', session: key('a'), id: key('e'), task: key('f'),
         role: 'implementation', group: 'work', provider: 'codex', native: false, remote: false, restart: false },
     ] })
@@ -125,7 +127,7 @@ const checkCorrectionsChart = async (page) => {
 
 const overviewQuestions = [
   'Where do my tokens go?', 'Is review costing too much?', 'Do sub-agents get it right the first time?',
-  'Is Field Guide working?', 'Is guidance costing more than it buys?', 'What should I change this week?',
+  'Is Field Guide working?', 'How often do reviews flag guidance topics?', 'What should I change this week?',
 ]
 
 // The machines table fits the viewport, and each Last push time stays on one line.
@@ -220,6 +222,10 @@ const pageChecks = {
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
       new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => !/^\d/u.test(text))).size === 2)))
     await checkMachinesTable(page)
+    const overview = await page.locator('main').textContent()
+    assert.doesNotMatch(overview, /cutover/iu)
+    assert.match(overview, /Tokens per PR and per sub-agent task are unknown/u)
+    assert.match(overview, /Guidance cost is unknown/u)
     // Each method note starts closed and opens from the keyboard.
     assert.equal(await page.locator('details.analytics-how[open]').count(), 0)
     await page.locator('details.analytics-how summary').first().focus()
@@ -230,6 +236,9 @@ const pageChecks = {
   'Review loops': async ({ page }) => {
     await page.getByRole('heading', { name: 'Review loops', level: 2, exact: true }).waitFor()
     await page.getByText(/^Rounds 1 and 2 found 100% of 3 new blockers across 1 run\./u).waitFor()
+    await page.getByRole('heading', { name: 'Review panels', exact: true }).waitFor({ timeout: 5000 })
+    assert.equal(await page.getByText('Budget hits and arbiter calls are unknown.', { exact: true }).count(), 1)
+    assert.equal(await page.getByText('2 of 3 attempts tracked for decisions.', { exact: true }).count(), 1)
     const outcomes = page.getByRole('region', { name: 'Review decisions by round' }).getByRole('table')
     const cells = (label) => outcomes.getByRole('row').filter({ hasText: label }).getByRole('cell').allTextContents()
     assert.deepEqual(await cells('Recorded'), ['Recorded', '0 of 1', '1 of 1'])
@@ -243,6 +252,11 @@ const pageChecks = {
     assert.ok(await page.getByText(/including timeouts and retries/u).isVisible())
     await page.keyboard.press('Enter')
     await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
+    if (page.viewportSize().width === 375) {
+      await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'))
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375)
+      await page.evaluate(() => document.documentElement.style.removeProperty('font-size'))
+    }
     assert.deepEqual(await repeatedTickLabels(page), [])
   },
   Log: async ({ page, selector }) => {
@@ -322,7 +336,7 @@ try {
   seedOneWeekMachine(hub.stateDir)
   await seedFieldGuide({ url: hub.url })
   seedSoloFieldGuide(hub.stateDir)
-  for (const [width, scheme] of [[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark']]) {
+  for (const [width, scheme] of [[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark'], [375, 'light']]) {
     await checkAnalytics({ browser, url: hub.url, width, scheme })
   }
 } finally {

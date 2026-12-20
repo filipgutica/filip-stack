@@ -36,11 +36,16 @@ const KindSection = ({ kind, runs, rounds }: Kind) => {
   const early = rounds.filter(({ round }) => round === '1' || round === '2')
   const blockers = sum(rounds, 'blocker')
   const loop = kind === 'review-loop'
+  const attempts = sum(rounds, 'rounds')
+  const tracked = rounds.reduce((count, round) => count + (round.outcomes?.tracked ?? 0), 0)
   return (
     <Question title={titles[kind]}
-      answer={blockers ? <>Rounds 1 and 2 found <strong>{share(sum(early, 'blocker'), blockers)}</strong> of {whole.format(blockers)} new blocker{blockers === 1 ? '' : 's'} across {whole.format(runs)} run{runs === 1 ? '' : 's'}.</> : 'No new blockers detected.'}
-      todo={loop ? 'Check coverage before changing the cap. Look for later fixes that introduced regressions.' : 'Check the findings against the panel’s final decision.'}
-      how={`The chart counts new blocker and should-fix mentions in reviewer replies, matched by text. Round 6+ groups later passes.${loop ? ' Recorded counts lead summaries out of all titled review attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions, which are accepted bugs caused by a previous fix. A dash means no summary.' : ''}`}>
+      answer={<>
+        {blockers ? <>Rounds 1 and 2 found <strong>{share(sum(early, 'blocker'), blockers)}</strong> of {whole.format(blockers)} new blocker{blockers === 1 ? '' : 's'} across {whole.format(runs)} run{runs === 1 ? '' : 's'}.</> : 'No new blockers detected.'}
+        {loop && <span> {whole.format(tracked)} of {whole.format(attempts)} attempt{attempts === 1 ? '' : 's'} tracked for decisions.</span>}
+      </>}
+      todo={loop ? 'Check later rounds for regressions.' : 'Compare findings with the final decision.'}
+      how={`The chart estimates new blockers and should-fix findings from replies across all retained days. Round 6+ groups later passes.${loop ? ' Stored rounds omit the agreed limit and arbiter history. Separate critic counts are unknown. Recorded counts lead summaries for titled attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions caused by earlier fixes. A dash means no summary.' : ' This group includes councils. Separate council counts are unknown.'}`}>
       {loop && <Decisions rounds={rounds} />}
       <StackedBarChart headingLevel={3} title="New findings per round" categoryLabel="Round" unit="Findings"
         data={rounds.map(({ round, blocker, should }) => ({ label: `Round ${round}`, blocker, should }))}
@@ -53,7 +58,7 @@ const KindSection = ({ kind, runs, rounds }: Kind) => {
 export const ReviewLoops = ({ data: { kinds } }: { data: ReviewLoopsData }) => <>
   <SectionHeader level={1} title="Review loops">
     <StatusLine tone={kinds.length ? 'info' : 'warning'}>
-      {kinds.length ? 'Reviewer findings and lead decisions over all retained days.' : 'No review rounds yet.'}
+      {kinds.length ? 'Budget hits and arbiter calls are unknown.' : 'No review rounds yet.'}
     </StatusLine>
   </SectionHeader>
   {kinds.map((kind) => <KindSection key={kind.kind} {...kind} />)}
