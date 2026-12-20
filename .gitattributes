@@ -1,0 +1,2 @@
+# Fleet Sync and Codex verify plugin bytes against Git blobs.
+plugins/** text=auto eol=lf
