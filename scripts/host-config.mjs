@@ -339,18 +339,19 @@ const codexConfig = (home) => {
     result = result.slice(0, start) + content + result.slice(end)
   }
   const after = bom + result
-  return { path, before, after, state: before === after ? 'current' : 'update' }
+  return { target: codexConfigTarget, path, before, after, state: before === after ? 'current' : 'update' }
 }
 
-// Keep this file out of the manifest. Retiring a managed file deletes it in full.
-const writeCodexConfig = ({ path, state, before, after }) => {
+// Writes a merged settings file: the Codex config or the Claude settings. Keep these files out of
+// the manifest. Retiring a managed file deletes it in full.
+const writeMerged = ({ target, path, state, before, after }) => {
   if (state === 'current') return
   mkdirSync(dirname(path), { recursive: true })
   const current = existsSync(path) ? read(path) : ''
-  if (current !== before) fail(`${codexConfigTarget} changed during apply. Retry sync.`)
+  if (current !== before) fail(`${target} changed during apply. Retry sync.`)
   if (existsSync(path)) backUp(path)
   writeFileSync(path, after, { mode: 0o600 })
-  process.stdout.write(`wrote ${codexConfigTarget}\n`)
+  process.stdout.write(`wrote ${target}\n`)
 }
 
 // Sets the top-level keys in host-config/claude-settings.json, such as the fleet's default output
@@ -374,24 +375,13 @@ const claudeSettings = (home) => {
     }
   }
   if (Object.entries(defaults).every(([key, value]) => JSON.stringify(settings[key]) === JSON.stringify(value))) {
-    return { path, before, after: before, state: 'current' }
+    return { target: claudeSettingsTarget, path, before, after: before, state: 'current' }
   }
   const newline = text.includes('\r\n') ? '\r\n' : '\n'
   const indent = text.match(/^([ \t]+)"/m)?.[1] ?? '  '
   const trailing = text.trim() && !/\r?\n$/.test(text) ? '' : newline
   const after = bom + JSON.stringify({ ...settings, ...defaults }, null, indent).replaceAll('\n', newline) + trailing
-  return { path, before, after, state: 'update' }
-}
-
-// Like the Codex config, this file stays out of the manifest and gets a backup before each change.
-const writeClaudeSettings = ({ path, state, before, after }) => {
-  if (state === 'current') return
-  mkdirSync(dirname(path), { recursive: true })
-  const current = existsSync(path) ? read(path) : ''
-  if (current !== before) fail(`${claudeSettingsTarget} changed during apply. Retry sync.`)
-  if (existsSync(path)) backUp(path)
-  writeFileSync(path, after, { mode: 0o600 })
-  process.stdout.write(`wrote ${claudeSettingsTarget}\n`)
+  return { target: claudeSettingsTarget, path, before, after, state: 'update' }
 }
 
 // An external fleet updater reads the target states after exactly two header lines.
@@ -523,8 +513,8 @@ const apply = ({ home, force }) => {
     saveProgress()
     process.stdout.write(`wrote ${entry.target}\n`)
   }
-  writeCodexConfig(config)
-  writeClaudeSettings(settings)
+  writeMerged(config)
+  writeMerged(settings)
   writeManifest({ home, commit: sourceCommit(), files })
   const retiredFolders = new Set(entries.filter(({ content }) => content === null).map(({ target }) => designFolderOf(target)).filter(Boolean))
   removeEmptyDesignFolders({ home, folders: retiredFolders })
