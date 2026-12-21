@@ -16,7 +16,8 @@ each model's view.
 ## When to use it
 
 Use a council for a hard-to-reverse choice, a plan to test before coding, or a
-PR to gate before merge. It needs at least two available models.
+PR to gate before merge. It needs at least two available models. For a single
+second opinion, ask one model directly and skip the council.
 
 **Ask a question.** Start with "Council":
 
