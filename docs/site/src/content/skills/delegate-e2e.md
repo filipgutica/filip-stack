@@ -4,8 +4,9 @@ related: [checkpoint, review-loop]
 
 ## What it does
 
-Ask another agent to own a specific result. Your main agent keeps the rest
-of the work and brings the result back into the conversation.
+The same agent handles follow-up fixes, even when a test fails after the
+pull request opens. Your main agent checks that the result fits the rest
+of your work.
 
 ## When to use it
 
