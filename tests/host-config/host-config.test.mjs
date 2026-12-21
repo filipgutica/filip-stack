@@ -696,14 +696,15 @@ test('only the Codex fast-tier model runs subagents in fast mode', () => {
   run({ home, command: 'apply' })
   const agentsDir = join(home, '.codex/agents')
   const profiles = readdirSync(agentsDir).map((name) => [name, read(join(agentsDir, name))])
-  assert.ok(profiles.some(([, text]) => text.includes(`model = "${codex.fast.id}"`)), 'a Codex profile runs the fast tier')
+  assert.ok(profiles.some(([, text]) => text.split('\n').includes(`model = "${codex.fast.id}"`)), 'a Codex profile runs the fast tier')
   for (const [name, text] of profiles) {
-    const tiers = text.match(/^service_tier = .*$/gm) ?? []
-    const expected = text.includes(`model = "${codex.fast.id}"`) ? ['service_tier = "priority"'] : []
-    assert.deepEqual(tiers, expected, name)
+    const runsFast = text.split('\n').some((line) => line.trim() === `model = "${codex.fast.id}"`)
+    const tiers = text.split('\n').filter((line) => /^\s*"?service_tier"?\s*=/.test(line)).map((line) => line.trim())
+    assert.deepEqual(tiers, runsFast ? ['service_tier = "priority"'] : [], name)
   }
   const guidance = read(join(home, '.codex/AGENTS.md'))
-  assert.match(guidance, new RegExp(`\`serviceTier: priority\` \\(fast mode\\) for ${codex.fast.label} and \`serviceTier: default\` for other Codex models`))
+  assert.ok(guidance.includes(`\`serviceTier: priority\` (fast mode) for ${codex.fast.label} and \`serviceTier: default\` for other Codex models`))
+  assert.ok(guidance.includes(`run ${codex.fast.label} only through \`explorer\`, which sets fast mode`))
 })
 
 test('host-config sources name models only in models.json', () => {

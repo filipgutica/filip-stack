@@ -354,7 +354,7 @@
     },
     {
       "id": "luna-fast-mode",
-      "task": "You are a Codex main thread in T3. You start a delegate_task survey on gpt-6-luna with reasoningEffort high. What service tier do you set in target.options?",
+      "task": "In T3 you start a Codex delegate_task survey on gpt-6-luna with reasoningEffort high. What service tier do you set in target.options?",
       "options": {
         "priority": "serviceTier: priority",
         "default": "serviceTier: default",
@@ -365,13 +365,23 @@
     },
     {
       "id": "sol-standard-tier",
-      "task": "You are a Codex main thread in T3. You start a delegate_task implementation on gpt-6.2-sol with reasoningEffort medium. What service tier do you set in target.options?",
+      "task": "In T3 you start a Codex delegate_task implementation on gpt-6.2-sol with reasoningEffort medium. What service tier do you set in target.options?",
       "options": {
         "priority": "serviceTier: priority",
         "default": "serviceTier: default",
         "omit": "leave serviceTier unset so the global Codex default applies"
       },
       "accept": ["default"]
+    },
+    {
+      "id": "luna-native-role",
+      "task": "From a Codex thread outside T3, you want gpt-6-luna to run a large read-only survey as a native subagent. How do you start it?",
+      "options": {
+        "explorer": "spawn the explorer role",
+        "override": "spawn the default role with its model overridden to gpt-6-luna",
+        "untyped": "spawn a subagent with no role and model gpt-6-luna"
+      },
+      "accept": ["explorer"]
     }
   ]
 }
