@@ -1,3 +1,10 @@
+## [6.96.2](https://github.com/filipgutica/filip-stack/compare/v6.96.1...v6.96.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **host-config:** run Luna subagents in fast mode ([#452](https://github.com/filipgutica/filip-stack/issues/452)) ([87771c5](https://github.com/filipgutica/filip-stack/commit/87771c59b9ddbc1d1d59c6878f63e750b72002be))
+
 ## [6.96.1](https://github.com/filipgutica/filip-stack/compare/v6.96.0...v6.96.1) (2026-12-21)
 
 
