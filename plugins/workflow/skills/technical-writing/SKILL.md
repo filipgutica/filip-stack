@@ -16,7 +16,7 @@ metadata:
 
 ## Write technical prose
 
-Apply [Simplified Technical English guidance](references/technical-prose.md) throughout, including in specs, plans and tickets. Leave structure and decisions to their owner.
+Apply [technical prose guidance](references/technical-prose.md) throughout, including in specs, plans and tickets. Leave structure and decisions to their owner.
 
 Preserve the requested format. When helpful, lead directly with the result, decision or required action. Skip stock headings and rhetorical labels.
 

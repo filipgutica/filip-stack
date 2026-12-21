@@ -41,7 +41,7 @@ When no skill or brief sets the format:
 
 ## Sentences
 
-- Write short, complete sentences with one fact each. No fragments, no semicolon chains, no stacked parentheses.
+- Write clear, complete sentences that read naturally. Join closely related facts. No fragments, no semicolon chains, no stacked parentheses.
 - Use plain words and the names the user uses. Use one name per thing.
 - No em dashes, no stacked hedges, no praise openers, no closing recap.
 - Keep every number, condition and warning beside the point it qualifies. Never cut one to save words.

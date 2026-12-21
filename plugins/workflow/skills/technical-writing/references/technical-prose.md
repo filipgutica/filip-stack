@@ -1,18 +1,17 @@
 # Technical prose
 
-Apply this guidance to every written deliverable, including those produced during planning and engineering. Use Simplified Technical English (ASD-STE100) principles for technical prose. Each workflow retains ownership of scope, requirements, decisions, and artifact structure.
+Apply this guidance to every written deliverable, including those produced during planning and engineering. Write clear, natural prose. Each workflow retains ownership of scope, requirements, decisions, and artifact structure.
 
 ## Apply the writing rules
 
 - Prefer familiar words and active sentences that identify the actor. Use verbs to describe actions.
 - Keep terminology consistent. Define necessary domain terms. Preserve API names and other exact identifiers.
-- Give each instruction its own sentence. Put conditions before the action they control and keep sequences in order.
-- Aim for at most 20 words in procedural sentences and 25 in explanatory sentences. Retain longer wording when splitting or shortening would lose precision.
-- Keep each paragraph on one topic, with at most six sentences. Use lists for steps and conditions when they aid reading.
+- Put conditions before the action they control and keep sequences in order.
+- Keep each paragraph on one topic. Use lists for steps and conditions when they aid reading.
 - Replace ambiguous verb phrases with direct verbs. Break up dense noun strings and sentences joined by semicolons.
 - Preserve quantities, exceptions, scope, and uncertainty. Never turn a possibility into a fact or add an unsupported cause.
 
-Procedures, error text, and safety instructions need especially literal wording. Explanatory documents can retain a natural voice. These are STE-based clarity guidelines, not certification against ASD's official dictionary.
+Procedures, error text, and safety instructions need especially literal wording.
 
 ## First-reader review
 
