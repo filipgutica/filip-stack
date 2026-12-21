@@ -1,3 +1,10 @@
+# [6.96.0](https://github.com/filipgutica/filip-stack/compare/v6.95.0...v6.96.0) (2026-12-21)
+
+
+### Features
+
+* **skills:** delegate end-to-end ownership on explicit request ([#450](https://github.com/filipgutica/filip-stack/issues/450)) ([de7db64](https://github.com/filipgutica/filip-stack/commit/de7db645d6d6c9cade311c1a14e8a6e0153ab6b8))
+
 # [6.95.0](https://github.com/filipgutica/filip-stack/compare/v6.94.1...v6.95.0) (2026-12-20)
 
 
