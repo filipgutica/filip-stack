@@ -106,10 +106,26 @@ const checkBodyless = (headers) => {
   if (headers.has('transfer-encoding') || Number(headers.get('content-length')?.[0] ?? 0) !== 0) refuse(400, 'GET requests must be bodyless')
 }
 
-const checkPageRead = ({ request, headers, origin }) => {
+// Same-site includes other services. Only the configured directory can link to Overview.
+const directoryClick = ({ headers, origin, directoryPort }) => {
+  if (directoryPort === undefined || headers.has('origin')) return false
+  const directory = new URL(origin)
+  directory.port = String(directoryPort)
+  const matches = (name, value) => headers.has(name) && single({ headers, name }) === value
+  return matches('referer', directory.href)
+    && matches('sec-fetch-mode', 'navigate')
+    && matches('sec-fetch-dest', 'document')
+    && matches('sec-fetch-user', '?1')
+}
+
+const checkPageRead = ({ request, headers, origin, directoryPort }) => {
   if (request.method !== 'GET') refuse(405, 'method not allowed')
   checkBodyless(headers)
-  if (headers.has('sec-fetch-site') && !['none', 'same-origin'].includes(single({ headers, name: 'sec-fetch-site' }))) refuse(403, 'invalid page fetch site')
+  if (headers.has('sec-fetch-site')) {
+    const site = single({ headers, name: 'sec-fetch-site' })
+    if (site === 'same-site' && request.url === '/overview' && directoryClick({ headers, origin, directoryPort })) return
+    if (site !== 'none' && site !== 'same-origin') refuse(403, 'invalid page fetch site')
+  }
   if (headers.has('origin') && single({ headers, name: 'origin' }) !== origin) refuse(403, 'invalid page origin')
 }
 
@@ -139,7 +155,7 @@ const sendDocument = ({ response, ui, db, path, names }) => {
   }).end(text)
 }
 
-const servePage = ({ request, response, headers, ui, db, origin, names }) => {
+const servePage = ({ request, response, headers, ui, db, origin, config }) => {
   if (request.url === '/') {
     checkPageRead({ request, headers, origin })
     response.writeHead(302, { ...pageHeaders, location: '/overview', 'cache-control': 'no-store', 'content-length': 0 }).end()
@@ -147,9 +163,9 @@ const servePage = ({ request, response, headers, ui, db, origin, names }) => {
   }
   const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
   if (!asset && !pagePaths.has(request.url)) return false
-  checkPageRead({ request, headers, origin })
+  checkPageRead({ request, headers, origin, directoryPort: config?.directoryPort })
   if (asset) sendAsset({ response, headers, asset })
-  else sendDocument({ response, ui, db, path: request.url, names })
+  else sendDocument({ response, ui, db, path: request.url, names: config?.labels ?? {} })
   return true
 }
 
@@ -178,7 +194,7 @@ const createHubHandler = ({ config = null, db, ui, whois = null, dev = null }) =
       if (dev) checkDevRequest({ headers, port: dev.port })
       else checkServedRequest({ headers, config })
       const origin = dev ? `http://${single({ headers, name: 'host' })}` : `https://${config.host}`
-      if (servePage({ request, response, headers, ui, db, origin, names: config?.labels ?? {} })) return
+      if (servePage({ request, response, headers, ui, db, origin, config })) return
       const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
       if (!route) refuse(404, 'not found')
       const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
@@ -293,13 +309,21 @@ const requireLabels = ({ machines, labels }) => {
   }
 }
 
+const requireHubHost = ({ host, directoryPort }) => {
+  const match = typeof host === 'string' && /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::([1-9]\d{0,4}))?$/u.exec(host)
+  if (!match || Number(match[1] ?? 0) > 65535) fail('hub config host must be a host name with an optional port (1–65535)')
+  if (directoryPort === undefined) return
+  if (!Number.isInteger(directoryPort) || directoryPort < 1 || directoryPort > 65535 || directoryPort === Number(match[1] ?? 443)) {
+    fail('hub config directoryPort must be an HTTPS port (1–65535) different from the hub port')
+  }
+}
+
 /** Reads the hub config: the hub host, the allowed logins, the machine map, display names, and its two paths. */
 const readHubConfig = (path) => {
   const config = JSON.parse(readFileSync(path, 'utf8'))
-  const fields = ['host', 'logins', 'machines', 'labels', 'socket', 'database', 'tailscaleSocket', 'reportHour']
+  const fields = ['host', 'directoryPort', 'logins', 'machines', 'labels', 'socket', 'database', 'tailscaleSocket', 'reportHour']
   if (!isObject(config) || Object.keys(config).some((field) => !fields.includes(field))) fail('invalid hub config fields')
-  const host = typeof config.host === 'string' && /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::([1-9]\d{0,4}))?$/u.exec(config.host)
-  if (!host || Number(host[1] ?? 0) > 65535) fail('hub config host must be a host name with an optional port (1–65535)')
+  requireHubHost(config)
   if (!Array.isArray(config.logins) || config.logins.length === 0 || config.logins.some((login) => typeof login !== 'string' || !/^[^\s,]{1,256}$/u.test(login))) {
     fail('hub config logins must list at least one login')
   }

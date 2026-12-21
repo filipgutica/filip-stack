@@ -103,13 +103,13 @@ test('Review loops separates missing Sol outcomes from recorded zeroes and untag
   assert.deepEqual(thirdRound.outcomes, { tracked: 1, recorded: 0, ...zero })
 })
 
-const configCheck = (t, labels) => {
-  const scratch = mkdtempSync(join(tmpdir(), 'wa-labels-'))
+const configCheck = (t, overrides) => {
+  const scratch = mkdtempSync(join(tmpdir(), 'wa-config-'))
   t.after(() => rmSync(scratch, { recursive: true, force: true }))
   const path = join(scratch, 'config.json')
   writeFileSync(path, JSON.stringify({
     host: 'hub.example.ts.net', logins: ['user@example.invalid'], machines: { nodeA: 'machine-a', nodeB: 'machine-b' },
-    labels, socket: join(scratch, 'hub.sock'), database: join(scratch, 'missing', 'hub.db'),
+    socket: join(scratch, 'hub.sock'), database: join(scratch, 'missing', 'hub.db'), ...overrides,
   }))
   // `backup` reads the config first, so a refused config fails before any file is touched.
   return spawnSync(process.execPath, [hubScript, 'backup', '--config', path], { encoding: 'utf8' }).stderr
@@ -120,9 +120,20 @@ test('hub config display names must name configured machines with unique, single
   for (const labels of [{ 'machine-c': 'Other' }, { 'machine-a': '' }, { 'machine-a': ' Padded' }, { 'machine-a': 'Two\nlines' },
     { 'machine-a': 'x'.repeat(41) }, { 'machine-a': 'Same', 'machine-b': 'Same' }, ['Desk'],
     { 'machine-a': 'Desk\u0000' }, { 'machine-a': 'Two\u2028lines' }]) {
-    assert.match(configCheck(t, labels), refusal, JSON.stringify(labels))
+    assert.match(configCheck(t, { labels }), refusal, JSON.stringify(labels))
   }
-  assert.doesNotMatch(configCheck(t, { 'machine-a': 'Desk A', 'machine-b': 'Laptop' }), refusal)
+  assert.doesNotMatch(configCheck(t, { labels: { 'machine-a': 'Desk A', 'machine-b': 'Laptop' } }), refusal)
+})
+
+test('directoryPort must be a distinct HTTPS port', (t) => {
+  // A valid config reaches backup's check for the deliberately missing directory.
+  for (const directoryPort of [1, 65535, 443]) {
+    assert.match(configCheck(t, { host: 'hub.example.ts.net:8443', directoryPort }), /must be a directory/u)
+  }
+  for (const directoryPort of [0, -1, 65536, 8443.5, '8443', null, true, {}, [], 443]) {
+    assert.match(configCheck(t, { directoryPort }), /directoryPort/u, JSON.stringify(directoryPort))
+  }
+  assert.match(configCheck(t, { host: 'hub.example.ts.net:8443', directoryPort: 8443 }), /directoryPort/u)
 })
 
 test('Overview gives the Field Guide question every retained Field Guide row, while its days keep the four-week window', (t) => {

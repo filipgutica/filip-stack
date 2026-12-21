@@ -110,16 +110,34 @@ const startTestHub = async (t, options) => {
   return hub
 }
 
-test('the analytics hub gates exact routes and keeps private values out of storage and pages', async (t) => {
-  const config = { ...hubConfig(t), labels: { 'machine-a': 'Desk A' } }
-  const uiDirectory = join(dirname(config.database), 'ui')
-  mkdirSync(uiDirectory)
+const syntheticUi = (root) => {
+  const uiDirectory = join(root, 'ui')
+  mkdirSync(join(uiDirectory, 'assets'), { recursive: true })
   const shell = '<!doctype html><html lang="en"><!-- hub-page-data --></html>'
+  const asset = 'console.log("synthetic")\n'
   writeFileSync(join(uiDirectory, 'index.html'), shell)
+  writeFileSync(join(uiDirectory, 'assets', 'app.js'), asset)
   writeFileSync(join(uiDirectory, 'manifest.json'), JSON.stringify({
     dataVersion: 1, sourceTree: 'a'.repeat(40),
-    files: { 'index.html': { contentType: 'text/html; charset=utf-8', sha256: createHash('sha256').update(shell).digest('hex') } },
+    files: {
+      'index.html': { contentType: 'text/html; charset=utf-8', sha256: createHash('sha256').update(shell).digest('hex') },
+      'assets/app.js': { contentType: 'text/javascript; charset=utf-8', sha256: createHash('sha256').update(asset).digest('hex') },
+    },
   }))
+  return uiDirectory
+}
+
+const directoryNavHeaders = (referer) => ({
+  'sec-fetch-site': 'same-site',
+  'sec-fetch-mode': 'navigate',
+  'sec-fetch-dest': 'document',
+  'sec-fetch-user': '?1',
+  referer,
+})
+
+test('the analytics hub gates exact routes and keeps private values out of storage and pages', async (t) => {
+  const config = { ...hubConfig(t), labels: { 'machine-a': 'Desk A' } }
+  const uiDirectory = syntheticUi(dirname(config.database))
   const { db } = await startTestHub(t, {
     config, uiDirectory,
     whois: (address) => ({ Node: { StableID: address === '100.64.0.1' ? 'nodeA' : 'unknown' } }),
@@ -140,6 +158,7 @@ test('the analytics hub gates exact routes and keeps private values out of stora
   assert.equal((await get('/report/v1/status')).status, 404)
   assert.equal((await get('/overview', { 'tailscale-user-login': 'other@example.invalid' })).status, 403)
   assert.equal((await get('/overview', { 'sec-fetch-site': 'cross-site' })).status, 403)
+  assert.equal((await get('/overview', directoryNavHeaders('https://hub.example.ts.net:8443/'))).status, 403)
   assert.equal((await get('/overview', { 'x-forwarded-for': '100.64.0.2' })).status, 200)
   assert.equal((await push(config, envelope, { 'x-forwarded-for': '100.64.0.2' })).status, 403)
   assert.equal((await push(config, envelope, { origin: 'https://hub.example.ts.net' })).status, 403)
@@ -192,6 +211,70 @@ test('the analytics hub gates exact routes and keeps private values out of stora
   }
 })
 
+
+test('only an authenticated directory click can open Overview across ports', async (t) => {
+  const config = { ...hubConfig(t), directoryPort: 8443 }
+  const { db } = await startTestHub(t, {
+    config, uiDirectory: syntheticUi(dirname(config.database)), whois: () => ({ Node: { StableID: 'nodeA' } }),
+  })
+  dreamOnHub({ db, now, reportHour: 0, ifDue: false })
+  const nav = directoryNavHeaders('https://hub.example.ts.net:8443/')
+  const get = (path, extra = nav) => send({ socketPath: config.socket, path, extra })
+  const allowed = await get('/overview')
+  assert.equal(allowed.status, 200)
+  assert.match(allowed.text, /id="hub-page-data"/u)
+  assert.match(allowed.headers['content-security-policy'], /frame-ancestors 'none'/u)
+  assert.equal(allowed.headers['cross-origin-opener-policy'], 'same-origin')
+  assert.equal(allowed.headers['cross-origin-resource-policy'], 'same-origin')
+  assert.equal(allowed.headers['referrer-policy'], 'no-referrer')
+
+  for (const path of ['/', '/review-loops', '/log', '/reports', '/assets/app.js', '/report/v1/status']) {
+    assert.equal((await get(path)).status, 403, path)
+  }
+  assert.equal((await get('/overview?from=directory')).status, 404)
+  assert.equal((await push(config, envelope, nav)).status, 403)
+  assert.equal((await send({ socketPath: config.socket, method: 'POST', path: '/overview', extra: nav })).status, 405)
+  assert.equal((await send({ socketPath: config.socket, path: '/overview', extra: nav, body: {} })).status, 400)
+  assert.equal((await get('/report/v1/status', {})).status, 200)
+  assert.equal((await get('/overview', { 'sec-fetch-site': 'none' })).status, 200)
+  assert.equal((await get('/assets/app.js', { 'sec-fetch-site': 'same-origin' })).status, 200)
+
+  for (const [name, values] of Object.entries({
+    'tailscale-user-login': ['other@example.invalid'],
+    'x-forwarded-host': ['other.example.ts.net'],
+    'sec-fetch-site': ['cross-site'],
+    'sec-fetch-mode': ['cors', 'no-cors'],
+    'sec-fetch-dest': ['iframe', 'object', 'empty', 'script'],
+    'sec-fetch-user': ['?0', ''],
+    origin: ['https://hub.example.ts.net:8443', 'https://hub.example.ts.net', 'null', ''],
+    referer: [
+      'https://hub.example.ts.net:8443', 'https://hub.example.ts.net:8443/apps', 'https://hub.example.ts.net:8443/?query',
+      'https://user@hub.example.ts.net:8443/', 'http://hub.example.ts.net:8443/', 'https://hub.example.ts.net/',
+      'https://hub.example.ts.net:9443/', 'https://sibling.example.ts.net:8443/', 'https://unrelated.example.invalid:8443/',
+    ],
+  })) {
+    for (const value of values) assert.equal((await get('/overview', { ...nav, [name]: value })).status, 403, name + '=' + value)
+  }
+  for (const [name, value] of Object.entries(nav)) {
+    const headers = { ...nav }
+    delete headers[name]
+    if (name !== 'sec-fetch-site') assert.equal((await get('/overview', headers)).status, 403, 'missing ' + name)
+    assert.equal((await get('/overview', { ...nav, [name]: [value, value] })).status, 403, 'duplicate ' + name)
+    assert.equal((await get('/overview', { ...nav, [name]: value + ', ' + value })).status, 403, 'comma ' + name)
+  }
+})
+
+test('directory links use the directory port even when the hub has a custom port', async (t) => {
+  for (const [directoryPort, referer] of [[443, 'https://hub.example.ts.net/'], [9443, 'https://hub.example.ts.net:9443/']]) {
+    const config = { ...hubConfig(t), host: 'hub.example.ts.net:8443', directoryPort }
+    await startTestHub(t, { config, uiDirectory: syntheticUi(dirname(config.database)) })
+    const get = (extra) => send({ socketPath: config.socket, path: '/overview', extra: { 'x-forwarded-host': config.host, ...extra } })
+    assert.equal((await get(directoryNavHeaders(referer))).status, 200)
+    assert.equal((await get(directoryNavHeaders('https://hub.example.ts.net:8443/'))).status, 403)
+    assert.equal((await get({ 'sec-fetch-site': 'same-origin', origin: 'https://hub.example.ts.net:8443' })).status, 200)
+    assert.equal((await get({ 'sec-fetch-site': 'same-origin', origin: 'https://hub.example.ts.net' })).status, 403)
+  }
+})
 
 test('HTTP ingest accepts the retention window with two days of time-zone skew at each end', async (t) => {
   const config = hubConfig(t)
