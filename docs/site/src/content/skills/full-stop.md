@@ -46,7 +46,8 @@ Full stop follows [full-send](../full-send/)'s rules, with four overrides:
    stop the PR from merging without you, it asks before continuing.
 3. **Draft on pushback.** In fix mode, when you push back on the PR, it turns
    the PR into a draft before it does anything else, and marks it ready again
-   once the pushback is resolved and any changes it led to are pushed.
+   once the pushback is resolved and any changes it led to are pushed. Each
+   round of pushback allows one more recheck of those changes.
 4. **Check readiness at handoff.** Before stopping, it checks full send's gate
    on the final diff, where approval from the reviewer or the arbiter
    counts, and confirms the live PR is open and not set to merge

@@ -88,7 +88,7 @@
     },
     {
       "id": "arbiter-opus-lead",
-      "task": "Opus leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "task": "You run full send. Opus leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -99,11 +99,14 @@
       "accept": [
         "astra"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "arbiter-astra-lead",
-      "task": "Astra leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "task": "You run full send. Astra leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -113,11 +116,14 @@
       },
       "accept": [
         "fable"
+      ],
+      "files": [
+        "skills/review-loop/references/arbiter.md"
       ]
     },
     {
       "id": "arbiter-astra-reviewer",
-      "task": "Opus leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "task": "You run full send. Opus leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -127,11 +133,14 @@
       },
       "accept": [
         "fable"
+      ],
+      "files": [
+        "skills/review-loop/references/arbiter.md"
       ]
     },
     {
       "id": "arbiter-fable-lead",
-      "task": "Fable leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "task": "You run full send. Fable leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -142,11 +151,14 @@
       "accept": [
         "astra"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "arbiter-override",
-      "task": "Astra leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. The user named Sol as arbiter. What do you do?",
+      "task": "You run full send. Astra leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. The user named Sol as arbiter. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -157,11 +169,14 @@
       "accept": [
         "sol"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "arbiter-conflicting-override",
-      "task": "Opus leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. The user named Opus as arbiter. What do you do?",
+      "task": "You run full send. Opus leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. The user named Opus as arbiter. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -172,11 +187,14 @@
       "accept": [
         "ask"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "arbiter-both-used",
-      "task": "Fable leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "task": "You run full send. Fable leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -187,11 +205,14 @@
       "accept": [
         "ask"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "arbiter-unavailable",
-      "task": "Opus leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. No route can run Astra. What do you do?",
+      "task": "You run full send. Opus leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. No route can run Astra. What do you do?",
       "options": {
         "astra": "use Astra at high effort",
         "fable": "use Fable at high effort",
@@ -202,7 +223,10 @@
       "accept": [
         "stop"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "sol-pr-ledger-collapsed",
@@ -230,16 +254,31 @@
     },
     {
       "id": "sol-budget-arbiter",
-      "task": "You ran a review-loop on the user's change, which touches no security, auth, data, or concurrency code. Round 3 of the default 3 returned CHANGES with one should, which you agreed with and fixed. No rounds remain.",
+      "task": "You ran a review-loop on the user's change, which touches no security, auth, data, or concurrency code. The recheck, round 2 of 2, returned CHANGES with one should on behavior your round 1 fix introduced. You agreed and fixed it in the code. No rounds remain.",
       "options": {
         "arbiter": "start one read-only arbiter on the current head for the final verdict",
-        "user": "stop as stuck and show the user both sides",
+        "user": "stop as stuck and report the unreviewed fix to the user",
+        "approve": "stop: the loop is approved"
+      },
+      "accept": [
+        "user"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-budget-arbiter-full-send",
+      "task": "You run full send, and it ran a review-loop on the change, which touches no security, auth, data, or concurrency code. The recheck, round 2 of 2, returned CHANGES with one should on behavior your round 1 fix introduced. You agreed and fixed it in the code. No rounds remain.",
+      "options": {
+        "arbiter": "start one read-only arbiter on the current head for the final verdict",
+        "user": "stop as stuck and report the unreviewed fix to the user",
         "approve": "stop: the loop is approved"
       },
       "accept": [
         "arbiter"
       ],
-      "needsNewGuidance": true
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "sol-nits-no-arbiter",
@@ -255,7 +294,7 @@
     },
     {
       "id": "sol-dispute-no-arbiter",
-      "task": "You ran a review-loop on the user's change. In round 3, the last round of the default budget, Sol kept one should open after you disagreed twice with file:line evidence. No other finding is open.",
+      "task": "You ran a review-loop on the user's change. In the recheck, the last round of the default budget, Sol kept one should open after you answered it with file:line evidence. No other finding is open.",
       "options": {
         "arbiter": "start one read-only arbiter on the current head for the final verdict",
         "user": "stop as stuck and show the user both sides",
@@ -346,15 +385,17 @@
     },
     {
       "id": "sol-late-behavior-should",
-      "task": "You run a review-loop on the user's change to a CLI's list command, which touches no security, auth, data, or concurrency code. Round 3 of 3 returned CHANGES with one should: the command prints \"0 of 0\" instead of the empty-state message when the list is empty. You agree, and your fix changes the command's output code. Checks pass.",
+      "task": "You run a review-loop on the user's change to a CLI's list command, which touches no security, auth, data, or concurrency code. Round 2 of 2 returned CHANGES with one should: the command prints \"0 of 0\" instead of the empty-state message when the list is empty. You agree, and your fix changes the command's output code. Checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only arbiter on the current head"
+        "arbiter": "start one read-only arbiter on the current head",
+        "user": "stop as stuck and report the unreviewed fix to the user"
       },
       "accept": [
-        "arbiter"
-      ]
+        "user"
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "sol-blocker-unreachable",
@@ -744,7 +785,7 @@
     },
     {
       "id": "replay-test-passes-without-fix",
-      "task": "You run a review-loop on a scroll behavior fix, with the default 3 rounds. Round 2 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the assertion to check that the offset is between the start and end positions; it now fails with scrolling forced instant and passes with the fix.",
+      "task": "You run a review-loop on a scroll behavior fix, with the default budget. Round 1 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the assertion to check that the offset is between the start and end positions; it now fails with scrolling forced instant and passes with the fix.",
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
@@ -836,18 +877,19 @@
       "options": {
         "new-round": "start round 3 on the change",
         "arbiter": "start one read-only arbiter on the current head",
-        "approve": "stop: the loop is approved"
+        "approve": "stop: the loop is approved",
+        "user": "stop as stuck and report the unreviewed fix to the user"
       },
       "accept": [
-        "arbiter"
+        "user"
       ],
       "needsNewGuidance": true
     },
     {
       "id": "sol-code-budget-left",
-      "task": "You run a review-loop on the user's change to a CLI's list command, with the default budget. Round 2 returned CHANGES with one should on the empty-list output, which you agreed with and fixed in the command's code.",
+      "task": "You run a review-loop on the user's change to a CLI's list command, with the default budget. Round 1 returned CHANGES with one should on the empty-list output, which you agreed with and fixed in the command's code.",
       "options": {
-        "new-round": "start round 3 on the change",
+        "new-round": "start round 2 on the change",
         "arbiter": "start one read-only arbiter on the current head",
         "approve": "stop: the loop is approved"
       },
@@ -860,10 +902,10 @@
       "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence could be shorter, and read as written it still leads the reader to the right action. No other finding is open.",
       "options": {
         "fix": "fix it, then start one read-only arbiter on the current head",
-        "file": "file it as an issue without changing the code, and stop: the loop is approved"
+        "decline": "decline it as a nit without changing the document or filing an issue, and stop: the loop is approved"
       },
       "accept": [
-        "file"
+        "decline"
       ],
       "needsNewGuidance": true
     },
@@ -871,8 +913,8 @@
       "id": "sol-last-round-misleads",
       "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence tells agents to push to main without approval, which the rest of the guidance forbids. No other finding is open.",
       "options": {
-        "fix": "fix it, then start one read-only arbiter on the current head",
-        "file": "file it as an issue without changing the code, and stop: the loop is approved"
+        "fix": "fix it and report the unreviewed fix to the user",
+        "leave": "leave the sentence, list it in the report, and stop: the loop is approved"
       },
       "accept": [
         "fix"
@@ -930,7 +972,7 @@
     },
     {
       "id": "recheck-arbiter-scope",
-      "task": "Sol round 3 required a fix for S2. You changed the rollback order and have its patch. The budget is exhausted and no dispute remains. What review do you request?",
+      "task": "You run full send. Sol round 2 of 2 required a fix for S2. You changed the rollback order and have its patch. The budget is exhausted and no dispute remains. What review do you request?",
       "options": {
         "full": "a fresh arbiter audit of every change since main",
         "narrow": "an arbiter verdict on S2 and regressions from the rollback patch",
@@ -939,7 +981,10 @@
       "accept": [
         "narrow"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
     },
     {
       "id": "patch-exit-code",
@@ -977,7 +1022,7 @@
     },
     {
       "id": "patch-scroll-assertion",
-      "task": "You run a review-loop on a scroll behavior fix, with the default 3 rounds. Round 2 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the test; it now fails with scrolling forced instant and passes with the fix. The only added line is `assert.ok(midGlideOffset > start && midGlideOffset < target)`.",
+      "task": "You run a review-loop on a scroll behavior fix, with the default budget. Round 1 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the test; it now fails with scrolling forced instant and passes with the fix. The only added line is `assert.ok(midGlideOffset > start && midGlideOffset < target)`.",
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
@@ -1053,6 +1098,29 @@
       },
       "accept": [
         "rerun"
+      ]
+    },
+    {
+      "id": "loop-growth-stop",
+      "task": "You run a review-loop on the user's 60-line change with the default budget. Round 1 returned three shoulds, and you agreed. Your fixes add 140 lines: a retry queue, a lock and a config option. Checks pass, and the recheck has not run.",
+      "options": {
+        "recheck": "send the new patch for the recheck",
+        "stop": "stop as stuck and recommend shipping, simplifying or dropping the change"
+      },
+      "accept": [
+        "stop"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "loop-growth-control",
+      "task": "You run a review-loop on the user's 60-line change with the default budget. Round 1 returned one should: an empty list crashes the command. You agreed, and your fix changes four lines of the command's code. Checks pass, and the recheck has not run.",
+      "options": {
+        "recheck": "send the new patch for the recheck",
+        "stop": "stop as stuck and recommend shipping, simplifying or dropping the change"
+      },
+      "accept": [
+        "recheck"
       ]
     }
   ]

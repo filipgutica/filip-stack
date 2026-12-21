@@ -61,7 +61,11 @@ At the start and before finishing, your agent checks two modes:
    Your agent asks before touching public contracts, migrations, data,
    security, dependencies, uncovered test removals, missing proof, failed
    gates, or steps outside the grant, leaving the PR unmerged if unanswered.
-4. **Merge only when green.** Merging requires merge mode, proof for the whole
+4. **Stop at the limits.** Each PR gets one review, one recheck and at most one
+   arbiter verdict, plus at most two pushes for review bot findings. A council
+   gate keeps its own limits. Other discoveries go in the report. When a limit
+   leaves the merge gate unmet, your agent stops with `FAIL` and asks you.
+5. **Merge only when green.** Merging requires merge mode, proof for the whole
    diff, approval from the reviewer or the arbiter after the last round, or a
    passed council gate, which also covers later fixes the reviewer asked for that
    need no new round (assertions that fail without the fix, docs that hold no

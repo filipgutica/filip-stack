@@ -9,9 +9,11 @@ Have one independent reviewer check the change. Verify each finding and make the
 
 ## Budget
 
-- Allow 2 rounds at most for docs or guidance, 3 for code. Extend only on user request. Review the full change once, then only pending IDs and regressions from fixes. Stop on nits alone once pending IDs resolve.
-- Skip another round even after CHANGES for assertion-only additions or tightening that exercise the fix and fail without it. The same applies to comments, formatting, non-instructional docs and deleted or narrowed PR claims. Record `fixed, no round` and the commit. Prior approval carries over.
-- Recheck changed test setup, weaker or removed assertions, production changes and agent instructions.
+- Run one full review, then at most one recheck (cap 2), also under `full-send`. Extend only on user request.
+- Recheck only a disputed blocker or should, or a fix that changes behavior, test setup or agent instructions, or weakens or removes an assertion. Cover only pending IDs and regressions from fixes.
+- Skip the recheck, even after CHANGES, for assertion-only additions or tightening that exercise the fix and fail without it. The same applies to comments, formatting, non-instructional docs and deleted or narrowed PR claims. Record `fixed, no round` and the commit. Prior approval carries over.
+- Stop on nits alone once pending IDs resolve.
+- Stop as stuck when review fixes grow the diff by more than 50 lines or 25% of the round 1 changed lines, whichever is larger.
 - One reviewer per round, with no subagents or reviewers of its own.
 - Track stable IDs, severity, disposition and any reported usage.
   Title each review `review-loop round <n>/<cap> <owner/repo#PR or stable task name>` and use it as the first brief line if the tool has no title.
@@ -63,27 +65,25 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)
 
 Verify severity yourself. When a caller or input guard proves a failure unreachable, cite it and downgrade the finding to a nit. Missing proof alone cannot settle disputes. Other paths, rare cases, small costs and unsupported test requests are nits. Without a repository testing bar, require a realistic regression that types, lint and existing tests miss.
 
-In the last budgeted round fix only findings that would make someone do the wrong thing. File other agreed findings as issues.
-
 - Agree — fix the observed case. Prefer deleting or narrowing to adding a lock, cache, helper or option. Prove it with a reproduction, temporary test or runtime check. Delete temporary tests afterward. Commit tests only when they meet the testing bar, never just for a nit.
-- Disagree — cite evidence (`file:line`, test or output).
-- Out of scope or nit — decline in one line and list as follow-up.
+- Disagree — reply once with evidence (`file:line`, test or output).
+- Out of scope or nit — decline in one line. File no issue for a nit.
 
 Update the ledger. Rerun checks if the tree or environment changed, then `git diff --shortstat <base>`. If review grew the diff, cut first. Never agree just to finish.
 
 After each completed round, include one plain line in your own update.
 Copy the exact title and replace the counts, including zeros:
 
-`review-loop round 2/3 owner/repo#12 | accepted 1, rejected 0, duplicate 0, unrelated 1, regression 0`
+`review-loop round 2/2 owner/repo#12 | accepted 1, rejected 0, duplicate 0, unrelated 1, regression 0`
 
 Count each new report once. Split agreed bugs into regression (caused by
 a fix in this loop) and accepted (other). Count repeated reports as
 duplicate, out-of-scope issues as unrelated and other declines as rejected.
 Skip status checks on pending IDs. Never report a missing reply as zero.
 
-## 4. Next round
+## 4. Recheck
 
-Within budget, recheck unresolved blockers or shoulds and any behavior or instruction change approval does not cover. Apply Budget exceptions. Use a fresh T3 task or the saved native reviewer. Replace the first brief with this one, keeping its read-only limits and verdict format.
+Run this only when Budget calls for it. Use a fresh T3 task or the saved native reviewer. Replace the first brief with this one, keeping its read-only limits and verdict format.
 
 ```
 Repo: <path> Intent and scope: <summary> Checks: <results>
@@ -105,30 +105,16 @@ report the gap. Never infer approval from missing evidence.
 
 ## 5. Stop and ship
 
-Agreed when the current behavior has approval and no concern remains.
-A round also counts as approval if every finding was declined as unrelated
-or a nit, filed in the last round, or fixed under a Budget exception, and
-no blocker, should or concern of your own remains.
+Agreed when no blocker, should or concern of your own remains and the
+reviewer approved the current behavior, or every finding was declined as
+unrelated or a nit, or fixed under a Budget exception.
 
-Stuck: an item stays disputed after two replies, even in the last round.
-Show both sides in 2-3 lines each. The user decides.
-
-If the budget ends without agreement or a stuck dispute, send the same
-focused recheck to one read-only arbiter on the current head. Choose a
-model that neither led nor reviewed. Models from the same provider can be
-independent, such as Opus and Fable. Use the user's named arbiter if
-independent. If it participated, ask for a different one.
-Without an explicit choice, use Astra unless it led or reviewed, then Fable.
-If both participated, ask the user to name an independent arbiter.
-Use the latest version at high effort unless the user specifies otherwise.
-Keep the same arbiter for the final recheck. No delegation. Require
-`file:line` evidence. Only findings that would make someone do the wrong
-thing block approval. File other open findings as issues.
-
-- APPROVE approves the loop. Budget exhaustion alone never does.
-- CHANGES: fix the must-fix items and send only those IDs and the new
-  patch for one final arbitration. Anything short of APPROVE is stuck.
-- No route runs the selected arbiter: the loop is stuck. Do not substitute a model.
+Stuck: an item stays disputed after the recheck, a fix that needs a recheck
+has no round left, or fixes hit the growth limit. Start no other round or
+reviewer. Give the user each open item or unreviewed fix in 2-3 lines and
+recommend shipping, simplifying or dropping the change. Read
+[arbiter](references/arbiter.md) only when `full-send` or `full-stop` has no
+round left for a fix, or the user asks for an arbiter.
 
 Push only after agreement and only when asked to push, ship or update the PR. Each push restarts CI and review bots.
 

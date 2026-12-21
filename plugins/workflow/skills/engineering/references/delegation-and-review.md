@@ -14,11 +14,7 @@ The main thread owns integration, scope, and acceptance. Workers cannot accept t
 
 ## Independent review
 
-For tasks within a PR, scale early review to risk. Honor user and repository requirements.
-
-- Routine bounded changes can use focused checks and main-thread diff inspection.
-- Consequential changes, such as data-integrity, migration, or hard-to-reverse behavior, use a separate review context when available.
-- Broad, ambiguous, security-sensitive, public-contract, concurrency, or ownership risk warrants an adversarial reviewer.
+Within a PR, use focused checks and main-thread diff inspection. Get one early adversarial review only for a security or one-way-door design. The final PR review covers the rest. Honor user and repository requirements.
 
 Advice and planning do not replace required review.
 

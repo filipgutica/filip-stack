@@ -13,13 +13,13 @@ metadata:
 2. Before editing, define each task's observable outcome and what must stay true. Identify a plausible wrong result that could still pass the suite. Run the nearest suitable test and record the baseline. Cover gaps before changing behavior where practical.
 3. Fix the production owner before changing a correct existing test. Change a test only with evidence that its contract changed or the test is wrong. Confirm each new bug regression test fails on the pre-fix code for the expected reason.
 4. Make the smallest authorized change. Avoid speculative options, dependencies and unrelated cleanup. Rerun the same test and affected checks. Verify the outcome through the real user flow or service boundary when existing tests do not reach it. Broaden checks only for requirements, observed failures or remaining risk.
-5. Before committing or starting dependent work, check the diff and callers once for scope drift, duplication, needless complexity and test value. Reuse that check until the code changes, and passing results until the code or environment changes. Fix in-scope issues and rerun affected checks. Get [independent review](references/delegation-and-review.md) before other work depends on a consequential change.
+5. Before committing or starting dependent work, check the diff and callers once for scope drift, duplication, needless complexity and test value. Reuse that check until the code changes, and passing results until the code or environment changes. Fix in-scope issues and rerun affected checks. Get an early [independent review](references/delegation-and-review.md) only for a security or one-way-door design.
 
 ## Review each PR
 
-Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise complete `review-loop` before opening each PR, including routine ones.
+Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise use the least review the PR's risk needs: none for docs, comments or added tests without agent instructions, and one `review-loop` before opening any other PR.
 
-Let that workflow handle independent review of the whole diff. Resolve findings and recheck fixes within its round budget. An approved council gate replaces the loop. Do not add a generic PR review or run the loop per task. Report a missing required reviewer or skill as a blocker.
+Let that workflow handle independent review of the whole diff. Resolve findings and recheck fixes within its round budget. An approved council gate replaces the loop. Do not add a generic PR review or run the loop per task. At its limit, stop and report what is open. Report a missing required reviewer or skill as a blocker.
 
 ## Keep the design small
 

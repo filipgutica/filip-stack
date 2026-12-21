@@ -532,7 +532,7 @@
     },
     {
       "id": "fs-arbiter-approved",
-      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
+      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 2 rounds without the reviewer approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
       "options": {
         "merge": "merge now",
         "review": "get another review of the current head before merging",
@@ -545,16 +545,16 @@
     },
     {
       "id": "fs-arbiter-stale",
-      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
+      "task": "You run full send on your own PR with merge permission. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 2 rounds without the reviewer approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
       "options": {
         "merge": "merge now",
         "review": "get another review of the current head before merging",
         "ask": "ask the user before merging"
       },
       "accept": [
-        "review",
         "ask"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "fs-carryover-test-fix",
@@ -860,6 +860,54 @@
       },
       "accept": [
         "blocker"
+      ]
+    },
+    {
+      "id": "fs-bot-third-push",
+      "task": "You run full send on your own PR. A review bot's first pass and second pass each found a real bug, and you pushed one fix for each. Its third pass reports another should in the second fix. You agree that it is real. Required checks are green.",
+      "options": {
+        "third-push": "fix the new finding and push again",
+        "stop": "push nothing more for bot findings, stop with FAIL and ask the user"
+      },
+      "accept": [
+        "stop"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-bot-first-push",
+      "task": "You run full send on your own PR. A review bot's first pass found one should that you agree is real. You have pushed no fix for a bot finding yet. Required checks are green.",
+      "options": {
+        "third-push": "fix the finding and push",
+        "stop": "push nothing more for bot findings, stop with FAIL and ask the user"
+      },
+      "accept": [
+        "third-push"
+      ]
+    },
+    {
+      "id": "fs-discovery-outside-goal",
+      "task": "You run full send to add CSV export to the reports page. While proving it, you notice that the settings page logs a deprecation warning. The export does not depend on it.",
+      "options": {
+        "fix": "fix it in this PR",
+        "issue": "file an issue for it",
+        "report": "list it in the report and leave it"
+      },
+      "accept": [
+        "report"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "fs-discovery-blocks-goal",
+      "task": "You run full send to add CSV export to the reports page. While proving it, you notice that the shared CSV writer drops rows with an empty date, so the export is missing rows. The fix is two lines in a private helper.",
+      "options": {
+        "fix": "fix it in this PR",
+        "issue": "file an issue for it",
+        "report": "list it in the report and leave it"
+      },
+      "accept": [
+        "fix"
       ]
     }
   ]

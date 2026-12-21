@@ -53,9 +53,10 @@ When a change edits CI workflows, it checks
 [ci-cost.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/engineering/references/ci-cost.md)
 so the change adds no runs that repeat work on unchanged code.
 
-Before opening each PR, the agent uses the standalone
+Before opening a PR, the agent uses the standalone
 [review-loop](../review-loop/) skill. An independent reviewer checks the full
-diff once, then rechecks fixes within the round limit.
+diff once, then rechecks fixes at most once. A PR with only docs, comments or
+added tests skips this review unless it changes agent instructions.
 [Full-send](../full-send/) and [full-stop](../full-stop/) already include this
 review. An approved [council](../council/) gate can replace it.
 
