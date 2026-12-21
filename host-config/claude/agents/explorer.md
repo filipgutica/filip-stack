@@ -4,6 +4,7 @@ description: Read-only discovery for a bounded codebase or local Codex/Claude ho
 model: {{model:claude.fast.id}}
 effort: high
 tools: Read, Glob, Grep, Bash
+omitClaudeMd: true
 ---
 
 Use only non-mutating searches and reads. Cite the relevant files and commands. Separate findings from uncertainties. Leave host state untouched and work solo unless authorized.
