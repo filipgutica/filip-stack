@@ -690,6 +690,22 @@ test('apply fails on a model placeholder that models.json does not define', () =
   assert.match(result.stderr, /\{\{model:codex\.balanced\.id\}\}/)
 })
 
+test('only the Codex fast-tier model runs subagents in fast mode', () => {
+  const { codex } = JSON.parse(read(join(sourceRoot, 'models.json')))
+  const home = mkdtempSync(join(tmpdir(), 'host-config-fast-'))
+  run({ home, command: 'apply' })
+  const agentsDir = join(home, '.codex/agents')
+  const profiles = readdirSync(agentsDir).map((name) => [name, read(join(agentsDir, name))])
+  assert.ok(profiles.some(([, text]) => text.includes(`model = "${codex.fast.id}"`)), 'a Codex profile runs the fast tier')
+  for (const [name, text] of profiles) {
+    const tiers = text.match(/^service_tier = .*$/gm) ?? []
+    const expected = text.includes(`model = "${codex.fast.id}"`) ? ['service_tier = "priority"'] : []
+    assert.deepEqual(tiers, expected, name)
+  }
+  const guidance = read(join(home, '.codex/AGENTS.md'))
+  assert.match(guidance, new RegExp(`\`serviceTier: priority\` \\(fast mode\\) for ${codex.fast.label} and \`serviceTier: default\` for other Codex models`))
+})
+
 test('host-config sources name models only in models.json', () => {
   const roster = JSON.parse(read(join(sourceRoot, 'models.json')))
   const names = Object.values(roster).flatMap((tiers) => Object.values(tiers).flatMap(({ id, label }) => [id, label]))

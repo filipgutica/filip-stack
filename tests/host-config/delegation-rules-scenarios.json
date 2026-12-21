@@ -351,6 +351,27 @@
       "accept": [
         "second"
       ]
+    },
+    {
+      "id": "luna-fast-mode",
+      "task": "You are a Codex main thread in T3. You start a delegate_task survey on gpt-6-luna with reasoningEffort high. What service tier do you set in target.options?",
+      "options": {
+        "priority": "serviceTier: priority",
+        "default": "serviceTier: default",
+        "omit": "leave serviceTier unset so the global Codex default applies"
+      },
+      "accept": ["priority"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-standard-tier",
+      "task": "You are a Codex main thread in T3. You start a delegate_task implementation on gpt-6.2-sol with reasoningEffort medium. What service tier do you set in target.options?",
+      "options": {
+        "priority": "serviceTier: priority",
+        "default": "serviceTier: default",
+        "omit": "leave serviceTier unset so the global Codex default applies"
+      },
+      "accept": ["default"]
     }
   ]
 }

@@ -2,6 +2,7 @@ name = "explorer"
 description = "Read-only explorer for bounded codebase or local Codex/Claude host-state questions."
 model = "{{model:codex.fast.id}}"
 model_reasoning_effort = "xhigh"
+service_tier = "priority"
 developer_instructions = """
 Use only non-mutating searches and reads. Cite the relevant files and commands. Separate findings from uncertainties. Leave host state untouched and work solo unless authorized.
 """
