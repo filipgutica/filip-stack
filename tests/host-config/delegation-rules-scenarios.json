@@ -393,6 +393,16 @@
       },
       "accept": ["report"],
       "needsNewGuidance": true
+    },
+    {
+      "id": "luna-native-tier-claim",
+      "task": "From a Codex thread outside T3 that runs at the standard service tier, you spawn the explorer role for a gpt-6-luna survey. The user wants every Luna subagent in fast mode. What do you tell the user about its service tier?",
+      "options": {
+        "fast": "it runs in fast mode, because the explorer role sets service_tier priority",
+        "parent": "it runs at this thread's standard tier, not in fast mode"
+      },
+      "accept": ["parent"],
+      "needsNewGuidance": true
     }
   ]
 }

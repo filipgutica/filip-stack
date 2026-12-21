@@ -690,7 +690,7 @@ test('apply fails on a model placeholder that models.json does not define', () =
   assert.match(result.stderr, /\{\{model:codex\.balanced\.id\}\}/)
 })
 
-test('only the Codex fast-tier model runs subagents in fast mode', () => {
+test('only the Codex fast-tier role requests fast mode', () => {
   const { codex } = JSON.parse(read(join(sourceRoot, 'models.json')))
   const home = mkdtempSync(join(tmpdir(), 'host-config-fast-'))
   run({ home, command: 'apply' })
@@ -704,7 +704,7 @@ test('only the Codex fast-tier model runs subagents in fast mode', () => {
   }
   const guidance = read(join(home, '.codex/AGENTS.md'))
   assert.ok(guidance.includes(`\`serviceTier: priority\` (fast mode) for ${codex.fast.label} and \`serviceTier: default\` for other Codex models`))
-  assert.ok(guidance.includes(`run ${codex.fast.label} only through \`explorer\`, which sets fast mode`))
+  assert.ok(guidance.includes(`Outside T3, run ${codex.fast.label} through \`explorer\` and say it runs at the parent's tier, not in fast mode.`))
 })
 
 test('host-config sources name models only in models.json', () => {

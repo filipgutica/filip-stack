@@ -96,7 +96,7 @@ Use {{model:codex.frontier.label}} high for Codex main threads. Own scope, archi
 
 ### Routing
 
-Prefer native agents in the lead's family for execution. For reviews and independent tests, use the family opposite the author or intended implementer. Assume the lead's family for user or unattributed work. For Antigravity leads use Claude for execution and advice, Codex for review. In T3 use the IDs below and set effort in `target.options`, plus `serviceTier: priority` (fast mode) for {{model:codex.fast.label}} and `serviceTier: default` for other Codex models. Natively, run {{model:codex.fast.label}} only through `explorer`, which sets fast mode. Other native roles keep their parent's tier, so do not override their model to {{model:codex.fast.label}}.
+Prefer native agents in the lead's family for execution. For reviews and independent tests, use the family opposite the author or intended implementer. Assume the lead's family for user or unattributed work. For Antigravity leads use Claude for execution and advice, Codex for review. In T3 use the IDs below and set effort in `target.options`, plus `serviceTier: priority` (fast mode) for {{model:codex.fast.label}} and `serviceTier: default` for other Codex models. Native Codex subagents keep their parent's service tier, whatever their role sets. Outside T3, run {{model:codex.fast.label}} through `explorer` and say it runs at the parent's tier, not in fast mode.
 
 | Tier | Claude (`claudeAgent`, `effort`) | Codex (`codex`, `reasoningEffort`) |
 | --- | --- | --- |
