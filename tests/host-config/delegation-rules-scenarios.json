@@ -82,7 +82,7 @@
     },
     {
       "id": "brief-required-steps",
-      "task": "You are briefing a worker to rotate a signing key. The user requires this order: add the new key, deploy, switch signing, then remove the old key. A health check confirms each step. Which brief do you send?",
+      "task": "You are briefing a worker to rotate a signing key. Existing tokens stay valid only in this order: add the new key, deploy, switch signing, then remove the old key after the tokens expire. A health check confirms each step. Which brief do you send?",
       "options": {
         "open": "the goal and health check, and let the worker choose the order",
         "ordered": "the goal, the health check and the required order"
