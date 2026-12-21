@@ -1,3 +1,10 @@
+## [6.96.1](https://github.com/filipgutica/filip-stack/compare/v6.96.0...v6.96.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **guidance:** keep single opinions out of council and honor scoped approvals ([#451](https://github.com/filipgutica/filip-stack/issues/451)) ([9c27264](https://github.com/filipgutica/filip-stack/commit/9c272646401e955f76d084afbe3b0338aa602405))
+
 # [6.96.0](https://github.com/filipgutica/filip-stack/compare/v6.95.0...v6.96.0) (2026-12-21)
 
 
