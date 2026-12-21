@@ -40,7 +40,7 @@ unresolved threads, PR closed), and 2 on bad input.
 
 In Claude Code use Monitor (`timeout_ms: 3600000`) to wake on each line. Otherwise run one long command until it exits.
 
-Restart after pushing, handling exit 1 or resuming. It remembers reported events and catches intervening ones. Never duplicate an existing watcher. Kill its PID only if events cannot reach you.
+Restart after pushing, handling exit 1 or resuming. It remembers reported events and catches intervening ones. Never duplicate an existing watcher. If its events cannot reach you, stop it only when you started it or the user agrees. Check its PID and working folder first.
 
 ## GitHub rate limits
 

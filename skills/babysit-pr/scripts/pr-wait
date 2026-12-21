@@ -215,7 +215,8 @@ def lock(repo: str, pr: int) -> Any:
         pid = handle.read().strip() or "unknown"
         fail(
             f"pid {pid} already watches {repo}#{pr}, so this watcher exits to avoid "
-            f"duplicate events. If no events reach you from it, run `kill {pid}` and start again."
+            "duplicate events. If you started it and its events cannot reach you, check its PID "
+            "and working folder, stop it and start again. Otherwise ask the user."
         )
     handle.seek(0)
     handle.truncate()
