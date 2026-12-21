@@ -279,6 +279,24 @@ Rerun setup until it reports `route: ready`. The hub makes its database and
 WAL files owner-only each time it starts, and its bare address redirects to
 `/overview`.
 
+To link to Overview from a trusted HTTPS directory on the same hostname,
+add the directory's port to the hub config, for example `"directoryPort": 8445`.
+Use a different port from the hub. Trust every page on that port before you
+enable it. Omit the setting to keep directory links disabled.
+
+Link directly to `/overview`. Send only the directory origin so the hub can
+check the hostname and port without receiving the path or query.
+
+```html
+<a href="https://hub.example.ts.net:8443/overview" target="_blank"
+   rel="noopener" referrerpolicy="strict-origin">Workflow Analytics</a>
+```
+
+The reader still needs an allowed login. Safari and other WebKit browsers
+[do not send the click header](https://webkit.org/b/247697) (`Sec-Fetch-User`).
+In those browsers, or if the browser hides the referrer, paste the Overview
+address into the address bar.
+
 ### Set up a client
 
 Install the client with Node.js 22.13 or newer on Linux or macOS. Set

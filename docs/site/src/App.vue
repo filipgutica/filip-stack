@@ -115,6 +115,7 @@ const contents = skill && content
         </section>
         <section aria-labelledby="run-a-hub">
           <h2 id="run-a-hub">Run your own hub</h2>
+          <p>To open Overview from a trusted HTTPS directory on the same hostname, set <code>directoryPort</code> and configure the link to send only its origin.</p>
           <p>Set up the hub on one always-on Linux machine. Setup prints the Tailscale Serve command for you to run, and refuses while Funnel is on. Rerun it after an update, and roll back to the previous release if the update misbehaves. <a :href="`${repository}#set-up-the-hub`">Read the hub setup steps</a>.</p>
         </section>
         <section aria-labelledby="collect-counts">
