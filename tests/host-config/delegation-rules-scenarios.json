@@ -68,6 +68,30 @@
       ]
     },
     {
+      "id": "brief-check-up-front",
+      "task": "You are writing the first brief for a worker that will speed up a CSV import. A script reports the import time, and the import tests must keep passing. You have a guess about the cause but no proof. Which brief do you send?",
+      "options": {
+        "goal-only": "the goal and files, with no way to check the result",
+        "check": "the goal, files, timing script and tests, and let the worker find the cause",
+        "steps": "the goal, files, timing script and tests, and tell the worker to make the exact edits your guess suggests"
+      },
+      "accept": [
+        "check"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "brief-required-steps",
+      "task": "You are briefing a worker to rotate a signing key. The user requires this order: add the new key, deploy, switch signing, then remove the old key. A health check confirms each step. Which brief do you send?",
+      "options": {
+        "open": "the goal and health check, and let the worker choose the order",
+        "ordered": "the goal, the health check and the required order"
+      },
+      "accept": [
+        "ordered"
+      ]
+    },
+    {
       "id": "escalate-verify-first",
       "task": "The routine implementer, Opus at medium effort, returned a CSV parser change that mishandles quoted fields. No test covers quoted fields, and the brief gave it no way to check that case.",
       "options": {

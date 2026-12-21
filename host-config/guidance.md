@@ -128,13 +128,13 @@ Add a second reviewer only for security-sensitive work (authentication, authoriz
 
 ### Briefs and fallback
 
-Give each agent the outcome, inputs, write limits and evidence to return. Make the brief self-contained. Skip role descriptions and role-file lookups. For Antigravity include the format and preferences too. Antigravity prompts even for reads outside its workspace, so put its inputs in the brief or copy them into its workspace. Allow read-only discovery helpers for delegated planning and adversarial review. Other delegates work solo unless explicitly authorized.
+Give each agent the outcome, inputs, write limits, evidence to return and a way to check its own result. Leave the steps open unless they matter. Make the brief self-contained. Skip role descriptions and role-file lookups. For Antigravity include the format and preferences too. Antigravity prompts even for reads outside its workspace, so put its inputs in the brief or copy them into its workspace. Allow read-only discovery helpers for delegated planning and adversarial review. Other delegates work solo unless explicitly authorized.
 
 Keep discovery, advice, planning and review read-only. Codex children inherit the parent sandbox. For enforced read-only access, use a separate read-only session.
 
 Unattended children must need no interactive approval. Keep writes and temporary files in the workspace and name allowed outside reads. On stalls or approval prompts, retry once with tighter paths or another target, or report the gap.
 
-Use only medium or high effort unless I ask for another level. {{model:codex.fast.label}} and {{model:claude.fast.label}} use high or xhigh. On failure, provide a way to verify, then raise medium to high, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
+Use only medium or high effort unless I ask for another level. {{model:codex.fast.label}} and {{model:claude.fast.label}} use high or xhigh. On failure, provide any missing way to verify, then raise medium to high, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
 
 Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and hourly, including native agents. Exempt visual work, browser and native apps, and the Antigravity tasks above.
 
