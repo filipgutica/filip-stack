@@ -38,7 +38,7 @@ Tighten finished wording with [technical-writing](../technical-writing/).
    suites for the same case. It names the failure they miss and where to
    catch it, or reuses existing coverage.
 4. For multi-repo or public-contract work, a separate reviewer critiques the
-   draft for up to three rounds.
+   draft for up to two rounds.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/planning/SKILL.md)
 defines the four modes and links

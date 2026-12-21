@@ -110,7 +110,8 @@ Prefer native agents in the lead's family for execution. For reviews and indepen
 | Implementation and explicitly delegated drafts | Same family, workhorse medium | Claude `worker`, Codex `default` |
 | Large surveys | Same family, fast high | `explorer` |
 | Bulk mechanical edits and summaries | Same family, balanced (Codex medium, Claude high) | Claude lead, Codex `default` |
-| Review, critique or independent high-risk tests | Other family, workhorse high | `reviewer`, `critic`, separate worker for tests |
+| Routine review | Other family, workhorse (Codex high, Claude medium) | `reviewer` |
+| Critique or independent high-risk tests | Other family, workhorse high | `critic`, separate worker for tests |
 | Advice or explicitly delegated planning | Other family, frontier high | See below |
 | Browser and native apps from Codex | {{model:codex.workhorse.label}} medium | `computer_use` |
 | Synthesis over 200K tokens or second security review | `antigravity` / `{{model:antigravity.specialist.id}}`, `thought_level: high` | `explorer` or report missing review |
@@ -131,12 +132,12 @@ Keep discovery, advice, planning and review read-only. Codex children inherit th
 
 Unattended children must need no interactive approval. Keep writes and temporary files in the workspace and name allowed outside reads. On stalls or approval prompts, retry once with tighter paths or another target, or report the gap.
 
-On failure, provide a way to verify, then raise effort one level, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
+Use only medium or high effort unless I ask for another level. {{model:codex.fast.label}} and {{model:claude.fast.label}} use high or xhigh. On failure, provide a way to verify, then raise medium to high, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
 
 Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and hourly, including native agents. Exempt visual work, browser and native apps, and the Antigravity tasks above.
 
 - Advisor and Planner require the other frontier model. Verify native matches. If short or unavailable, plan here and disclose the missing opinion.
-- For other short targets, switch families at the same tier. When {{model:claude.workhorse.label}} substitutes for a routine reviewer, use medium even if the original reviewer used high. Keep high for the Critic. Otherwise match effort as closely as possible.
+- For other short targets, switch families at the same tier. Use the table's effort for the new family, otherwise match effort as closely as possible.
 - If both families are short use {{model:antigravity.specialist.label}} high for workhorse tasks. For other tiers or unknown usage keep the intended target.
 - Outside T3 or when unavailable, try the native fallback, then the host default child or this thread. Report fallbacks, loss of cross-family independence and, once, a short lead provider.
 

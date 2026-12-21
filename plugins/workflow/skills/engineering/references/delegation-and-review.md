@@ -6,7 +6,7 @@ Reuse a suitable agent across tasks when its tools and permissions fit. Start fr
 
 ## Coordination
 
-Parallelize only independent tasks with disjoint writes. Continue unblocked work. Escalate uncertainty about correctness, architecture, contracts, dependencies, security, ownership or authority before dependent work starts. Give evidence, options, a recommendation and what is blocked.
+Parallelize only independent tasks with disjoint writes. Continue unblocked work. Before dependent work starts, escalate a question only when evidence cannot settle it and the answer could change the outcome, contract, security, ownership or authority. Treat another agent's warning as a claim to check, not a rule. Stop where the user or a rule requires approval. Give evidence, options, a recommendation and what is blocked.
 
 For substantial verification batches, use the implementation settings. Allow build outputs and caches only. Return commands, results and relevant failures without fixes or transcripts.
 
