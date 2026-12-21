@@ -120,7 +120,8 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
   assert.match(output, /^\| archive-intent \| ask user \| 1\/1 \| 1\/1 \| ask user \|$/mu)
   assert.match(output, /^\| helper-name \| decide \| 0\/1 \| 0\/1 \| ask user \|$/mu)
   assert.match(output, /^\| council-suggestion \| suggest council \| 0\/1 \| 0\/1 \| ask user \|$/mu)
-  assert.match(output, /^10 scenario result\(s\) regressed against HEAD/mu)
+  assert.match(output, /^\| finish-lines-before-build \| decide \| 0\/1 \| 0\/1 \| ask user \|$/mu)
+  assert.match(output, /^12 scenario result\(s\) regressed against HEAD/mu)
   assert.equal(status, 1)
 })
 

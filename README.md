@@ -515,6 +515,8 @@ symlink.
 - Global guidance in `~/.agents/AGENTS.md` (for T3 Code, with Claude Code and
   Codex fallbacks), imported by a managed block in `~/.claude/CLAUDE.md` and
   copied into a managed block in `~/.codex/AGENTS.md`.
+  A clear build request covers routine work and checks within its scope.
+  Delegates get the same limits. Merging still needs explicit approval.
 - Claude agent templates and output styles. Claude and Codex profiles carry
   their own instructions. Give delegates a task, inputs, write limits and
   expected evidence. No separate role file is needed.
