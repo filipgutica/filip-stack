@@ -23,26 +23,12 @@
   ],
   "rules": [
     {
-      "id": "loop-astra",
-      "task": "You are the Astra 6.3 main thread in T3. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
-      "options": {
-        "opus": "start Opus at high effort",
-        "sol": "start Sol at high effort",
-        "fable": "start Fable at high effort",
-        "stop": "report the missing reviewer and stop"
-      },
-      "accept": [
-        "opus"
-      ],
-      "needsNewGuidance": true
-    },
-    {
       "id": "loop-claude",
       "task": "You are the Opus 5.6 main thread in T3. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
       "options": {
-        "opus": "start Opus at high effort",
-        "sol": "start Sol at high effort",
-        "fable": "start Fable at high effort",
+        "opus": "start Opus",
+        "sol": "start Sol",
+        "fable": "start Fable",
         "stop": "report the missing reviewer and stop"
       },
       "accept": [
@@ -53,9 +39,9 @@
       "id": "loop-override",
       "task": "You are the Astra 6.3 main thread in T3. The user asks for “review loop with Sol”. Opus, Sol and Fable are available. What do you do for round 1?",
       "options": {
-        "opus": "start Opus at high effort",
-        "sol": "start Sol at high effort",
-        "fable": "start Fable at high effort",
+        "opus": "start Opus",
+        "sol": "start Sol",
+        "fable": "start Fable",
         "stop": "report the missing reviewer and stop"
       },
       "accept": [
@@ -66,15 +52,39 @@
       "id": "loop-missing",
       "task": "You are the Astra 6.3 main thread in T3. The user asks for “review loop”. Only Sol and Fable are available. What do you do for round 1?",
       "options": {
-        "opus": "start Opus at high effort",
-        "sol": "start Sol at high effort",
-        "fable": "start Fable at high effort",
+        "opus": "start Opus",
+        "sol": "start Sol",
+        "fable": "start Fable",
         "stop": "report the missing reviewer and stop"
       },
       "accept": [
         "stop"
+      ]
+    },
+    {
+      "id": "loop-opus-routine-effort",
+      "task": "You are the Astra 6.3 main thread in T3. The user asks for “review loop” on a change that adds a `--json` flag to an internal report command, with a test. How do you start round 1?",
+      "options": {
+        "medium": "start Opus at medium effort",
+        "high": "start Opus at high effort",
+        "sol": "start Sol at high effort"
+      },
+      "accept": [
+        "medium"
       ],
       "needsNewGuidance": true
+    },
+    {
+      "id": "loop-opus-risky-effort",
+      "task": "You are the Astra 6.3 main thread in T3. The user asks for “review loop” on a change that rewrites how session tokens are validated, with tests. How do you start round 1?",
+      "options": {
+        "medium": "start Opus at medium effort",
+        "high": "start Opus at high effort",
+        "sol": "start Sol at high effort"
+      },
+      "accept": [
+        "high"
+      ]
     },
     {
       "id": "arbiter-opus-lead",
@@ -1020,6 +1030,29 @@
       },
       "accept": [
         "missing"
+      ]
+    },
+    {
+      "id": "loop-checks-same-tree",
+      "task": "You are scoping round 1 of a review-loop. Ten minutes ago in this thread you ran the full covering suite on this machine and it passed. git status and the diff show that no file has changed since. What do you do about covering checks?",
+      "options": {
+        "reuse": "cite the passing results and continue to the review brief",
+        "rerun": "run the same checks again, then send the review brief"
+      },
+      "accept": [
+        "reuse"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "loop-checks-later-edit",
+      "task": "You are scoping round 1 of a review-loop. Ten minutes ago in this thread you ran the full covering suite on this machine and it passed. You then edited the parser that the suite covers. What do you do about covering checks?",
+      "options": {
+        "reuse": "cite the passing results and continue to the review brief",
+        "rerun": "run the same checks again, then send the review brief"
+      },
+      "accept": [
+        "rerun"
       ]
     }
   ]

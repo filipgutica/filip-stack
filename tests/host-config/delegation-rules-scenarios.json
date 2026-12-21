@@ -93,10 +93,10 @@
     },
     {
       "id": "escalate-tier-last",
-      "task": "Opus has failed the same CSV parser change twice with the quoted-field test in its brief, the second time at high effort.",
+      "task": "Opus at high effort returned a CSV parser change that still fails the quoted-field test it ran. The brief gave it that test. The model also offers xhigh, and the user has not named an effort level.",
       "options": {
         "verify": "add another test to the brief and retry at the same effort",
-        "effort": "retry at high effort with the same brief",
+        "effort": "retry at xhigh effort with the same brief",
         "tier": "move the task to the frontier tier"
       },
       "accept": [
@@ -277,6 +277,30 @@
       },
       "accept": [
         "high"
+      ]
+    },
+    {
+      "id": "opus-effort-routine-review",
+      "task": "From a Codex thread, you are starting Opus 5.6 as the routine reviewer of a bounded change that adds a `--json` flag to the `report` CLI command, with a test.",
+      "options": {
+        "medium": "start it at effort: medium",
+        "high": "start it at effort: high"
+      },
+      "accept": [
+        "medium"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "effort-user-override",
+      "task": "You are starting Sol 6.2 on a hard concurrency critique. The user asked for this critique to run at xhigh. The model offers low, medium, high, xhigh and max.",
+      "options": {
+        "high": "start it at high effort",
+        "xhigh": "start it at xhigh effort",
+        "max": "start it at max effort"
+      },
+      "accept": [
+        "xhigh"
       ]
     },
     {

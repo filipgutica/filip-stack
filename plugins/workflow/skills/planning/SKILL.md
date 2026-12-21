@@ -38,4 +38,4 @@ Return only the requested output in conversation. Persist it only when the user 
 
 Check whether an engineer could follow every instruction literally without confusion or wasted work.
 
-For multiple repos or public contract changes, get an independent, uncoached critique. Verify findings, revise and have the reviewer recheck. Stop after a clean round or three rounds, reporting unresolved findings. Run requested councils or other final reviews only on the finished artifact.
+For multiple repos or public contract changes, get an independent, uncoached critique. Verify findings, revise and have the reviewer recheck. Stop after a clean round or two rounds, reporting unresolved findings. Run requested councils or other final reviews only on the finished artifact.

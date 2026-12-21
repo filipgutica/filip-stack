@@ -26,13 +26,14 @@ After `git fetch origin`, choose the base.
 - Local — `git merge-base HEAD origin/<default-branch>`. Without a remote use a user-named base, or `HEAD` for uncommitted changes only.
 
 Review the scoped base-to-working-tree diff once, including untracked files. Save each state for exact rechecks. Use the commit for a clean tree, otherwise capture scoped contents including additions and deletions. Never commit just for review.
-Run covering checks. Fix failures you caused and report missing or pre-existing failures.
 
 Before round 1, update stale docs and site pages. Check any PR description claims against the diff and results. Check changed UI at phone width and in both themes, including keyboard use, focus and contrast. Fix new tests that still pass with the fix reverted.
 
+After those edits, run covering checks, or reuse passing results from this exact tree and environment. Fix failures you caused and report missing or pre-existing failures.
+
 ## 2. Start the reviewer
 
-Honor the user's reviewer, version and effort choices. Otherwise use the latest Opus for Astra or Sol leads and the latest Sol for other leads, at high effort. Keep that reviewer model throughout. Report unavailability as a blocker. Never silently substitute.
+Honor the user's reviewer, version and effort choices. Otherwise use the latest Opus for Astra or Sol leads and the latest Sol for other leads. Run Sol at high effort. Run Opus at medium for routine changes and at high for security, concurrency, data integrity, public contracts, architecture, cross-cutting plans, broad or ambiguous scope and hard-to-reverse changes. Keep that reviewer model throughout. Report unavailability as a blocker. Never silently substitute.
 
 In T3 resolve provider, model and effort with `orchestrator_capabilities`. Never hardcode IDs. Record only exposed settings. Each round use `delegate_task` (`role: "review"`, `mode: "async"`) with a fresh `clientRequestId`. Save `taskId`. Treat `childThreadId` as storage only. Never review through `t3_thread_send`, `create_threads` or `t3_thread_launch`.
 
@@ -68,7 +69,7 @@ In the last budgeted round fix only findings that would make someone do the wron
 - Disagree — cite evidence (`file:line`, test or output).
 - Out of scope or nit — decline in one line and list as follow-up.
 
-Update the ledger. Rerun checks and `git diff --shortstat <base>`. If review grew the diff, cut first. Never agree just to finish.
+Update the ledger. Rerun checks if the tree or environment changed, then `git diff --shortstat <base>`. If review grew the diff, cut first. Never agree just to finish.
 
 After each completed round, include one plain line in your own update.
 Copy the exact title and replace the counts, including zeros:

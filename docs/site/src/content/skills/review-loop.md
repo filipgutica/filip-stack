@@ -27,8 +27,10 @@ Say "review loop" and describe the change's purpose:
 
 ## How it works
 
-The loop defaults to Opus at high effort when Astra or Sol leads the work,
-and Sol at high effort for other leads. You can name a different reviewer.
+The loop defaults to Opus when Astra or Sol leads the work, and Sol at high
+effort for other leads. Opus runs at medium effort for routine changes and at
+high for risky ones, such as security, concurrency or public contracts. You
+can name a different reviewer or effort.
 One read-only reviewer grades each finding:
 
 | Severity | Meaning |
