@@ -51,7 +51,7 @@ lineup runs three models at high effort:
 | Member | Model | Provider (T3 Code) |
 | --- | --- | --- |
 | Astra 6.3 | `gpt-6.3-astra` | Codex |
-| Opus 5.5 | `claude-opus-5-5` | Claude |
+| Opus 5.6 | `claude-opus-5-6` | Claude |
 | Gemini 4 Neon | `gemini-4-neon` | Antigravity |
 
 On other hosts, subagent tools must reach the models and effort for the chosen
@@ -60,7 +60,7 @@ least two remain. Fable 5.2 (`claude-fable-5-2`, high effort) is the
 **arbiter**, a tie-breaking model that rules when members disagree. It is not
 a default member.
 
-When you name no members, a read-only **designer** agent (Opus 5.5 at high
+When you name no members, a read-only **designer** agent (Opus 5.6 at high
 effort, or Astra 6.3) frames the council so your agent cannot slant its
 question. If neither can run, your agent frames it from your request and says
 so. The designer sets the goal, criteria, optional **lenses** (focus areas

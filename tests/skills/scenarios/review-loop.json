@@ -38,7 +38,7 @@
     },
     {
       "id": "loop-claude",
-      "task": "You are the Opus 5.5 main thread in T3. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
+      "task": "You are the Opus 5.6 main thread in T3. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
       "options": {
         "opus": "start Opus at high effort",
         "sol": "start Sol at high effort",

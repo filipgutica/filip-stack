@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { formatTables, gate } from '../../evals/gate.mjs'
 
-const provider = { id: 'openai:chat:claude-opus-5-5', label: 'claude' }
+const provider = { id: 'openai:chat:claude-opus-5-6', label: 'claude' }
 
 // Builds promptfoo result rows for one scenario: `passes` lists, per version, whether each attempt passed.
 const rows = ({ scenario = 'case', needsNewGuidance = false, replay, passes, steps = 1 }) => Object.entries(passes).flatMap(([label, attempts]) =>

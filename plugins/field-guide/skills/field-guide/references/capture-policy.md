@@ -60,7 +60,7 @@ Examples:
 - "Use this temporary endpoint until staging recovers." Skip as temporary.
 - "The test is in `src/x.test.ts`." Skip because live repository search is authoritative.
 - "Nice fix." Skip because it contains no durable decision.
-- "Use Opus 5.5 for visual reviews." Skip when the global delegation role table already routes visual reviews to Opus 5.5.
+- "Use Opus 5.6 for visual reviews." Skip when the global delegation role table already routes visual reviews to Opus 5.6.
 
 ## Scope and evidence
 

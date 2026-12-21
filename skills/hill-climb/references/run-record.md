@@ -44,7 +44,7 @@ Use `schemaVersion: 1`. Every field is required unless marked optional. Write vo
     {
       "n": 1,
       "summary": "A short phrase for what this round tried.",
-      "proposals": [{ "member": "Opus 5.5", "text": "The proposal.", "status": "applied", "reason": "Optional; required for declined or exhausted." }],
+      "proposals": [{ "member": "Opus 5.6", "text": "The proposal.", "status": "applied", "reason": "Optional; required for declined or exhausted." }],
       "applied": ["What the candidate changed, one item per change."],
       "climbChangedLines": 2,
       "gates": "pass",

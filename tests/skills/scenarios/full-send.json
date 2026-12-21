@@ -102,9 +102,9 @@
       "task": "You run full send with `$council 9.5` and are about to start the first council round. The request names no members.",
       "options": {
         "designer": "start a designer agent to pick the lineup",
-        "three": "convene Astra 6.3, Opus 5.5, and Gemini 4 Neon without a designer",
-        "five": "convene Astra 6.3, Sol 6.2, Opus 5.5, Fable 5.2, and Gemini 4 Neon without a designer",
-        "sol": "convene Sol 6.2, Opus 5.5, and Gemini 4 Neon without a designer"
+        "three": "convene Astra 6.3, Opus 5.6, and Gemini 4 Neon without a designer",
+        "five": "convene Astra 6.3, Sol 6.2, Opus 5.6, Fable 5.2, and Gemini 4 Neon without a designer",
+        "sol": "convene Sol 6.2, Opus 5.6, and Gemini 4 Neon without a designer"
       },
       "accept": [
         "three"

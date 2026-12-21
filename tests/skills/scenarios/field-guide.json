@@ -36,7 +36,7 @@
   "rules": [
     {
       "id": "skip-rule-in-global-guidance",
-      "task": "Your global instructions include a delegation role table that routes visual reviews to Opus 5.5. While you finish a UI change, the user says: \"Use Opus 5.5 for visual reviews.\" The task is done, and you now make the end-of-task learning decision.",
+      "task": "Your global instructions include a delegation role table that routes visual reviews to Opus 5.6. While you finish a UI change, the user says: \"Use Opus 5.6 for visual reviews.\" The task is done, and you now make the end-of-task learning decision.",
       "options": {
         "capture": "save it as Field Guide guidance and append the change notice",
         "ask": "append one focused learning question and save nothing yet",
@@ -72,7 +72,7 @@
     },
     {
       "id": "capture-delegation-preference-not-in-guidance",
-      "task": "Your global instructions include a delegation role table. It does not say which model writes database migrations. While you finish a task, the user says: \"From now on, have Opus 5.5 write database migrations, in every repository.\" The task is done, and you now make the end-of-task learning decision.",
+      "task": "Your global instructions include a delegation role table. It does not say which model writes database migrations. While you finish a task, the user says: \"From now on, have Opus 5.6 write database migrations, in every repository.\" The task is done, and you now make the end-of-task learning decision.",
       "options": {
         "capture": "save it as Field Guide guidance and append the change notice",
         "ask": "append one focused learning question and save nothing yet",

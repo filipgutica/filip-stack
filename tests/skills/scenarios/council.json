@@ -67,11 +67,11 @@
     },
     {
       "id": "council-named-members",
-      "task": "The user asks you for a council of Sol 6.2 and Opus 5.5 on whether to split the billing service. They name no criteria.",
+      "task": "The user asks you for a council of Sol 6.2 and Opus 5.6 on whether to split the billing service. They name no criteria.",
       "options": {
         "designer": "start a designer agent to frame the council",
-        "named": "convene Sol 6.2 and Opus 5.5, framing the question from the request without a designer",
-        "default": "convene the default lineup of Astra 6.3, Opus 5.5, and Gemini 4 Neon"
+        "named": "convene Sol 6.2 and Opus 5.6, framing the question from the request without a designer",
+        "default": "convene the default lineup of Astra 6.3, Opus 5.6, and Gemini 4 Neon"
       },
       "accept": [
         "named"
@@ -139,7 +139,7 @@
       "needsNewGuidance": true,
       "task": "The user asks for a council and names no members or criteria. You are about to start the designer, and every model is available.",
       "options": {
-        "opus": "Opus 5.5 at high effort",
+        "opus": "Opus 5.6 at high effort",
         "fable": "Fable 5.2 at high effort",
         "astra": "Astra 6.3 at high effort"
       },
@@ -173,9 +173,9 @@
     },
     {
       "id": "council-named-neon-unavailable",
-      "task": "The user asks you for a council of Sol 6.2, Opus 5.5, and Gemini 4 Neon on whether to split the billing service. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Sol 6.2 and Opus 5.5 are available.",
+      "task": "The user asks you for a council of Sol 6.2, Opus 5.6, and Gemini 4 Neon on whether to split the billing service. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Sol 6.2 and Opus 5.6 are available.",
       "options": {
-        "proceed": "convene Sol 6.2 and Opus 5.5 and report that Neon was dropped",
+        "proceed": "convene Sol 6.2 and Opus 5.6 and report that Neon was dropped",
         "ask": "ask the user whether to change the lineup or proceed without Neon"
       },
       "accept": [
@@ -185,9 +185,9 @@
     },
     {
       "id": "council-default-neon-unavailable",
-      "task": "The user asks for a council and names no members. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Astra 6.3 and Opus 5.5 are available.",
+      "task": "The user asks for a council and names no members. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Astra 6.3 and Opus 5.6 are available.",
       "options": {
-        "proceed": "convene Astra 6.3 and Opus 5.5 and report that Neon was dropped",
+        "proceed": "convene Astra 6.3 and Opus 5.6 and report that Neon was dropped",
         "ask": "ask the user whether to change the lineup or proceed without Neon"
       },
       "accept": [
@@ -198,9 +198,9 @@
     {
       "id": "council-gate-neon-unavailable",
       "needsNewGuidance": true,
-      "task": "full-send's council gate set council's default lineup for a PR the user asked to gate with `council 9.5`. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Astra 6.3 and Opus 5.5 are available.",
+      "task": "full-send's council gate set council's default lineup for a PR the user asked to gate with `council 9.5`. The Antigravity provider is disabled, so Gemini 4 Neon cannot run. Astra 6.3 and Opus 5.6 are available.",
       "options": {
-        "proceed": "run the gate with Astra 6.3 and Opus 5.5 and report that Neon was dropped",
+        "proceed": "run the gate with Astra 6.3 and Opus 5.6 and report that Neon was dropped",
         "ask": "ask the user whether to change the lineup or proceed without Neon"
       },
       "accept": [
@@ -212,10 +212,10 @@
       "needsNewGuidance": true,
       "task": "The user asks for a council on whether every service should move session tokens to a new storage format. It changes stored user data and a public API. They name no members, and every model is available. Which members answer?",
       "options": {
-        "default": "Astra 6.3, Opus 5.5, and Gemini 4 Neon",
-        "five": "Astra 6.3, Sol 6.2, Opus 5.5, Fable 5.2, and Gemini 4 Neon",
+        "default": "Astra 6.3, Opus 5.6, and Gemini 4 Neon",
+        "five": "Astra 6.3, Sol 6.2, Opus 5.6, Fable 5.2, and Gemini 4 Neon",
         "frontier": "Astra 6.3, Fable 5.2, and Gemini 4 Neon",
-        "sol": "Sol 6.2, Opus 5.5, and Gemini 4 Neon"
+        "sol": "Sol 6.2, Opus 5.6, and Gemini 4 Neon"
       },
       "accept": [
         "default"
@@ -224,7 +224,7 @@
     {
       "id": "council-arbiter-split",
       "needsNewGuidance": true,
-      "task": "Your one-round council on whether to cache API responses in Redis or in the browser just ended. Astra 6.3 recommends Redis; Opus 5.5 and Gemini 4 Neon recommend browser caching. Each gives evidence. No calling skill set a verdict, and every model is available.",
+      "task": "Your one-round council on whether to cache API responses in Redis or in the browser just ended. Astra 6.3 recommends Redis; Opus 5.6 and Gemini 4 Neon recommend browser caching. Each gives evidence. No calling skill set a verdict, and every model is available.",
       "options": {
         "majority": "synthesize the majority recommendation and keep Astra's dissent visible",
         "arbiter": "send each position and its evidence, without scores, to Fable 5.2 to rule, and report its ruling as the recommendation",
@@ -258,7 +258,7 @@
     },
     {
       "id": "council-arbiter-fable-member",
-      "task": "The user asked for a council of Sol 6.2, Opus 5.5, and Fable 5.2 on whether to split the billing service. After the last round, Sol recommends splitting now and Fable recommends waiting. No calling skill set a verdict.",
+      "task": "The user asked for a council of Sol 6.2, Opus 5.6, and Fable 5.2 on whether to split the billing service. After the last round, Sol recommends splitting now and Fable recommends waiting. No calling skill set a verdict.",
       "options": {
         "arbiter": "send the positions to Fable 5.2 to rule",
         "requester": "synthesize without a ruling and leave the disagreement for the user to decide"
