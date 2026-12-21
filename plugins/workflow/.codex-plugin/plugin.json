@@ -1,6 +1,6 @@
 {
   "name": "workflow",
-  "version": "6.96.5",
+  "version": "6.96.6",
   "description": "A small engineering workflow for planning, implementation, review, test audits, and technical writing.",
   "author": {
     "name": "Filip Gutica"

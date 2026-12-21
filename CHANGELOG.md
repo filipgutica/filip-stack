@@ -1,3 +1,10 @@
+## [6.96.6](https://github.com/filipgutica/filip-stack/compare/v6.96.5...v6.96.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* **guidance:** loosen tone rules and stop only processes the agent started ([#458](https://github.com/filipgutica/filip-stack/issues/458)) ([81a7ab3](https://github.com/filipgutica/filip-stack/commit/81a7ab3ed1301d7a2cf41c74e9c10a795d9a37e3))
+
 ## [6.96.5](https://github.com/filipgutica/filip-stack/compare/v6.96.4...v6.96.5) (2026-12-21)
 
 
