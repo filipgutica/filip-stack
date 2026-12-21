@@ -1,0 +1,4 @@
+interface:
+  display_name: "Delegate end to end"
+  short_description: "Give another agent ownership of a task through delivery"
+  default_prompt: "Use $delegate-e2e to give another agent ownership of this task through delivery."

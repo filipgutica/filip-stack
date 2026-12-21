@@ -62,7 +62,7 @@ const readmeLedes = new Map(
   readFileSync("../../README.md", "utf8")
     .split("\n")
     .flatMap((line) => {
-      const row = line.match(/^\| `([a-z-]+)` \| (.+) \|$/);
+      const row = line.match(/^\| `([a-z0-9-]+)` \| (.+) \|$/);
       if (!row) return [];
       const text = row[2]!
         .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
