@@ -1,3 +1,11 @@
+## [6.96.3](https://github.com/filipgutica/filip-stack/compare/v6.96.2...v6.96.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **guidance:** use Claude Opus and Sonnet 5.6 for delegated work ([#455](https://github.com/filipgutica/filip-stack/issues/455)) ([6caaa19](https://github.com/filipgutica/filip-stack/commit/6caaa19fdbb27914de1efb6c593f98a8a90d3be5))
+* **host-config:** say native Luna subagents keep the parent's tier ([#454](https://github.com/filipgutica/filip-stack/issues/454)) ([790315b](https://github.com/filipgutica/filip-stack/commit/790315be8832606644092e6528d235ae12746d4e))
+
 ## [6.96.2](https://github.com/filipgutica/filip-stack/compare/v6.96.1...v6.96.2) (2026-12-21)
 
 
