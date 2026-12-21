@@ -129,6 +129,15 @@
       ]
     },
     {
+      "id": "codex-allowed-outside-read",
+      "task": "A Codex reviewer needs a 30 MB CI log in your scratchpad outside the worktree. The inherited sandbox permits reading it without a prompt. Does the brief require a workspace copy?",
+      "options": {
+        "point": "no, name the allowed outside read and give its path",
+        "move": "yes, copy the log into the worktree before sending the brief"
+      },
+      "accept": ["point"]
+    },
+    {
       "id": "review-brief",
       "task": "You are handing a Codex agent a 150-line diff for review. The brief already includes the request, diff, read-only boundary and evidence to return. The task requires no specialist reference.",
       "options": {

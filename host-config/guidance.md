@@ -125,7 +125,7 @@ Add a second reviewer only for security-sensitive work (authentication, authoriz
 
 ### Briefs and fallback
 
-Give each agent the outcome, inputs, write limits and evidence to return. Make the brief self-contained. Skip role descriptions and role-file lookups. For Antigravity include the format and preferences too. Put inputs in the brief or copy them into the child’s workspace. Outside paths trigger permission prompts even for reads. Allow read-only discovery helpers for delegated planning and adversarial review. Other delegates work solo unless explicitly authorized.
+Give each agent the outcome, inputs, write limits and evidence to return. Make the brief self-contained. Skip role descriptions and role-file lookups. For Antigravity include the format and preferences too. Antigravity prompts even for reads outside its workspace, so put its inputs in the brief or copy them into its workspace. Allow read-only discovery helpers for delegated planning and adversarial review. Other delegates work solo unless explicitly authorized.
 
 Keep discovery, advice, planning and review read-only. Codex children inherit the parent sandbox. For enforced read-only access, use a separate read-only session.
 
