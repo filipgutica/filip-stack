@@ -690,6 +690,23 @@ test('apply fails on a model placeholder that models.json does not define', () =
   assert.match(result.stderr, /\{\{model:codex\.balanced\.id\}\}/)
 })
 
+test('only the Codex fast-tier model runs subagents in fast mode', () => {
+  const { codex } = JSON.parse(read(join(sourceRoot, 'models.json')))
+  const home = mkdtempSync(join(tmpdir(), 'host-config-fast-'))
+  run({ home, command: 'apply' })
+  const agentsDir = join(home, '.codex/agents')
+  const profiles = readdirSync(agentsDir).map((name) => [name, read(join(agentsDir, name))])
+  assert.ok(profiles.some(([, text]) => text.split('\n').includes(`model = "${codex.fast.id}"`)), 'a Codex profile runs the fast tier')
+  for (const [name, text] of profiles) {
+    const runsFast = text.split('\n').some((line) => line.trim() === `model = "${codex.fast.id}"`)
+    const tiers = text.split('\n').filter((line) => /^\s*"?service_tier"?\s*=/.test(line)).map((line) => line.trim())
+    assert.deepEqual(tiers, runsFast ? ['service_tier = "priority"'] : [], name)
+  }
+  const guidance = read(join(home, '.codex/AGENTS.md'))
+  assert.ok(guidance.includes(`\`serviceTier: priority\` (fast mode) for ${codex.fast.label} and \`serviceTier: default\` for other Codex models`))
+  assert.ok(guidance.includes(`run ${codex.fast.label} only through \`explorer\`, which sets fast mode`))
+})
+
 test('host-config sources name models only in models.json', () => {
   const roster = JSON.parse(read(join(sourceRoot, 'models.json')))
   const names = Object.values(roster).flatMap((tiers) => Object.values(tiers).flatMap(({ id, label }) => [id, label]))

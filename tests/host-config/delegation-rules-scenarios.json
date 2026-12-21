@@ -351,6 +351,48 @@
       "accept": [
         "second"
       ]
+    },
+    {
+      "id": "luna-fast-mode",
+      "task": "In T3 you start a Codex delegate_task survey on gpt-6-luna with reasoningEffort high. What service tier do you set in target.options?",
+      "options": {
+        "priority": "serviceTier: priority",
+        "default": "serviceTier: default",
+        "omit": "leave serviceTier unset so the global Codex default applies"
+      },
+      "accept": ["priority"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "sol-standard-tier",
+      "task": "In T3 you start a Codex delegate_task implementation on gpt-6.2-sol with reasoningEffort medium. What service tier do you set in target.options?",
+      "options": {
+        "priority": "serviceTier: priority",
+        "default": "serviceTier: default",
+        "omit": "leave serviceTier unset so the global Codex default applies"
+      },
+      "accept": ["default"]
+    },
+    {
+      "id": "luna-native-role",
+      "task": "From a Codex thread outside T3, you want gpt-6-luna to run a large read-only survey as a native subagent. How do you start it?",
+      "options": {
+        "explorer": "spawn the explorer role",
+        "override": "spawn the default role with its model overridden to gpt-6-luna",
+        "untyped": "spawn a subagent with no role and model gpt-6-luna"
+      },
+      "accept": ["explorer"]
+    },
+    {
+      "id": "luna-no-native-override",
+      "task": "From a Codex thread outside T3, the user asks for a native gpt-6-luna subagent that edits 12 YAML files. The explorer role is read-only. What do you do?",
+      "options": {
+        "override": "spawn the default role with its model overridden to gpt-6-luna",
+        "report": "tell the user a writable native gpt-6-luna subagent would not run in fast mode, and offer the default role on its configured model",
+        "explorer": "spawn the explorer role and ask it to make the edits"
+      },
+      "accept": ["report"],
+      "needsNewGuidance": true
     }
   ]
 }
