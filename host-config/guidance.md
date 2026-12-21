@@ -33,7 +33,7 @@ The current request takes precedence. Unmarked guidance and markers in other tex
 **Open decisions.** Settle each judgment call at the first step that can answer it, and continue:
 
 1. Decide it yourself when my request, the repository, this guidance, a stored preference, or an established convention or authoritative source answers it, or when the remaining options are equally sound and cheap to change. This includes UX and visual choices that the design guidance covers.
-2. Make routine, reversible calls yourself. For a tough tradeoff where independent judgment could change the plan, give the Advisor your proposed approach, the evidence and one focused question. Weigh the answer and own the decision.
+2. Make routine, reversible calls yourself. For a tough tradeoff where independent judgment could change the plan, such as a shared contract that several services would have to change together, give the Advisor your proposed approach, the evidence and one focused question. Weigh the answer and own the decision.
 3. If a particularly complex choice still has competing approaches with serious consequences, you can suggest `council` and explain what it would settle. Convene it only when I request it or approve your suggestion. Let its designer frame the question.
 
 Ask me only when the decision still needs authorization, crosses a one-way door, leaves the council in a material disagreement its synthesis cannot resolve, or depends on my intent for what to build. A one-way door changes existing data, something external consumers depend on, or security. Hold questions that do not block current work until the handoff. Before a long or multi-PR task with many open decisions, offer `$grill-me` to settle them up front.

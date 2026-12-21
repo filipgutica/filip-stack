@@ -49,7 +49,7 @@ const tables = {
     {
       command: "host-config/guidance.md",
       description:
-        "Global guidance in <code>~/.agents/AGENTS.md</code>. A marked block in <code>~/.claude/CLAUDE.md</code> imports it, and one in <code>~/.codex/AGENTS.md</code> holds a copy. Text outside blocks stays.",
+        "Global guidance in <code>~/.agents/AGENTS.md</code>. A marked block in <code>~/.claude/CLAUDE.md</code> imports it, and one in <code>~/.codex/AGENTS.md</code> holds a copy. Text outside blocks stays. A clear build request covers routine work and checks within scope. Delegates get the same limits. Merging still needs explicit approval.",
     },
     {
       command: "host-config/claude/",
