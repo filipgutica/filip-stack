@@ -1,3 +1,11 @@
+## [6.96.4](https://github.com/filipgutica/filip-stack/compare/v6.96.3...v6.96.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **guidance:** run routine Opus reviews at medium and drop repeated checks ([#457](https://github.com/filipgutica/filip-stack/issues/457)) ([4df509f](https://github.com/filipgutica/filip-stack/commit/4df509f34f50151e5c16b4ac3d64fa2edc694f6a))
+* **workflow-analytics:** allow Overview clicks from a configured directory ([#456](https://github.com/filipgutica/filip-stack/issues/456)) ([ab4e383](https://github.com/filipgutica/filip-stack/commit/ab4e38358dd8d046e06dd259903dd4a65e98c4fa))
+
 ## [6.96.3](https://github.com/filipgutica/filip-stack/compare/v6.96.2...v6.96.3) (2026-12-21)
 
 
