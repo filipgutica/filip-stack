@@ -1,3 +1,10 @@
+## [6.96.5](https://github.com/filipgutica/filip-stack/compare/v6.96.4...v6.96.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **host-config:** start the Claude explorer without CLAUDE.md files ([#459](https://github.com/filipgutica/filip-stack/issues/459)) ([238afd0](https://github.com/filipgutica/filip-stack/commit/238afd02069c4149936a61c598541cc274a0ed8b))
+
 ## [6.96.4](https://github.com/filipgutica/filip-stack/compare/v6.96.3...v6.96.4) (2026-12-21)
 
 
