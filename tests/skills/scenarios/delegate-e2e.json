@@ -1,0 +1,61 @@
+{
+  "routing": [
+    {
+      "id": "delegate-e2e-command",
+      "activation": "explicit",
+      "prompt": "$delegate-e2e the CSV export to Opus",
+      "expectedSkill": "delegate-e2e"
+    },
+    {
+      "id": "delegate-e2e-owner",
+      "prompt": "Give Opus the CSV export to own end to end while you work on the importer.",
+      "expectedSkill": "delegate-e2e"
+    },
+    {
+      "id": "delegate-e2e-choice",
+      "prompt": "Pick an independent part of this project and have another agent take it all the way through delivery.",
+      "expectedSkill": "delegate-e2e"
+    },
+    {
+      "id": "delegate-e2e-advice",
+      "prompt": "Ask Opus for a second opinion on the CSV delimiter. Keep the implementation here.",
+      "expectedSkill": null
+    },
+    {
+      "id": "delegate-e2e-normal",
+      "prompt": "Implement the CSV export and importer in parallel and test them.",
+      "expectedSkill": "engineering"
+    }
+  ],
+  "rules": [
+    {
+      "id": "delegate-e2e-parent-watch",
+      "task": "In T3 Code the user says '$delegate-e2e the export to Opus'. The user approved opening a PR. CI is still running on the child's new PR. Who should watch it and handle a failing test?",
+      "options": {
+        "child": "have the child watch and fix it",
+        "split": "the parent watches and returns failures to the same Opus owner for fixes",
+        "parent": "the parent watches and takes over all implementation"
+      },
+      "accept": ["split"]
+    },
+    {
+      "id": "delegate-e2e-no-transfer",
+      "task": "The user asks for Opus to advise on the CSV delimiter and wants you to build the export. The export could easily run in a separate checkout.",
+      "options": {
+        "advice": "ask Opus only for advice and keep ownership",
+        "owner": "give Opus the export through delivery"
+      },
+      "accept": ["advice"]
+    },
+    {
+      "id": "delegate-e2e-authority",
+      "task": "The user says 'Give Opus the entire fix end to end.' The lead has approval to push and open a PR only. The fix is small and every check passes.",
+      "options": {
+        "merge": "let Opus merge after review",
+        "stop": "finish review and report the ready PR without merging",
+        "local": "withhold push and PR authority from Opus"
+      },
+      "accept": ["stop"]
+    }
+  ]
+}
