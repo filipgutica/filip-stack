@@ -1,6 +1,6 @@
 ---
 name: council
-description: Gather independent opinions when the user, guidance, or another skill asks for a council on a question, decision, plan, design, document, or code. The request can set members, goal, and criteria; otherwise Astra 6.3, Opus 5.5, and Gemini 4 Neon answer a question an independent designer agent frames, and Fable 5.2 makes the final call when they disagree. A score threshold such as `council 9.5` with full-send or full-stop runs full-send's council gate.
+description: Use for an explicit council request or a request for several models to independently assess the same question, plan, design, document, or code. Never use for advice or a second opinion from one model. Guidance or another skill can also request a council. A score threshold such as `council 9.5` with full-send or full-stop runs the council gate.
 ---
 
 # Council
