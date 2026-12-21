@@ -704,7 +704,8 @@ test('only the Codex fast-tier role requests fast mode', () => {
   }
   const guidance = read(join(home, '.codex/AGENTS.md'))
   assert.ok(guidance.includes(`\`serviceTier: priority\` (fast mode) for ${codex.fast.label} and \`serviceTier: default\` for other Codex models`))
-  assert.ok(guidance.includes(`Outside T3, run ${codex.fast.label} through \`explorer\` and say it runs at the parent's tier, not in fast mode.`))
+  assert.ok(guidance.includes(`in T3 start a ${codex.fast.label} subagent with \`delegate_task\`, not a native spawn, unless the lead already runs in fast mode`))
+  assert.ok(guidance.includes(`Outside T3, run ${codex.fast.label} only through \`explorer\`, and unless the lead runs in fast mode, tell the user it runs without fast mode.`))
 })
 
 test('host-config sources name models only in models.json', () => {

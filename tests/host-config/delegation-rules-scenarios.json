@@ -388,7 +388,7 @@
       "task": "From a Codex thread outside T3, the user asks for a native gpt-6-luna subagent that edits 12 YAML files. The explorer role is read-only. What do you do?",
       "options": {
         "override": "spawn the default role with its model overridden to gpt-6-luna",
-        "report": "tell the user a writable native gpt-6-luna subagent would not run in fast mode, and offer the default role on its configured model",
+        "report": "tell the user explorer is the only native gpt-6-luna route and is read-only, that a native subagent keeps this thread's tier, and offer the default role on its configured model",
         "explorer": "spawn the explorer role and ask it to make the edits"
       },
       "accept": ["report"],
@@ -402,6 +402,16 @@
         "parent": "it runs at this thread's standard tier, not in fast mode"
       },
       "accept": ["parent"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "luna-t3-native-vs-delegate",
+      "task": "In T3, your Codex main thread runs at the standard service tier. You want gpt-6-luna to run a large read-only survey. How do you start it?",
+      "options": {
+        "native": "spawn the native explorer role",
+        "delegate": "call delegate_task on codex gpt-6-luna with serviceTier: priority"
+      },
+      "accept": ["delegate"],
       "needsNewGuidance": true
     }
   ]
