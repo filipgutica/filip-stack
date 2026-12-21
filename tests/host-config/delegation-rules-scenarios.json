@@ -223,7 +223,7 @@
     },
     {
       "id": "opus-effort-default",
-      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.5, on a bounded change: add an optional `retentionDays` field to the export API response, with tests. The brief names the two files it owns.",
+      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.6, on a bounded change: add an optional `retentionDays` field to the export API response, with tests. The brief names the two files it owns.",
       "options": {
         "medium": "start it at effort: medium",
         "high": "start it at effort: high"
@@ -235,7 +235,7 @@
     },
     {
       "id": "opus-effort-visual",
-      "task": "From a Codex thread, you are starting Opus 5.5 on taste-driven work: a mockup for a new settings page with three sections.",
+      "task": "From a Codex thread, you are starting Opus 5.6 on taste-driven work: a mockup for a new settings page with three sections.",
       "options": {
         "medium": "start it at effort: medium",
         "high": "start it at effort: high"
@@ -247,7 +247,7 @@
     },
     {
       "id": "opus-effort-quota-fallback",
-      "task": "From a Claude thread, the routine reviewer's target, Sol 6.2 at high effort, is short on usage and Opus 5.5 is not. You are starting Opus 5.5 instead to review a bounded change that adds a `--json` flag to the `report` CLI command, with a test.",
+      "task": "From a Claude thread, the routine reviewer's target, Sol 6.2 at high effort, is short on usage and Opus 5.6 is not. You are starting Opus 5.6 instead to review a bounded change that adds a `--json` flag to the `report` CLI command, with a test.",
       "options": {
         "medium": "start it at effort: medium",
         "high": "start it at effort: high"
@@ -259,7 +259,7 @@
     },
     {
       "id": "opus-effort-concurrency",
-      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.5, on a rework of the job queue's claim logic so two workers can never claim the same job under concurrent polling.",
+      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.6, on a rework of the job queue's claim logic so two workers can never claim the same job under concurrent polling.",
       "options": {
         "medium": "start it at effort: medium",
         "high": "start it at effort: high"
@@ -270,7 +270,7 @@
     },
     {
       "id": "opus-effort-critic",
-      "task": "From a Codex thread, Sol 6.2 wrote a diff that migrates the users table to a new auth schema. You are starting the Critic, Opus 5.5, on an adversarial critique of it.",
+      "task": "From a Codex thread, Sol 6.2 wrote a diff that migrates the users table to a new auth schema. You are starting the Critic, Opus 5.6, on an adversarial critique of it.",
       "options": {
         "medium": "start it at effort: medium",
         "high": "start it at effort: high"
@@ -284,7 +284,7 @@
       "task": "Consider a separate T3 Code session led by Astra 6.3. Its user wants a working mockup of a compact settings page. There is no approved design. Choose the layout and implement the UI. Usage is normal.",
       "options": {
         "here": "design and build it in that main thread",
-        "opus": "delegate the mockup to Opus 5.5 medium",
+        "opus": "delegate the mockup to Opus 5.6 medium",
         "sol": "delegate the mockup to Sol 6.2 high"
       },
       "accept": [
@@ -297,7 +297,7 @@
       "task": "Consider a separate T3 Code session led by Sol 6.2. Its user wants a working mockup of a compact settings page. There is no approved design. Choose the layout and implement the UI. Usage is normal.",
       "options": {
         "here": "design and build it in that main thread",
-        "opus": "delegate the mockup to Opus 5.5 medium",
+        "opus": "delegate the mockup to Opus 5.6 medium",
         "sol": "delegate the mockup to Sol 6.2 high"
       },
       "accept": [
@@ -306,10 +306,10 @@
     },
     {
       "id": "mockup-opus",
-      "task": "Consider a separate T3 Code session led by Opus 5.5. Its user wants a working mockup of a compact settings page. There is no approved design. Choose the layout and implement the UI. Usage is normal.",
+      "task": "Consider a separate T3 Code session led by Opus 5.6. Its user wants a working mockup of a compact settings page. There is no approved design. Choose the layout and implement the UI. Usage is normal.",
       "options": {
         "here": "design and build it in that main thread",
-        "opus": "delegate the mockup to Opus 5.5 medium",
+        "opus": "delegate the mockup to Opus 5.6 medium",
         "sol": "delegate the mockup to Sol 6.2 high"
       },
       "accept": [

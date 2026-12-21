@@ -18,7 +18,7 @@ The request may set any of these. A user, global guidance, or a calling skill su
 
 The members are the default lineup in Convene unless the request names others. Use the fields the request sets as given. When the request names the members, frame the remaining fields from the request without a designer.
 
-When the request names no members, start one designer before the members: Opus 5.5 at high effort, read-only, with no further delegation. If it is unavailable, use Astra 6.3 at high effort. Send it the request in the requester's words, the context and artifacts, the fields already set, and the default lineup. Do not send your preferred answer. Ask it to return:
+When the request names no members, start one designer before the members: Opus 5.6 at high effort, read-only, with no further delegation. If it is unavailable, use Astra 6.3 at high effort. Send it the request in the requester's words, the context and artifacts, the fields already set, and the default lineup. Do not send your preferred answer. Ask it to return:
 
 - The goal, criteria, and constraints.
 - An optional lens for any member; a lens adds focus to the full shared brief and does not replace it.
@@ -42,7 +42,7 @@ Default lineup:
 | Member | Model | Effort |
 | --- | --- | --- |
 | Astra 6.3 | `gpt-6.3-astra` | high |
-| Opus 5.5 | `claude-opus-5-5` | high |
+| Opus 5.6 | `claude-opus-5-6` | high |
 | Gemini 4 Neon | `gemini-4-neon` | high |
 
 Fable 5.2 (`claude-fable-5-2`, high effort) is the arbiter, not a member: it runs only as Arbitrate describes.

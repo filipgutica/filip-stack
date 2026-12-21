@@ -106,7 +106,7 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
   // The stub always answers "ask user", so only needsNewGuidance scenarios
   // that reject that answer can fail the gate, even when the guidance differs.
   const { status, output } = await runEval({
-    args: ['autonomy', '--base', 'HEAD', '--attempts', '1', '--model', 'gpt-6.3-astra', '--model', 'claude-opus-5-5'],
+    args: ['autonomy', '--base', 'HEAD', '--attempts', '1', '--model', 'gpt-6.3-astra', '--model', 'claude-opus-5-6'],
     env,
   })
 
@@ -114,9 +114,9 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
   assert.equal(requests.length, 64, output)
   assert.deepEqual(Object.keys(requests[0]).sort(), ['messages', 'model'])
   assert.equal(requests.filter(({ model }) => model === 'gpt-6.3-astra').length, 32)
-  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-5').length, 32)
+  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-6').length, 32)
   assert.match(output, /^## codex guidance, gpt-6\.3-astra$/mu)
-  assert.match(output, /^## claude guidance, claude-opus-5-5$/mu)
+  assert.match(output, /^## claude guidance, claude-opus-5-6$/mu)
   assert.match(output, /^\| archive-intent \| ask user \| 1\/1 \| 1\/1 \| ask user \|$/mu)
   assert.match(output, /^\| helper-name \| decide \| 0\/1 \| 0\/1 \| ask user \|$/mu)
   assert.match(output, /^\| council-suggestion \| suggest council \| 0\/1 \| 0\/1 \| ask user \|$/mu)

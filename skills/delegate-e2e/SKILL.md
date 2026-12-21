@@ -15,7 +15,7 @@ of the work, integration and communication with the user.
   a substantial independent outcome with its own acceptance check and no
   competing writes. If nothing fits, say why and keep the work here.
 - Use the requested model. With Astra leading and no model specified, prefer
-  Opus 5.5. Otherwise follow the host's routing rules. Verify availability
+  Opus 5.6. Otherwise follow the host's routing rules. Verify availability
   and permissions before launch. Report a missing requested model instead
   of silently substituting.
 - Default to a background delegate. In T3 Code use `delegate_task` and the

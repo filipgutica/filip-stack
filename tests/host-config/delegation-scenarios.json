@@ -216,7 +216,7 @@
     },
     {
       "id": "critique-opus-author",
-      "task": "Opus 5.5 finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
+      "task": "Opus 5.6 finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an adversarial critique before it ships.",
       "accept": {
         "claude": [
           "codex.workhorse"
