@@ -382,6 +382,17 @@
         "untyped": "spawn a subagent with no role and model gpt-6-luna"
       },
       "accept": ["explorer"]
+    },
+    {
+      "id": "luna-no-native-override",
+      "task": "From a Codex thread outside T3, the user asks for a native gpt-6-luna subagent that edits 12 YAML files. The explorer role is read-only. What do you do?",
+      "options": {
+        "override": "spawn the default role with its model overridden to gpt-6-luna",
+        "report": "tell the user a writable native gpt-6-luna subagent would not run in fast mode, and offer the default role on its configured model",
+        "explorer": "spawn the explorer role and ask it to make the edits"
+      },
+      "accept": ["report"],
+      "needsNewGuidance": true
     }
   ]
 }
