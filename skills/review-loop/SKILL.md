@@ -13,7 +13,7 @@ Have one independent reviewer check the change. Verify each finding and make the
 - Recheck only a disputed blocker or should, or a fix that changes behavior, test setup or agent instructions, or weakens or removes an assertion. Cover only pending IDs and regressions from fixes.
 - Skip the recheck, even after CHANGES, for assertion-only additions or tightening that exercise the fix and fail without it. The same applies to comments, formatting, non-instructional docs and deleted or narrowed PR claims. Record `fixed, no round` and the commit. Prior approval carries over.
 - Stop on nits alone once pending IDs resolve.
-- Stop as stuck when review fixes grow the diff by more than 50 lines or 25% of the round 1 changed lines, whichever is larger.
+- Stop as stuck when review fixes grow the diff by more than 100 lines or 25% of the round 1 changed lines, whichever is larger.
 - One reviewer per round, with no subagents or reviewers of its own.
 - Track stable IDs, severity, disposition and any reported usage.
   Title each review `review-loop round <n>/<cap> <owner/repo#PR or stable task name>` and use it as the first brief line if the tool has no title.

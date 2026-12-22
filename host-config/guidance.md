@@ -126,7 +126,7 @@ Use workhorse or above for all production code and tests.
 - Allow one recheck per review, only for a disputed finding or a fix that changes behavior, test setup or agent instructions, or weakens an assertion.
 - Fix only what makes this change do the wrong thing, and prove each fix. Reuse results while what they covered is unchanged.
 - Skip reviews of plans, drafts and parts, except a security, one-way-door or multi-repo design, under the same limit.
-- Stop when anything still needs review after the recheck, or fixes grow the diff by more than 50 lines or 25%, whichever is larger. Recommend shipping, simplifying or dropping it. Add no round, reviewer or arbiter unless I ask.
+- Stop when anything still needs review after the recheck, or fixes grow the diff by more than 100 lines or 25%, whichever is larger. Recommend shipping, simplifying or dropping it. Add no round, reviewer or arbiter unless I ask.
 - If {{model:antigravity.specialist.label}} wrote any part or reviewed first, skip the second review and disclose it.
 - Before a fifth review round in one request, stop and tell me what the earlier ones caught and why more are needed.
 - An invoked `full-send`, `full-stop` or council gate keeps its own per-PR limits. The second security review still applies.

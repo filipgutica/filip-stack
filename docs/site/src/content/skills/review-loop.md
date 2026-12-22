@@ -57,7 +57,7 @@ One read-only reviewer grades each finding:
    only add test assertions that fail without the fix, need no recheck. You can
    ask for more rounds.
 4. **Stop.** The loop stops when something is still open after the recheck, or
-   when review fixes grow the diff by more than 50 lines or 25%, whichever is
+   when review fixes grow the diff by more than 100 lines or 25%, whichever is
    larger. Your agent lists what is open and recommends shipping, simplifying or
    dropping the change.
 
