@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Leave merging to the user. Require `full-send`, `review-loop`, `babysit-pr` and, for a council gate, `council`. Stop and name missing skills.
 
-Read manual-only `../full-send/SKILL.md` directly from this skill's directory. Hosts omit it from listings and the skills CLI installs both side by side. Follow its modes, starting point, steps, proof, routine fixes, gate and escalation rules. For bare `council` or a threshold like `council 9.5`, also follow `../full-send/references/council-gate.md`. Full send's grant and testing permission apply except merging. These overrides take precedence.
+Read manual-only `../full-send/SKILL.md` directly from this skill's directory. Hosts omit it from listings and the skills CLI installs both side by side. Follow its modes, starting point, steps, proof, routine fixes, limits, gate and escalation rules. For bare `council` or a threshold like `council 9.5`, also follow `../full-send/references/council-gate.md`. Full send's grant and testing permission apply except merging. These overrides take precedence.
 
 ## No merging
 
@@ -24,7 +24,7 @@ Keep the draft until pushback resolves and resulting changes are pushed. Then ma
 
 ## Stop at the gate
 
-Use full send's merge gate for readiness. Your proof and the reviewer, arbiter or council gate must cover the final diff. Recheck behavior changes and meaningful conflict fixes. A required council gate must pass before readiness.
+Use full send's merge gate for readiness. Your proof and the reviewer, arbiter or council gate must cover the final diff. Recheck behavior changes and meaningful conflict fixes within full send's limits. Each round of user pushback allows one more recheck of the changes it caused. A required council gate must pass before readiness.
 
 Before handoff fetch the default branch. Check the live head, base, checks, reviews and mergeability. Confirm the PR remains open without automatic merging. Report any intervening merge instead. A draft or open pushback requires `FAIL` with draft state.
 

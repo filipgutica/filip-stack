@@ -121,7 +121,7 @@ Install only the standalone skills you need with the
 | `jira-work-links` | Creates or checks Jira relationships and verifies the PRs and commits behind an issue. |
 | `pr-review-churn` | Finds review objections that recur across your GitHub PRs and proposes guidance to prevent them. |
 | `pr-sweep` | Ranks PRs by benefit and risk. With your permission, it fixes small blockers, closes superseded PRs and merges only high-benefit, low-risk changes. |
-| `review-loop` | Reviews a change in rounds with one read-only reviewer and fixes in-scope findings. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
+| `review-loop` | Reviews a change once with one read-only reviewer, fixes in-scope findings and rechecks them at most once. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `scroll-story` | Presents a proposal, explainer, or guide as a scroll-driven page with illustrations that act out each section. |
 | `short-film` | Turns a brief into an animated film or recuts an existing video into standalone YouTube Shorts and Instagram Reels. |
 | `simplify-pass` | Simplifies selected code after an independent review, preserving its observable behavior. |
@@ -216,8 +216,8 @@ across all retained days. The hub distinguishes loops from panels.
 It cannot identify critics separately or split councils from other panels.
 
 A loop hits its budget if it uses all allowed rounds without approval
-or arbitration. The usual limit is two rounds for docs and guidance
-and three for code. Retries of the same round do not use another round.
+or arbitration. The usual limit is two rounds. Older runs on code allowed
+three. Retries of the same round do not use another round.
 Two calls to an arbiter in one loop count as two calls in one arbitrated run.
 Stored rounds lack the agreed limit, final approval and arbiter history,
 so budget hits and arbiter calls remain unknown.

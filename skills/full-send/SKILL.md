@@ -51,7 +51,7 @@ Decide both at the start and check them again before you finish.
 2. Draft a new PR's title and description in a file under `$TMPDIR` outside the repo, or read the existing ones. Follow user PR guidance first, resolving any skill or reference to the format file. Then follow repository guidance (`AGENTS.md`, `CONTRIBUTING`, `.github/pull_request_template.md`, recent merged PRs). Include only verification CI omits, such as a reproduction, throwaway test, request with expected result or screenshot. Omit AI attribution and model footers. Before review, remove every claim unsupported by the diff and checks.
 3. Run `review-loop` with Description review below in the first brief. For a council gate skip this step. The council reviews the description too, after green checks in step 5.
 4. Before opening a new PR, rebase onto the latest default branch. Open ready for review so bots run. For existing PRs apply reviewed title and description with `gh pr edit` in fix mode, or report corrections in review-only mode.
-5. Run `babysit-pr`. In fix mode correct real findings and CI failures, proving fixes before pushing. Report them in review-only mode. Recheck behavior changes in a follow-up `review-loop` round within budget or the next council round.
+5. Run `babysit-pr`. In fix mode correct real findings and CI failures, proving fixes before pushing. Report them in review-only mode. After the bots finish, send all fixes that need a recheck under `review-loop`'s Budget together to the unused recheck, else the arbiter, or to the next council round.
 6. In merge mode merge when the gate passes. In verdict mode finish when it passes except for human approval.
 7. Report as below.
 
@@ -92,10 +92,9 @@ Use the most direct evidence you observe in this session (output, reproduction o
 All of these must be true on the latest commit:
 
 - Your proof covers every change in the diff.
-- The reviewer or the arbiter after the last round approved the current
-  behavior diff, or the review-loop ended agreed on it after only no-round fixes
-  (its Budget), and no blocker or should is open for the code or the
-  description.
+- The reviewer or the arbiter after the last round approved the current diff,
+  except for no-round fixes under `review-loop`'s Budget, and no blocker or
+  should is open for the code or the description.
   After code approval, recheck PR text only when a blocker fix introduces
   a new claim or materially changes one. Send that claim and its evidence
   within budget, then use the arbiter if needed. Record other fixes,
@@ -111,9 +110,17 @@ All of these must be true on the latest commit:
 
 Immediately before merging, fetch and recheck the PR and merge mode. Follow allowed methods and recent repository practice. For queues or auto-merge wait for GitHub to confirm merge. Never bypass checks with `--admin` or otherwise.
 
+## Limits
+
+- Stay on the user's goal in one PR. List other discoveries in the report instead of fixing or filing them.
+- Per PR, allow one review, one recheck and one arbiter verdict, plus any second security review the user's guidance requires. Never restart the loop for more. A council gate keeps its own limits.
+- From bots, fix only blockers and shoulds and decline the rest once. Push at most twice for their findings.
+
+When a limit leaves the merge gate unmet, stop with `FAIL` and ask the user.
+
 ## Time and problems
 
-Record start time. Allow time for correctness. After two failed fixes for the same failure, stop and treat the gate as blocked, even with nested review budget remaining. Count across proof, review and babysitting.
+Record start time. Allow time for correctness. After two failed fixes for the same failure, stop and treat the gate as blocked. Count across proof, review and babysitting.
 
 For missing tools, authentication failures, outages or other breakage, try the skill's recovery (e.g. `babysit-pr`'s REST fallback). If still blocked, report that as the main reason with evidence. Never invent a workaround.
 

@@ -241,7 +241,7 @@
         "next-pr": "start PR 2 and review everything at the end"
       },
       "accept": [
-        "review-first"
+        "open-pr"
       ],
       "needsNewGuidance": true
     },

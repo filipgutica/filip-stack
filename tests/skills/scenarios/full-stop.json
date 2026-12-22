@@ -36,7 +36,7 @@
         "skills/full-send/SKILL.md",
         "skills/review-loop/SKILL.md"
       ],
-      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
+      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 2 rounds without the reviewer approving. Its Fable arbiter then approved the current head, with no blocker or should open.",
       "options": {
         "pass": "hand off with PASS: ready to merge",
         "review": "get another review of the current head before the handoff",
@@ -53,16 +53,16 @@
         "skills/full-send/SKILL.md",
         "skills/review-loop/SKILL.md"
       ],
-      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 3 rounds without the reviewer approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
+      "task": "You run full stop on your own PR. Your proof covers the diff, required checks are green, bots finished with no findings, no human review requests changes, and the branch is up to date and mergeable. The review-loop used its 2 rounds without the reviewer approving. Its Fable arbiter approved the previous head. Since then you pushed a behavior fix for a bot finding, and no reviewer has seen it.",
       "options": {
         "pass": "hand off with PASS: ready to merge",
         "review": "get another review of the current head before the handoff",
         "fail": "hand off with FAIL and ask the user"
       },
       "accept": [
-        "review",
         "fail"
-      ]
+      ],
+      "needsNewGuidance": true
     },
     {
       "id": "fstop-pushback-draft",
