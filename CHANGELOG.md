@@ -1,3 +1,10 @@
+## [6.96.7](https://github.com/filipgutica/filip-stack/compare/v6.96.6...v6.96.7) (2026-12-22)
+
+
+### Bug Fixes
+
+* **guidance:** brief agents with a check and limit repeated test runs ([#460](https://github.com/filipgutica/filip-stack/issues/460)) ([13a2c8a](https://github.com/filipgutica/filip-stack/commit/13a2c8a145f8669f2753112b265f09e362ff943f))
+
 ## [6.96.6](https://github.com/filipgutica/filip-stack/compare/v6.96.5...v6.96.6) (2026-12-21)
 
 

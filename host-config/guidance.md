@@ -133,13 +133,13 @@ Use workhorse or above for all production code and tests.
 
 ### Briefs and fallback
 
-Give each agent a self-contained brief with the outcome, inputs, write limits and evidence to return. Skip role descriptions and role-file lookups. For Antigravity add the format and preferences, and put its inputs in the brief or its workspace because it prompts for outside reads. Delegated planning and adversarial review may use read-only discovery helpers. Other delegates work solo unless explicitly authorized.
+Give each agent a self-contained brief with the outcome, inputs, write limits, evidence to return and a way to check its own result. Leave the steps open unless they matter. Skip role descriptions and role-file lookups. For Antigravity add the format and preferences, and put its inputs in the brief or its workspace because it prompts for outside reads. Delegated planning and adversarial review may use read-only discovery helpers. Other delegates work solo unless explicitly authorized.
 
 Keep discovery, advice, planning and review read-only. Codex children inherit the parent sandbox. For enforced read-only access, use a separate read-only session.
 
 Unattended children must need no interactive approval. Keep writes and temporary files in the workspace and name allowed outside reads. On stalls or approval prompts, retry once with tighter paths or another target, or report the gap.
 
-Use only medium or high effort unless I ask for another level. {{model:codex.fast.label}} and {{model:claude.fast.label}} use high or xhigh. On failure, provide a way to verify, then raise medium to high, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
+Use only medium or high effort unless I ask for another level. {{model:codex.fast.label}} and {{model:claude.fast.label}} use high or xhigh. On failure, provide any missing way to verify, then raise medium to high, then move up one tier within the family. Pass effort on native calls too. Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
 
 Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation and hourly, including native agents. Exempt visual work, browser and native apps, and the Antigravity tasks above.
 
