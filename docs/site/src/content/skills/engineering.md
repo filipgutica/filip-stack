@@ -55,8 +55,9 @@ so the change adds no runs that repeat work on unchanged code.
 
 Before opening a PR, the agent uses the standalone
 [review-loop](../review-loop/) skill. An independent reviewer checks the full
-diff once, then rechecks fixes at most once. A PR with only docs, comments or
-added tests skips this review unless it changes agent instructions.
+diff once, then rechecks fixes at most once. A test PR that will close unmerged
+skips this review. So does a PR with only docs, comments or added tests, unless
+it changes agent instructions.
 [Full-send](../full-send/) and [full-stop](../full-stop/) already include this
 review. An approved [council](../council/) gate can replace it.
 

@@ -216,8 +216,8 @@ across all retained days. The hub distinguishes loops from panels.
 It cannot identify critics separately or split councils from other panels.
 
 A loop hits its budget if it uses all allowed rounds without approval
-or arbitration. The usual limit is two rounds for docs and guidance
-and three for code. Retries of the same round do not use another round.
+or arbitration. The usual limit is two rounds. Older runs on code allowed
+three. Retries of the same round do not use another round.
 Two calls to an arbiter in one loop count as two calls in one arbitrated run.
 Stored rounds lack the agreed limit, final approval and arbiter history,
 so budget hits and arbiter calls remain unknown.

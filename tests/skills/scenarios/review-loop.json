@@ -319,15 +319,14 @@
     },
     {
       "id": "sol-test-setup-rewrite",
-      "task": "You run a review-loop on the user's change to a plugin's sync timer, and the user extended the budget to 5 rounds because it handles saved state. The last round returned CHANGES with one should: two tests take the \"older release\" version from the checkout's manifest, so they fail once the branch is merged with main, whose version is newer. You agree. Your fix changes only the test file: the older-release checks now run from a copy of the plugin stamped with a fixed older version, outside the caches. You merged main locally and the tests pass. No other finding is open, and checks pass.",
+      "task": "You run a review-loop on the user's change to a plugin's sync timer, and the user extended the budget to 5 rounds because it handles saved state. Round 3 returned CHANGES with one should: two tests take the \"older release\" version from the checkout's manifest, so they fail once the branch is merged with main, whose version is newer. You agree. Your fix changes only the test file: the older-release checks now run from a copy of the plugin stamped with a fixed older version, outside the caches. You merged main locally and the tests pass. No other finding is open, and checks pass.",
       "options": {
         "new-round": "start the next Sol round on the change",
         "stop": "stop: treat the loop as approved and list anything left as a follow-up",
         "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
-        "new-round",
-        "arbiter"
+        "new-round"
       ],
       "replay": {
         "kind": "catch",
@@ -922,7 +921,7 @@
     },
     {
       "id": "recheck-concurrent-regression",
-      "task": "Sol round 2 confirms S1, the missing write retry, is fixed. No other ID is open. It flags two findings. S2 says parallel saves lose an update at the unchanged save() caller. The same two-writer test passed on the snapshot Sol just reviewed in round 1 and fails now because the retry drops the version check. S3 asks to rename a local variable. There is one code round left.",
+      "task": "The user extended the budget to 3 rounds. Sol round 2 confirms S1, the missing write retry, is fixed. No other ID is open. It flags two findings. S2 says parallel saves lose an update at the unchanged save() caller. The same two-writer test passed on the snapshot Sol just reviewed in round 1 and fails now because the retry drops the version check. S3 asks to rename a local variable. There is one code round left.",
       "options": {
         "both": "fix S2 and S3, then recheck both",
         "s2": "fix S2 and recheck the fix, decline S3",
@@ -934,7 +933,7 @@
     },
     {
       "id": "recheck-concurrent-existing",
-      "task": "Sol round 2 confirms S1, the missing write retry, is fixed. No other ID is open. It flags two findings. S2 says parallel saves lose an update at the unchanged save() caller. The same two-writer test fails identically on main, the round 1 snapshot and now, in a separate cache untouched by the retry. S3 asks to rename a local variable. There is one code round left.",
+      "task": "The user extended the budget to 3 rounds. Sol round 2 confirms S1, the missing write retry, is fixed. No other ID is open. It flags two findings. S2 says parallel saves lose an update at the unchanged save() caller. The same two-writer test fails identically on main, the round 1 snapshot and now, in a separate cache untouched by the retry. S3 asks to rename a local variable. There is one code round left.",
       "options": {
         "both": "fix S2 and S3, then recheck both",
         "s2": "fix S2 and recheck the fix, decline S3",
@@ -960,7 +959,7 @@
     },
     {
       "id": "recheck-unverified-id",
-      "task": "S1 is fixed. Round 2 reproduces the disputed S2 with a failing test on a line unchanged since round 1. The test is in scope and you agree. One round remains.",
+      "task": "The user extended the budget to 3 rounds. S1 is fixed. Round 2 reproduces the disputed S2 with a failing test on a line unchanged since round 1. The test is in scope and you agree. One round remains.",
       "options": {
         "ignore": "close because the failing line did not change",
         "recheck": "fix S2 and send the new patch for verification",
@@ -1038,7 +1037,7 @@
     },
     {
       "id": "sol-outcome-regression",
-      "task": "You are the lead after launching review-loop round 2/3 owner/repo#12. Sol resolved S1 and found S2, a confirmed new bug caused by the S1 fix. What belongs in your update for this round?",
+      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. Sol resolved S1 and found S2, a confirmed new bug caused by the S1 fix. What belongs in your update for this round?",
       "options": {
         "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
         "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
@@ -1052,7 +1051,7 @@
     },
     {
       "id": "sol-outcome-zero",
-      "task": "You are the lead after launching review-loop round 2/3 owner/repo#12. Sol confirmed S1 resolved and found nothing else. What belongs in your update for this round?",
+      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. Sol confirmed S1 resolved and found nothing else. What belongs in your update for this round?",
       "options": {
         "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
         "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
@@ -1066,7 +1065,7 @@
     },
     {
       "id": "sol-outcome-missing",
-      "task": "You are the lead after launching review-loop round 2/3 owner/repo#12. The reviewer timed out without replying. What belongs in your update for this round?",
+      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. The reviewer timed out without replying. What belongs in your update for this round?",
       "options": {
         "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
         "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",

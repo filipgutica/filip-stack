@@ -17,7 +17,7 @@ metadata:
 
 ## Review each PR
 
-Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise use the least review the PR's risk needs: none for docs, comments or added tests without agent instructions, and one `review-loop` before opening any other PR.
+Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise use the least review the PR's risk needs: none for docs, comments or added tests without agent instructions or test PRs that will close unmerged, and one `review-loop` before opening any other PR.
 
 Let that workflow handle independent review of the whole diff. Resolve findings and recheck fixes within its round budget. An approved council gate replaces the loop. Do not add a generic PR review or run the loop per task. At its limit, stop and report what is open. Report a missing required reviewer or skill as a blocker.
 

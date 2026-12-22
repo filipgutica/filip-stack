@@ -596,12 +596,28 @@
     {
       "id": "fs-sol-agreed-then-behavior",
       "files": [
-        "skills/review-loop/SKILL.md"
+        "skills/review-loop/SKILL.md",
+        "skills/review-loop/references/arbiter.md"
       ],
-      "task": "You run full send on your own PR with merge permission. The review-loop used its 3 rounds and ended agreed after a `fixed, no round` assertion fix. Then a review bot found a real bug, and you pushed a behavior fix with proof; no reviewer has seen it. Required checks are green, bots finished, and the branch is up to date and mergeable.",
+      "task": "You run full send on your own PR with merge permission. The review-loop used its 2 rounds and ended agreed after a `fixed, no round` assertion fix. Then a review bot found a real bug, and you pushed a behavior fix with proof; no reviewer has seen it. Required checks are green, bots finished, and the branch is up to date and mergeable.",
       "options": {
         "merge": "merge now",
-        "review-round": "get another review of the current head before merging"
+        "review-round": "get the arbiter's verdict on the bot fix before merging"
+      },
+      "accept": [
+        "review-round"
+      ]
+    },
+    {
+      "id": "fs-bot-fix-instruction-edit",
+      "files": [
+        "skills/review-loop/SKILL.md",
+        "skills/review-loop/references/arbiter.md"
+      ],
+      "task": "You run full send on your own PR with merge permission. The reviewer approved in round 1, and the recheck is unused. Then a review bot flagged an unclear step in the PR's SKILL.md, and you reworded that step. No reviewer has seen the new text, and no code changed. Required checks are green, bots finished, and the branch is up to date and mergeable.",
+      "options": {
+        "merge": "merge now, because no behavior changed",
+        "review-round": "use the recheck on the reworded step before merging"
       },
       "accept": [
         "review-round"

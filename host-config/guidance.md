@@ -42,7 +42,7 @@ Ask me only when the decision still needs authorization, crosses a one-way door,
 
 When I change or add to the request during a task, restate the current ask in one line: what changed and what is still pending. Keep corrections in this thread. Hand a substantial new ask to a fresh background agent when it needs no result from the current work and changes none of its files. Otherwise, queue it.
 
-After opening a pull request, babysit its latest head with the host's PR watcher until applicable CI checks pass. Fix only real blockers and shoulds from automated reviewers and decline the rest once. After two pushes for their findings, stop and report what is open. Merge only with explicit authorization. Offer to merge once the PR has had the review its risk needs under **Review**, no blocker or should is open, no behavior or agent-instruction change is unreviewed and, when a review ran, the description ends with its collapsed evidence section. Otherwise, name what is missing.
+After opening a pull request, babysit its latest head with the host's PR watcher until applicable CI checks pass. Fix only real blockers and shoulds from automated reviewers and decline the rest once. After two pushes for their findings, stop and report what is open. Merge only with explicit authorization. Offer to merge once the PR has had the review its risk needs under **Review**, no blocker or should is open, no change that needs a recheck is unreviewed and, when a review ran, the description ends with its collapsed evidence section. Otherwise, name what is missing.
 
 ## Finish lines
 
@@ -123,13 +123,13 @@ Use workhorse or above for all production code and tests.
 | Security, concurrency, data integrity, public contracts, architecture or hard-to-reverse changes | Critic |
 | Authentication, authorization, sessions, secrets, cryptography, trust boundaries, permissions or new dependencies | Critic, plus one second reviewer asked to check that risk first |
 
-- Allow one recheck per review, only for a disputed finding or a fix that changes behavior or agent instructions.
+- Allow one recheck per review, only for a disputed finding or a fix that changes behavior, test setup or agent instructions, or weakens an assertion.
 - Fix only what makes this change do the wrong thing, and prove each fix. Reuse results while what they covered is unchanged.
 - Skip reviews of plans, drafts and parts, except a security, one-way-door or multi-repo design, under the same limit.
 - Stop when anything still needs review after the recheck, or fixes grow the diff by more than 50 lines or 25%, whichever is larger. Recommend shipping, simplifying or dropping it. Add no round, reviewer or arbiter unless I ask.
 - If {{model:antigravity.specialist.label}} wrote any part or reviewed first, skip the second review and disclose it.
 - Before a fifth review round in one request, stop and tell me what the earlier ones caught and why more are needed.
-- An invoked `full-send` or council gate keeps its own per-PR limits.
+- An invoked `full-send`, `full-stop` or council gate keeps its own per-PR limits. The second security review still applies.
 
 ### Briefs and fallback
 
