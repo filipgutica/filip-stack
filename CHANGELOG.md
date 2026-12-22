@@ -1,3 +1,10 @@
+# [6.97.0](https://github.com/filipgutica/filip-stack/compare/v6.96.7...v6.97.0) (2026-12-22)
+
+
+### Features
+
+* **guidance:** limit reviews by risk and cap review loops ([#461](https://github.com/filipgutica/filip-stack/issues/461)) ([892d6f7](https://github.com/filipgutica/filip-stack/commit/892d6f7e87f52e49f61cb41c2f76340af0eb1a55))
+
 ## [6.96.7](https://github.com/filipgutica/filip-stack/compare/v6.96.6...v6.96.7) (2026-12-22)
 
 
