@@ -30,7 +30,8 @@ verify and apply when authorized. For plans or tickets without edits, use
    can a returning user keep their session after a migration? It checks the
    real flow when existing tests miss that risk.
 4. It reviews its own changes and reruns affected checks before finishing each
-   task. Risky changes get an independent review before other work relies on them.
+   task. A required full test suite runs once, at the end. Risky changes get an
+   independent review before other work relies on them.
 
 Your lead handles small changes and routine tests. When separate work saves
 time or keeps large inputs out of the conversation, the shared host guidance
