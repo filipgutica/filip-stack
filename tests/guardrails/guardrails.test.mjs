@@ -363,6 +363,40 @@ test('the Antigravity hook command denies attribution and forces a 1Password pro
   assert.equal(decideIn('git commit -m "feat: x"'), null)
 })
 
+// Runs the PermissionRequest hook the way hooks.json does, and returns its decision or null.
+const holdBack = (input, { env = claudeEnv } = {}) => {
+  const [{ matcher, hooks: [{ command }] }] = JSON.parse(readFileSync(join(pluginRoot, 'hooks/hooks.json'), 'utf8')).hooks.PermissionRequest
+  assert.equal(matcher, 'Bash')
+  const stdin = typeof input === 'string' ? input : JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', ...input })
+  const stdout = spawnHook({ file: '/bin/sh', args: ['-c', command], stdin, env })
+  if (stdout === '') return null
+  const { hookSpecificOutput } = JSON.parse(stdout)
+  assert.equal(hookSpecificOutput.hookEventName, 'PermissionRequest')
+  return hookSpecificOutput.decision
+}
+const bash = (command) => ({ tool_input: { command, description: 'Rerun failed job' } })
+
+test('a Claude Code command that asks for approval without a comment goes back to the agent', () => {
+  for (const command of ['gh run rerun 4821 --failed', '#!/bin/sh\ngh run rerun 4821', '#\ngh run rerun 4821', 'gh run rerun 4821 # reruns the job']) {
+    const decision = holdBack(bash(command))
+    assert.equal(decision?.behavior, 'deny', command)
+    assert.match(decision.message, /The user did not decline this/)
+  }
+})
+
+test('the approval hook never approves and leaves other prompts alone', () => {
+  assert.equal(holdBack(bash('# Rerun the cancelled CI job. Changes no code.\ngh run rerun 4821')), null)
+  assert.equal(holdBack({ tool_name: 'Write', tool_input: { file_path: '/tmp/x' } }), null)
+  assert.equal(holdBack({ hook_event_name: 'PreToolUse', ...bash('gh run rerun 4821') }), null)
+  assert.equal(holdBack('not json'), null)
+  // In Codex a comment can stop a policy rule from matching, and a prompt can follow a partial run.
+  assert.equal(holdBack(bash('gh run rerun 4821'), { env: codexEnv }), null)
+})
+
+test('an explained 1Password command still asks in Claude Code', () => {
+  assert.equal(decide('# Read the deploy token from the vault.\nop read op://vault/item/field')?.permissionDecision, 'ask')
+})
+
 test('both marketplaces list the plugin', () => {
   const read = (path) => JSON.parse(readFileSync(join(repositoryRoot, path), 'utf8'))
   assert.deepEqual(
@@ -374,8 +408,8 @@ test('both marketplaces list the plugin', () => {
 
 test('the payload imports only Node built-ins and runs only its own files', () => {
   const scripts = readdirSync(pluginRoot, { recursive: true }).filter((path) => path.endsWith('.mjs'))
-  assert.deepEqual(scripts, ['hooks/guardrails.mjs'])
-  const specifiers = [...readFileSync(hookScript, 'utf8').matchAll(/^import .+ from '([^']+)'$/gmu)].map(([, specifier]) => specifier)
+  assert.deepEqual(scripts.toSorted(), ['hooks/explain-prompts.mjs', 'hooks/guardrails.mjs'])
+  const specifiers = [...scripts.map((path) => readFileSync(join(pluginRoot, path), 'utf8')).join('\n').matchAll(/^import .+ from '([^']+)'$/gmu)].map(([, specifier]) => specifier)
   assert.ok(specifiers.length > 0)
   assert.deepEqual(specifiers.filter((specifier) => !specifier.startsWith('node:')), [])
   const hookPaths = [...hookCommand.matchAll(/\}\}\/([^"]+)"/gu)].map(([, path]) => path)
