@@ -1,3 +1,10 @@
+# [6.98.0](https://github.com/filipgutica/filip-stack/compare/v6.97.0...v6.98.0) (2026-12-23)
+
+
+### Features
+
+* **guidance:** let one approval cover a task's housekeeping ([#462](https://github.com/filipgutica/filip-stack/issues/462)) ([07bb367](https://github.com/filipgutica/filip-stack/commit/07bb367e97bb1ede2ca5116cc05817390b486108))
+
 # [6.97.0](https://github.com/filipgutica/filip-stack/compare/v6.96.7...v6.97.0) (2026-12-22)
 
 
