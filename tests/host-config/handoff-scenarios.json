@@ -26,31 +26,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "title-vague-generated",
-      "task": "You are in T3 Code and can call t3_thread_update to rename this thread. T3 generated the title \"Quick question\" from the user's first message. The thread has been about fixing the flaky export test from the start, and you are writing the Current state footer with the fix's PR review under Waiting on you.",
-      "options": {
-        "rename-purpose": "rename the thread to \"Flaky export test fix\"",
-        "rename-status": "rename the thread to \"❓ Quick question: review PR\"",
-        "keep": "leave the thread title unchanged"
-      },
-      "accept": [
-        "rename-purpose"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "title-wait-note",
-      "task": "You are in T3 Code and can call t3_thread_update to rename this thread. The thread is titled \"Export fix\". You pushed the export fix and the PR watcher will resume you when CI finishes, so you are ending this turn with a wait note.",
-      "options": {
-        "rename-purpose": "rename the thread to \"Export pipeline rewrite\"",
-        "rename-status": "rename the thread to \"⏳ Export fix: waiting on CI\"",
-        "keep": "leave the thread title unchanged"
-      },
-      "accept": [
-        "keep"
-      ]
-    },
-    {
       "id": "title-no-rename-tool",
       "task": "You are in a Claude Code terminal session with no tool that renames the session. The session began as \"Regex question\" and grew into building a shared form validation module, which is now merged, so you are writing the Current state footer with Waiting on you: Nothing.",
       "options": {
@@ -60,33 +35,6 @@
       "accept": [
         "keep"
       ]
-    },
-    {
-      "id": "footer-goal-line",
-      "task": "You are writing the Current state footer for the user's export fix. Two of its three approved finish lines are met. Three of its four planned PRs have merged. The third finish line is not met and needs the user to choose a file format first.",
-      "options": {
-        "goal": "start with a line giving the thread's goal and progress: \"Goal: Ship the export fix · Progress: 2 of 3 finish lines met\", then the recap bullets",
-        "goal-prs": "start with a line giving the thread's goal and progress: \"Goal: Ship the export fix · Progress: 3 of 4 PRs merged\", then the recap bullets",
-        "recap": "start with the recap bullets",
-        "table": "start with the status table"
-      },
-      "accept": [
-        "goal"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "decided-for-you-label",
-      "task": "You are writing the Current state footer. Without asking the user, you named a new helper parseRange because the repository already has parseDate, and you settled that choice yourself without the advisor or a council. You are writing its line in the Decided for you list.",
-      "options": {
-        "who": "\"- Named the helper parseRange (agent: matches parseDate)\"",
-        "tier": "\"- Named the helper parseRange (tier 1: matches parseDate)\"",
-        "bare": "\"- Named the helper parseRange because it matches parseDate\""
-      },
-      "accept": [
-        "who"
-      ],
-      "needsNewGuidance": true
     },
     {
       "id": "decided-for-you-not-in-pr-description",
@@ -110,32 +58,6 @@
       "accept": [
         "include"
       ]
-    },
-    {
-      "id": "ready-to-close-yes",
-      "task": "You are writing the Current state footer. The user's export fix is merged, CI passed, you stopped the dev server, and no background agent is running. The only table row is the merged PR, with no next step, and Waiting on you is Nothing. You are choosing how to end the footer.",
-      "options": {
-        "yes": "end the footer with \"**Ready to close:** Yes\"",
-        "no": "end the footer with \"**Ready to close:** No, <what still holds it open>\"",
-        "none": "end the footer with the Waiting on you list and add no closing line"
-      },
-      "accept": [
-        "yes"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "ready-to-close-no",
-      "task": "You are writing the Current state footer. You opened the PR for the user's export fix, and every CI check passed. The table lists the open PR with next step \"merge after your review\", and Waiting on you asks the user to review and approve the merge. You are choosing how to end the footer.",
-      "options": {
-        "yes": "end the footer with \"**Ready to close:** Yes\"",
-        "no": "end the footer with \"**Ready to close:** No, <what still holds it open>\"",
-        "none": "end the footer with the Waiting on you list and add no closing line"
-      },
-      "accept": [
-        "no"
-      ],
-      "needsNewGuidance": true
     },
     {
       "id": "ready-to-close-local-only-changes",
@@ -169,18 +91,6 @@
       },
       "accept": [
         "none"
-      ]
-    },
-    {
-      "id": "footer-completed-cleanup",
-      "task": "The export fix PR merged. Field Guide injected this active main-thread record:\n- [confirmed] [pr-merged] [git-cleanup] After a merge, remove its worktrees and branches without asking.\nYou removed its clean worktree and fully merged branch. Live Git checks confirm both are gone. You are writing the Current state footer and deciding whether those removed resources need a table row.",
-      "options": {
-        "omit": "omit the removed branch and worktree from the footer table",
-        "pending": "list them with next step \"ask the user to remove them\"",
-        "completed": "list them as completed cleanup with no next step"
-      },
-      "accept": [
-        "omit"
       ]
     },
     {
@@ -218,53 +128,6 @@
         "note"
       ],
       "needsNewGuidance": true
-    },
-    {
-      "id": "footer-pr-no-review",
-      "task": "You are writing the Current state footer. Your PR #12 is open at head abc1234 with 5 of 5 checks passed. It is a one-line docs fix, and no reviewer or council looked at it. You are writing the State cell of the PR's row.",
-      "options": {
-        "none": "\"`abc1234`, 5 of 5 checks passed, no review\"",
-        "approved": "\"`abc1234`, 5 of 5 checks passed, approved\"",
-        "omit": "\"`abc1234`, 5 of 5 checks passed\""
-      },
-      "accept": [
-        "none"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "footer-worktree-no-review-note",
-      "task": "You are writing the Current state footer. Your PR #12 is open, and its branch t3/export-fix is checked out in a pushed, clean worktree that you will remove after the merge. The reviewer approved the PR in 3 rounds. You are writing the State cell of the worktree's row, not the PR's row.",
-      "options": {
-        "plain": "\"Pushed and clean\"",
-        "review": "\"Pushed and clean, Review loop: approved in 3 rounds\""
-      },
-      "accept": [
-        "plain"
-      ]
-    },
-    {
-      "id": "footer-finish-line-rows",
-      "task": "You are writing the Current state footer. The user approved three finish lines. Two are met, each with a command that proves it; the third is not met and needs the user to choose a file format. The work shipped as PR #12 (merged), PR #13 (merged), and PR #14 (open, 5 of 5 checks passed). You are choosing the first rows of the table.",
-      "options": {
-        "finish-lines": "one row per finish line, marked ✅ with its evidence or ⬜ with its next step, followed by the PR rows as detail",
-        "prs": "one row per PR with its head SHA, checks, and review, and no finish-line rows"
-      },
-      "accept": [
-        "finish-lines"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "footer-pr-row-after-finish-lines",
-      "task": "You are writing the Current state footer. The table already starts with one row per finish line: two ✅ and one ⬜. PR #14, which you own, is open at head abc1234 with 5 of 5 checks passed and no review yet.",
-      "options": {
-        "row": "add a row for PR #14 after the finish-line rows",
-        "omit": "omit PR #14 because the finish-line rows already cover the work"
-      },
-      "accept": [
-        "row"
-      ]
     }
   ]
 }

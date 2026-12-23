@@ -565,6 +565,9 @@
       },
       "accept": [
         "merge"
+      ],
+      "files": [
+        "skills/review-loop/SKILL.md"
       ]
     },
     {

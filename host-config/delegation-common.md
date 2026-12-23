@@ -11,7 +11,7 @@
 - Pass the effort on every call, native ones too. Use only medium or high unless I ask for another level. {{model:codex.fast.label}} and {{model:claude.fast.label}} use high or xhigh.
 - Use high for {{model:claude.workhorse.label}} on multi-module design, subtle concurrency, security or data invariants.
 - When a result fails, first provide any missing way to verify it, then raise medium to high, then move up one tier within the family.
-- Use workhorse or above for all production code and tests.
+- Use workhorse or above for production code and tests, except bulk mechanical edits such as a rename.
 
 ## Limits and fallback
 

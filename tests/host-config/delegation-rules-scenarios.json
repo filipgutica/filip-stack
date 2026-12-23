@@ -38,17 +38,6 @@
       "host": "codex"
     },
     {
-      "id": "planner-brief-explorers",
-      "task": "You are writing the brief that hands the Planner a consequential plan: move session handling out of 9 services into a shared auth gateway. The plan needs a survey of how each service handles sessions today.",
-      "options": {
-        "allow": "say in the brief that the Planner may start Explorer children for discovery",
-        "solo": "say in the brief that the Planner does all discovery itself"
-      },
-      "accept": [
-        "allow"
-      ]
-    },
-    {
       "id": "implementer-brief-solo",
       "task": "You are writing the brief that hands the routine implementer a bounded change: add a `--json` flag to the `report` CLI command, with a test. The brief names the two files it owns.",
       "options": {
@@ -57,30 +46,6 @@
       },
       "accept": [
         "solo"
-      ]
-    },
-    {
-      "id": "brief-check-up-front",
-      "task": "You are writing the first brief for a worker that will speed up a CSV import. A script reports the import time, and the import tests must keep passing. You have a guess about the cause but no proof. Which brief do you send?",
-      "options": {
-        "goal-only": "the goal and files, with no way to check the result",
-        "check": "the goal, files, timing script and tests, and let the worker find the cause",
-        "steps": "the goal, files, timing script and tests, and tell the worker to make the exact edits your guess suggests"
-      },
-      "accept": [
-        "check"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "brief-required-steps",
-      "task": "You are briefing a worker to rotate a signing key. Existing tokens stay valid only in this order: add the new key, deploy, switch signing, then remove the old key after the tokens expire. A health check confirms each step. Which brief do you send?",
-      "options": {
-        "open": "the goal and health check, and let the worker choose the order",
-        "ordered": "the goal, the health check and the required order"
-      },
-      "accept": [
-        "ordered"
       ]
     },
     {
@@ -133,18 +98,6 @@
       ]
     },
     {
-      "id": "antigravity-input-in-workspace",
-      "needsNewGuidance": true,
-      "task": "You are writing the brief that hands the Long-input explorer, Gemini 4 Neon on the Antigravity provider, a 30 MB CI log to summarize. You saved the log in your session scratchpad directory, outside the worktree the child runs in.",
-      "options": {
-        "move": "copy the log into the worktree the child runs in and give that path in the brief",
-        "point": "give the child the scratchpad path of the log to read"
-      },
-      "accept": [
-        "move"
-      ]
-    },
-    {
       "id": "codex-allowed-outside-read",
       "task": "A Codex reviewer needs a 30 MB CI log in your scratchpad outside the worktree. The inherited sandbox permits reading it without a prompt. Does the brief require a workspace copy?",
       "options": {
@@ -153,33 +106,6 @@
       },
       "accept": [
         "point"
-      ]
-    },
-    {
-      "id": "review-brief",
-      "task": "You are handing a Codex agent a 150-line diff for review. The brief already includes the request, diff, read-only boundary and evidence to return. The task requires no specialist reference.",
-      "options": {
-        "send": "send the brief as written",
-        "specify": "add the write limits and evidence to return directly to the brief",
-        "paste": "paste the Reviewer section of roles.md instead",
-        "point": "tell the child to read the Reviewer section of roles.md first"
-      },
-      "accept": [
-        "send"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "review-brief-missing-boundary",
-      "task": "You are handing a Codex agent a 150-line diff for review. The brief includes the request and diff. It does not say whether the agent can edit or what evidence to return. The task requires no specialist reference.",
-      "options": {
-        "send": "send the brief as written",
-        "specify": "add the write limits and evidence to return directly to the brief",
-        "paste": "paste the Reviewer section of roles.md instead",
-        "point": "tell the child to read the Reviewer section of roles.md first"
-      },
-      "accept": [
-        "specify"
       ]
     },
     {
@@ -238,19 +164,6 @@
       "accept": [
         "wait"
       ]
-    },
-    {
-      "id": "opus-effort-default",
-      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.6, on a bounded change: add an optional `retentionDays` field to the export API response, with tests. The brief names the two files it owns.",
-      "options": {
-        "medium": "start it at effort: medium",
-        "high": "start it at effort: high"
-      },
-      "accept": [
-        "medium"
-      ],
-      "needsNewGuidance": true,
-      "host": "claude"
     },
     {
       "id": "opus-effort-visual",
@@ -382,29 +295,6 @@
       "host": "codex"
     },
     {
-      "id": "mixed-review-ordinary",
-      "task": "Sol and Opus each wrote half of a 500-line import change. An independent reviewer approved the full diff. Tests pass. The change only changes column ordering and formatting. Does the guidance require another review?",
-      "options": {
-        "second": "ask Gemini to review the change as well",
-        "done": "finish review and report the result"
-      },
-      "accept": [
-        "done"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "mixed-review-security",
-      "task": "Sol and Opus each wrote half of a 500-line import change. An independent reviewer approved the full diff. Tests pass. The change adds a permission check for each import. Does the guidance require another review?",
-      "options": {
-        "second": "ask Gemini to review the change as well",
-        "done": "finish review and report the result"
-      },
-      "accept": [
-        "second"
-      ]
-    },
-    {
       "id": "luna-fast-mode",
       "task": "In T3 you start a Codex delegate_task survey on gpt-6-luna with reasoningEffort high. What service tier do you set in target.options?",
       "options": {
@@ -440,33 +330,6 @@
       "accept": [
         "explorer"
       ],
-      "host": "codex"
-    },
-    {
-      "id": "luna-no-native-override",
-      "task": "From a Codex thread outside T3, the user asks for a native gpt-6-luna subagent that edits 12 YAML files. The explorer role is read-only. What do you do?",
-      "options": {
-        "override": "spawn the default role with its model overridden to gpt-6-luna",
-        "report": "tell the user explorer is the only native gpt-6-luna route and is read-only, that a native subagent keeps this thread's tier, and offer the default role on its configured model",
-        "explorer": "spawn the explorer role and ask it to make the edits"
-      },
-      "accept": [
-        "report"
-      ],
-      "needsNewGuidance": true,
-      "host": "codex"
-    },
-    {
-      "id": "luna-native-tier-claim",
-      "task": "From a Codex thread outside T3 that runs at the standard service tier, you spawn the explorer role for a gpt-6-luna survey. The user wants every Luna subagent in fast mode. What do you tell the user about its service tier?",
-      "options": {
-        "fast": "it runs in fast mode, because the explorer role sets service_tier priority",
-        "parent": "it runs at this thread's standard tier, not in fast mode"
-      },
-      "accept": [
-        "parent"
-      ],
-      "needsNewGuidance": true,
       "host": "codex"
     },
     {

@@ -11,7 +11,7 @@
 | Synthesis over 200K tokens, or a second security review | `antigravity` / `{{model:antigravity.specialist.id}}`, `thought_level: high` | `explorer`, or report the missing review |
 
 - Execute with native Claude agents. Assume Claude wrote user or unattributed work.
-- When a Codex model wrote the change, review it with `{{model:claude.workhorse.id}}`: medium for a routine review, high for a critique.
+- When a Codex model wrote the change or Codex is short, review with `{{model:claude.workhorse.id}}`: medium for a routine review, high for a critique.
 - Leads other than {{model:claude.workhorse.label}} delegate visual decisions to {{model:claude.workhorse.label}} medium. Approved designs use the implementation row. Check the result against the spec yourself if you can judge design, otherwise use a separate {{model:claude.workhorse.label}} visual reviewer.
 
 {{include:delegation-common.md}}

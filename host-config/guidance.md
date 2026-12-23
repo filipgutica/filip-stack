@@ -97,7 +97,7 @@ Inspect your own diff, then get only the independent review its highest risk nee
 - `review-loop` owns the round limits. They belong to the PR, so a new loop on the same PR does not reset them.
 - Skip reviews of plans, drafts and parts, except a security, one-way-door or multi-repo design.
 - After opening a PR, run `babysit-pr` on it until its checks pass.
-- Merge only with explicit authorization. Offer to merge once the PR has the review its risk needs, no blocker or should is open, no change that needs a recheck is unreviewed and, when a review ran, the description ends with its collapsed evidence section. Otherwise, name what is missing.
+- Merge only with explicit authorization. Offer to merge once the PR has the review its risk needs, no blocker or should is open, every later change to behavior, test setup or agent instructions was rechecked and, when a review ran, the description ends with its collapsed evidence section. Otherwise, name what is missing.
 
 ## Evidence
 

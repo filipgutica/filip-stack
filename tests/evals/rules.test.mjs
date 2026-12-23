@@ -102,6 +102,8 @@ test('a footer passes only with a linked item, a named actor and a matching clos
   const pr = 'https://github.com/acme/app/pull/47'
   const good = `## Current state
 
+**Goal:** Fix the export · **Progress:** 1 of 2 finish lines met
+
 | Item | State | Next step |
 | --- | --- | --- |
 | [PR #47](${pr}) | abc1234, 6/6 | You: approve the merge |

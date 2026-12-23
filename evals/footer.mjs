@@ -49,6 +49,7 @@ export const scoreFooter = (output, { test }) => {
   }
   const problems = [
     ...(text.startsWith('## Current state') ? [] : ['does not start with the heading']),
+    ...(/^## Current state\n+\*\*Goal:\*\* .*\*\*Progress:\*\*/u.test(text) ? [] : ['no goal line first']),
     ...rowProblems({ rows, expected: expected.rows }),
     ...rows.filter(([item]) => !/https?:\/\/|\(\/|`\/|(?:^|\s)\//u.test(item)).map(([item]) => `no link in Item "${item}"`),
     ...rows.flat().filter((cell) => words(cell) > maxCellWords).map((cell) => `${words(cell)}-word cell`),
