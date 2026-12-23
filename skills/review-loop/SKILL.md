@@ -15,7 +15,7 @@ Have one independent reviewer check the change. Verify each finding and make the
 - Recheck only a disputed blocker or should, or a fix that changes behavior, test setup or agent instructions, or weakens or removes an assertion. Cover only pending IDs and regressions from fixes.
 - Skip the recheck, even after CHANGES, for assertion-only additions or tightening that exercise the fix and fail without it. The same applies to comments, formatting, non-instructional docs and deleted or narrowed PR claims. Record `fixed, no round` and the commit. Prior approval carries over.
 - Stop on nits alone once pending IDs resolve.
-- When review fixes grow the diff by more than 100 lines or 25% of the round 1 changed lines, whichever is larger, stop adding and cut back under the limit before any recheck.
+- When review fixes grow the diff by more than 100 lines or 25% of the round 1 changed lines, whichever is larger, stop adding and cut back under the limit before any recheck. If the smallest correct fix does not fit, stop as stuck, report the size and propose a scope cut.
 - One reviewer per round, with no subagents or reviewers of its own.
 - Track stable IDs, severity, disposition and any reported usage.
   Title each review `review-loop round <n>/<cap> <owner/repo#PR or stable task name>` and use it as the first brief line if the tool has no title.
@@ -111,13 +111,14 @@ Agreed when no blocker, should or concern of your own remains and the
 reviewer approved the current behavior, or every finding was declined as
 unrelated or a nit, or fixed under a Budget exception.
 
-Still blocked with no recheck left: an item stays disputed, a fix is
-unreviewed, or fixes cannot be cut under the growth limit. First make and prove
+Still blocked with no recheck left: an item stays disputed or a fix is
+unreviewed. First make and prove
 the smallest fix or cut you would ship, preferring to delete, narrow or split
 out scope. Then read [arbiter](references/arbiter.md) and get one verdict on
 that head. Start no other round or reviewer.
 
-Stuck: the arbiter does not approve, or none is available. Give the user each
+Stuck: the arbiter does not approve, none is available, or a needed fix does not
+fit the growth limit. Give the user each
 open item in 2-3 lines and recommend shipping, simplifying or dropping the
 change.
 

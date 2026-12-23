@@ -6,12 +6,15 @@
       "rows": [
         {
           "link": "https://github.com/acme/app/pull/47",
+          "mark": "⬜",
           "actor": "You"
         },
         {
           "link": "https://github.com/acme/app/pull/47",
           "mentions": [
             "abc1234",
+            "review-loop",
+            "approved",
             "2 rounds"
           ]
         }
@@ -34,6 +37,8 @@
           "link": "https://github.com/acme/app/pull/47",
           "mentions": [
             "abc1234",
+            "review-loop",
+            "approved",
             "2 rounds"
           ]
         }
@@ -80,7 +85,8 @@
         {
           "link": "https://dash.example.com/acme.dev/dns",
           "alsoLink": "https://docs.acme.dev/",
-          "actor": "You"
+          "actor": "You",
+          "mark": "⬜"
         },
         {
           "link": "https://github.com/acme/docs/pull/9",

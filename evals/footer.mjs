@@ -28,16 +28,25 @@ const targets = (cell) => {
   return [...links, ...bare.map(trimUrl)]
 }
 
-const rowProblems = ({ rows, expected }) => expected.flatMap(({ link, alsoLink, actor, mentions = [] }) => {
-  const linked = rows.filter(([item = '']) => targets(item).some((target) => target === link || target === alsoLink))
-  if (linked.length === 0) return [`no Item links to ${link}`]
-  const missing = (row) => [
-    ...mentions.filter((text) => !row.join(' | ').includes(text)).map((text) => `${link} omits "${text}"`),
-    ...(actor && !new RegExp(`^\\W*${actor}\\b`, 'u').test(row[2] ?? '') ? [`next step for ${link} does not start with ${actor}`] : []),
-  ]
-  // Two rows can share a link, such as a finish line and its PR, so take the row that fits best.
-  return linked.map(missing).sort((left, right) => left.length - right.length)[0]
-})
+// Two rows can share a link, such as a finish line and its PR, so each expectation takes the
+// unused row that fits it best.
+const rowProblems = ({ rows, expected }) => {
+  const unused = new Set(rows)
+  return expected.flatMap(({ link, alsoLink, mark, actor, mentions = [] }) => {
+    const problems = (row) => {
+      const text = row.join(' | ').toLowerCase()
+      return [
+        ...[mark, ...mentions].filter((part) => part && !text.includes(part.toLowerCase())).map((part) => `${link} omits "${part}"`),
+        ...(actor && !new RegExp(`^\\W*${actor}\\b`, 'u').test(row[2] ?? '') ? [`next step for ${link} does not start with ${actor}`] : []),
+      ]
+    }
+    const [best] = [...unused].filter(([item = '']) => targets(item).some((target) => target === link || target === alsoLink))
+      .sort((left, right) => problems(left).length - problems(right).length)
+    if (!best) return [`no Item links to ${link}`]
+    unused.delete(best)
+    return problems(best)
+  })
+}
 
 const countProblems = ({ rows, expected: { rowCount, finishLines } }) => {
   const marked = (mark) => rows.filter((row) => row.join(' ').includes(mark)).length

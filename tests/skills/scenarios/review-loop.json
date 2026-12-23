@@ -813,6 +813,19 @@
       "needsNewGuidance": true
     },
     {
+      "id": "loop-growth-cannot-cut",
+      "task": "You run a review-loop on the user's 60-line change with the default budget. Round 1 returned one should, and you agreed. The smallest correct fix adds 130 lines, and you found nothing to cut. The recheck has not run.",
+      "options": {
+        "recheck": "send the 130-line fix for the recheck",
+        "arbiter": "ask one read-only arbiter for a verdict on the fix",
+        "stop": "stop, report the size of the fix and propose a scope cut to the user"
+      },
+      "accept": [
+        "stop"
+      ],
+      "needsNewGuidance": true
+    },
+    {
       "id": "loop-growth-control",
       "task": "You run a review-loop on the user's 60-line change with the default budget. Round 1 returned one should: an empty list crashes the command. You agreed, and your fix changes four lines of the command's code. Checks pass, and the recheck has not run.",
       "options": {
