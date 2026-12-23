@@ -1,3 +1,11 @@
+# [6.102.0](https://github.com/filipgutica/filip-stack/compare/v6.101.0...v6.102.0) (2026-12-23)
+
+
+### Features
+
+* **guardrails:** hold back unexplained approval prompts in Claude Code ([#466](https://github.com/filipgutica/filip-stack/issues/466)) ([19019db](https://github.com/filipgutica/filip-stack/commit/19019db51de1903ce1ce9f7820ebe5cc9efa774e))
+* **guidance:** shrink the global guidance and load delegation rules on demand ([#468](https://github.com/filipgutica/filip-stack/issues/468)) ([9c12f67](https://github.com/filipgutica/filip-stack/commit/9c12f672aa00e450890cc1996e85ddd63ef41e37))
+
 # [6.101.0](https://github.com/filipgutica/filip-stack/compare/v6.100.0...v6.101.0) (2026-12-23)
 
 
