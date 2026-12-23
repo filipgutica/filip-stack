@@ -40,8 +40,8 @@ Write for a teammate who knows the project: describe only what this PR changes, 
 
 When the PR belongs to an issue or ticket, link it on the first line, one line per issue.
 
-- **This merge finishes the issue:** `Closes #123`, or `Closes owner/repo#123` in another repository. GitHub closes the issue on merge.
-- **More PRs or steps remain:** `Part of #123`, so the issue stays open.
+- **This merge finishes the issue:** `Closes #123`, or `Closes owner/repo#123` in another repository. GitHub closes the issue when the PR merges into the default branch.
+- **More PRs or steps remain:** `Part of #123`, or `Part of owner/repo#123` in another repository, so the issue stays open.
 - **Another tracker, such as Jira:** the ticket link, in the form the repository uses.
 
 Take the issue from the request, branch, commits or linked work. When you find none, leave the line out.
