@@ -3,9 +3,11 @@
 `pr` adapts the `pr` skill from Matt Pocock's public skills, whose menu of
 visuals comes from Dex Horthy's `show-me` skill at HumanLayer. The local
 adaptation keeps this repository's Description, Changes and How to verify
-sections and its publishing checks. It condenses the visuals into a table,
-makes the visual and Evidence optional, and includes Merge risk only for
-one-way or wide-impact changes. It drops upstream's `GLOSSARY.md` rule.
+sections and its publishing checks. It makes the visual and Evidence optional,
+includes Merge risk only for one-way or wide-impact changes, and drops
+upstream's `GLOSSARY.md` rule. A table picks the visual, and
+`references/visuals.md` holds the example shapes. `show-me` opens an HTML file
+for the user, but a PR body cannot show one, so here it becomes an image.
 
 The repository's `upstream-sync` skill compares the tracked paths with upstream
 and advances the baselines after review.

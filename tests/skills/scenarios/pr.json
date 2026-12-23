@@ -6,6 +6,12 @@
       "expectedSkill": "pr"
     },
     {
+      "id": "pr-visual-shapes",
+      "prompt": "Write the PR description for this branch, with a sketch of how the request handler's call order changed.",
+      "expectedSkill": "pr",
+      "expectedReference": "visuals.md"
+    },
+    {
       "id": "pr-update-body",
       "prompt": "The PR body is out of date after my last two commits. Update it.",
       "expectedSkill": "pr"
@@ -161,6 +167,52 @@
       },
       "accept": [
         "omit"
+      ]
+    },
+    {
+      "id": "pr-visual-new-config",
+      "task": "You are writing the description of a PR that introduces a 12-line retry policy file. No such file existed before, and four other teams will write their own from it. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "diff": "show it as a diff block with a few unchanged lines around the change",
+        "whole": "show the complete block without diff marks"
+      },
+      "accept": [
+        "whole"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-visual-changed-config",
+      "task": "You are writing the description of a PR that adds two keys to an existing 60-line retry policy file. Nothing else in the file changes, and only this service reads it. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "diff": "show it as a diff block with a few unchanged lines around the change",
+        "whole": "show the complete block without diff marks"
+      },
+      "accept": [
+        "diff"
+      ]
+    },
+    {
+      "id": "pr-visual-layout",
+      "task": "You are writing the description of a PR that sets how a dashboard's six panels rearrange at three screen widths. The panels change size and position at each width. The panels themselves arrive in a later PR. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "mermaid": "draw it as a Mermaid diagram in the body",
+        "image": "build a small page, screenshot it, and add the image to the body"
+      },
+      "accept": [
+        "image"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-visual-sequence",
+      "task": "You are writing the description of a PR that changes which of three services issues a session token and the order in which they call each other. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "mermaid": "draw it as a Mermaid diagram in the body",
+        "image": "build a small page, screenshot it, and add the image to the body"
+      },
+      "accept": [
+        "mermaid"
       ]
     }
   ]

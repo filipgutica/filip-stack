@@ -40,7 +40,7 @@ Explain a simple bug in plain sentences: what was wrong, who it affected, and wh
 
 ### Visual
 
-Add one when it shows the key point faster than the sentences do. A rename, copy edit or one-line fix needs none. Pick the smallest view, place it beside the text it supports, and keep only the parts that make the point.
+Add one when it shows the key point faster than the sentences do. A rename, copy edit or one-line fix needs none. Pick the smallest view and place it beside the text it supports. One is usually enough. Before you draw it, read [visual shapes](references/visuals.md) for an example of each.
 
 | The point is | Show |
 | --- | --- |
@@ -50,16 +50,8 @@ Add one when it shows the key point faster than the sentences do. A rename, copy
 | File ownership or a broad refactor | Shallow file tree |
 | Interaction or data flow between parts | Mermaid diagram |
 | A change to something that already exists | Any of the text views above, as a `diff` block |
-
-For example, a control-flow change:
-
-```diff
- on(save)
--  write content
-+  if content is unchanged
-+    return cached result
-+  write new content
-```
+| Code or config that is mostly new, or that others will copy | The whole block |
+| A layout or state comparison with no running screen to capture, or an idea too dense for Mermaid | A rendered image |
 
 ### Changes
 
