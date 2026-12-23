@@ -50,7 +50,7 @@ backed by evidence. It changes no files.
 | [Standalone skills](#standalone-skills) | Independent skills you install individually | Skills CLI |
 | [Field Guide](#field-guide) | Memory of your preferences, corrections, and lessons | Plugin |
 | [Workflow Analytics](#workflow-analytics) | View counts of coding sessions, reviews, and delegates in a separate hub | Plugin |
-| [Guardrails](#guardrails) | Shell hook blocking AI attribution and prompting before 1Password commands | Plugin |
+| [Guardrails](#guardrails) | Shell hooks blocking AI attribution, prompting before 1Password commands, and requiring explained approval prompts | Plugin |
 | [Host config](#host-config) | Shared global guidance and agent profiles across machines | Homebrew CLI and a checkout |
 | [Design system](https://github.com/filipgutica/design-system) | Design language agents follow for visual work | Plugin, from its own marketplace |
 
@@ -483,7 +483,8 @@ the shipped category names and the client keeps the patterns local.
 
 Guardrails is a separate, optional plugin. Its `PreToolUse` hook checks every
 shell command your agent runs, including inside `bash -c` and `zsh -i -c`
-wrappers.
+wrappers. Its `PermissionRequest` hook runs only when a command is about to
+ask for your approval.
 
 Add the marketplace first, as [Try Workflow](#try-workflow) shows:
 
@@ -496,6 +497,7 @@ codex plugin add guardrails@filip-stack        # Codex, then restart Codex
 | --- | --- | --- |
 | No AI attribution | `git commit`, `gh pr` and `gh issue` `create`, `edit`, and `comment`, and `gh api` writes to pull requests or issues | Deny when a whole line of the message is a `Co-Authored-By` naming an AI or a "Generated with" footer. Lines inside fenced code blocks pass. |
 | 1Password needs approval | `op` in command position | Ask |
+| Explain before asking | Any shell command about to show you an approval prompt | Send it back to the agent unless it opens with a `#` comment that says what it does, why, and what it leaves alone. Never approves anything. |
 
 - **Errors:** If the hook hits an internal error or Node.js is missing, it steps
   aside and your normal permission prompts apply.
@@ -504,7 +506,13 @@ codex plugin add guardrails@filip-stack        # Codex, then restart Codex
   `~/.codex/rules/filip-stack.rules` (installed by Host config), which matches
   only a plain `op ...` command; the hook denies wrapped or chained `op` calls
   and asks the agent to run the plain form.
-- **Antigravity:** Prompts on every 1Password call, even one approved earlier.
+- **Codex explanations:** A plain `op` command may ask without a comment, because
+  the rule above matches only the plain form. Network prompts pass too, because
+  the command is already running.
+- **T3 Code with Claude:** T3 can show the unexplained prompt for a moment before
+  the hook withdraws it.
+- **Antigravity:** Prompts on every 1Password call, even one approved earlier. It
+  has no hook for approval prompts, so explanations rely on the global guidance.
 
 ## Host config
 

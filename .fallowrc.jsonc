@@ -7,6 +7,7 @@
     "plugins/field-guide/skills/field-guide/scripts/field-guide-dream.mjs",
     "plugins/field-guide/skills/field-guide/scripts/field-guide-hub.mjs",
     "plugins/guardrails/hooks/guardrails.mjs",
+    "plugins/guardrails/hooks/explain-prompts.mjs",
     "plugins/workflow-analytics/hooks/status.mjs",
     "plugins/workflow-analytics/scripts/workflow-analytics.mjs",
     "docs/site/src/pages/**/*.astro",
