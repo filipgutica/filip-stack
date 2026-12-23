@@ -1,3 +1,10 @@
+# [6.99.0](https://github.com/filipgutica/filip-stack/compare/v6.98.0...v6.99.0) (2026-12-23)
+
+
+### Features
+
+* **guidance:** explain commands that need approval ([#463](https://github.com/filipgutica/filip-stack/issues/463)) ([b44c675](https://github.com/filipgutica/filip-stack/commit/b44c6754c8e883e0d9bc7e61343e3dcef1021d27))
+
 # [6.98.0](https://github.com/filipgutica/filip-stack/compare/v6.97.0...v6.98.0) (2026-12-23)
 
 
