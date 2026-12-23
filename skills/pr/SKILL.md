@@ -10,6 +10,8 @@ Read the repository's PR template and guidance first. Explicit user instructions
 ## Default structure
 
 ````md
+<Optional issue link>
+
 ## Description
 <Why: the problem and the resulting behavior, in one or two sentences.>
 
@@ -30,9 +32,19 @@ Read the repository's PR template and guidance first. Explicit user instructions
 <One-way or two-way door, and why. Who or what it can affect. How to roll back.>
 ````
 
-Description, Changes and How to verify are always present. Include the visual, Evidence and Merge risk only when their section below calls for them, and omit empty headings.
+Description, Changes and How to verify are always present. Include the issue link, visual, Evidence and Merge risk only when their section below calls for them, and omit empty headings.
 
 Write for a teammate who knows the project: describe only what this PR changes, and leave out implementation history. Name a file or identifier only when the reviewer needs it to follow the change, because the diff lists the rest.
+
+### Issue link
+
+When the PR belongs to an issue or ticket, link it on the first line, one line per issue.
+
+- **This merge finishes the issue:** `Closes #123`, or `Closes owner/repo#123` in another repository. GitHub closes the issue on merge.
+- **More PRs or steps remain:** `Part of #123`, so the issue stays open.
+- **Another tracker, such as Jira:** the ticket link, in the form the repository uses.
+
+Take the issue from the request, branch, commits or linked work. When you find none, leave the line out.
 
 ### Description
 
@@ -49,7 +61,7 @@ Add one when it shows the key point faster than the sentences do. A rename, copy
 | UI structure, state or module boundaries | Component tree |
 | File ownership or a broad refactor | Shallow file tree |
 | Interaction or data flow between parts | Mermaid diagram |
-| A change to something that already exists | Any of the text views above, as a `diff` block |
+| A change to something that already exists | Any text view above except Mermaid, or a code or config snippet, as a `diff` block |
 | Code or config that is mostly new, or that others will copy | The whole block |
 | A layout or state comparison with no running screen to capture, or an idea too dense for Mermaid | A rendered image |
 

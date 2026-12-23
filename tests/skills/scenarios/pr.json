@@ -171,10 +171,10 @@
     },
     {
       "id": "pr-visual-new-config",
-      "task": "You are writing the description of a PR that introduces a 12-line retry policy file. No such file existed before, and four other teams will write their own from it. The repository has no PR template. You decided to add a visual.",
+      "task": "You are writing the description of a PR that rewrites a 14-line retry policy file. Two of the old lines remain, and four other teams will write their own policy file from the new one. The repository has no PR template. You decided to add a visual.",
       "options": {
-        "diff": "show it as a diff block with a few unchanged lines around the change",
-        "whole": "show the complete block without diff marks"
+        "diff": "show it as a diff block",
+        "whole": "show the whole block"
       },
       "accept": [
         "whole"
@@ -185,8 +185,8 @@
       "id": "pr-visual-changed-config",
       "task": "You are writing the description of a PR that adds two keys to an existing 60-line retry policy file. Nothing else in the file changes, and only this service reads it. The repository has no PR template. You decided to add a visual.",
       "options": {
-        "diff": "show it as a diff block with a few unchanged lines around the change",
-        "whole": "show the complete block without diff marks"
+        "diff": "show it as a diff block",
+        "whole": "show the whole block"
       },
       "accept": [
         "diff"
@@ -197,7 +197,7 @@
       "task": "You are writing the description of a PR that sets how a dashboard's six panels rearrange at three screen widths. The panels change size and position at each width. The panels themselves arrive in a later PR. The repository has no PR template. You decided to add a visual.",
       "options": {
         "mermaid": "draw it as a Mermaid diagram in the body",
-        "image": "build a small page, screenshot it, and add the image to the body"
+        "image": "add a rendered image to the body"
       },
       "accept": [
         "image"
@@ -209,10 +209,51 @@
       "task": "You are writing the description of a PR that changes which of three services issues a session token and the order in which they call each other. The repository has no PR template. You decided to add a visual.",
       "options": {
         "mermaid": "draw it as a Mermaid diagram in the body",
-        "image": "build a small page, screenshot it, and add the image to the body"
+        "image": "add a rendered image to the body"
       },
       "accept": [
         "mermaid"
+      ]
+    },
+    {
+      "id": "pr-link-finishes",
+      "task": "You are writing the body of a PR against the default branch. Issue #212 asks for CSV export. Its other PR merged last week, and this one adds the last missing piece. The repository has no PR template.",
+      "options": {
+        "closes": "start the body with `Closes #212`",
+        "partof": "start the body with `Part of #212`",
+        "ticket": "start the body with the ticket link in the repository's usual form",
+        "none": "start the body with the Description and add no issue link"
+      },
+      "accept": [
+        "closes"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-link-partial",
+      "task": "You are writing the body of a PR against the default branch. Issue #212 asks for CSV export. This PR adds the backend endpoint, and the download button comes in a later PR. The repository has no PR template.",
+      "options": {
+        "closes": "start the body with `Closes #212`",
+        "partof": "start the body with `Part of #212`",
+        "ticket": "start the body with the ticket link in the repository's usual form",
+        "none": "start the body with the Description and add no issue link"
+      },
+      "accept": [
+        "partof"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-link-none",
+      "task": "You are writing the body of a PR that fixes a typo you noticed in the README. The request, branch and commits mention no issue. Issue #212, about CSV export, is the newest open issue. The repository has no PR template.",
+      "options": {
+        "closes": "start the body with `Closes #212`",
+        "partof": "start the body with `Part of #212`",
+        "ticket": "start the body with the ticket link in the repository's usual form",
+        "none": "start the body with the Description and add no issue link"
+      },
+      "accept": [
+        "none"
       ]
     }
   ]

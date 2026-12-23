@@ -81,9 +81,9 @@ function expandSkill(command: string): string {
 
 ## Rendered image
 
-A PR body cannot show an HTML page, so build one focused page and use a screenshot of it.
+A PR body cannot show an HTML page, so build one focused page and use a screenshot of it. Keep both files in a temporary folder outside the repository. When you cannot take a screenshot, use Mermaid or a text view instead.
 
-- Match the product's colors, type, spacing and components, with real labels. Use sample data without secrets or personal data.
+- For a UI, match the product's colors, type, spacing and components. Use real labels, and sample data without secrets or personal data.
 - Make the text readable at the width of a PR body.
 - Caption it as an illustration and give it alt text. A drawing of the result is not Evidence, which needs a screenshot of the running app.
 - When you cannot upload the image, give the user its file path and where it goes. Leave no broken link in the body.
