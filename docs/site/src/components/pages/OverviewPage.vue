@@ -72,13 +72,10 @@ const turns: Turn[] = [
     ],
   },
   {
-    request: "Rewrite the PR description so API users can follow it.",
+    request: "Rewrite the rate-limiting guide so API users can follow it.",
     skill: "technical-writing",
-    does: "It rewrites the description from the branch and checks.",
-    reads: [
-      { file: "pull-requests.md", when: "PR description format" },
-      { file: "technical-prose.md", when: "writing rules" },
-    ],
+    does: "It rewrites the guide and keeps every fact and command.",
+    reads: [{ file: "technical-prose.md", when: "writing rules" }],
   },
 ];
 // A renamed or moved reference fails the build instead of the example going stale.

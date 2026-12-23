@@ -1,0 +1,98 @@
+---
+name: pr
+description: Write or update a pull request description, with a small visual, before and after evidence, and steps to verify. Use when drafting, opening, or revising a PR body.
+---
+
+# PR description
+
+Read the repository's PR template and guidance first. Explicit user instructions come first, then the repository's required headings, checklists and format. Fit the content below into them.
+
+## Default structure
+
+````md
+<Optional issue link>
+
+## Description
+<Why: the problem and the resulting behavior, in one or two sentences.>
+
+<Optional visual>
+
+## Changes
+- **<Area>:** <behavior a reviewer sees>
+
+## Evidence
+- **Before:** <failing output or screenshot>
+- **After:** <passing output or screenshot>
+
+## How to verify
+1. <Reviewer action, with setup when needed>
+2. <Expected result>
+
+## Merge risk
+<One-way or two-way door, and why. Who or what it can affect. How to roll back.>
+````
+
+Description, Changes and How to verify are always present. Include the issue link, visual, Evidence and Merge risk only when their section below calls for them, and omit empty headings.
+
+Write for a teammate who knows the project: describe only what this PR changes, and leave out implementation history. Name a file or identifier only when the reviewer needs it to follow the change, because the diff lists the rest.
+
+### Issue link
+
+When the PR belongs to an issue or ticket, link it on the first line, one line per issue.
+
+- **This merge finishes the issue:** `Closes #123`, or `Closes owner/repo#123` in another repository. GitHub closes the issue when the PR merges into the default branch.
+- **More PRs or steps remain:** `Part of #123`, or `Part of owner/repo#123` in another repository, so the issue stays open.
+- **Another tracker, such as Jira:** the ticket link, in the form the repository uses.
+
+Take the issue from the request, branch, commits or linked work. When you find none, leave the line out.
+
+### Description
+
+Explain a simple bug in plain sentences: what was wrong, who it affected, and what the fix does. Add a Root cause section only when the cause takes several steps to explain, such as a race.
+
+### Visual
+
+Add one when it shows the key point faster than the sentences do. A rename, copy edit or one-line fix needs none. Pick the smallest view and place it beside the text it supports. One is usually enough. Before you draw it, read [visual shapes](references/visuals.md) for an example of each.
+
+| The point is | Show |
+| --- | --- |
+| Logic or an algorithm | Pseudocode |
+| Runtime control flow | Call tree |
+| UI structure, state or module boundaries | Component tree |
+| File ownership or a broad refactor | Shallow file tree |
+| Interaction or data flow between parts | Mermaid diagram |
+| A change to something that already exists | Any text view above except Mermaid, or a code or config snippet, as a `diff` block |
+| Code or config that is mostly new, or that others will copy | The whole block |
+| A layout or state comparison with no running screen to capture, or an idea too dense for Mermaid | A rendered image |
+
+### Changes
+
+Write one line per behavior, not per file. State the rule as a reviewer sees it, without conditions or internals that do not change that behavior.
+
+### Evidence
+
+Evidence is what you observed. How to verify is what the reviewer does. Include Evidence when output or screenshots show something that CI and the verify steps do not.
+
+- **Visual change:** screenshots, one per state, labeled by state. Put states of the same screen side by side in a table. After alone is enough when there is nothing to compare.
+- **Bug fix or behavior change:** the output or test that failed before and passes now. Quote only the lines that show it.
+- Paste only results you observed on this change. When you could not capture one side, say so.
+
+### How to verify
+
+Use the smallest check that shows the behavior works, in a few steps. Give runnable commands or requests for backend, API and CLI changes, with setup and expected results. Put each command in its own fenced code block. Run them against the actual change first, and state any gap that affects review.
+
+### Merge risk
+
+Include it when either is true:
+
+- **One-way door:** a revert does not undo it, such as deleting or rewriting data, or publishing a contract others start to depend on.
+- **Wide blast radius:** it can break users, consumers or systems outside the area it changes.
+
+For a contained change that a revert undoes, leave it out: a risk section on every PR stops being read. Report follow-up and post-merge tasks to the user instead of listing them in the body.
+
+## Publish
+
+1. Check the whole body against the repository's guidance, this skill and the current diff. Every claim matches the diff or a result, and no placeholder remains. If required guidance is unavailable, report the blocker and leave the PR unchanged.
+2. When updating, keep images, videos and other media people added, and any collapsed review evidence at the end of the body.
+3. Create or update the PR only with authorization. A request for a draft is not authorization.
+4. After creating or updating the PR, fetch the saved body, repeat steps 1 and 2 on it, and fix mismatches before you report completion.

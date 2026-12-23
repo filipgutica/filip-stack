@@ -119,6 +119,7 @@ Install only the standalone skills you need with the
 | `home-repo` | Sets up a home repo where agent sessions start for work that spans several repos. |
 | `interface-design` | Designs, builds, reviews, or checks interfaces for task completion and accessibility. Adapted from [frontend-design](https://github.com/anthropics/skills). |
 | `jira-work-links` | Creates or checks Jira relationships and verifies the PRs and commits behind an issue. |
+| `pr` | Writes a pull request description a reviewer can check quickly. Adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills). |
 | `pr-review-churn` | Finds review objections that recur across your GitHub PRs and proposes guidance to prevent them. |
 | `pr-sweep` | Ranks PRs by benefit and risk. With your permission, it fixes small blockers, closes superseded PRs and merges only high-benefit, low-risk changes. |
 | `review-loop` | Reviews a change once with one read-only reviewer, fixes in-scope findings and rechecks them at most once. Adapted from [tstack](https://github.com/t3dotgg/tstack). |

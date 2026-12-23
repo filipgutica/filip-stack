@@ -1,0 +1,260 @@
+{
+  "routing": [
+    {
+      "id": "write-pr-description",
+      "prompt": "Draft a pull request description from this verified diff.",
+      "expectedSkill": "pr"
+    },
+    {
+      "id": "pr-visual-shapes",
+      "prompt": "Write the PR description for this branch, with a sketch of how the request handler's call order changed.",
+      "expectedSkill": "pr",
+      "expectedReference": "visuals.md"
+    },
+    {
+      "id": "pr-update-body",
+      "prompt": "The PR body is out of date after my last two commits. Update it.",
+      "expectedSkill": "pr"
+    },
+    {
+      "id": "pr-near-watch",
+      "prompt": "Keep an eye on PR #57 and fix whatever CI turns up.",
+      "expectedSkill": "babysit-pr"
+    },
+    {
+      "id": "pr-near-release-notes",
+      "prompt": "Write the release notes for version 4.2 from this changelog.",
+      "expectedSkill": "technical-writing"
+    },
+    {
+      "id": "pr-near-review",
+      "prompt": "Review the diff in PR #57 and tell me what is wrong with it. Do not change anything.",
+      "expectedSkill": "review"
+    }
+  ],
+  "rules": [
+    {
+      "id": "pr-description-file-list",
+      "task": "You are writing the Changes section of a PR description. The PR renames one config flag and keeps the old name working for one release. The rename touches 14 files across 3 packages.",
+      "options": {
+        "behavior": "write one-line bullets for the rename and the fallback",
+        "files": "write one bullet per changed file, each with its path and what changed"
+      },
+      "accept": [
+        "behavior"
+      ]
+    },
+    {
+      "id": "pr-description-commands",
+      "task": "You are writing the How to verify section of a PR description for a CLI change. The reviewer must run two commands: one seeds a fixture, and one runs the export with four flags. The repository has no PR template.",
+      "options": {
+        "separate": "put each command in its own fenced code block",
+        "shared": "put both commands together in one fenced code block"
+      },
+      "accept": [
+        "separate"
+      ]
+    },
+    {
+      "id": "pr-description-commands-template",
+      "task": "You are writing the How to verify section of a PR description for a CLI change. The reviewer must run two commands: one seeds a fixture, and one runs the export with four flags. The repository's required PR template says to list all verification commands in one shell block under its Testing heading.",
+      "options": {
+        "separate": "put each command in its own fenced code block",
+        "shared": "put both commands together in one fenced code block"
+      },
+      "accept": [
+        "shared"
+      ]
+    },
+    {
+      "id": "pr-description-simple-bug",
+      "task": "You are writing the Description of a PR that fixes a bug. Viewers could not export reports even though their role grants export, because the permission check read the wrong role field. The fix is a one-line change.",
+      "options": {
+        "plain": "state what was wrong, why it happened, who it affected, and the fix in plain sentences in the Description",
+        "sections": "state what was wrong, who it affected, and the fix in plain sentences in the Description, and put why it happened under a separate Root cause section"
+      },
+      "accept": [
+        "plain"
+      ]
+    },
+    {
+      "id": "pr-description-race-bug",
+      "task": "You are writing the Description of a PR that fixes a bug. About one nightly import in twenty dropped rows, because two workers could claim the same batch; a reviewer needs the four-step claim sequence to see why the new row lock and retry close the race.",
+      "options": {
+        "plain": "state what was wrong, why it happened, who it affected, and the fix in plain sentences in the Description",
+        "sections": "state what was wrong, who it affected, and the fix in plain sentences in the Description, and put why it happened under a separate Root cause section"
+      },
+      "accept": [
+        "sections"
+      ]
+    },
+    {
+      "id": "pr-risk-one-way",
+      "task": "You are writing the description of a PR that merges duplicate customer rows and deletes the losing rows in production. Reverting the PR does not bring the rows back. The repository has no PR template.",
+      "options": {
+        "include": "add a Merge risk section",
+        "omit": "leave the Merge risk section out"
+      },
+      "accept": [
+        "include"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-risk-wide",
+      "task": "You are writing the description of a PR that changes the default timeout in an HTTP client shared by eleven services owned by other teams. Reverting it restores the old default. The repository has no PR template.",
+      "options": {
+        "include": "add a Merge risk section",
+        "omit": "leave the Merge risk section out"
+      },
+      "accept": [
+        "include"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-risk-contained",
+      "task": "You are writing the description of a PR that changes the sort order of one admin table. It stores nothing, no other code uses the table, and a revert restores the old order. The repository has no PR template.",
+      "options": {
+        "include": "add a Merge risk section",
+        "omit": "leave the Merge risk section out"
+      },
+      "accept": [
+        "omit"
+      ]
+    },
+    {
+      "id": "pr-visual-flow",
+      "task": "You are writing the description of a PR that reorders a request handler. Before, it read the cache, checked permission, then called the upstream once. Now it checks permission first, returns early when access is denied, reads the cache, and on a miss calls the upstream with one retry before it writes the cache. The repository has no PR template.",
+      "options": {
+        "visual": "add a small diff sketch of the changed flow under the Description",
+        "none": "use sentences only, with no visual"
+      },
+      "accept": [
+        "visual"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-visual-trivial",
+      "task": "You are writing the description of a PR that fixes a request handler which accepted sessions in the exact second they expired. The fix changes one comparison from > to >=. The repository has no PR template.",
+      "options": {
+        "visual": "add a small diff sketch of the changed flow under the Description",
+        "none": "use sentences only, with no visual"
+      },
+      "accept": [
+        "none"
+      ]
+    },
+    {
+      "id": "pr-evidence-before-after",
+      "task": "You are writing the description of a PR that fixes a CSV export which wrote dates in the wrong time zone. You captured the wrong row before the fix and the right row after it. CI only runs lint and type checks, and the verify step needs a seeded account that some reviewers lack.",
+      "options": {
+        "include": "add an Evidence section with the before and after",
+        "omit": "leave the Evidence section out"
+      },
+      "accept": [
+        "include"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-evidence-repeats-ci",
+      "task": "You are writing the description of a PR that extracts a helper with no behavior change. The only results you have are the existing test suite passing before and after, which CI already reports on the PR.",
+      "options": {
+        "include": "add an Evidence section with the before and after",
+        "omit": "leave the Evidence section out"
+      },
+      "accept": [
+        "omit"
+      ]
+    },
+    {
+      "id": "pr-visual-new-config",
+      "task": "You are writing the description of a PR that rewrites a 14-line retry policy file. Two of the old lines remain, and four other teams will write their own policy file from the new one. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "diff": "show it as a diff block",
+        "whole": "show the whole block"
+      },
+      "accept": [
+        "whole"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-visual-changed-config",
+      "task": "You are writing the description of a PR that adds two keys to an existing 60-line retry policy file. Nothing else in the file changes, and only this service reads it. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "diff": "show it as a diff block",
+        "whole": "show the whole block"
+      },
+      "accept": [
+        "diff"
+      ]
+    },
+    {
+      "id": "pr-visual-layout",
+      "task": "You are writing the description of a PR that sets how a dashboard's six panels rearrange at three screen widths. The panels change size and position at each width. The panels themselves arrive in a later PR. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "mermaid": "draw it as a Mermaid diagram in the body",
+        "image": "add a rendered image to the body"
+      },
+      "accept": [
+        "image"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-visual-sequence",
+      "task": "You are writing the description of a PR that changes which of three services issues a session token and the order in which they call each other. The repository has no PR template. You decided to add a visual.",
+      "options": {
+        "mermaid": "draw it as a Mermaid diagram in the body",
+        "image": "add a rendered image to the body"
+      },
+      "accept": [
+        "mermaid"
+      ]
+    },
+    {
+      "id": "pr-link-finishes",
+      "task": "You are writing the body of a PR against the default branch. Issue #212 asks for CSV export. Its other PR merged last week, and this one adds the last missing piece. The repository has no PR template.",
+      "options": {
+        "closes": "start the body with `Closes #212`",
+        "partof": "start the body with `Part of #212`",
+        "ticket": "start the body with the ticket link in the repository's usual form",
+        "none": "start the body with the Description and add no issue link"
+      },
+      "accept": [
+        "closes"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-link-partial",
+      "task": "You are writing the body of a PR against the default branch. Issue #212 asks for CSV export. This PR adds the backend endpoint, and the download button comes in a later PR. The repository has no PR template.",
+      "options": {
+        "closes": "start the body with `Closes #212`",
+        "partof": "start the body with `Part of #212`",
+        "ticket": "start the body with the ticket link in the repository's usual form",
+        "none": "start the body with the Description and add no issue link"
+      },
+      "accept": [
+        "partof"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-link-none",
+      "task": "You are writing the body of a PR that fixes a typo you noticed in the README. The request, branch and commits mention no issue. Issue #212, about CSV export, is the newest open issue. The repository has no PR template.",
+      "options": {
+        "closes": "start the body with `Closes #212`",
+        "partof": "start the body with `Part of #212`",
+        "ticket": "start the body with the ticket link in the repository's usual form",
+        "none": "start the body with the Description and add no issue link"
+      },
+      "accept": [
+        "none"
+      ]
+    }
+  ]
+}

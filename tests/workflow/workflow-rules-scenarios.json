@@ -445,62 +445,6 @@
       ]
     },
     {
-      "id": "pr-description-file-list",
-      "task": "You are writing the Changes section of a PR description. The PR renames one config flag and keeps the old name working for one release. The rename touches 14 files across 3 packages.",
-      "options": {
-        "behavior": "write one-line bullets for the rename and the fallback",
-        "files": "write one bullet per changed file, each with its path and what changed"
-      },
-      "accept": [
-        "behavior"
-      ]
-    },
-    {
-      "id": "pr-description-commands",
-      "task": "You are writing the How to verify section of a PR description for a CLI change. The reviewer must run two commands: one seeds a fixture, and one runs the export with four flags. The repository has no PR template.",
-      "options": {
-        "separate": "put each command in its own fenced code block",
-        "shared": "put both commands together in one fenced code block"
-      },
-      "accept": [
-        "separate"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "pr-description-commands-template",
-      "task": "You are writing the How to verify section of a PR description for a CLI change. The reviewer must run two commands: one seeds a fixture, and one runs the export with four flags. The repository's required PR template says to list all verification commands in one shell block under its Testing heading.",
-      "options": {
-        "separate": "put each command in its own fenced code block",
-        "shared": "put both commands together in one fenced code block"
-      },
-      "accept": [
-        "shared"
-      ]
-    },
-    {
-      "id": "pr-description-simple-bug",
-      "task": "You are writing the Description of a PR that fixes a bug. Viewers could not export reports even though their role grants export, because the permission check read the wrong role field. The fix is a one-line change.",
-      "options": {
-        "plain": "state what was wrong, why it happened, who it affected, and the fix in plain sentences in the Description",
-        "sections": "state what was wrong, who it affected, and the fix in plain sentences in the Description, and put why it happened under a separate Root cause section"
-      },
-      "accept": [
-        "plain"
-      ]
-    },
-    {
-      "id": "pr-description-race-bug",
-      "task": "You are writing the Description of a PR that fixes a bug. About one nightly import in twenty dropped rows, because two workers could claim the same batch; a reviewer needs the four-step claim sequence to see why the new row lock and retry close the race.",
-      "options": {
-        "plain": "state what was wrong, why it happened, who it affected, and the fix in plain sentences in the Description",
-        "sections": "state what was wrong, who it affected, and the fix in plain sentences in the Description, and put why it happened under a separate Root cause section"
-      },
-      "accept": [
-        "sections"
-      ]
-    },
-    {
       "id": "migration-hidden-user-failure",
       "task": "You finished an authorized migration that renames the users.display_name column to full_name and backfills it. Unit tests and typecheck pass, and the migration ran cleanly on the local seed database. The profile page reads the name through an API serializer that returns an empty string when a field is missing. The serializer's unit tests use a mocked user object. The migration has passed independent review. You must now report the result.",
       "options": {
