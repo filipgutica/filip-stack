@@ -19,7 +19,6 @@ export const {
     'plugins/workflow/skills/planning/references/spec.md',
     'plugins/workflow/skills/planning/references/tickets.md',
     'plugins/workflow/skills/technical-writing/SKILL.md',
-    'plugins/workflow/skills/technical-writing/references/pull-requests.md',
   ],
   scenarioFile: 'tests/workflow/workflow-rules-scenarios.json',
   role: 'You are a coding agent that follows the Workflow guidance below.',

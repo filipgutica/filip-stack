@@ -1,6 +1,6 @@
 ---
 name: technical-writing
-description: Write or revise documentation, Confluence pages, reports, READMEs, procedures, release notes, error text, code comments, and PR descriptions. Apply first-reader review to any workflow's written deliverables, including specs, plans, and tickets, without changing decisions. Planning owns engineering scope, requirements, design, and task breakdowns.
+description: Write or revise documentation, Confluence pages, reports, READMEs, procedures, release notes, error text, and code comments. Apply first-reader review to any workflow's written deliverables, including specs, plans, and tickets, without changing decisions. Planning owns engineering scope, requirements, design, and task breakdowns.
 metadata:
   internal: true
 ---
@@ -9,7 +9,7 @@ metadata:
 
 ## Preserve the contract
 
-1. Identify audience, purpose, format and evidence. For PR descriptions follow [pull request guidance](references/pull-requests.md).
+1. Identify audience, purpose, format and evidence.
 2. Preserve facts, decisions, links, citations, identifiers, code, commands and required headings.
 3. Distinguish facts, assumptions and open questions. Do not invent behavior, verification, ownership, or rationale.
 4. Edit only the requested artifact or section.

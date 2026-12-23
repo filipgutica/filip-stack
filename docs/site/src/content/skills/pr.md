@@ -1,0 +1,44 @@
+---
+related: [technical-writing, babysit-pr, review-loop]
+---
+
+## What it does
+
+Give pr a branch or an open pull request. Your agent reads the diff and your
+repository's template, then writes a short description: why the change exists,
+what a reviewer will see, and how to check it. It adds a small sketch, before
+and after evidence, or a merge risk note only when the change needs one.
+
+## When to use it
+
+Use it to draft a new description or refresh one that no longer matches the
+diff:
+
+> Write the PR description for this branch.
+
+To watch the PR after it opens, use [babysit-pr](../babysit-pr/). To have the
+change reviewed, use [review-loop](../review-loop/). For other documents, use
+[technical-writing](../technical-writing/).
+
+## How it works
+
+Your repository's template comes first. Without one, every description has
+three sections, and three more parts appear when they help:
+
+| Part | When it appears |
+| --- | --- |
+| Description, Changes, How to verify | Always |
+| Visual, such as a diff sketch or call tree | It shows the point faster than sentences do |
+| Evidence, before and after | It shows something CI and the verify steps do not |
+| Merge risk | A revert cannot undo the change, or it can break things elsewhere |
+
+[SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/pr/SKILL.md)
+has the rules for each part.
+
+## What you get
+
+- A description checked against the current diff, with real gaps stated.
+- Images and review evidence already in the PR kept in place.
+
+A draft stays in the conversation. Your agent updates the PR only when you ask
+it to.

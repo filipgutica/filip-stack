@@ -130,14 +130,6 @@
       "expectedReference": null
     },
     {
-      "id": "write-pr-description",
-      "prompt": "Draft a pull request description from this verified diff.",
-      "expectedSkill": "technical-writing",
-      "activation": "implicit",
-      "mode": "pr-description",
-      "expectedReference": "pull-requests.md"
-    },
-    {
       "id": "write-prd",
       "prompt": "Write a PRD for letting teams schedule recurring exports.",
       "expectedSkill": "planning",

@@ -156,7 +156,7 @@ Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation 
 - Verify claims before acting on or repeating them. Check delegated findings under Engineering's delegation and review reference.
 - Keep bulk media on disk and pass paths, timecodes and measurements, because compaction can copy embedded media repeatedly. Include only the crop or excerpt a judgment needs.
 - Between agents, use commands, output, request and response excerpts and `file:line` references, with screenshots only for visual findings.
-- For people reading PRs, reviews, tickets, issues or Slack, number reproducible steps with paste-ready commands, `curl` requests or UI paths, laid out as the `$workflow:technical-writing` PR reference says. Mark the relevant part of screenshots. For APIs add an annotated request and response capture beside the copyable request. Collapse long logs and responses.
+- For people reading PRs, reviews, tickets, issues or Slack, number reproducible steps with paste-ready commands, `curl` requests or UI paths, laid out as the `pr` skill says. Mark the relevant part of screenshots. For APIs add an annotated request and response capture beside the copyable request. Collapse long logs and responses.
 - Remove secrets and personal data from all evidence. Mask image pixels directly, because overlays are insufficient.
 - Check only whether the approved token file exists in `~/.config/secrets`. If missing, follow the 1Password disclosure rule and cache the token with owner-only permissions. Pass the file or set the token only for the consuming command. Keep secrets out of output, arguments and shell exports because logs and snapshots persist.
 - Use interactive zsh (`zsh -i -c`) only to recover nonsecret settings. If present there, run the command through it.
@@ -188,7 +188,7 @@ These communication rules exclude code, commit messages, delegate briefs and rep
 
 - Use the `humanizer` skill when I ask for natural-language editing or a draft needs substantial stylistic revision. Other deliverables need only a concise final read.
 - Preserve facts, technical meaning, uncertainty, consistent terminology, code, links, and required structure.
-- For a ticket, specification, PRD, ADR, or implementation plan, use `$workflow:planning`; for a PR description, use `$workflow:technical-writing`. Their references own the default formats.
+- For a ticket, specification, PRD, ADR, or implementation plan, use `$workflow:planning`; for a PR description, use the `pr` skill. They own the default formats.
 - Make PR text, review replies and Slack messages easy to scan: one idea per line, a table to compare items or show status, and one bullet per event in time order.
 
 ## Interface design

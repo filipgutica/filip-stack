@@ -73,7 +73,7 @@ Public Workflow skills do not chain each other, except that `engineering` and
 substantial, or test value is uncertain. Internal modes live inside
 `engineering`, `planning`, and `review` (see `plugins/workflow/skills/` for each
 contract). Default spec, plan, and ticket formats live in `planning` references;
-PR description format lives in `technical-writing` references. Workflow installs
+PR description format lives in the standalone `pr` skill. Workflow installs
 no hooks, scheduler, or state engine.
 
 ## Skill budgets

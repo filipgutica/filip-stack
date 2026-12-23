@@ -1,5 +1,5 @@
 ---
-related: [planning, review]
+related: [planning, review, pr]
 ---
 
 ## What it does
@@ -14,10 +14,10 @@ You get copy in your format, with missing facts marked.
 
 Install [Workflow](../../#install), then name the document and format:
 
-> Write the PR description for this branch.
+> Rewrite the setup section of the README for new contributors.
 
 Use it for docs, Confluence pages, reports, READMEs, procedures, release notes,
-error text, comments, and PR descriptions. It clarifies [planning](../planning/)
+error text, and comments. For PR descriptions, use [pr](../pr/). It clarifies [planning](../planning/)
 prose while leaving decisions to Planning. For a read-only audit, use
 [review](../review/).
 
@@ -27,19 +27,11 @@ prose while leaving decisions to Planning. For a read-only audit, use
    part.
 2. It uses plain words, active sentences, consistent terms, and one topic per
    paragraph.
-3. For PR descriptions, it states the problem before the new behavior and
-   stays short: one line per change, and only the file names a reviewer needs.
-   A simple bug fix is a few plain sentences, without Root cause or Impact
-   sections.
-   It adds fitting verification (runnable commands or requests for backend,
-   API, or CLI changes) and notes real gaps.
-4. It rereads as a newcomer, separating facts from open questions.
+3. It rereads as a newcomer, separating facts from open questions.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/technical-writing/SKILL.md)
 links
-[prose rules](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/technical-writing/references/technical-prose.md)
-and
-[PR guidance](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/technical-writing/references/pull-requests.md).
+[prose rules](https://github.com/filipgutica/filip-stack/blob/main/plugins/workflow/skills/technical-writing/references/technical-prose.md).
 
 ## What you get
 
