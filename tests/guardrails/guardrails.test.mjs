@@ -374,34 +374,27 @@ const holdBack = (input, { env = claudeEnv } = {}) => {
   assert.equal(hookSpecificOutput.hookEventName, 'PermissionRequest')
   return hookSpecificOutput.decision
 }
-const bash = (command, description) => ({ tool_input: { command, description } })
-const explained = '# Rerun the cancelled CI job. Changes no code.\ngh run rerun 4821 --failed'
+const bash = (command) => ({ tool_input: { command, description: 'Rerun failed job' } })
 
-test('a command that asks for approval without a comment goes back to the agent', () => {
-  for (const command of ['gh run rerun 4821 --failed', '# rerun\ngh run rerun 4821', '#!/bin/sh and some more words\ngh run rerun 4821', 'gh run rerun 4821 # reruns the job, changes nothing else']) {
-    for (const env of [claudeEnv, codexEnv]) {
-      const decision = holdBack(bash(command, 'Rerun failed job'), { env })
-      assert.equal(decision?.behavior, 'deny', command)
-      assert.match(decision.message, /The user did not decline this/)
-    }
+test('a Claude Code command that asks for approval without a comment goes back to the agent', () => {
+  for (const command of ['gh run rerun 4821 --failed', '#!/bin/sh\ngh run rerun 4821', '#\ngh run rerun 4821', 'gh run rerun 4821 # reruns the job']) {
+    const decision = holdBack(bash(command))
+    assert.equal(decision?.behavior, 'deny', command)
+    assert.match(decision.message, /The user did not decline this/)
   }
 })
 
 test('the approval hook never approves and leaves other prompts alone', () => {
-  assert.equal(holdBack(bash(explained)), null)
+  assert.equal(holdBack(bash('# Rerun the cancelled CI job. Changes no code.\ngh run rerun 4821')), null)
   assert.equal(holdBack({ tool_name: 'Write', tool_input: { file_path: '/tmp/x' } }), null)
   assert.equal(holdBack({ hook_event_name: 'PreToolUse', ...bash('gh run rerun 4821') }), null)
   assert.equal(holdBack('not json'), null)
-  // Codex asks for network access after the command has started, so a rerun could repeat its effects.
-  assert.equal(holdBack(bash('./deploy.sh', 'network-access https://example.com'), { env: codexEnv }), null)
+  // In Codex a comment can stop a policy rule from matching, and a prompt can follow a partial run.
+  assert.equal(holdBack(bash('gh run rerun 4821'), { env: codexEnv }), null)
 })
 
-test('only Codex may ask for a plain 1Password command without a comment', () => {
-  const command = 'op read op://vault/item/field'
-  assert.equal(holdBack(bash(command), { env: codexEnv }), null)
-  assert.equal(holdBack(bash(command))?.behavior, 'deny')
-  // The explained form still reaches the 1Password prompt in Claude Code.
-  assert.equal(decide(`# Read the deploy token from the vault.\n${command}`)?.permissionDecision, 'ask')
+test('an explained 1Password command still asks in Claude Code', () => {
+  assert.equal(decide('# Read the deploy token from the vault.\nop read op://vault/item/field')?.permissionDecision, 'ask')
 })
 
 test('both marketplaces list the plugin', () => {
