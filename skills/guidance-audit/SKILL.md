@@ -9,7 +9,7 @@ Judge guidance against what the labs publish today. An audit is read-only. Edit 
 
 ## 1. Read the current guides
 
-List every model and host that loads this guidance, from the request, host config or agent profiles. State any assumption. Then follow the links in each lab's index, where titles and descriptions say which models a guide covers.
+List the models and hosts that load this guidance, from the request, host config or agent profiles. Include a subagent's model only for lines that set its effort or tasks. State any assumption. Then follow the links in each lab's index. The page itself says which models and products it covers.
 
 | Lab | Models and prompting | Coding agent |
 | --- | --- | --- |
@@ -22,11 +22,11 @@ List every model and host that loads this guidance, from the request, host confi
 
 ## 2. Judge each instruction
 
-Check what the guide covers first. Advice for apps that call the API directly does not carry over to a coding agent's instruction file. Then take the first action that fits:
+Check the file's history for the reason behind a line before you change it. Check what the guide covers too: a page for apps that call the API can show how a model behaves by default, but its sample prompts and settings do not carry over to a coding agent. Then take the first action that fits:
 
-1. **Delete** what a guide says current models do unprompted, or what the agent can read from the repository.
+1. **Delete** what a guide says current models do unprompted, or what the agent can read from the repository. In a shared file, this must hold for every host that loads it.
 2. **Narrow** a rule to the case it exists for.
-3. **Move** it to a skill or a nearer file, or to a hook when it must always hold.
+3. **Move** it to a skill or a nearer file, or to a hook when it must always hold. Confirm that every host that needs it loads the new place.
 4. **Keep** it. Finding nothing to change is a good result.
 5. **Add** only to fix a failure someone has seen, or to state a fact the agent cannot find. A sample prompt in a guide is neither.
 
