@@ -10,13 +10,14 @@ This page explains how the parts fit together. To add a scenario or a test, or t
 | --- | --- | --- | --- | --- |
 | `pnpm eval:analytics-setup` | `analytics-setup.yaml` | `analytics-setup.mjs` | Workflow Analytics setup | `tests/workflow-analytics/setup-scenarios.json` |
 | `pnpm eval:routing` | `routing.yaml` | `routing.mjs` | Catalog of every skill a model can route to, then one skill's body | `tests/workflow/contract-scenarios.json` and the `routing` lists in `tests/skills/scenarios/<skill>.json` |
-| `pnpm eval:delegation` | `delegation.yaml` | `host-guidance.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/delegation-scenarios.json` |
+| `pnpm eval:delegation` | `delegation.yaml` | `host-guidance.mjs` | Rendered global guidance, then the host's file from `~/.agents/delegation/` | `tests/host-config/delegation-scenarios.json` |
 | `pnpm eval:autonomy` | `autonomy.yaml` | `host-guidance.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/autonomy-scenarios.json` |
-| `pnpm eval:delegation-rules` | `delegation-rules.yaml` | `delegation-rules.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/delegation-rules-scenarios.json` |
+| `pnpm eval:delegation-rules` | `delegation-rules.yaml` | `delegation-rules.mjs` | Rendered global guidance, then the host's file from `~/.agents/delegation/` | `tests/host-config/delegation-rules-scenarios.json` |
+| `pnpm eval:footer` | `footer.yaml` | `footer.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/footer-scenarios.json` |
 | `pnpm eval:handoff` | `handoff.yaml` | `handoff.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/handoff-scenarios.json` |
 | `pnpm eval:host-rules` | `host-rules.yaml` | `host-rules.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/host-rules-scenarios.json` |
 | `pnpm eval:workflow-rules` | `workflow-rules.yaml` | `workflow-rules.mjs` | The Workflow files that hold the rules under test | `tests/workflow/workflow-rules-scenarios.json` |
-| `pnpm eval:coding-standards` | `coding-standards.yaml` | `coding-standards.mjs` | `host-config/agents/CODING_STANDARDS.md`, the Engineering skill and its review reference, and full send's council gate | `tests/host-config/coding-standards-scenarios.json` |
+| `pnpm eval:coding-standards` | `coding-standards.yaml` | `coding-standards.mjs` | The Engineering skill and its review reference, and full send's council gate | `tests/host-config/coding-standards-scenarios.json` |
 | `pnpm eval:skill-rules` | `skill-rules.yaml` | `rules.mjs` | The `SKILL.md` of the standalone skill, or Field Guide, that owns the scenario, plus any files the scenario lists | The `rules` lists in `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:hill-climb` | `hill-climb.yaml` | `hill-climb.mjs` | The `hill-climb` skill and its references | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | `retrieval.yaml` | `retrieval.mjs` | Global guidance rendered by `scripts/host-config.mjs`, then the Field Guide skill | `tests/host-config/retrieval-scenarios.json` |
@@ -118,6 +119,8 @@ The base ref supplies only the guidance. Both versions use the working tree's sc
 - Delegation, autonomy, and the rules tests turn each scenario into one test, described by its `id`.
   - Accepted answers sit in `metadata`, not `vars`, because promptfoo expands an array var into one test per element.
   - `accept` is one list, or a list per host. The assertion picks the list for the provider label.
+  - `host` limits a scenario to one host, for a rule that only that host's delegation file holds.
+- The footer test has the model write a whole Current state footer from fixed facts. Code then checks that each Item links to the right place, the user's steps name the user, cells stay short, no link is invented, and the last line gives the right Ready to close.
 - A retrieval scenario can supply `hookContext` for simulated Field Guide hook output. The runner puts that field in host context and keeps `task` in the user message.
 - Routing turns each scenario into zero, one, or two tests:
   - `<id> skill`, unless the scenario is `explicit`: it passes when the chosen skill equals `expectedSkill`, where `null` means no skill, or is listed in `alsoAccept`.
@@ -139,6 +142,10 @@ promptfoo scores each answer alone. Comparing two prompts takes a step after the
 4. Without a base, a row fails when the working tree misses any attempt. The base column shows a dash.
    A replay `catch` row fails on any missed attempt, with or without a base. Each model's table ends with its replay catches and rounds saved: each `churn` row's `roundsAfter`, weighted by its passing attempts.
 5. Any regressed or failing row makes the run exit 1.
+
+## Find scenarios that test nothing
+
+`--base none` compares the working tree with no guidance at all, for every eval except routing. A `needsNewGuidance` scenario that both models pass without guidance does not show that the rule works. Remove it, or make it harder, unless it guards a safety boundary. A control is expected to pass both ways.
 
 ## Environment
 

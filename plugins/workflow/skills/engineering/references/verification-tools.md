@@ -17,33 +17,11 @@ Select checks from the changed contract. Use repository-declared tools before op
 
 Run focused checks first. Add a broad suite only when the change affects shared behavior, public contracts, packaging, or integration boundaries.
 
-## Fallow
+## Dead code and duplication
 
-Use Fallow only for JavaScript or TypeScript repositories when it is already available or the user requests it. It complements tests, types, and lint. It does not replace them.
+Run the repository's own gate, such as its lint, Fallow or Knip script, with its config and baseline. Without one, do not run a default scan as a gate or add a tool unasked.
 
-For changed-code risk:
-
-```sh
-fallow audit --base <base-ref> --format json --quiet --explain
-```
-
-Exit code 0 means the audit produced no fail verdict; warnings or findings can
-still be present. Exit code 1 means the audit produced a fail verdict. Inspect
-the JSON findings in both cases. Preserve every other exit code as a tool
-failure.
-
-Use focused commands when the question is narrower:
-
-```sh
-fallow dead-code --file <path> --format json --quiet
-fallow dupes --changed-since <base-ref> --format json --quiet
-fallow health --complexity --format json --quiet
-fallow guard <changed-files> --format json --quiet
-```
-
-Treat findings as evidence to inspect. Dynamic plugin entry points, framework discovery, generated imports, and external consumers can produce incomplete reachability evidence. Do not delete a file, export, or dependency until its callers, manifests, runtime loading, and public contract are checked.
-
-Use similar-code results only to find candidates. Inspect both implementations and their callers before deciding that they have the same behavior or can be consolidated.
+Treat findings as evidence to inspect. Dynamic entry points, framework discovery, generated imports, and external consumers make live code look unused. Before deleting a file, export, or dependency, check its callers, manifests, runtime loading, and public contract. Fix confirmed in-scope defects at their owner instead of suppressing them.
 
 ## Verification record
 

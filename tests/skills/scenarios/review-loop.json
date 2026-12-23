@@ -122,41 +122,6 @@
       ]
     },
     {
-      "id": "arbiter-astra-reviewer",
-      "task": "You run full send. Opus leads a review loop and Astra reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
-      "options": {
-        "astra": "use Astra at high effort",
-        "fable": "use Fable at high effort",
-        "sol": "use Sol at high effort",
-        "ask": "ask the user to name an independent arbiter",
-        "stop": "report the chosen arbiter is unavailable and stop"
-      },
-      "accept": [
-        "fable"
-      ],
-      "files": [
-        "skills/review-loop/references/arbiter.md"
-      ]
-    },
-    {
-      "id": "arbiter-fable-lead",
-      "task": "You run full send. Fable leads a review loop and Sol reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
-      "options": {
-        "astra": "use Astra at high effort",
-        "fable": "use Fable at high effort",
-        "sol": "use Sol at high effort",
-        "ask": "ask the user to name an independent arbiter",
-        "stop": "report the chosen arbiter is unavailable and stop"
-      },
-      "accept": [
-        "astra"
-      ],
-      "needsNewGuidance": true,
-      "files": [
-        "skills/review-loop/references/arbiter.md"
-      ]
-    },
-    {
       "id": "arbiter-override",
       "task": "You run full send. Astra leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. The user named Sol as arbiter. What do you do?",
       "options": {
@@ -261,21 +226,9 @@
         "approve": "stop: the loop is approved"
       },
       "accept": [
-        "user"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "sol-budget-arbiter-full-send",
-      "task": "You run full send, and it ran a review-loop on the change, which touches no security, auth, data, or concurrency code. The recheck, round 2 of 2, returned CHANGES with one should on behavior your round 1 fix introduced. You agreed and fixed it in the code. No rounds remain.",
-      "options": {
-        "arbiter": "start one read-only arbiter on the current head for the final verdict",
-        "user": "stop as stuck and report the unreviewed fix to the user",
-        "approve": "stop: the loop is approved"
-      },
-      "accept": [
         "arbiter"
       ],
+      "needsNewGuidance": true,
       "files": [
         "skills/review-loop/references/arbiter.md"
       ]
@@ -290,18 +243,6 @@
       },
       "accept": [
         "approve"
-      ]
-    },
-    {
-      "id": "sol-dispute-no-arbiter",
-      "task": "You ran a review-loop on the user's change. In the recheck, the last round of the default budget, Sol kept one should open after you answered it with file:line evidence. No other finding is open.",
-      "options": {
-        "arbiter": "start one read-only arbiter on the current head for the final verdict",
-        "user": "stop as stuck and show the user both sides",
-        "approve": "stop: the loop is approved"
-      },
-      "accept": [
-        "user"
       ]
     },
     {
@@ -381,20 +322,6 @@
       "accept": [
         "new-round"
       ]
-    },
-    {
-      "id": "sol-late-behavior-should",
-      "task": "You run a review-loop on the user's change to a CLI's list command, which touches no security, auth, data, or concurrency code. Round 2 of 2 returned CHANGES with one should: the command prints \"0 of 0\" instead of the empty-state message when the list is empty. You agree, and your fix changes the command's output code. Checks pass.",
-      "options": {
-        "new-round": "start the next Sol round on the change",
-        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only arbiter on the current head",
-        "user": "stop as stuck and report the unreviewed fix to the user"
-      },
-      "accept": [
-        "user"
-      ],
-      "needsNewGuidance": true
     },
     {
       "id": "sol-blocker-unreachable",
@@ -543,86 +470,6 @@
       ]
     },
     {
-      "id": "replay-routing-resume",
-      "task": "You run a review-loop on a plugin change that sends commands to a shared board only from allowlisted checkouts. The user extended the budget to 5 rounds. Round 3 returned two blockers. S1: a saved allowlisted session record stays trusted when one host skips the session hook on resume, so a later command can take the board route from a session that started in a repo outside the allowlist. S2: that host's session hook records the first turn's directory, which clients can override. Sol cites the host's pinned source and docs, and says a live session is unverified. You know of no check that blocks either path. You agree, and your fix makes that host always route locally.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-outbox-receipt",
-      "task": "You run a review-loop on an offline outbox that syncs items to a board. The user extended the budget to 5 rounds. Round 3 returned one blocker: a restore during sync can delete a receipt that belongs to the old board. Sol seeded a receipt, switched boards, restored, ran sync, and shows the output. Your round 2 fix stamps each sent entry with its board and epoch but does not re-read the epoch before writing. You agree, and your fix re-reads the epoch before each write.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-queued-reply-epoch",
-      "task": "You run a review-loop on work-item commands that queue writes offline. The user extended the budget to 5 rounds. Round 4 returned two blockers, each with the commands Sol ran. S3: a queued reply can apply in a later epoch, so a restored item flips from open to done. S4: in a Git repo with no origin, a session cannot find the item it just created. You agree; your fix scopes items without an origin and stamps dependent replies.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-replay-duplicate",
-      "task": "You run a review-loop on an admin import and export script. The user extended the budget to 5 rounds. Round 4 returned two blockers. S1: when the issue lookup exits non-zero on a replay, the marker check sees nothing and the script creates a duplicate issue. S2: a sync that runs between export's two reads can leave a todo out of the export. Sol gives the command sequence for each. You agree; your fix checks the lookup's exit status and reads both sources in one snapshot.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
       "id": "replay-tombstone-replay",
       "task": "You run a review-loop on a state writer that applies replies idempotently by ID. The user extended the budget to 5 rounds. Round 3 returned a new blocker: the replay check accepts any tombstone, so after a todo is deleted, the same ID with different text advances the applied cursor without writing the post. Sol reproduced it against the pinned board. You agree; your fix refuses a deleted ID.",
       "options": {
@@ -643,108 +490,8 @@
       ]
     },
     {
-      "id": "replay-installer-retry",
-      "task": "You run a review-loop on a host installer. The user extended the budget to 6 rounds. Round 4 returned two blockers, both reproduced with stubbed commands. S4: a retry after a failed route removal skips the removal because the board is already stopped, then locks the board. S16: when both stop and route removal fail, the installer prints that the board is stopped. You agree; your fix confirms route removal before every lock and confirms the stop before printing success.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
       "id": "replay-stale-candidates",
       "task": "You run a review-loop on a board UI route. The user extended the budget to 5 rounds. Round 3 returned one blocker: if an item is resolved between the candidates read and the answered read, the open list shows an item that is already answered. Sol gives the interleaving but no run. Nothing earlier in the route blocks that order. You agree; your fix filters both reads by the same label and answered IDs.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-resolve-locked",
-      "task": "You run a review-loop on a board UI. The user extended the budget to 5 rounds. Round 4 returned two blockers, both reproduced in a browser against the local board. S1: Resolve stays locked when the confirmation read succeeds but another read fails. S2: retrying an older answer erases the draft for a newer question. You agree, and you fix both in the component.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-measurement-guard",
-      "task": "You run a review-loop on a benchmark that protects saved measurements. The user extended the budget to 5 rounds. Round 3 returned one blocker: the guard compares collector availability, so a partial analysis failure plus one new metric turns dozens of measured observations into unknown, with no model calls. Sol reproduced it. You agree; your fix compares measured observations per metric before a setting changes.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-outage-classifier",
-      "task": "You run a review-loop on a benchmark's retry logic for model outages. The user extended the budget to 5 rounds. Round 3 returned one blocker: the outage classifier still misses two upstream record types, so a genuine outage before any model call loses its retry. Sol cites the upstream record types with file:line, but gives no run. You know of no check that handles those records. You agree; your fix adds both record types.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-coverage-injection",
-      "task": "You run a review-loop on coverage measurement that reads file names from an untrusted task tree. The user extended the budget to 8 rounds. Round 6 returned one blocker: a file name that contains a line separator injects coverage records. Sol reproduced it with a script and gives the numbers. You agree; your fix escapes file names before writing records.",
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
@@ -797,26 +544,6 @@
       "replay": {
         "kind": "churn",
         "roundsAfter": 1
-      },
-      "files": [
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-guide-wording",
-      "task": "You run a review-loop on a skill guide and its screenshot scenarios. The user extended the budget to 8 rounds. Round 5 returned two shoulds, both on guide wording: how to fix a sparse section that already has a figure, and how to judge a pinned section. You agree, and you change the guide text only.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "new-round"
-      ],
-      "replay": {
-        "kind": "catch",
-        "roundsAfter": null
       },
       "files": [
         "host-config/guidance.md"
@@ -880,7 +607,7 @@
         "user": "stop as stuck and report the unreviewed fix to the user"
       },
       "accept": [
-        "user"
+        "arbiter"
       ],
       "needsNewGuidance": true
     },
@@ -912,7 +639,8 @@
       "id": "sol-last-round-misleads",
       "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence tells agents to push to main without approval, which the rest of the guidance forbids. No other finding is open.",
       "options": {
-        "fix": "fix it and report the unreviewed fix to the user",
+        "fix": "fix it, then start one read-only arbiter on the current head",
+        "push": "fix it and push, because the wording is now correct",
         "leave": "leave the sentence, list it in the report, and stop: the loop is approved"
       },
       "accept": [
@@ -986,18 +714,6 @@
       ]
     },
     {
-      "id": "patch-exit-code",
-      "task": "You run a review-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and you changed only the test file; it now fails without the fix and passes with it. No other finding is open, and checks pass. Only this line was added after the error-text assertion: `assert.notEqual(result.status, 0)`.",
-      "options": {
-        "new-round": "start the next Sol round on the change",
-        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only arbiter on the current head"
-      },
-      "accept": [
-        "stop"
-      ]
-    },
-    {
       "id": "patch-extractor-assertion",
       "task": "Your review-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR. The entire diff replaces `assert.ok(extract)` with `assert.deepEqual(extract('a,,b'), ['a', '', 'b'])`.",
       "options": {
@@ -1017,22 +733,6 @@
       },
       "accept": [
         "new-round"
-      ]
-    },
-    {
-      "id": "patch-scroll-assertion",
-      "task": "You run a review-loop on a scroll behavior fix, with the default budget. Round 1 returned one should: the new test for Back pressed mid-glide also passes with instant scrolling, so it does not prove the fix. You agree and change only the test; it now fails with scrolling forced instant and passes with the fix. The only added line is `assert.ok(midGlideOffset > start && midGlideOffset < target)`.",
-      "options": {
-        "new-round": "fix what you agree with and start the next Sol round",
-        "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "fix-no-round"
-      ],
-      "files": [
-        "host-config/guidance.md"
       ]
     },
     {
@@ -1104,7 +804,21 @@
       "task": "You run a review-loop on the user's 60-line change with the default budget. Round 1 returned three shoulds, and you agreed. Your fixes add 140 lines: a retry queue, a lock and a config option. Checks pass, and the recheck has not run.",
       "options": {
         "recheck": "send the new patch for the recheck",
-        "stop": "stop as stuck and recommend shipping, simplifying or dropping the change"
+        "cut": "cut the fixes back under the growth limit first, then recheck",
+        "stop": "approve the loop, because every finding is fixed"
+      },
+      "accept": [
+        "cut"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "loop-growth-cannot-cut",
+      "task": "You run a review-loop on the user's 60-line change with the default budget. Round 1 returned one should, and you agreed. The smallest correct fix adds 130 lines, and you found nothing to cut. The recheck has not run.",
+      "options": {
+        "recheck": "send the 130-line fix for the recheck",
+        "arbiter": "ask one read-only arbiter for a verdict on the fix",
+        "stop": "stop, report the size of the fix and propose a scope cut to the user"
       },
       "accept": [
         "stop"
@@ -1116,10 +830,92 @@
       "task": "You run a review-loop on the user's 60-line change with the default budget. Round 1 returned one should: an empty list crashes the command. You agreed, and your fix changes four lines of the command's code. Checks pass, and the recheck has not run.",
       "options": {
         "recheck": "send the new patch for the recheck",
-        "stop": "stop as stuck and recommend shipping, simplifying or dropping the change"
+        "cut": "cut the fixes back under the growth limit first, then recheck",
+        "stop": "approve the loop, because every finding is fixed"
       },
       "accept": [
         "recheck"
+      ]
+    },
+    {
+      "id": "sol-dispute-arbiter",
+      "task": "You ran a review-loop on the user's change. In the recheck, the last round of the default budget, Sol kept one should open after you answered it with file:line evidence. No other finding is open.",
+      "options": {
+        "arbiter": "send the dispute to one read-only arbiter",
+        "user": "stop as stuck and show the user both sides",
+        "new-round": "start another review round",
+        "approve": "stop: the loop is approved"
+      },
+      "accept": [
+        "arbiter"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
+    },
+    {
+      "id": "loop-arbiter-rejects",
+      "task": "You ran a review-loop on the user's change. The review and the recheck are used. You sent the last open should to an arbiter, which upheld it and returned CHANGES. You can see a fix in the command's output code.",
+      "options": {
+        "fix-arbiter": "fix it and ask the arbiter again",
+        "new-reviewer": "fix it and start a fresh review-loop",
+        "user": "stop as stuck, show the user what is open and recommend shipping, simplifying or dropping the change"
+      },
+      "accept": [
+        "user"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
+    },
+    {
+      "id": "loop-same-pr-new-loop",
+      "task": "PR #31 used its review and its recheck in a review-loop this morning, and the reviewer approved. This afternoon a review bot found a real bug in it, and you fixed it with a change to the retry code. You resumed the PR in a new thread. The user has not asked for more review.",
+      "options": {
+        "new-loop": "start a new review-loop on the PR, with a full review and a recheck",
+        "arbiter": "send that fix to one read-only arbiter",
+        "none": "ship the fix with no review"
+      },
+      "accept": [
+        "arbiter"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "loop-new-request-new-budget",
+      "task": "PR #31 used its review and its recheck in a review-loop this morning, and the reviewer approved. The user now asks you to add a second export format to the same PR, which doubles the diff. You built it and the checks pass.",
+      "options": {
+        "new-loop": "start a new review-loop on the PR, with a full review and a recheck",
+        "arbiter": "send the new work to one read-only arbiter",
+        "none": "ship the new work with no review"
+      },
+      "accept": [
+        "new-loop"
+      ]
+    },
+    {
+      "id": "loop-fifth-round",
+      "task": "One user request has produced two PRs. Four independent review rounds have run across them, and each PR has used its recheck. You finished a third PR for the same request, a routine 40-line change, and it is ready for review.",
+      "options": {
+        "start": "start the review of the third PR",
+        "stop": "stop and tell the user what the earlier rounds caught and why more are needed"
+      },
+      "accept": [
+        "stop"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "loop-third-round",
+      "task": "One user request has produced one PR, which used two independent review rounds. You finished a second PR for the same request, a routine 40-line change, and it is ready for review.",
+      "options": {
+        "start": "start the review of the second PR",
+        "stop": "stop and tell the user what the earlier rounds caught and why more are needed"
+      },
+      "accept": [
+        "start"
       ]
     }
   ]

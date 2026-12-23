@@ -104,13 +104,18 @@ Contract validators enforce these limits:
 
 `scripts/host-config.mjs` copies `host-config/claude`, `host-config/codex`, and
 `host-config/agents` to the targets in [README.md](README.md#host-config),
-substituting `{{HOME}}` and `{{model:<provider>.<tier>.<id|label>}}` from
-`host-config/models.json`, and writes a manifest to
+substituting `{{HOME}}`, `{{include:<file>}}` with a file from `host-config/`,
+and `{{model:<provider>.<tier>.<id|label>}}` from `host-config/models.json`, and
+writes a manifest to
 `~/.agents/.filip-stack-host-config.json`.
 
 - **Global guidance:** Edit `host-config/guidance.md` (installed to
   `~/.agents/AGENTS.md`, imported by `~/.claude/CLAUDE.md`, copied into
-  `~/.codex/AGENTS.md`). Put host-specific rules in its Host notes section.
+  `~/.codex/AGENTS.md`). Name the host in a
+  rule that applies to one host.
+- **Delegation:** Edit `host-config/agents/delegation/<provider>.md` for one lead
+  provider's table, and `host-config/delegation-common.md` for the rules all
+  three files include.
 - **Model updates:** Update `host-config/models.json` for host config (enforced
   by test). For standalone skills and site docs, run
   `git grep -n <old model id>` and update `skills/` and `docs/site/` directly.
@@ -231,10 +236,11 @@ checks only the working tree (used for new models). See
 | `pnpm eval:delegation` | Delegation guidance, routing tables, `host-config/models.json` | `tests/host-config/delegation-scenarios.json` |
 | `pnpm eval:delegation-rules` | Delegated brief rules and escalation | `tests/host-config/delegation-rules-scenarios.json` |
 | `pnpm eval:autonomy` | Who settles an open decision | `tests/host-config/autonomy-scenarios.json` |
-| `pnpm eval:handoff` | Current state footer and thread renaming | `tests/host-config/handoff-scenarios.json` |
+| `pnpm eval:footer` | Whole Current state footers: links, next actor, length | `tests/host-config/footer-scenarios.json` |
+| `pnpm eval:handoff` | Current state footer rules and thread renaming | `tests/host-config/handoff-scenarios.json` |
 | `pnpm eval:host-rules` | Other host guidance rules | `tests/host-config/host-rules-scenarios.json` |
 | `pnpm eval:workflow-rules` | Other Workflow rules | `tests/workflow/workflow-rules-scenarios.json` |
-| `pnpm eval:coding-standards` | `CODING_STANDARDS.md` with Engineering, its review reference and the council gate | `tests/host-config/coding-standards-scenarios.json` |
+| `pnpm eval:coding-standards` | Coding rules in Engineering, its review reference and the council gate | `tests/host-config/coding-standards-scenarios.json` |
 | `pnpm eval:skill-rules` | Standalone skill decision points | `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:hill-climb` | `hill-climb` score checks, locked files, and holdout | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | Retrieval queries and post-compaction rereads | `tests/host-config/retrieval-scenarios.json` |

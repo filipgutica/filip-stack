@@ -75,6 +75,7 @@ Evidence is what you observed. How to verify is what the reviewer does. Include 
 
 - **Visual change:** screenshots, one per state, labeled by state. Put states of the same screen side by side in a table. After alone is enough when there is nothing to compare.
 - **Bug fix or behavior change:** the output or test that failed before and passes now. Quote only the lines that show it.
+- **API change:** an annotated request and response capture beside the copyable request.
 - Paste only results you observed on this change. When you could not capture one side, say so.
 
 ### How to verify

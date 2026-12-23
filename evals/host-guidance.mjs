@@ -4,7 +4,7 @@
 // working tree. The provider label (`claude` or `codex`) picks which host's
 // rendered guidance the model sees.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseReply } from './reply.mjs'
@@ -25,8 +25,12 @@ const applyHostConfig = (root) => {
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`host-config apply failed in ${root}: ${result.stderr}`)
   const guidance = Object.fromEntries(Object.entries(guidanceFiles).map(([host, file]) => [host, readFileSync(join(home, file), 'utf8')]))
-  return { ...guidance, claude: expandImports(guidance.claude) }
+  // The guidance has a lead read its provider's delegation file first. A base from before those files has none.
+  const delegationFile = (host) => join(home, '.agents/delegation', `${host}.md`)
+  const delegation = Object.fromEntries(Object.keys(guidanceFiles).map((host) => [host, existsSync(delegationFile(host)) ? readFileSync(delegationFile(host), 'utf8') : '']))
+  return { ...guidance, claude: expandImports(guidance.claude), delegation }
 }
+const noGuidance = { claude: '', codex: '', delegation: { claude: '', codex: '' } }
 
 // Renders lazily and once per version, so loading this module runs no git command.
 const rendered = new Map()
@@ -34,6 +38,8 @@ export const renderGuidance = (version) => {
   if (!rendered.has(version)) {
     if (version === 'head') {
       rendered.set(version, applyHostConfig(repoRoot))
+    } else if (process.env.EVAL_BASE_REF === 'none') {
+      rendered.set(version, noGuidance)
     } else {
       const ref = process.env.EVAL_BASE_REF ?? 'origin/main'
       const baseRoot = mkdtempSync(join(tmpdir(), 'eval-guidance-base-'))
@@ -46,19 +52,24 @@ export const renderGuidance = (version) => {
 
 // The shared guidance routes by the provider this thread runs on, so the prompt names it.
 const threadProviders = { claude: 'Claude', codex: 'Codex' }
-const messages = ({ version, vars, provider }) => [
-  { role: 'system', content: `${renderGuidance(version)[provider.label]}\n\n${vars.role} This thread runs on the ${threadProviders[provider.label]} provider.` },
+const messages = ({ version, vars, provider, delegation = '' }) => [
+  { role: 'system', content: `${renderGuidance(version)[provider.label]}\n\n${delegation && `${delegation}\n\n`}${vars.role} This thread runs on the ${threadProviders[provider.label]} provider.` },
   { role: 'user', content: vars.question },
 ]
 export const baseGuidance = ({ vars, provider }) => messages({ version: 'base', vars, provider })
 export const headGuidance = ({ vars, provider }) => messages({ version: 'head', vars, provider })
+// For the delegation evals: the same guidance after the thread has read its delegation file.
+const withDelegation = (version) => ({ vars, provider }) => messages({ version, vars, provider, delegation: renderGuidance(version).delegation[provider.label] })
+export const baseDelegation = withDelegation('base')
+export const headDelegation = withDelegation('head')
 
 // Accepted choices sit in metadata, because promptfoo expands array vars into
-// separate tests. `accept` is one list, or a list per host.
+// separate tests. `accept` is one list, or a list per host. `host` limits a scenario to one host.
 export const scenariosIn = (file) => JSON.parse(readFileSync(join(repoRoot, file), 'utf8')).scenarios
 export const scenarioTests = ({ scenarios, role, question }) => scenarios
-  .map(({ id, accept, needsNewGuidance = false, replay, ...scenario }) => ({
+  .map(({ id, accept, host, needsNewGuidance = false, replay, ...scenario }) => ({
     description: id,
+    ...(host && { providers: [host] }),
     vars: { role, question: question(scenario) },
     metadata: {
       scenario: id,

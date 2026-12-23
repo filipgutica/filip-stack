@@ -67,8 +67,7 @@ Build the card and freeze it before round 1:
   that owns the work. For UI: the repository's design system, else the
   design-system plugin's design language when that plugin is installed;
   with neither, take no house-style criteria and say once that the plugin
-  is missing. For code: repository conventions and
-  `~/.agents/CODING_STANDARDS.md` when it exists.
+  is missing. For code: repository conventions.
 - **Scope:** the change's paths.
 - **Gates:** exact commands, run on the runtime versions CI uses, such as its
   Node version, not whatever the shell resolves. For UI, also the exact

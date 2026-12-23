@@ -1,7 +1,7 @@
 name = "default"
 description = "Bounded implementation and general delegated engineering work."
 model = "{{model:codex.workhorse.id}}"
-model_reasoning_effort = "high"
+model_reasoning_effort = "medium"
 developer_instructions = """
 Stay within the assigned write limits. Preserve unrelated work. For verification alone, leave sources, tests, configuration and docs untouched. Return changes, checks and remaining risks to the lead. Do not publish or delegate unless authorized.
 """

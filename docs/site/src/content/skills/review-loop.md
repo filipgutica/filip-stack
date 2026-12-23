@@ -56,15 +56,22 @@ One read-only reviewer grades each finding:
    callers. Fixes that touch only docs or comments (not agent instructions), or
    only add test assertions that fail without the fix, need no recheck. You can
    ask for more rounds.
-4. **Stop.** The loop stops when something is still open after the recheck, or
-   when review fixes grow the diff by more than 100 lines or 25%, whichever is
-   larger. Your agent lists what is open and recommends shipping, simplifying or
-   dropping the change.
+4. **Settle with one arbiter.** When a dispute or an unreviewed fix is left after
+   the recheck, your agent first makes the smallest fix or cut, then asks one
+   **arbiter** for a final verdict. Astra arbitrates at high effort by default,
+   or Fable if Astra led or reviewed. You can name another, for example
+   `review loop with Neon as arbiter`.
+5. **Stop.** Without the arbiter's approval, your agent lists what is open and
+   recommends shipping, simplifying or dropping the change.
 
-[Full-send](../full-send/) and [full-stop](../full-stop/) may add one **arbiter**
-verdict when a fix still needs review after the recheck. You can ask for one too,
-for example `review loop with Neon as arbiter`. By default, Astra arbitrates at
-high effort, or Fable if Astra led or reviewed.
+The limits keep a loop from growing the change:
+
+- They belong to the PR. A second loop on the same PR continues the count.
+- When review fixes grow the diff by more than 100 lines or 25%, whichever is
+  larger, your agent cuts back before it asks for more review. If the
+  smallest correct fix does not fit, it stops and proposes a smaller scope.
+- Before a fifth review round for one request, it stops and tells you what the
+  earlier rounds caught.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/review-loop/SKILL.md)
 has the exact scope, round, and approval rules.

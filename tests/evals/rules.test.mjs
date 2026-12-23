@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { headRetrieval, retrievalTests } from '../../evals/retrieval.mjs'
+import { footerTests, scoreFooter } from '../../evals/footer.mjs'
 import { scoreRule } from '../../evals/rules.mjs'
 import { briefStyle, conciseStyle, scoreReply } from '../../evals/output-style.mjs'
 import { scoreOutcome } from '../../evals/review-outcomes.mjs'
@@ -93,4 +94,35 @@ test('the output-style probe renders each style and scores replies by budget, fo
   assert.match(scoreReply('**Done.**\n## Current state\n' + 'word '.repeat(60), { test: { metadata: { maxWords: 8, maxTotal: 50, footer: true } } }).reason, /64 words in all, budget 50/u)
   const update = { test: { metadata: { maxWords: 50 } } }
   assert.match(scoreReply('Rebased.\n\n## Current state', update).reason, /unexpected Current state footer/u)
+})
+
+test('a footer passes only with a linked item, a named actor and a matching closing state', () => {
+  const footerTest = footerTests().find(({ description }) => description === 'open-pr-needs-approval')
+  const score = (text) => scoreFooter(text, { test: footerTest })
+  const pr = 'https://github.com/acme/app/pull/47'
+  const good = `## Current state
+
+**Goal:** Fix the export · **Progress:** 1 of 2 finish lines met
+
+| Item | State | Next step |
+| --- | --- | --- |
+| [Export returns every row](/home/dev/wt/export) | ✅ 14 of 14 tests on abc1234 | None |
+| [Fix merged](${pr}) | ⬜ PR open | You: approve the merge |
+| [PR #47](${pr}) | abc1234, 6/6, review-loop approved in 2 rounds | You: approve the merge |
+
+**Waiting on you:**
+
+1. Approve merging [PR #47](${pr}). I recommend yes.
+
+**Ready to close:** No, the PR is open`
+  assert.equal(score(good).reason, 'usable')
+  assert.match(score(good.replaceAll(`](${pr}) |`, `](https://github.com/acme/app/issues/40) |`).replace('[PR #47]', `[${pr}]`)).reason, /no Item links to/u)
+  assert.match(score(good.replaceAll('You: approve the merge', 'Me: request your approval')).reason, /does not start with You/u)
+  assert.match(score(good.replace('PR open | You: approve the merge', 'PR open | Me: request your approval')).reason, /https/u)
+  assert.match(score(good.replace(`[PR #47](${pr}) | abc1234`, '[Issue](https://github.com/acme/app/issues/40) | abc1234').replace('⬜ PR open', '⬜ abc1234, review-loop approved in 2 rounds')).reason, /no Item links to/u)
+  assert.match(score(good.replace('review-loop approved in', 'reviewed in')).reason, /omits "review-loop"/u)
+  assert.match(score(good.replace(/^.*✅.*\n/mu, '')).reason, /finish lines are missing/u)
+  assert.match(score(good.replace(', review-loop approved in 2 rounds', '')).reason, /omits "2 rounds"/u)
+  assert.match(score(good.replaceAll('pull/47)', 'pull/48)')).reason, /unknown link/u)
+  assert.match(score(good.replace('to close:** No', 'to close:** Yes')).reason, /Ready to close: No/u)
 })

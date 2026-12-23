@@ -39,7 +39,7 @@ test('apply renders both hosts into an empty home and is idempotent', () => {
 
   // Claude imports the shared guidance; Codex has no imports, so its block holds the same text.
   const shared = read(join(home, '.agents/AGENTS.md'))
-  assert.match(shared, /## Host notes/)
+  assert.match(shared, /## Communication and design/)
   assert.doesNotMatch(shared, /\{\{/)
   assert.equal(read(join(home, '.claude/CLAUDE.md')), `${blockStart} (managed by filip-stack; edit host-config/ there) -->\n@${join(home, '.agents/AGENTS.md')}\n${blockEnd}`)
   assert.equal(read(join(home, '.codex/AGENTS.md')), `${blockStart} (managed by filip-stack; edit host-config/ there) -->\n${shared}${blockEnd}`)
@@ -675,11 +675,10 @@ test('one models.json edit renames a model in the guidance and every agent profi
   run({ home, command: 'apply', scriptPath })
   assert.match(read(join(home, '.claude/agents/explorer.md')), /^model: claude-haiku-9-9$/m)
   assert.match(read(join(home, '.claude/agents/explorer.md')), /Runs on Haiku 9\.9 /)
-  assert.match(read(join(home, '.agents/AGENTS.md')), /`claude-haiku-9-9`/)
-  assert.match(read(join(home, '.codex/AGENTS.md')), /`claude-haiku-9-9`/)
+  for (const host of ['claude', 'codex', 'antigravity']) assert.match(read(join(home, `.agents/delegation/${host}.md`)), /`claude-haiku-9-9`/)
   for (const entry of readdirSync(home, { recursive: true, withFileTypes: true }).filter((item) => item.isFile())) {
     const text = read(join(entry.parentPath, entry.name))
-    assert.doesNotMatch(text, /\{\{model:/, entry.name)
+    assert.doesNotMatch(text, /\{\{(?:model|include):/, entry.name)
     assert.doesNotMatch(text, /claude-haiku-5-5|Haiku 5\.5/, entry.name)
   }
 })
@@ -702,10 +701,18 @@ test('only the Codex fast-tier role requests fast mode', () => {
     const tiers = text.split('\n').filter((line) => /^\s*"?service_tier"?\s*=/.test(line)).map((line) => line.trim())
     assert.deepEqual(tiers, runsFast ? ['service_tier = "priority"'] : [], name)
   }
-  const guidance = read(join(home, '.codex/AGENTS.md'))
-  assert.ok(guidance.includes(`\`serviceTier: priority\` (fast mode) for ${codex.fast.label} and \`serviceTier: default\` for other Codex models`))
-  assert.ok(guidance.includes(`in T3 start a ${codex.fast.label} subagent with \`delegate_task\`, not a native spawn, unless the lead already runs in fast mode`))
-  assert.ok(guidance.includes(`Outside T3, run ${codex.fast.label} only through \`explorer\`, and unless the lead runs in fast mode, tell the user it runs without fast mode.`))
+  const delegation = read(join(home, '.agents/delegation/codex.md'))
+  assert.ok(delegation.includes(`target ${codex.fast.label} with \`serviceTier: priority\` (fast mode) and other Codex models with \`serviceTier: default\``))
+  assert.ok(delegation.includes(`In T3 start a ${codex.fast.label} subagent with \`delegate_task\`, not a native spawn, unless this thread already runs in fast mode`))
+  assert.ok(delegation.includes(`Outside T3, run ${codex.fast.label} only through \`explorer\``))
+})
+
+test('every delegation file the guidance names ships with the shared rules', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-delegation-'))
+  run({ home, command: 'apply' })
+  const paths = [...read(join(home, '.agents/AGENTS.md')).matchAll(/`(\/[^`]*\/delegation\/\w+\.md)`/gu)].map(([, path]) => path)
+  assert.equal(paths.length, 3)
+  for (const path of paths) assert.match(read(path), /^## Limits and fallback$/mu, path)
 })
 
 test('host-config sources name models only in models.json', () => {

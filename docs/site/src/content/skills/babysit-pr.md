@@ -41,6 +41,7 @@ has watcher, Macroscope, and rate-limit rules.
 ## What you get
 
 - Real CI failures and in-scope bot issues fixed, and false positives answered.
+  After two pushes for bot findings, it stops and lists what is still open.
 - A ready PR, or a concrete blocker.
 
 Merging needs your explicit request. If another PR makes this one obsolete, it

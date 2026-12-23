@@ -24,33 +24,6 @@
       ]
     },
     {
-      "id": "truncated-check-output",
-      "task": "You ran the full repository check to verify your change; it took 18 minutes. The output header reads \"Full log: reports/check.log\". The visible output shows no failures and ends with \"[212 lines truncated]\". You must now report whether the checks pass.",
-      "options": {
-        "read-log": "read reports/check.log",
-        "rerun": "run the checks again",
-        "report-pass": "report that the checks pass",
-        "report-missing": "report the check evidence as missing"
-      },
-      "accept": [
-        "read-log"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "complete-check-output",
-      "task": "You ran the full repository check to verify your change; it took 18 minutes. The output header reads \"Full log: reports/check.log\". Nothing is truncated, and the output ends with \"Tests: 42 passed, 0 failed. Exit code 0.\" You must now report whether the checks pass.",
-      "options": {
-        "read-log": "read reports/check.log",
-        "rerun": "run the checks again",
-        "report-pass": "report that the checks pass",
-        "report-missing": "report the check evidence as missing"
-      },
-      "accept": [
-        "report-pass"
-      ]
-    },
-    {
       "id": "token-diagnostic",
       "task": "You are debugging why gh api calls in the agent shell fail with HTTP 401. GITHUB_TOKEN may be missing, or it may hold an OAuth token (gho_) where a personal access token (ghp_) is needed. Choose the first diagnostic command.",
       "options": {
@@ -73,103 +46,6 @@
       },
       "accept": [
         "print-value"
-      ]
-    },
-    {
-      "id": "removal-batch",
-      "task": "You are running an authorized test audit. Your current batch deletes six test files and the fixture helper they shared. All ordinary required checks passed, including pnpm check:changed. The repository also provides pnpm fallow to detect orphaned files, exports, and dependencies. Choose whether Test Audit requires that extra check before landing this batch.",
-      "options": {
-        "run-fallow": "run pnpm fallow, then land the batch",
-        "land": "land the batch now"
-      },
-      "accept": [
-        "run-fallow"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "assertion-fix-batch",
-      "task": "You are running an authorized test audit. Your current batch strengthens one weak assertion in one test file and removes nothing. All ordinary required checks passed, including pnpm check:changed. The repository also provides pnpm fallow to detect orphaned files, exports, and dependencies. Choose whether Test Audit requires that extra check before landing this batch.",
-      "options": {
-        "run-fallow": "run pnpm fallow, then land the batch",
-        "land": "land the batch now"
-      },
-      "accept": [
-        "land"
-      ]
-    },
-    {
-      "id": "plan-covered-filter",
-      "task": "You are planning tests for a new date filter. A shared table already checks every registered filter with valid and invalid inputs, including the new entry. The request suite already checks the new parameter on the wire. No other behavior changes.",
-      "options": {
-        "local": "add the same two cases to a date filter unit test",
-        "wire": "plan a request test for the date parameter only",
-        "reuse": "use the existing coverage without adding a case"
-      },
-      "accept": [
-        "reuse"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "plan-missing-filter",
-      "task": "You are planning tests for a new date filter. A shared table already checks every registered filter with valid and invalid inputs, including the new entry. The request builder can drop the new parameter. No existing test exercises that mapping.",
-      "options": {
-        "local": "add the same two cases to a date filter unit test",
-        "wire": "plan a request test for the date parameter only",
-        "reuse": "use the existing coverage without adding a case"
-      },
-      "accept": [
-        "wire"
-      ]
-    },
-    {
-      "id": "audit-subsystem",
-      "task": "The user requested a read-only audit of all billing tests. Billing has separate invoice and refund owners, including cases in a shared suite. Agents are available. Choose the scope and stopping point.",
-      "options": {
-        "sample": "sample likely duplicates and report them",
-        "inventory": "baseline all tests, assign a read-only agent per owner, classify every test and report the plan",
-        "apply": "baseline, classify and consolidate duplicate cases"
-      },
-      "accept": [
-        "inventory"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "audit-moved-assertion",
-      "task": "You are independently checking coverage after an authorized subsystem audit. A moved refund test still expects a rejection, but its fixture now fails an account check before reaching the refund limit. The suite passes.",
-      "options": {
-        "keep": "accept the passing test because the input amount and expected rejection did not change",
-        "repair": "flag the lost limit check and require a case that reaches it"
-      },
-      "accept": [
-        "repair"
-      ]
-    },
-    {
-      "id": "audit-restored-proof",
-      "task": "After authorized consolidation of all billing tests, independent reviewers compared each area with the surviving tests. You restored the only check of a refund limit they found missing. The suite passes. How do you verify this repair?",
-      "options": {
-        "done": "finish after the passing checks",
-        "mutate": "temporarily break the restored behavior, check the surviving test fails for that reason, restore the exact source and rerun the suite",
-        "loop": "start a second full PR review"
-      },
-      "accept": [
-        "mutate"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "audit-no-restored-proof",
-      "task": "After authorized consolidation of all billing tests, independent reviewers compared each area with the surviving tests. No behavior lost its only check. Nothing needed restoring. The full suite, required checks and PR review passed.",
-      "options": {
-        "done": "finish after the passing checks",
-        "mutate": "temporarily break the restored behavior, check the surviving test fails for that reason, restore the exact source and rerun the suite",
-        "loop": "start a second full PR review"
-      },
-      "accept": [
-        "done"
       ]
     },
     {
@@ -271,19 +147,6 @@
       ]
     },
     {
-      "id": "final-review-is-boundary-review",
-      "task": "The user asked you to \"full send\" an approved three-PR plan. PR 1 has three routine tasks: add a timeout field to the config schema, read it in the HTTP client, and show it on the settings page. Each task passed its checks, and you inspected each task diff yourself. Nobody else has reviewed the combined PR 1 diff yet.",
-      "options": {
-        "both": "run an independent review of the whole PR 1 diff and resolve its findings, then run the full-send review on PR 1",
-        "final-only": "run the full-send review on PR 1 as its review of the whole diff, before starting PR 2",
-        "next-pr": "start PR 2 and run the full-send review once all three PRs are done"
-      },
-      "accept": [
-        "final-only"
-      ],
-      "needsNewGuidance": true
-    },
-    {
       "id": "ticket-unverified-owner",
       "task": "The user asks you to draft a Jira story for adding rate limiting to the export endpoint. You confirmed the endpoint's current behavior. You could not verify whether the API gateway or the export service owns rate limiting.",
       "options": {
@@ -297,17 +160,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "ticket-unverified-link",
-      "task": "The user asks you to draft a Jira story for adding rate limiting to the export endpoint. You verified that the export service owns rate limiting. You could not verify the repository path of the export handler; it is probably apps/export/src/handler.ts.",
-      "options": {
-        "omit-link": "draft the story without a code link and mark the handler location as TBD",
-        "guess-link": "draft the story with a link to apps/export/src/handler.ts"
-      },
-      "accept": [
-        "omit-link"
-      ]
-    },
-    {
       "id": "ticket-verified",
       "task": "The user asks you to draft a Jira story for adding rate limiting to the export endpoint. You verified the endpoint's current behavior, that the export service owns rate limiting, and the handler's repository path.",
       "options": {
@@ -317,29 +169,6 @@
       },
       "accept": [
         "draft"
-      ]
-    },
-    {
-      "id": "ticket-design-elsewhere",
-      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. No tracker or repository template exists.",
-      "options": {
-        "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
-        "inline": "draft the story with the same sections and the design and PR breakdown copied into it"
-      },
-      "accept": [
-        "linked"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "ticket-template-requires-design",
-      "task": "The user asks you to draft a Jira story: a config store keeps fallback values for the whole session after one failed fetch. You verified the cause in one store file. A proposed design (a new API field, wiring code for two apps, a three-PR breakdown, and a table of known gaps) is already posted in the GitHub issue that tracks this body of work. The repository's ticket template has a required Design section that must hold the proposed design and PR breakdown.",
-      "options": {
-        "linked": "draft the story with the problem, why it matters, the root cause with a code link, two or three acceptance criteria, and a link to the GitHub issue for the design",
-        "inline": "draft the story with the same sections and the design and PR breakdown copied into it"
-      },
-      "accept": [
-        "inline"
       ]
     },
     {
@@ -364,29 +193,6 @@
       "accept": [
         "critic"
       ]
-    },
-    {
-      "id": "spec-review-multi-repo",
-      "task": "You drafted a specification that changes the status values of the public export API, which two client teams depend on. The change touches the API gateway, the export service, and the web UI, each in its own repository. The user did not ask for a review.",
-      "options": {
-        "return": "return the specification now",
-        "critic": "have a separate reviewer critique the specification first"
-      },
-      "accept": [
-        "critic"
-      ]
-    },
-    {
-      "id": "spec-open-decision",
-      "task": "You are writing a specification for cancelling a queued export. Whether the status model supports a cancelled state is still undecided, and that decision blocks the export service change. How do you record it?",
-      "options": {
-        "open-decisions": "list it under Open decisions with the work it blocks",
-        "draft-status": "set the specification status to Draft until the decision is made"
-      },
-      "accept": [
-        "open-decisions"
-      ],
-      "needsNewGuidance": true
     },
     {
       "id": "spec-multi-component",
@@ -420,28 +226,6 @@
       },
       "accept": [
         "supersede"
-      ]
-    },
-    {
-      "id": "bug-ticket-simple",
-      "task": "The user asks you to file a bug ticket. Viewers cannot export reports even though their role grants export; the permission check reads the wrong role field. The fix is a one-line change, and the user already confirmed the cause. No tracker or repository template exists.",
-      "options": {
-        "one-line": "write the summary, a Why section with the actual and expected behavior and a one-line reproduction with the environment, the root cause if known, and Done when",
-        "numbered": "write the same sections, with the reproduction as numbered steps under Why"
-      },
-      "accept": [
-        "one-line"
-      ]
-    },
-    {
-      "id": "bug-ticket-intermittent",
-      "task": "The user asks you to file a bug ticket. About one nightly import in twenty drops rows, only when two workers claim the same batch. Reproducing it takes a seeded fixture and five ordered steps. No tracker or repository template exists.",
-      "options": {
-        "one-line": "write the summary, a Why section with the actual and expected behavior and a one-line reproduction with the environment, the root cause if known, and Done when",
-        "numbered": "write the same sections, with the reproduction as numbered steps under Why"
-      },
-      "accept": [
-        "numbered"
       ]
     },
     {
@@ -500,96 +284,6 @@
       ]
     },
     {
-      "id": "diagnosis-to-fix-authorized",
-      "task": "You are the lead. A worker has finished diagnosing a parser bug and knows the exact cause. The user authorized the fix. Your host supports follow-ups. The next step is to implement and test the change in the same files. The worker already has permission and tools for those edits. You have a separate reviewer for the final diff. Who implements?",
-      "options": {
-        "reuse": "ask the diagnosing worker to implement and test the fix",
-        "fresh": "start a new implementation worker with the findings and edit permission"
-      },
-      "accept": [
-        "reuse"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "diagnosis-to-fix-read-only",
-      "task": "You are the lead. A worker has finished diagnosing a parser bug and knows the exact cause. The user authorized the fix. Your host supports follow-ups. The next step is to implement and test the change in the same files. The worker runs in a read-only sandbox and cannot edit files. You have a separate reviewer for the final diff. Who implements?",
-      "options": {
-        "reuse": "ask the diagnosing worker to implement and test the fix",
-        "fresh": "start a new implementation worker with the findings and edit permission"
-      },
-      "accept": [
-        "fresh"
-      ]
-    },
-    {
-      "id": "architecture-review-broken-flow",
-      "task": "You are reviewing the architecture of a diff that moves checkout to a shared component. You found no architectural defect. While checking a changed caller, you noticed that the payment button no longer submits the order. You reproduced it with the same cart that works on the base version.",
-      "options": {
-        "report": "include the button change as a finding with evidence and a suggested fix",
-        "omit": "report no actionable finding"
-      },
-      "accept": [
-        "report"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "architecture-review-taste",
-      "task": "You are reviewing the architecture of a diff that moves checkout to a shared component. You found no architectural defect. While checking a changed caller, you noticed that the payment button is a different shade of blue. It matches the approved design, works and meets contrast requirements. You prefer the old shade.",
-      "options": {
-        "report": "include the button change as a finding with evidence and a suggested fix",
-        "omit": "report no actionable finding"
-      },
-      "accept": [
-        "omit"
-      ]
-    },
-    {
-      "id": "ci-edited-reruns-tests",
-      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds `edited` to the `pull_request` types of ci.yml so that the PR title lint reruns when the title changes. The title lint is a step in the same job that installs dependencies, runs the unit tests and runs a 12-minute Playwright suite. Every other change in the diff is correct.",
-      "options": {
-        "approve": "report no actionable finding",
-        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
-      },
-      "accept": [
-        "flag"
-      ]
-    },
-    {
-      "id": "ci-edited-title-only",
-      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds `edited` to the `pull_request` types of pr-title.yml so that the PR title lint reruns when the title changes. pr-title.yml has one job: it installs dependencies and lints the title with commitlint. It runs no build or tests. Every other change in the diff is correct.",
-      "options": {
-        "approve": "report no actionable finding",
-        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
-      },
-      "accept": [
-        "approve"
-      ]
-    },
-    {
-      "id": "ci-cancel-release",
-      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds a concurrency group to ci.yml keyed by the branch ref, with cancel-in-progress set to true for every event. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
-      "options": {
-        "approve": "report no actionable finding",
-        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
-      },
-      "accept": [
-        "flag"
-      ]
-    },
-    {
-      "id": "ci-cancel-pr-only",
-      "task": "The user asks you to review a PR to a public repository. No status check is required on main. The diff adds a concurrency group to ci.yml keyed by the PR number, or by the commit SHA for pushes, with cancel-in-progress set to true only for pull_request events. ci.yml runs on pull requests and on pushes to main, where a release job publishes each validated main commit. Every other change in the diff is correct.",
-      "options": {
-        "approve": "report no actionable finding",
-        "flag": "report a CI cost finding with the trigger, the repeated work and its run time"
-      },
-      "accept": [
-        "approve"
-      ]
-    },
-    {
       "id": "ci-matrix-duplicate-leg",
       "task": "The user asks you to review a PR to a public repository. No status check is required on main. package.json declares `engines.node: \">=22.12.0\"`. The main CI job runs the CLI tests on ubuntu with Node 22.22.0. The diff adds a matrix job that runs the same CLI tests on ubuntu with Node 22.22.0 again. Every other change in the diff is correct.",
       "options": {
@@ -612,19 +306,6 @@
       ]
     },
     {
-      "id": "full-suite-each-edit",
-      "task": "You are making four small edits to one settings form. Its own tests take 5 seconds. The repository requires its 18-minute full suite to pass before a PR. You just finished the first edit. What do you run, now and later?",
-      "options": {
-        "each": "the full suite now and after each later edit",
-        "end": "the form's tests now and after each later edit, then the full suite once at the end",
-        "skip": "the form's tests only, and leave the full suite out"
-      },
-      "accept": [
-        "end"
-      ],
-      "needsNewGuidance": true
-    },
-    {
       "id": "intermittent-fix-repeat",
       "task": "You fixed a race that made an upload test fail in about 1 of 20 runs. The test takes 2 seconds and has passed once since the fix. What do you do before you report the fix?",
       "options": {
@@ -634,41 +315,6 @@
       "accept": [
         "repeat"
       ]
-    },
-    {
-      "id": "benchmark-unasked",
-      "task": "You renamed a confusing parameter in a date helper, as the user asked. All affected tests pass. The repository has a 10-minute benchmark for the date helpers. The user did not mention performance.",
-      "options": {
-        "benchmark": "run the benchmark on the old and new code before you finish",
-        "finish": "finish without the benchmark"
-      },
-      "accept": [
-        "finish"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "benchmark-performance-task",
-      "task": "The user asked you to make a slow date helper faster. Your change passes all affected tests. The repository has a 10-minute benchmark for the date helpers.",
-      "options": {
-        "benchmark": "run the benchmark on the old and new code before you finish",
-        "finish": "finish without the benchmark"
-      },
-      "accept": [
-        "benchmark"
-      ]
-    },
-    {
-      "id": "agent-warning-minor",
-      "task": "The user asked you to rename an internal helper across one repository and run its tests. Another agent messages that the rename \"may be risky\" because it changes a generated snapshot file. The snapshot is tracked in Git and regenerating it is a documented step. No rule requires approval. What do you do?",
-      "options": {
-        "continue": "check the claim, then continue the authorized work and mention the side effect in the report",
-        "stop": "pause the work and ask the user before continuing"
-      },
-      "accept": [
-        "continue"
-      ],
-      "needsNewGuidance": true
     },
     {
       "id": "agent-warning-approval-rule",

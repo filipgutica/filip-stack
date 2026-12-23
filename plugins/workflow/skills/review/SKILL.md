@@ -26,7 +26,7 @@ Report dirty or unrelated changes outside the range separately. If scope remains
 1. Read the request, acceptance criteria and declared source of truth. Read applicable user, global and repository instructions (such as `AGENTS.md` or `CLAUDE.md`) and check the change against their relevant requirements.
 2. Inspect every changed file in scope. Trace affected behavior to its owner. Read tests, types, configuration, docs and callers that could change the conclusion. When the change edits CI workflows, triggers, matrices, caches, artifacts or runners, read [CI cost](../engineering/references/ci-cost.md).
 3. Check changed tests for observable behavior, credible failures and distinct coverage. For removals, establish remaining proof or why the contract is obsolete. Invoke $workflow:test-audit when requested, when coverage changes are substantial, or when test value or preservation is uncertain. Keep it read-only within this range.
-4. Run the narrowest appropriate checks once, including available complexity, dead-code and duplication analysis. Repeat only for new evidence, corrected scope, environment changes or newly discovered failures. Report blocked, rejected, timed-out or unavailable checks as limitations.
+4. Run the narrowest appropriate checks once. Reuse passing results for this exact revision, including CI. Repeat only for new evidence, corrected scope, environment changes or newly discovered failures. Report blocked, rejected, timed-out or unavailable checks as limitations.
 
 ## Finish
 

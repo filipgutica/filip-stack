@@ -17,6 +17,7 @@ const repoRoot = new URL('../', import.meta.url).pathname
 const rendered = new Map()
 const renderFiles = (version, files) => {
   const key = `${version}\n${files}`
+  if (version === 'base' && process.env.EVAL_BASE_REF === 'none') return ''
   if (!rendered.has(key)) {
     const list = files.split('\n')
     const ref = process.env.EVAL_BASE_REF ?? 'origin/main'

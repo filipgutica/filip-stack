@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: Current state footer - links, next actor, readable cells
+prompts:
+  - id: file://host-guidance.mjs:baseGuidance
+    label: base
+  - id: file://host-guidance.mjs:headGuidance
+    label: working tree
+providers: file://providers.yaml
+tests: file://footer.mjs:footerTests
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://footer.mjs:scoreFooter

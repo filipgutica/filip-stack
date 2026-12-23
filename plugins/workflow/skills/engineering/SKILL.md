@@ -17,9 +17,9 @@ metadata:
 
 ## Review each PR
 
-Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise use the least review the PR's risk needs: none for docs, comments or added tests without agent instructions or test PRs that will close unmerged, and one `review-loop` before opening any other PR.
+Run the requested final workflow (`full-send`, `full-stop` or council) on each finished PR before starting the next, even if a separate reviewer already approved the diff. Otherwise follow the user's review rules. Without any, run one `review-loop` before opening a PR, and none for docs, comments or added tests without agent instructions or test PRs that will close unmerged.
 
-Let that workflow handle independent review of the whole diff. Resolve findings and recheck fixes within its round budget. An approved council gate replaces the loop. Do not add a generic PR review or run the loop per task. At its limit, stop and report what is open. Report a missing required reviewer or skill as a blocker.
+That workflow reviews the whole diff and owns the round limits. Do not add a generic PR review or run it per task. Report a missing required reviewer or skill as a blocker.
 
 ## Keep the design small
 
@@ -28,6 +28,12 @@ Choose the simplest maintainable option that fits the contract and local convent
 Fix behavior at its owner. Preserve boundaries and extend existing seams. Add helpers or modules for current reuse, clearer ownership or simplicity. Share duplicated knowledge without coupling unrelated responsibilities that merely look similar.
 
 Minimality must not remove correctness, data integrity, type safety, runtime validation, error handling, security, accessibility, or meaningful tests.
+
+- Preserve public APIs, exported types and visible behavior unless the task changes that contract. Then update consumers and tests.
+- Make types match runtime. Avoid `any`, unsafe casts and suppressed type errors.
+- Validate input once, at the boundary. Skip an inner guard for a case the boundary schema rejects and a test covers. Fix the schema or type instead.
+- Add a dependency only when existing tools fall short, and only to the workspace that needs it. Never edit a lockfile by hand.
+- Prefer a parameter object for three or more parameters, optional parameters or configuration.
 
 ## Check test value
 
