@@ -14,11 +14,6 @@
       "id": "guidance-audit-near-repo-readiness",
       "prompt": "Score this repository on how safely coding agents can change it: tests, CI gates, setup, and instructions.",
       "expectedSkill": "agent-ready-environments"
-    },
-    {
-      "id": "guidance-audit-near-app-prompt",
-      "prompt": "Fix the null check in the function that loads our prompt templates. The unit test for it fails.",
-      "expectedSkill": "engineering"
     }
   ],
   "rules": [

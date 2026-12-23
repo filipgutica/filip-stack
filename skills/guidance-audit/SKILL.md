@@ -9,7 +9,7 @@ Judge guidance against what the labs publish today. An audit is read-only. Edit 
 
 ## 1. Read the current guides
 
-List the models and hosts that load this guidance, from the request, host config or agent profiles. Include a subagent's model only for lines that set its effort or tasks. State any assumption. Then follow the links in each lab's index. The page itself says which models and products it covers.
+List the models and hosts that load this guidance, from the request, host config or agent profiles. Include the models of subagents that load it. State any assumption. Then follow the links in each lab's index. The page itself says which models and products it covers.
 
 | Lab | Models and prompting | Coding agent |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ List the models and hosts that load this guidance, from the request, host config
 
 Check the file's history for the reason behind a line before you change it. Check what the guide covers too: a page for apps that call the API can show how a model behaves by default, but its sample prompts and settings do not carry over to a coding agent. Then take the first action that fits:
 
-1. **Delete** what a guide says current models do unprompted, or what the agent can read from the repository. In a shared file, this must hold for every host that loads it.
+1. **Delete** what a guide says current models do unprompted, or what the agent can read from the repository. This must hold for every model and host that loads the line.
 2. **Narrow** a rule to the case it exists for.
 3. **Move** it to a skill or a nearer file, or to a hook when it must always hold. Confirm that every host that needs it loads the new place.
 4. **Keep** it. Finding nothing to change is a good result.
@@ -42,7 +42,7 @@ List the sources with URL, date read, and the models and hosts each covers. Then
 | --- | --- | --- | --- |
 | `file:line` | "Exact quote" (linked page title, date read) | Stated, or inferred and why | Delete, narrow, move, keep or add, with the new text |
 
-Label a finding with no quote as your own judgment. End with conflicts to settle, source gaps, and the net change in words.
+Every change you recommend or apply needs a quote. List problems no guide supports separately, as your own observations, and leave that text alone. End with conflicts to settle, source gaps, and the net change in words.
 
 After an authorized edit, run the repository's own checks for guidance changes. If it has none, say the effect on model behavior is untested.
 

@@ -41,7 +41,8 @@ has the sources and the exact rules.
 ## What you get
 
 - The guides it read, with links and dates.
-- Findings that each quote a guide, or are marked as the agent's own judgment.
+- Findings that each quote a guide, and a separate list of the agent's own
+  observations.
 - Conflicts for you to settle, and models with no guide.
 
 An audit changes nothing. Ask for the edits when you want them.
