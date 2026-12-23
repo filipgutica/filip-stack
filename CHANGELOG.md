@@ -1,3 +1,10 @@
+# [6.100.0](https://github.com/filipgutica/filip-stack/compare/v6.99.0...v6.100.0) (2026-12-23)
+
+
+### Features
+
+* add a pr skill that owns pull request descriptions ([#464](https://github.com/filipgutica/filip-stack/issues/464)) ([ea18589](https://github.com/filipgutica/filip-stack/commit/ea1858982aa965e7fbffc6c06482eb7adb3ca86b))
+
 # [6.99.0](https://github.com/filipgutica/filip-stack/compare/v6.98.0...v6.99.0) (2026-12-23)
 
 
