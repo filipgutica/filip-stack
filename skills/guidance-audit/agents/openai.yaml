@@ -1,0 +1,4 @@
+interface:
+  display_name: "Guidance Audit"
+  short_description: "Check agent guidance against the labs' current advice"
+  default_prompt: "Use $guidance-audit to check this guidance against the latest OpenAI and Anthropic guides."

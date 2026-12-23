@@ -1,3 +1,10 @@
+# [6.101.0](https://github.com/filipgutica/filip-stack/compare/v6.100.0...v6.101.0) (2026-12-23)
+
+
+### Features
+
+* add a guidance-audit skill that checks guidance against the labs' current guides ([#467](https://github.com/filipgutica/filip-stack/issues/467)) ([091065c](https://github.com/filipgutica/filip-stack/commit/091065c9bc3699319075ee8da8ad6dbb05783823))
+
 # [6.100.0](https://github.com/filipgutica/filip-stack/compare/v6.99.0...v6.100.0) (2026-12-23)
 
 

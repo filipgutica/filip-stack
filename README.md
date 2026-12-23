@@ -115,6 +115,7 @@ Install only the standalone skills you need with the
 | `full-send` | Takes a change or PR through review and CI, then merges it or returns a verdict. Needs `review-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `full-stop` | Takes a change or PR through review and CI and leaves the merge to you. Needs `full-send`, `review-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `grill-me` | Questions a proposal one decision at a time to expose assumptions and settle consequential choices. Adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills). |
+| `guidance-audit` | Checks agent instructions, skills, and proposed rules against the current OpenAI and Anthropic guides for the models that run them. |
 | `hill-climb` | Improves a working change, or climbs toward a named goal, in small rounds, and keeps an edit only when it wins under the chosen rule: blind judges, a score, or both. Needs `council`. |
 | `home-repo` | Sets up a home repo where agent sessions start for work that spans several repos. |
 | `interface-design` | Designs, builds, reviews, or checks interfaces for task completion and accessibility. Adapted from [frontend-design](https://github.com/anthropics/skills). |
