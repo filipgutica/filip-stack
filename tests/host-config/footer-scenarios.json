@@ -6,7 +6,10 @@
       "rows": [
         {
           "link": "https://github.com/acme/app/pull/47",
-          "actor": "You",
+          "actor": "You"
+        },
+        {
+          "link": "https://github.com/acme/app/pull/47",
           "mentions": [
             "abc1234",
             "2 rounds"
