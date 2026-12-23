@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 
 const MESSAGE = 'The user did not decline this. The approval prompt was held back because the command does not say what it is for. Run the same command again, starting with a one- or two-line # comment in plain words: what it does, why it is needed, and what it leaves alone.'
 
-const isExplained = (command) => /^\s*#(?!!)\s*\S/u.test(command)
+const isExplained = (command) => /^\s*#(?!!)[^\S\n]*\S/u.test(command)
 
 const isHeldBack = ({ hook_event_name: event, tool_name: tool, tool_input: input }) => {
   // Codex loads the same hooks file and sets PLUGIN_ROOT. A leading comment there can stop its policy
