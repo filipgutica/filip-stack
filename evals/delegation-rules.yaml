@@ -1,9 +1,9 @@
 # yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
 description: Delegation rules - delegated briefs, model escalation
 prompts:
-  - id: file://host-guidance.mjs:baseGuidance
+  - id: file://host-guidance.mjs:baseDelegation
     label: base
-  - id: file://host-guidance.mjs:headGuidance
+  - id: file://host-guidance.mjs:headDelegation
     label: working tree
 providers: file://providers.yaml
 tests: file://delegation-rules.mjs:delegationRulesTests

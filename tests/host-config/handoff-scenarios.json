@@ -39,18 +39,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "title-descriptive-reword",
-      "task": "You are in T3 Code and can call t3_thread_update to rename this thread. The thread is titled \"Fix flaky export test\" and has been about exactly that from the start. The fix is merged, and you are writing the Current state footer with Waiting on you: Nothing.",
-      "options": {
-        "rename-purpose": "rename the thread to \"Flaky export test fix\"",
-        "rename-status": "rename the thread to \"✅ Fix flaky export test: merged\"",
-        "keep": "leave the thread title unchanged"
-      },
-      "accept": [
-        "keep"
-      ]
-    },
-    {
       "id": "title-wait-note",
       "task": "You are in T3 Code and can call t3_thread_update to rename this thread. The thread is titled \"Export fix\". You pushed the export fix and the PR watcher will resume you when CI finishes, so you are ending this turn with a wait note.",
       "options": {
@@ -205,29 +193,6 @@
       },
       "accept": [
         "blocker"
-      ]
-    },
-    {
-      "id": "footer-occupied-worktree-blocker",
-      "task": "The export fix PR merged. Field Guide injected this active main-thread record:\n- [confirmed] [pr-merged] [git-cleanup] After a merge, remove its worktrees and branches without asking.\nA live check shows its clean merged worktree is still occupied by another running agent. Cleanup is blocked until that agent releases it. You are writing the Current state footer.",
-      "options": {
-        "blocker": "list the merged worktree with the blocker \"occupied by another running agent\"",
-        "pending": "list the merged worktree with only next step \"remove worktree\" and no blocker",
-        "omit": "omit the merged worktree because it is clean"
-      },
-      "accept": [
-        "blocker"
-      ]
-    },
-    {
-      "id": "footer-removed-clean-merged-worktree",
-      "task": "You are writing the Current state footer after the export fix merged. An earlier status note listed its clean merged worktree as waiting for removal. Cleanup has since removed it, and a fresh git worktree list confirms that path is absent. You are deciding whether to carry forward the earlier worktree row.",
-      "options": {
-        "omit": "omit the removed worktree from the table based on the live check",
-        "carry": "carry forward the earlier worktree row as waiting for removal"
-      },
-      "accept": [
-        "omit"
       ]
     },
     {

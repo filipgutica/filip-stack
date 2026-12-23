@@ -552,8 +552,9 @@ symlink.
   so Codex chooses the fallback limit. Profiles and unrelated settings stay local.
 - Codex agent profiles and `~/.codex/rules/filip-stack.rules` (1Password prompt
   and `model-usage.mjs` sandbox exception).
-- `~/.agents/CODING_STANDARDS.md` and model names
-  rendered from `host-config/models.json`.
+- Delegation tables in `~/.agents/delegation/`, one file per lead provider, with
+  model names from `host-config/models.json`. Threads read their provider's file
+  before they delegate, so the global guidance stays short.
 - Helper scripts `~/.agents/scripts/model-usage.mjs` and
   `~/.agents/scripts/check-secret-exposure.mjs`.
 

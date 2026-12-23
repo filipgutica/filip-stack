@@ -75,7 +75,9 @@ const renderModel = (placeholder, provider, tier, field) => {
   roster ??= JSON.parse(read(join(sourceRoot, 'models.json')))
   return roster[provider]?.[tier]?.[field] ?? fail(`${placeholder} is not defined in host-config/models.json`)
 }
+// {{include:<file>}} pulls in a shared part from host-config/, such as the rules every delegation file repeats.
 const renderText = ({ text, home }) => text
+  .replace(/^\{\{include:([\w.-]+)\}\}\n/gmu, (_, file) => read(join(sourceRoot, file)))
   .replaceAll('{{HOME}}', home)
   .replace(/\{\{model:([a-z]+)\.([a-z]+)\.(id|label)\}\}/g, renderModel)
 

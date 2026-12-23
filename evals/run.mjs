@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { formatTables, gate } from './gate.mjs'
 import { delegationRulesTests } from './delegation-rules.mjs'
+import { footerTests } from './footer.mjs'
 import { handoffTests } from './handoff.mjs'
 import { hostRulesTests } from './host-rules.mjs'
 import { autonomyTests, delegationTests, renderGuidance } from './host-guidance.mjs'
@@ -45,6 +46,7 @@ const evals = {
   routing: { tests: () => routingTests({ reportSkipped: true }), prepare: prepareRouting, title: modelTitle, skills: routingSkills },
   delegation: { tests: delegationTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   autonomy: { tests: autonomyTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
+  footer: { tests: footerTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   handoff: { tests: handoffTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   'delegation-rules': { tests: delegationRulesTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   'host-rules': { tests: hostRulesTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
@@ -62,7 +64,7 @@ const evals = {
 }
 
 const name = process.argv[2]
-const usage = `Usage: pnpm eval:${name ?? '<name>'} [--base <ref> | --no-base] [--skill <name>] [--attempts <n>] [--model <id>]... [--api-key-file <path>] [--dry-run]`
+const usage = `Usage: pnpm eval:${name ?? '<name>'} [--base <ref|none> | --no-base] [--skill <name>] [--attempts <n>] [--model <id>]... [--api-key-file <path>] [--dry-run]`
 const definition = evals[name]
 if (!definition) throw new Error(`Unknown eval ${JSON.stringify(name)}; expected one of ${Object.keys(evals).join(', ')}`)
 const { values: options } = parseArgs({
@@ -107,7 +109,8 @@ const run = (args, extraEnv = {}) => {
 
 if (run(['validate', '-c', config]) !== 0) process.exit(1)
 // Routing and rules read a missing file at the base ref as empty, so check the ref first.
-if (!noBase) execFileSync('git', ['rev-parse', '--verify', '--quiet', `${options.base}^{commit}`], { stdio: 'ignore' })
+// `--base none` compares with no guidance at all, which shows the scenarios a model already gets right unaided.
+if (!noBase && options.base !== 'none') execFileSync('git', ['rev-parse', '--verify', '--quiet', `${options.base}^{commit}`], { stdio: 'ignore' })
 const tests = definition.tests()
 definition.prepare({ tests, noBase })
 
@@ -119,7 +122,7 @@ const models = options.model.length > 0 ? options.model : providers
 
 const versions = noBase ? 1 : 2
 console.log(`${noBase ? 'No base' : `Base: ${options.base}`}; tests: ${tests.length}; attempts: ${attempts}; models: ${models.join(', ')}`)
-console.log(`Model calls: ${tests.length * attempts * versions} per model`)
+console.log(`Model calls: up to ${tests.length * attempts * versions} per model`)
 if (tests.length === 0) {
   console.log('No tests selected; nothing to run.')
   process.exit(0)

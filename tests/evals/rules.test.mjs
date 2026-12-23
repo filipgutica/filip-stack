@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { headRetrieval, retrievalTests } from '../../evals/retrieval.mjs'
+import { footerTests, scoreFooter } from '../../evals/footer.mjs'
 import { scoreRule } from '../../evals/rules.mjs'
 import { briefStyle, conciseStyle, scoreReply } from '../../evals/output-style.mjs'
 import { scoreOutcome } from '../../evals/review-outcomes.mjs'
@@ -93,4 +94,26 @@ test('the output-style probe renders each style and scores replies by budget, fo
   assert.match(scoreReply('**Done.**\n## Current state\n' + 'word '.repeat(60), { test: { metadata: { maxWords: 8, maxTotal: 50, footer: true } } }).reason, /64 words in all, budget 50/u)
   const update = { test: { metadata: { maxWords: 50 } } }
   assert.match(scoreReply('Rebased.\n\n## Current state', update).reason, /unexpected Current state footer/u)
+})
+
+test('a footer passes only with a linked item, a named actor and a matching closing state', () => {
+  const footerTest = footerTests().find(({ description }) => description === 'open-pr-needs-approval')
+  const score = (text) => scoreFooter(text, { test: footerTest })
+  const pr = 'https://github.com/acme/app/pull/47'
+  const good = `## Current state
+
+| Item | State | Next step |
+| --- | --- | --- |
+| [PR #47](${pr}) | abc1234, 6/6 | You: approve the merge |
+
+**Waiting on you:**
+
+1. Approve merging [PR #47](${pr}). I recommend yes.
+
+**Ready to close:** No, the PR is open`
+  assert.equal(score(good).reason, 'usable')
+  assert.match(score(good.replace(`[PR #47](${pr}) |`, 'PR #47 |')).reason, /no Item links to/u)
+  assert.match(score(good.replace('You: approve', 'Approve')).reason, /does not say the user acts/u)
+  assert.match(score(good.replaceAll('pull/47)', 'pull/48)')).reason, /unknown link/u)
+  assert.match(score(good.replace('to close:** No', 'to close:** Yes')).reason, /Ready to close: No/u)
 })

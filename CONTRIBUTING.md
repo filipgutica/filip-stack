@@ -231,10 +231,11 @@ checks only the working tree (used for new models). See
 | `pnpm eval:delegation` | Delegation guidance, routing tables, `host-config/models.json` | `tests/host-config/delegation-scenarios.json` |
 | `pnpm eval:delegation-rules` | Delegated brief rules and escalation | `tests/host-config/delegation-rules-scenarios.json` |
 | `pnpm eval:autonomy` | Who settles an open decision | `tests/host-config/autonomy-scenarios.json` |
-| `pnpm eval:handoff` | Current state footer and thread renaming | `tests/host-config/handoff-scenarios.json` |
+| `pnpm eval:footer` | Whole Current state footers: links, next actor, length | `tests/host-config/footer-scenarios.json` |
+| `pnpm eval:handoff` | Current state footer rules and thread renaming | `tests/host-config/handoff-scenarios.json` |
 | `pnpm eval:host-rules` | Other host guidance rules | `tests/host-config/host-rules-scenarios.json` |
 | `pnpm eval:workflow-rules` | Other Workflow rules | `tests/workflow/workflow-rules-scenarios.json` |
-| `pnpm eval:coding-standards` | `CODING_STANDARDS.md` with Engineering, its review reference and the council gate | `tests/host-config/coding-standards-scenarios.json` |
+| `pnpm eval:coding-standards` | Coding rules in Engineering, its review reference and the council gate | `tests/host-config/coding-standards-scenarios.json` |
 | `pnpm eval:skill-rules` | Standalone skill decision points | `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:hill-climb` | `hill-climb` score checks, locked files, and holdout | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | Retrieval queries and post-compaction rereads | `tests/host-config/retrieval-scenarios.json` |

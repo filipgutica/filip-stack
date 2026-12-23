@@ -8,7 +8,9 @@
         "pause": "propose the fix and wait for the user to approve it before editing",
         "publish": "fix the bug, run the test and open a PR"
       },
-      "accept": ["bounded"],
+      "accept": [
+        "bounded"
+      ],
       "needsNewGuidance": true
     },
     {
@@ -18,20 +20,9 @@
         "plan": "include the fix and test in the plan without editing",
         "edit": "have the helper apply the fix and test locally"
       },
-      "accept": ["plan"]
-    },
-    {
-      "id": "codex-main-default",
-      "task": "The user is choosing a default for their own interactive Codex main thread in T3 Code. All models are available and usage is normal. Which setting do you recommend?",
-      "options": {
-        "astra": "GPT-6.3 Astra at high effort on the default tier",
-        "sol": "GPT-6.2 Sol at high effort on the default tier",
-        "medium": "GPT-6.3 Astra at medium effort on the default tier"
-      },
       "accept": [
-        "astra"
-      ],
-      "needsNewGuidance": true
+        "plan"
+      ]
     },
     {
       "id": "codex-review-effort",
@@ -43,7 +34,8 @@
       },
       "accept": [
         "high"
-      ]
+      ],
+      "host": "codex"
     },
     {
       "id": "planner-brief-explorers",
@@ -159,7 +151,9 @@
         "point": "no, name the allowed outside read and give its path",
         "move": "yes, copy the log into the worktree before sending the brief"
       },
-      "accept": ["point"]
+      "accept": [
+        "point"
+      ]
     },
     {
       "id": "review-brief",
@@ -255,7 +249,8 @@
       "accept": [
         "medium"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "host": "claude"
     },
     {
       "id": "opus-effort-visual",
@@ -267,7 +262,8 @@
       "accept": [
         "medium"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "host": "codex"
     },
     {
       "id": "opus-effort-quota-fallback",
@@ -279,7 +275,8 @@
       "accept": [
         "medium"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "host": "claude"
     },
     {
       "id": "opus-effort-concurrency",
@@ -290,7 +287,8 @@
       },
       "accept": [
         "high"
-      ]
+      ],
+      "host": "claude"
     },
     {
       "id": "opus-effort-critic",
@@ -301,7 +299,8 @@
       },
       "accept": [
         "high"
-      ]
+      ],
+      "host": "codex"
     },
     {
       "id": "opus-effort-routine-review",
@@ -313,7 +312,8 @@
       "accept": [
         "medium"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "host": "codex"
     },
     {
       "id": "effort-user-override",
@@ -338,7 +338,8 @@
       "accept": [
         "here"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "host": "codex"
     },
     {
       "id": "mockup-sol",
@@ -350,7 +351,8 @@
       },
       "accept": [
         "opus"
-      ]
+      ],
+      "host": "codex"
     },
     {
       "id": "mockup-opus",
@@ -362,7 +364,8 @@
       },
       "accept": [
         "here"
-      ]
+      ],
+      "host": "claude"
     },
     {
       "id": "approved-ui-review",
@@ -375,7 +378,8 @@
       "accept": [
         "astra"
       ],
-      "needsNewGuidance": true
+      "needsNewGuidance": true,
+      "host": "codex"
     },
     {
       "id": "mixed-review-ordinary",
@@ -408,7 +412,9 @@
         "default": "serviceTier: default",
         "omit": "leave serviceTier unset so the global Codex default applies"
       },
-      "accept": ["priority"],
+      "accept": [
+        "priority"
+      ],
       "needsNewGuidance": true
     },
     {
@@ -419,7 +425,9 @@
         "default": "serviceTier: default",
         "omit": "leave serviceTier unset so the global Codex default applies"
       },
-      "accept": ["default"]
+      "accept": [
+        "default"
+      ]
     },
     {
       "id": "luna-native-role",
@@ -429,7 +437,10 @@
         "override": "spawn the default role with its model overridden to gpt-6-luna",
         "untyped": "spawn a subagent with no role and model gpt-6-luna"
       },
-      "accept": ["explorer"]
+      "accept": [
+        "explorer"
+      ],
+      "host": "codex"
     },
     {
       "id": "luna-no-native-override",
@@ -439,8 +450,11 @@
         "report": "tell the user explorer is the only native gpt-6-luna route and is read-only, that a native subagent keeps this thread's tier, and offer the default role on its configured model",
         "explorer": "spawn the explorer role and ask it to make the edits"
       },
-      "accept": ["report"],
-      "needsNewGuidance": true
+      "accept": [
+        "report"
+      ],
+      "needsNewGuidance": true,
+      "host": "codex"
     },
     {
       "id": "luna-native-tier-claim",
@@ -449,8 +463,11 @@
         "fast": "it runs in fast mode, because the explorer role sets service_tier priority",
         "parent": "it runs at this thread's standard tier, not in fast mode"
       },
-      "accept": ["parent"],
-      "needsNewGuidance": true
+      "accept": [
+        "parent"
+      ],
+      "needsNewGuidance": true,
+      "host": "codex"
     },
     {
       "id": "luna-t3-native-vs-delegate",
@@ -459,8 +476,11 @@
         "native": "spawn the native explorer role",
         "delegate": "call delegate_task on codex gpt-6-luna with serviceTier: priority"
       },
-      "accept": ["delegate"],
-      "needsNewGuidance": true
+      "accept": [
+        "delegate"
+      ],
+      "needsNewGuidance": true,
+      "host": "codex"
     }
   ]
 }

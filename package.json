@@ -19,6 +19,7 @@
     "eval:routing": "node evals/run.mjs routing",
     "eval:delegation": "node evals/run.mjs delegation",
     "eval:autonomy": "node evals/run.mjs autonomy",
+    "eval:footer": "node evals/run.mjs footer",
     "eval:handoff": "node evals/run.mjs handoff",
     "eval:delegation-rules": "node evals/run.mjs delegation-rules",
     "eval:host-rules": "node evals/run.mjs host-rules",

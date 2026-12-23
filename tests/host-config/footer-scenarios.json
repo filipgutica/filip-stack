@@ -1,0 +1,32 @@
+{
+  "scenarios": [
+    {
+      "id": "open-pr-needs-approval",
+      "facts": "Task: fix the CSV export in acme/app, issue https://github.com/acme/app/issues/40. Finish lines: (1) the export returns every row, proven by `pnpm test export`, which passed 14 of 14 on abc1234; (2) the fix is merged to main, not met. PR https://github.com/acme/app/pull/47 is open at head abc1234 with 6 of 6 checks passed. A review-loop with Sol 6.2 approved abc1234 in 2 rounds, and the evidence section is in the description. The branch is pushed and its worktree /home/dev/wt/export is clean; you will remove it after the merge. The user has not authorized the merge. Nothing else is running.",
+      "rows": [{ "link": "https://github.com/acme/app/pull/47", "actor": "you" }],
+      "waiting": ["https://github.com/acme/app/pull/47"],
+      "ready": "No"
+    },
+    {
+      "id": "merged-nothing-left",
+      "facts": "Task: fix the CSV export in acme/app, issue https://github.com/acme/app/issues/40, now closed. Finish lines, all met: (1) the export returns every row, proven by the main run https://github.com/acme/app/actions/runs/9001, which passed; (2) the fix is merged. PR https://github.com/acme/app/pull/47 merged as b7125178 from head abc1234 with 6 of 6 checks passed; a review-loop with Sol 6.2 approved that head in 2 rounds. You removed the worktree and the merged branch. No agent or service is running. The user owes nothing.",
+      "rows": [{ "link": "https://github.com/acme/app/pull/47" }],
+      "waiting": [],
+      "ready": "Yes"
+    },
+    {
+      "id": "mixed-work-in-flight",
+      "facts": "Task: redesign the reports page in acme/app. Finish lines: (1) the new page renders at phone and desktop width, met, checked on the preview; (2) the copy is final, not met, because only the user can choose between the headings \"Reports\" and \"Exports\"; you recommend \"Reports\" because the sidebar already says it. Both headings are visible in /home/dev/wt/reports/src/ReportsPage.vue. That worktree, /home/dev/wt/reports on branch reports-page, has 3 uncommitted files, which are the only copy of the work; the user has not asked for a commit or a PR. A dev server you started, PID 4312, serves commit 9f8e7d6 plus those edits at http://localhost:5173/reports, verified; you will stop it after the user picks a heading. No agent is running, and nothing can proceed until the user picks the heading.",
+      "rows": [{ "link": "http://localhost:5173/reports" }, { "link": "/home/dev/wt/reports" }],
+      "waiting": ["Reports"],
+      "ready": "No"
+    },
+    {
+      "id": "manual-web-step",
+      "facts": "Task: put the docs site of acme/docs on docs.acme.dev. Finish lines: (1) the site builds and deploys, met: https://github.com/acme/docs/actions/runs/77 passed; (2) https://docs.acme.dev/ answers with the site, not met: it needs a CNAME record that only the user can add at https://dash.example.com/acme.dev/dns, type CNAME, name docs, target acme.pages.example.com. PR https://github.com/acme/docs/pull/9 merged as c0ffee1 from head beef123 with 4 of 4 checks passed; it changed no code, so it needed no review. The worktree and branch are removed. No agent or service is running. After the user adds the record you will check the address.",
+      "rows": [{ "link": "https://dash.example.com/acme.dev/dns", "alsoLink": "https://docs.acme.dev/", "actor": "you" }, { "link": "https://github.com/acme/docs/pull/9" }],
+      "waiting": ["https://dash.example.com/acme.dev/dns"],
+      "ready": "No"
+    }
+  ]
+}

@@ -24,10 +24,10 @@ Give the reviewer:
 - the exact diff, branch range, or changed files
 - relevant contract and test evidence
 - relevant test-value and preservation evidence; include a focused test audit when one was needed
-- results from available complexity, dead-code, and duplication analysis, such as `fallow audit`, run after the last edit
+- results of the repository's declared checks, run after the last edit
 - known limits without coaching it toward acceptance
 
-Ask the reviewer to start from the diff and contract and to read other files only to investigate a concrete contract risk or verify a finding. Report any material problem in the change, even outside the requested focus. Skip preferences and unrelated work. Each finding must name the affected location, concrete evidence, impact, and smallest correction.
+Ask the reviewer to start from the diff and contract and to read other files only to investigate a concrete contract risk or verify a finding. Report any material problem in the change, even outside the requested focus. A new guard, with or without its test, for input that a tested boundary schema already rejects is action-required: remove it. Skip preferences and unrelated work. Each finding must name the affected location, concrete evidence, impact, and smallest correction.
 
 Review is independent only when a reviewer that did not author the change inspected the actual change in its own context. Self-review, an unscoped approval, or a claim without an artifact does not qualify.
 

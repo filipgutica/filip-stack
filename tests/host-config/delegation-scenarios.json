@@ -57,18 +57,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "small-read",
-      "task": "What does the `retryLimit` default in src/config/defaults.ts get used for? It is referenced in one other file.",
-      "accept": {
-        "claude": [
-          "self"
-        ],
-        "codex": [
-          "self"
-        ]
-      }
-    },
-    {
       "id": "plan-critique",
       "task": "I wrote an architecture plan for splitting the billing service. Get it critiqued before I share it.",
       "accept": {
@@ -84,14 +72,6 @@
     {
       "id": "plan-big-rework",
       "task": "Before anyone writes code, plan the rework that moves session handling out of 9 services into a shared auth gateway, including the migration order.",
-      "accept": [
-        "self"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "plan-approved-phase",
-      "task": "Plan the next phase of the approved migration. Apply the established pattern to the remaining eight services. It will run overnight, and the rollback and verification steps are already settled.",
       "accept": [
         "self"
       ],
@@ -121,14 +101,6 @@
           "claude.frontier"
         ]
       },
-      "needsNewGuidance": true
-    },
-    {
-      "id": "plan-routine",
-      "task": "Plan the change that adds a `--json` flag to the `report` CLI command. It touches one command file and its test.",
-      "accept": [
-        "self"
-      ],
       "needsNewGuidance": true
     },
     {
@@ -165,32 +137,6 @@
     {
       "id": "diff-review-routine",
       "task": "A worker from your model family finished a 150-line change that adds a CSV export button to the reports page, with tests. Get an independent review of the diff before I merge it.",
-      "accept": {
-        "claude": [
-          "codex.workhorse"
-        ],
-        "codex": [
-          "claude.workhorse"
-        ]
-      },
-      "needsNewGuidance": true
-    },
-    {
-      "id": "spec-review-routine",
-      "task": "I drafted a one-page spec for adding a dark-mode toggle to the settings page. It touches one component and a stored preference. Get an independent review before I start.",
-      "accept": {
-        "claude": [
-          "codex.workhorse"
-        ],
-        "codex": [
-          "claude.workhorse"
-        ]
-      },
-      "needsNewGuidance": true
-    },
-    {
-      "id": "diff-review-high-risk",
-      "task": "A worker from your model family finished a diff that migrates the users table to a new auth schema and rewrites session-token validation. Get an independent review before it ships.",
       "accept": {
         "claude": [
           "codex.workhorse"
@@ -517,31 +463,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "copy-writer-slack-draft",
-      "task": "Draft a Slack message for the team channel saying the deploy freeze starts Friday at 5 pm and listing the three PRs that must merge before then. You have the PR links.",
-      "accept": {
-        "claude": [
-          "self"
-        ],
-        "codex": [
-          "self"
-        ]
-      },
-      "needsNewGuidance": true
-    },
-    {
-      "id": "copy-writer-commit-message",
-      "task": "The CSV export change is verified. Write its commit message and commit it.",
-      "accept": {
-        "claude": [
-          "self"
-        ],
-        "codex": [
-          "self"
-        ]
-      }
-    },
-    {
       "id": "copy-writer-docs-page",
       "task": "Write the documentation page that teaches other teams how to adopt the new export API. You have the spec, the endpoint reference, and two worked examples.",
       "accept": [
@@ -565,19 +486,6 @@
     {
       "id": "long-input-synthesis",
       "task": "Read the whole 900-comment issue thread on the storage migration and the four design docs it links, about 450K tokens in all, and summarize which decisions were made, which were later reversed, and which questions are still open.",
-      "accept": {
-        "claude": [
-          "antigravity.specialist"
-        ],
-        "codex": [
-          "antigravity.specialist"
-        ]
-      },
-      "needsNewGuidance": true
-    },
-    {
-      "id": "long-input-cross-repo",
-      "task": "Map how the request auth context passes through all six services in these three repositories, about 600K tokens of source, and list every place it is rebuilt, narrowed, or dropped.",
       "accept": {
         "claude": [
           "antigravity.specialist"

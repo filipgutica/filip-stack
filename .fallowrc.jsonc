@@ -27,7 +27,8 @@
     { "file": "docs/site/astro.config.mjs", "exports": ["default"] },
     { "file": "docs/site/playwright.config.ts", "exports": ["default"] },
     // promptfoo loads these prompt functions and assertions from evals/*.yaml.
-    { "file": "evals/host-guidance.mjs", "exports": ["baseGuidance", "headGuidance", "scoreDelegation", "scoreAutonomy"] },
+    { "file": "evals/host-guidance.mjs", "exports": ["baseGuidance", "headGuidance", "baseDelegation", "headDelegation", "scoreDelegation", "scoreAutonomy"] },
+    { "file": "evals/footer.mjs", "exports": ["scoreFooter"] },
     { "file": "evals/routing.mjs", "exports": ["baseSkills", "headSkills", "scoreRouting"] },
     { "file": "evals/rules.mjs", "exports": ["baseRules", "headRules", "scoreRule"] },
     { "file": "evals/workflow-rules.mjs", "exports": ["baseRules", "headRules", "scoreWorkflowRule"] },
