@@ -72,7 +72,7 @@ const turns: Turn[] = [
     ],
   },
   {
-    request: "Rewrite the export guide so API users can follow it.",
+    request: "Rewrite the rate-limiting guide so API users can follow it.",
     skill: "technical-writing",
     does: "It rewrites the guide and keeps every fact and command.",
     reads: [{ file: "technical-prose.md", when: "writing rules" }],

@@ -67,7 +67,7 @@ Write one line per behavior, not per file. State the rule as a reviewer sees it,
 
 ### Evidence
 
-Evidence is what you observed. How to verify is what the reviewer does. Include Evidence when a before and after shows something that CI and the verify steps do not.
+Evidence is what you observed. How to verify is what the reviewer does. Include Evidence when output or screenshots show something that CI and the verify steps do not.
 
 - **Visual change:** screenshots, one per state, labeled by state. Put states of the same screen side by side in a table. After alone is enough when there is nothing to compare.
 - **Bug fix or behavior change:** the output or test that failed before and passes now. Quote only the lines that show it.
@@ -91,4 +91,4 @@ For a contained change that a revert undoes, leave it out: a risk section on eve
 1. Check the whole body against the repository's guidance, this skill and the current diff. Every claim matches the diff or a result, and no placeholder remains. If required guidance is unavailable, report the blocker and leave the PR unchanged.
 2. When updating, keep images, videos and other media people added, and any collapsed review evidence at the end of the body.
 3. Create or update the PR only with authorization. A request for a draft is not authorization.
-4. Fetch the saved body, repeat the check in step 1, and fix mismatches before you report completion.
+4. After creating or updating the PR, fetch the saved body, repeat steps 1 and 2 on it, and fix mismatches before you report completion.

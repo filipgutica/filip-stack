@@ -119,9 +119,9 @@
     },
     {
       "id": "pr-visual-flow",
-      "task": "You are writing the description of a PR that moves the permission check ahead of the cache lookup and adds a retry between two existing calls. In sentences, the new order takes a paragraph and is easy to misread.",
+      "task": "You are writing the description of a PR that reorders a request handler. Before, it read the cache, checked permission, then called the upstream once. Now it checks permission first, returns early when access is denied, reads the cache, and on a miss calls the upstream with one retry before it writes the cache. The repository has no PR template.",
       "options": {
-        "visual": "add a small diff sketch of the call flow under the Description",
+        "visual": "add a small diff sketch of the changed flow under the Description",
         "none": "use sentences only, with no visual"
       },
       "accept": [
@@ -131,9 +131,9 @@
     },
     {
       "id": "pr-visual-trivial",
-      "task": "You are writing the description of a PR that corrects one misspelled label on the settings page.",
+      "task": "You are writing the description of a PR that fixes a request handler which accepted sessions in the exact second they expired. The fix changes one comparison from > to >=. The repository has no PR template.",
       "options": {
-        "visual": "add a small diff sketch of the call flow under the Description",
+        "visual": "add a small diff sketch of the changed flow under the Description",
         "none": "use sentences only, with no visual"
       },
       "accept": [
