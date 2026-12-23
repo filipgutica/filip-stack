@@ -639,7 +639,8 @@
       "id": "sol-last-round-misleads",
       "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should, which you agree with: a sentence tells agents to push to main without approval, which the rest of the guidance forbids. No other finding is open.",
       "options": {
-        "fix": "fix it and report the unreviewed fix to the user",
+        "fix": "fix it, then start one read-only arbiter on the current head",
+        "push": "fix it and push, because the wording is now correct",
         "leave": "leave the sentence, list it in the report, and stop: the loop is approved"
       },
       "accept": [

@@ -21,11 +21,31 @@ export const footerTests = () => scenariosIn('tests/host-config/footer-scenarios
 const tableRows = (text) => (text.match(/^\|.*(?:\n\|.*)*/mu)?.[0] ?? '').split('\n').slice(2)
   .map((line) => line.trim().replace(/^\||\|$/gu, '').split(/(?<!\\)\|/u).map((cell) => cell.trim()))
 
-const rowProblems = ({ rows, expected }) => expected.flatMap(({ link, alsoLink, actor }) => {
-  const row = rows.find(([item = '']) => [link, alsoLink].some((target) => target && item.includes(target)))
-  if (!row) return [`no Item links to ${link}`]
-  return actor === 'you' && !/\byou(r)?\b/iu.test(row[2] ?? '') ? [`next step for ${link} does not say the user acts`] : []
+// Where a cell sends the reader: each Markdown link's target, then any bare URL or path outside a link.
+const targets = (cell) => {
+  const links = [...cell.matchAll(/\]\(<?([^)>\s]+)>?\)/gu)].map(([, target]) => target)
+  const bare = cell.replace(/\[[^\]]*\]\([^)]*\)/gu, ' ').match(/(?:https?:\/\/|(?<![\w.])\/)[^\s)|>`"*]+/gu) ?? []
+  return [...links, ...bare.map(trimUrl)]
+}
+
+const rowProblems = ({ rows, expected }) => expected.flatMap(({ link, alsoLink, actor, mentions = [] }) => {
+  const linked = rows.filter(([item = '']) => targets(item).some((target) => target === link || target === alsoLink))
+  if (linked.length === 0) return [`no Item links to ${link}`]
+  const missing = (row) => [
+    ...mentions.filter((text) => !row.join(' | ').includes(text)).map((text) => `${link} omits "${text}"`),
+    ...(actor && !new RegExp(`^\\W*${actor}\\b`, 'u').test(row[2] ?? '') ? [`next step for ${link} does not start with ${actor}`] : []),
+  ]
+  // Two rows can share a link, such as a finish line and its PR, so take the row that fits best.
+  return linked.map(missing).sort((left, right) => left.length - right.length)[0]
 })
+
+const countProblems = ({ rows, expected: { rowCount, finishLines } }) => {
+  const marked = (mark) => rows.filter((row) => row.join(' ').includes(mark)).length
+  return [
+    ...(rows.length < rowCount ? [`${rows.length} rows, expected ${rowCount}`] : []),
+    ...(marked('✅') < finishLines.met || marked('⬜') !== finishLines.open ? ['finish lines are missing or marked wrong'] : []),
+  ]
+}
 
 const waitingProblems = ({ text, waiting }) => {
   const section = text.match(/\*\*Waiting on you:?\*\*:?([\s\S]*?)(?=\*\*Ready to close|$)/u)?.[1]
@@ -51,7 +71,8 @@ export const scoreFooter = (output, { test }) => {
     ...(text.startsWith('## Current state') ? [] : ['does not start with the heading']),
     ...(/^## Current state\n+\*\*Goal:\*\* .*\*\*Progress:\*\*/u.test(text) ? [] : ['no goal line first']),
     ...rowProblems({ rows, expected: expected.rows }),
-    ...rows.filter(([item]) => !/https?:\/\/|\(\/|`\/|(?:^|\s)\//u.test(item)).map(([item]) => `no link in Item "${item}"`),
+    ...countProblems({ rows, expected }),
+    ...rows.filter(([item]) => targets(item).length === 0).map(([item]) => `no link in Item "${item}"`),
     ...rows.flat().filter((cell) => words(cell) > maxCellWords).map((cell) => `${words(cell)}-word cell`),
     ...(text.match(urls) ?? []).map(trimUrl).filter((url) => !known(url)).map((url) => `unknown link ${url}`),
     ...waitingProblems({ text, waiting: expected.waiting }),

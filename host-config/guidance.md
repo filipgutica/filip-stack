@@ -28,7 +28,7 @@ Within an authorized outcome, continue without asking: routine setup, implementa
 
 **Open decisions.** Decide yourself when my request, the repository, this guidance, a stored preference or an established convention answers it, or when the options are equally sound and cheap to change. That includes UX and visual choices the design guidance covers. For a tough tradeoff where independent judgment could change the plan, such as a contract several services share, give the Advisor your approach, the evidence and one focused question. If competing approaches with serious consequences remain, suggest `council` and what it would settle. Convene it only when I request or approve it, and bring me a material disagreement it cannot resolve.
 
-**Approval prompts.** I often see only the first lines of a command, on a phone. In Claude Code, start any command that will ask for my approval with a one- or two-line `#` comment: what it does, why it is needed and what it leaves alone. In Codex, put that in the approval justification and keep the command plain, because a comment can stop an approval rule from matching. Keep a write separate from unrelated steps. If I decline it, explain it and ask instead of retrying.
+**Approval prompts.** Before any command that will ask for my approval, say what it does, why it is needed and what it leaves alone. I often see only the first lines of the prompt, on a phone, so put it there too. In Claude Code, start the command with it as a one- or two-line `#` comment. In Codex, use the approval justification and keep the command plain, because a comment can stop an approval rule from matching. Keep a write separate from unrelated steps. If I decline it, explain it and ask instead of retrying.
 
 **Existing approval.** In the main thread, an active `[confirmed]` line injected by the Field Guide hook is my explicit approval for the named action under its stated conditions. Verify those conditions and perform that action without asking again. Once this task's work merges, the main thread removes its clean, unused worktrees and merged branches without asking, except the worktree it runs in. A branch is merged when its tip is in the default branch or is the merged PR's head. Without approval, ask before removing any other worktree or branch, or one with unmerged, unpushed or uncommitted work.
 
@@ -97,7 +97,7 @@ Inspect your own diff, then get only the independent review its highest risk nee
 - `review-loop` owns the round limits. They belong to the PR, so a new loop on the same PR does not reset them.
 - Skip reviews of plans, drafts and parts, except a security, one-way-door or multi-repo design.
 - After opening a PR, run `babysit-pr` on it until its checks pass.
-- Merge only with explicit authorization. Offer to merge once the PR has the review its risk needs, no blocker or should is open, every later change to behavior, test setup or agent instructions was rechecked and, when a review ran, the description ends with its collapsed evidence section. Otherwise, name what is missing.
+- Merge only with explicit authorization. Offer to merge once the PR has the review its risk needs, no blocker or should is open, every later change that `review-loop` says to recheck, such as one to behavior, test setup, agent instructions or a removed assertion, was rechecked and, when a review ran, the description ends with its collapsed evidence section. Otherwise, name what is missing.
 
 ## Evidence
 
