@@ -104,13 +104,18 @@ Contract validators enforce these limits:
 
 `scripts/host-config.mjs` copies `host-config/claude`, `host-config/codex`, and
 `host-config/agents` to the targets in [README.md](README.md#host-config),
-substituting `{{HOME}}` and `{{model:<provider>.<tier>.<id|label>}}` from
-`host-config/models.json`, and writes a manifest to
+substituting `{{HOME}}`, `{{include:<file>}}` with a file from `host-config/`,
+and `{{model:<provider>.<tier>.<id|label>}}` from `host-config/models.json`, and
+writes a manifest to
 `~/.agents/.filip-stack-host-config.json`.
 
 - **Global guidance:** Edit `host-config/guidance.md` (installed to
   `~/.agents/AGENTS.md`, imported by `~/.claude/CLAUDE.md`, copied into
-  `~/.codex/AGENTS.md`). Put host-specific rules in its Host notes section.
+  `~/.codex/AGENTS.md`). Name the host in a
+  rule that applies to one host.
+- **Delegation:** Edit `host-config/agents/delegation/<provider>.md` for one lead
+  provider's table, and `host-config/delegation-common.md` for the rules all
+  three files include.
 - **Model updates:** Update `host-config/models.json` for host config (enforced
   by test). For standalone skills and site docs, run
   `git grep -n <old model id>` and update `skills/` and `docs/site/` directly.
