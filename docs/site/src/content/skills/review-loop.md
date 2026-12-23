@@ -68,7 +68,8 @@ The limits keep a loop from growing the change:
 
 - They belong to the PR. A second loop on the same PR continues the count.
 - When review fixes grow the diff by more than 100 lines or 25%, whichever is
-  larger, your agent cuts back before it asks for more review.
+  larger, your agent cuts back before it asks for more review. If the
+  smallest correct fix does not fit, it stops and proposes a smaller scope.
 - Before a fifth review round for one request, it stops and tells you what the
   earlier rounds caught.
 
