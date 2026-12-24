@@ -33,7 +33,8 @@ const rawBlockEnd = (lines, start, base) => {
   if (rule.test(line)) return end
   const indentedCode = indentOf(line) >= base + 4 && (start === 0 || lines[start - 1].trim() === '')
   if (!indentedCode && !/^\s*(?:<[a-z/!?]|\[[^\]]+\]:)/iu.test(line)) return start
-  while (end < lines.length && lines[end].trim() !== '') end += 1
+  const least = indentedCode ? base + 4 : base
+  while (end < lines.length && lines[end].trim() !== '' && indentOf(lines[end]) >= least) end += 1
   return end
 }
 
@@ -76,12 +77,18 @@ const parseBlocks = (markdown) => {
       const contentIndent = bullet ? indent + bullet.length + (spaces.length > 4 ? 1 : spaces.length) : parents.at(-1)?.contentIndent ?? 0
       // Of the numbers, only 1 can start a list in the middle of a paragraph. A wrapped "step\n3." is text.
       const wrapsNumber = (item) => /^\s*(?!1[.)])\d+[.)]\s/u.test(item) && indentOf(item) >= contentIndent
-      while (index < lines.length && lines[index].trim() !== '' && !fence.test(lines[index]) && !tableRow.test(lines[index])
-        && !rule.test(lines[index]) && !(prefix === '' && underline.test(lines[index]))
-        && (!marker.test(lines[index]) || wrapsNumber(lines[index]) || (quote && lines[index].trim().startsWith('>')))) index += 1
       // A line of dashes or equals signs under a paragraph makes it a heading.
-      const underlined = prefix === '' && underline.test(lines[index] ?? '')
+      const isUnderline = (item) => !quote && underline.test(item) && indentOf(item) >= contentIndent
+      while (index < lines.length && lines[index].trim() !== '' && !fence.test(lines[index]) && !tableRow.test(lines[index])
+        && !rule.test(lines[index]) && !isUnderline(lines[index])
+        && (!marker.test(lines[index]) || wrapsNumber(lines[index]) || (quote && lines[index].trim().startsWith('>')))) index += 1
+      const underlined = isUnderline(lines[index] ?? '')
       if (underlined) index += 1
+      // A list item that opens with such a heading stays whole, with everything inside it.
+      if (underlined && bullet) {
+        while (index < lines.length && (lines[index].trim() === '' || indentOf(lines[index]) >= contentIndent)) index += 1
+        while (lines[index - 1].trim() === '') index -= 1
+      }
       const text = lines.slice(start, index).map((item, offset) => (quote ? item.replace(/^\s*>\s?/u, '') : offset === 0 ? item.replace(marker, '') : item))
       // A quote that holds more than one paragraph of text has a structure that joining would lose.
       // Inside a code span, a line's trailing spaces or backslash are code, which joining would change.

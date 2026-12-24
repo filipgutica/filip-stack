@@ -46,6 +46,9 @@ test('a wrapped line that starts with a number stays in its paragraph', () => {
 test('keeps underlined headings and code inside lists as they are', () => {
   assert.match(diff('Old title\n---\n\nText', 'New title\n---\n\nText'), /^```diff\n-Old title\n\+New title\n ---\n```/u)
   assert.equal(diff('- Run:\n\n      # list\n      ls\n\nOld.', '- Run:\n\n      # list\n      ls\n\nNew.'), '- Run:\n\n      # list\n      ls\n\n<del>Old.</del>\n\n<ins>New.</ins>')
+  for (const list of ['- Run:\n\n      echo ready\n- Next', '- Run\n  ---\n  - a\n- Next']) {
+    assert.equal(diff(`${list}\n\nOld.`, `${list}\n\nNew.`).replace(/\n+/gu, '\n'), `${list}\n\n<del>Old.</del>\n<ins>New.</ins>`.replace(/\n+/gu, '\n'))
+  }
   assert.match(diff('- Run:\n\n      # old', '- Run:\n\n      # new'), /^ {2}-\s+# old$/mu)
 })
 
