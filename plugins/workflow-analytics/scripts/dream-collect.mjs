@@ -60,11 +60,22 @@ const windowStart = ({ date, since }) => {
   return since && since > oldest ? since : oldest
 }
 
-// Every session active in the date's window, as of the end of `date`: what was written later
-// never changes the date.
-const readDate = ({ transcripts, config, classifiers, repos, date }) => {
-  const activeSince = windowStart({ date, since: config.since })
-  const sessions = transcripts.map((transcript) => readSession({ transcript, sources: config.sources, date, activeSince })).filter(Boolean)
+// Every session active in each date's window, as of the end of that date: what was written later
+// never changes the date. Each transcript is parsed, read for every date, and released before the
+// next, because the window's transcripts together can exceed Node's default heap.
+const sessionsByDate = ({ files, config, dates }) => {
+  const byDate = new Map(dates.map((date) => [date, []]))
+  for (const file of files) {
+    const transcript = openTranscript(file)
+    for (const date of dates) {
+      const session = readSession({ transcript, sources: config.sources, date, activeSince: windowStart({ date, since: config.since }) })
+      if (session) byDate.get(date).push(session)
+    }
+  }
+  return byDate
+}
+
+const readDate = ({ sessions, config, classifiers, repos }) => {
   const sourceOf = (session) => {
     const [cwd] = session.cwds
     return cwd ? realSourceFor({ path: cwd, sources: config.sources }) : null
@@ -104,11 +115,12 @@ const escapedFor = ({ reviewed, date, listMerged }) => {
  */
 export const measure = ({ root, db, key, config, dates, collectorRelease, listMerged }) => {
   const from = windowStart({ date: dates.toSorted()[0], since: config.since })
-  const transcripts = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() }).map(openTranscript)
+  const files = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
+  const byDate = sessionsByDate({ files, config, dates })
   const classifiers = readClassifiers(root)
   const repos = new Map()
   const readings = dates.map((date) => {
-    const { sessions, reviews, sources, delegation } = readDate({ transcripts, config, classifiers, repos, date })
+    const { sessions, reviews, sources, delegation } = readDate({ sessions: byDate.get(date), config, classifiers, repos })
     const facts = [
       ...sessions.filter((session) => sources.get(session) && session.facts.transcriptRows > 0)
         .map((session) => sessionFacts({ session, date, source: sources.get(session) })),

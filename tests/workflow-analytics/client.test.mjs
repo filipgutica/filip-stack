@@ -180,6 +180,24 @@ test('a saved day stays byte-identical when its transcripts grow, and a session 
   assert.deepEqual((await sessions(night)).map(({ typedPrompts, models }) => [typedPrompts, models[0].output]), [[1, 4]])
 })
 
+test('collection holds one parsed transcript at a time, so a window larger than the heap still collects', async (t) => {
+  const { machine, root, run, setup } = scratch(t)
+  await setup()
+  const filler = 'x'.repeat(400)
+  const transcripts = 8
+  for (let index = 0; index < transcripts; index += 1) {
+    const rows = Array.from({ length: 40000 }, (_, row) => claude.attachment({ text: `${index}:${row}:${filler}`, at: `${date}T10:00:00.000Z` }))
+    writeClaudeSession({ machine, id: `large-${index}`, cwd: machine.personal, rows: [claude.user({ text: 'Large session', at: `${date}T09:00:00.000Z` }), ...rows] })
+  }
+  // Together the transcripts parse to several times this heap; one alone fits.
+  const result = await runCli({ machine, script: fileURLToPath(new URL('scripts/workflow-analytics.mjs', plugin)), args: ['collect', '--night', night, '--root', root], env: { NODE_OPTIONS: '--max-old-space-size=160' } })
+  assert.equal(result.status, 0, result.stderr.slice(-400))
+  const db = new DatabaseSync(join(root, 'ledger.db'))
+  t.after(() => db.close())
+  const { rows } = JSON.parse(db.prepare('SELECT body FROM days WHERE date = ?').get(date).body)
+  assert.equal(rows.filter(({ kind }) => kind === 'session').length, transcripts)
+})
+
 test('push retries and the startup hook claims a validated local status once', async (t) => {
   const { machine, root, cli, run, setup } = scratch(t)
   let pushes = 0
