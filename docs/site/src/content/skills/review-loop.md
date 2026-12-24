@@ -9,8 +9,8 @@ Your agent runs checks, sends the diff to one read-only reviewer, and checks
 each reported issue (**finding**) against the code. It fixes real in-scope bugs
 with the smallest edit, answers disputes with evidence, and asks for at most one
 recheck. You get an approved diff, or a short list of what is still open, and
-the agent pushes only after agreement when you explicitly asked to
-push, ship, or update the PR.
+the agent pushes after agreement when you asked it to build, fix or ship the
+change.
 
 ## When to use it
 

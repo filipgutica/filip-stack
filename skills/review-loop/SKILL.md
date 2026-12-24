@@ -122,7 +122,7 @@ fit the growth limit. Give the user each
 open item in 2-3 lines and recommend shipping, simplifying or dropping the
 change.
 
-Push only after agreement and only when asked to push, ship or update the PR. Each push restarts CI and review bots.
+Push only after agreement. A request to build, fix or ship the change covers the push, unless the user limits it. A review-only request does not. Each push restarts CI and review bots.
 
 Report rounds, model, changes after review, before/after diff size, fixed and declined findings with reasons, usage (or unavailable) and push status.
 
