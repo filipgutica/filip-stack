@@ -8,56 +8,76 @@ import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
-// Fences, front matter, raw HTML and indented code have no words to mark up, so they show as line diffs.
 const fence = /^\s*(`{3,}|~{3,})/u
 const marker = /^(\s*)(#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|>\s?)/u
 const tableRow = /^\s*\|/u
+const isItem = (prefix) => /^(?:[-*+]|\d)/u.test(prefix)
+// Bullets and numbers render the same whichever character or number the source uses.
+const samePrefix = (prefix) => prefix.trim().replace(/^[*+]/u, '-').replace(/^\d+[.)]/u, '1.')
+const joinLines = (lines) => lines.map((line, index) => (index === lines.length - 1 ? line.trim() : line.trim().replace(/\\$/u, '') + (/(?: {2}|\\)$/u.test(line) ? '<br>' : ' '))).join('')
+
+// Fences, front matter, raw HTML, link definitions and indented code are `raw`: they show as line diffs.
+const rawBlockEnd = (lines, start) => {
+  const line = lines[start]
+  const open = line.match(fence)?.[1]
+  let end = start + 1
+  if (open) {
+    while (end < lines.length && !(lines[end].trim().startsWith(open) && lines[end].trim().replaceAll(open[0], '') === '')) end += 1
+    return end + 1
+  }
+  const indentedCode = /^(?: {4}|\t)/u.test(line) && !marker.test(line) && (start === 0 || lines[start - 1].trim() === '')
+  if (!indentedCode && !/^\s*(?:<[a-z/!?]|\[[^\]]+\]:)/iu.test(line)) return start
+  while (end < lines.length && lines[end].trim() !== '') end += 1
+  return end
+}
 
 const parseBlocks = (markdown) => {
   const lines = markdown.replaceAll('\r\n', '\n').split('\n')
   const blocks = []
   let heading = ''
-  const push = (kind, source, prefix = '') => blocks.push({ kind, source, prefix, heading, key: `${kind}\0${prefix.trim()}\0${source}` })
-  let index = 0
-  const takeWhile = (matches) => {
-    const start = index
-    while (index < lines.length && matches(lines[index])) index += 1
-    return lines.slice(start, index).join('\n')
+  let parents = []
+  const push = (kind, source, prefix = '') => {
+    const block = { kind, source, prefix, heading, parents, key: [kind, parents.length, samePrefix(prefix), source].join('\0') }
+    blocks.push(block)
+    return block
   }
-  if (lines[0] === '---' && lines.indexOf('---', 1) > 0) {
-    index = lines.indexOf('---', 1) + 1
-    push('raw', lines.slice(0, index).join('\n'))
-  }
+  let index = lines[0] === '---' && lines.indexOf('---', 1) > 0 ? lines.indexOf('---', 1) + 1 : 0
+  if (index > 0) push('raw', lines.slice(0, index).join('\n'))
   while (index < lines.length) {
-    const line = lines[index]
-    const open = line.match(fence)?.[1]
+    const start = index
+    const line = lines[start]
     if (line.trim() === '') {
       index += 1
-    } else if (open) {
-      const start = index
-      index += 1
-      while (index < lines.length && !(lines[index].trim().startsWith(open) && lines[index].trim().replaceAll(open[0], '') === '')) index += 1
-      index += 1
+      continue
+    }
+    const indent = line.match(/^\s*/u)[0].replaceAll('\t', '    ').length
+    parents = parents.filter((parent) => indent >= parent.contentIndent)
+    const prefix = line.match(marker)?.[2] ?? ''
+    index = parents.length > 0 && !fence.test(line) ? start : rawBlockEnd(lines, start)
+    if (index > start) {
       push('raw', lines.slice(start, index).join('\n'))
-    } else if (/^\s*<(?:[a-z/!?])/iu.test(line) || (/^(?: {4}|\t)/u.test(line) && !marker.test(line) && (index === 0 || lines[index - 1].trim() === ''))) {
-      push('raw', takeWhile((text) => text.trim() !== ''))
     } else if (tableRow.test(line)) {
-      push('table', takeWhile((text) => tableRow.test(text)))
-    } else {
-      const prefix = line.match(marker)?.[2] ?? ''
-      const text = [line.replace(marker, '').trim()]
+      while (index < lines.length && tableRow.test(lines[index])) index += 1
+      push('table', lines.slice(start, index).join('\n'))
+    } else if (prefix.startsWith('#')) {
       index += 1
-      if (prefix.startsWith('#')) {
-        heading = text[0]
-      } else {
-        // GitHub shows a line break inside a description's paragraph, so join wrapped lines.
-        while (index < lines.length && lines[index].trim() !== '' && !fence.test(lines[index]) && !tableRow.test(lines[index])
-          && (!marker.test(lines[index]) || (prefix.startsWith('>') && lines[index].trim().startsWith('>')))) {
-          text.push(lines[index].replace(prefix.startsWith('>') ? /^\s*>\s?/u : /^\s+/u, '').trim())
-          index += 1
+      heading = line.replace(marker, '').trim()
+      push('text', heading, prefix)
+    } else {
+      const quote = prefix.startsWith('>')
+      index += 1
+      while (index < lines.length && lines[index].trim() !== '' && !fence.test(lines[index]) && !tableRow.test(lines[index])
+        && (!marker.test(lines[index]) || (quote && lines[index].trim().startsWith('>')))) index += 1
+      const text = lines.slice(start, index).map((item, offset) => (quote ? item.replace(/^\s*>\s?/u, '') : offset === 0 ? item.replace(marker, '') : item))
+      // A quote that holds more than one paragraph of text has a structure that joining would lose.
+      if (quote && text.some((item) => marker.test(item) || item.trim() === '' || item.startsWith('[!'))) push('raw', lines.slice(start, index).join('\n'))
+      else {
+        const block = push('text', joinLines(text), prefix)
+        if (isItem(prefix)) {
+          block.contentIndent = indent + prefix.match(/^\S+/u)[0].length + 1
+          parents = [...parents, block]
         }
       }
-      push('text', text.join(' '), prefix)
     }
   }
   return blocks
@@ -95,8 +115,16 @@ const align = (a, b, score) => {
 
 const same = (left, right) => (left === right ? 1 : 0)
 
-// Code spans, bold text and links stay whole, so a mark never splits their Markdown.
-const tokenize = (text) => text.match(/\s+|(?:(`+)(?:(?!\1).)+\1|\*\*(?:(?!\*\*).)+\*\*|!?\[[^\]]*\]\([^)]*\)|<[^>\s][^>]*>|\S)+/gu) ?? []
+// Code spans, emphasis and links stay whole, so a mark never splits their Markdown.
+const codeSpan = '(?<!`)(`+)(?!`)(?:.*?[^`])\\1(?!`)'
+const atom = `${codeSpan}|\\*\\*(?:(?!\\*\\*).)+\\*\\*|\\*[^*\\s](?:[^*]*[^*\\s])?\\*|(?<!\\w)_[^_\\s](?:[^_]*[^_\\s])?_(?!\\w)|~~(?:(?!~~).)+~~|!?\\[[^\\]]*\\](?:\\([^)]*\\)|\\[[^\\]]*\\])?|<[^>\\s][^>]*>`
+const tokenize = (text) => text.match(new RegExp(`\\s+|(?:${atom}|\\S)+`, 'gu')) ?? []
+const outsideCode = (text, change) => text.replace(new RegExp(`${codeSpan}|[^\`]+|\`+`, 'gu'), (part, ticks) => (ticks ? part : change(part)))
+
+// Where code or markup starts and ends is unclear, a line diff is the only safe view.
+const unclearCode = (text) => /\\`|<[a-z/][^>]*`/iu.test(text) || outsideCode(text, (part) => (part.startsWith('`') ? '\0' : part)).includes('\0')
+const unclearMarkup = (text) => outsideCode(text, (part) => (/<\/[a-z]/iu.test(part) ? '\0' : part)).includes('\0')
+  || /[*[\]]|~~|(?<!\w)_|_(?!\w)/u.test(text.replace(new RegExp(atom, 'gu'), ''))
 
 const similarity = (before, after) => {
   const words = (text) => tokenize(text).filter((token) => token.trim() !== '')
@@ -113,12 +141,12 @@ const similarity = (before, after) => {
 
 // A description acts on mentions, issue references and closing keywords, and the text around
 // the diff must stay outside its tags. Code spans are inert, so they pass through.
-const neutralize = (text) => text.split(/(`+[^`]*`+)/u).map((part, index) => (index % 2 === 1 ? part : part
+const neutralize = (text) => outsideCode(text, (part) => part
   .replace(/@(?=[\w-])/gu, '@&#8203;')
   .replace(/(^|[^&\w/])((?:[\w.-]+\/[\w.-]+)?#)(?=\d)/gu, '$1$2&#8203;')
   .replace(/\bGH-(?=\d)/gu, 'GH-&#8203;')
   .replace(/\b((?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+)(?=\[?https?:)/giu, '$1&#8203;')
-  .replace(/<(?=!--|\/?(?:details|summary|ins|del)\b)/giu, '&lt;'))).join('')
+  .replace(/<(?=!--|\/?(?:details|summary|ins|del)\b)/giu, '&lt;'))
 
 const mark = (tag, text) => (text.trim() === '' ? text : text.replace(/^(\s*)(.*?)(\s*)$/su, `$1<${tag}>$2</${tag}>$3`))
 
@@ -163,17 +191,19 @@ const markRow = (tag, text) => row(cells(text).map((cell) => mark(tag, cell)))
 const diffTable = (before, after) => {
   const [oldHead, oldRule, ...oldRows] = before.split('\n')
   const [head, rule, ...rows] = after.split('\n')
-  if (!rule || !oldRule || cells(oldHead).length !== cells(head).length) return undefined
-  const diffRow = (left, right) => row(cells(right).map((cell, index) => diffWords(cells(left)[index] ?? '', cell)))
+  const alignment = (text) => cells(text ?? '').map((cell) => cell.replace(/-+/u, '-')).join('|')
+  const width = cells(head).length
+  if (alignment(oldRule) !== alignment(rule) || [oldHead, ...oldRows, head, ...rows].some((text) => cells(text).length !== width)) return undefined
+  const diffRow = (left, right) => row(cells(right).map((cell, index) => diffWords(cells(left)[index], cell)))
   const body = align(oldRows, rows, (left, right) => (left === right ? 2 : cells(left)[0] === cells(right)[0] ? 1.5 : Math.max(0, similarity(left, right) - 0.4)))
     .filter(({ before: left, after: right }) => left !== right)
     .map(({ before: left, after: right }) => (left === undefined ? markRow('ins', right) : right === undefined ? markRow('del', left) : diffRow(left, right)))
-  return [diffRow(oldHead, head), rule, ...body].join('\n')
+  return oldHead === head && body.length === 0 ? '' : [diffRow(oldHead, head), rule, ...body].join('\n')
 }
 
 const wholeTable = (tag, source) => {
-  const [head, rule, ...rows] = source.split('\n')
-  return [markRow(tag, head), rule ?? '', ...rows.map((text) => markRow(tag, text))].join('\n')
+  const [head, rule = '', ...rows] = source.split('\n')
+  return [markRow(tag, head), rule, ...rows.map((text) => markRow(tag, text))].join('\n')
 }
 
 const diffLines = (before, after) => {
@@ -184,24 +214,31 @@ const diffLines = (before, after) => {
   return `${ticks}diff\n${lines.join('\n')}\n${ticks}`
 }
 
-const renderChange = ({ before, after }) => {
+// The change as formatted text, or undefined when only a line diff shows it faithfully.
+const formatChange = ({ before, after }) => {
   const block = after ?? before
-  if (block.kind === 'raw') return diffLines(before?.source, after?.source)
-  const old = before && neutralize(before.source)
-  const current = after && neutralize(after.source)
-  if (block.kind === 'table') {
-    const paired = before && after ? diffTable(old, current) : undefined
-    return paired ?? [before && wholeTable('del', old), after && wholeTable('ins', current)].filter(Boolean).join('\n\n')
-  }
-  const text = before && after ? diffWords(old, current) : mark(after ? 'ins' : 'del', current ?? old)
-  // A changed marker, such as a new heading level, has no words to show.
-  const oldPrefix = before?.prefix.trim()
-  const note = before && after && oldPrefix !== after.prefix.trim() && !/^\d/u.test(after.prefix) ? ` <sub>(was ${oldPrefix ? `\`${oldPrefix}\`` : 'plain text'})</sub>` : ''
-  return `${block.prefix}${text}${note}`
+  const sources = [before, after].filter(Boolean).map(({ source }) => neutralize(source))
+  if (block.kind === 'raw' || sources.some(unclearCode)) return undefined
+  if (sources.length === 1) return block.kind === 'table' ? wholeTable(after ? 'ins' : 'del', sources[0]) : mark(after ? 'ins' : 'del', sources[0])
+  if (sources.some(unclearMarkup)) return undefined
+  return block.kind === 'table' ? diffTable(...sources) : diffWords(...sources)
+}
+
+const itemIndent = (parents) => ' '.repeat(parents.reduce((total, { prefix }) => total + prefix.match(/^\S+/u)[0].length + 1, 0))
+const itemPrefix = (prefix) => prefix.trim() && `${prefix.trim()} `
+
+// A changed marker or list level has no words to show.
+const structureNote = ({ before, after }) => {
+  if (!before || !after) return ''
+  const notes = [
+    samePrefix(before.prefix) === samePrefix(after.prefix) ? '' : `was ${before.prefix.trim() ? `\`${before.prefix.trim()}\`` : 'plain text'}`,
+    before.parents.length === after.parents.length ? '' : `was at list level ${before.parents.length + 1}`,
+  ].filter(Boolean)
+  return notes.length > 0 ? ` <sub>(${notes.join(', ')})</sub>` : ''
 }
 
 const absoluteLinks = (text, { path, blobUrl }) => (blobUrl
-  ? text.replace(/(\]\()(?![a-z][a-z\d+.-]*:|\/\/|#)([^)\s]+)/giu, (_, open, target) => `${open}${blobUrl}/${posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(path), target))}`)
+  ? outsideCode(text, (part) => part.replace(/(\]\()(?![a-z][a-z\d+.-]*:|\/\/|#)([^)\s]+)/giu, (_, open, target) => `${open}${blobUrl}/${posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(path), target))}`))
   : text)
 
 /** The changed blocks of one document, each group under the heading it belongs to. */
@@ -211,19 +248,40 @@ export const diffMarkdown = (before, after, { path = '', blobUrl } = {}) => {
     const score = left.kind === right.kind ? similarity(left.source, right.source) : 0
     return score >= 0.4 ? score : 0
   })
+  const paired = new Map(steps.filter((step) => step.before && step.after).map((step) => [step.before, step.after]))
+  const current = (block) => paired.get(block) ?? block
+  const link = (text) => absoluteLinks(text, { path, blobUrl })
   const groups = []
+  let shownPath = []
   for (const step of steps) {
     if (step.before?.key === step.after?.key) continue
     const block = step.after ?? step.before
+    const formatted = formatChange(step)
+    if (formatted === '') continue
     const isHeading = block.prefix.startsWith('#')
-    if (isHeading || groups.at(-1)?.heading !== block.heading) groups.push({ heading: block.heading, isHeading, parts: [] })
-    const rendered = renderChange(step)
+    if (isHeading || groups.at(-1)?.heading !== block.heading) {
+      groups.push({ heading: block.heading, isHeading, parts: [] })
+      shownPath = []
+    }
     const { parts } = groups.at(-1)
-    const part = { text: block.kind === 'raw' ? rendered : absoluteLinks(rendered, { path, blobUrl }), isItem: /^(?:[-*+]|\d)/u.test(block.prefix) }
-    if (part.isItem && parts.at(-1)?.isItem) parts.at(-1).text += `\n${part.text}`
-    else parts.push(part)
+    if (formatted === undefined || !isItem(block.prefix)) {
+      const lines = (side) => side && (side.kind === 'text' ? `${itemIndent(side.parents)}${side.prefix}${side.source}` : side.source)
+      parts.push(formatted === undefined ? diffLines(lines(step.before), lines(step.after)) : `${block.prefix}${link(formatted)}${structureNote(step)}`)
+      shownPath = []
+      continue
+    }
+    // A nested item needs its parents above it, unmarked, to keep its place in the list.
+    const itemPath = [...block.parents.map(current), block]
+    const shared = itemPath.findIndex((item, depth) => item !== shownPath[depth])
+    const rows = itemPath.slice(shared).map((item, offset) => {
+      const text = item === block ? `${link(formatted)}${structureNote(step)}` : link(neutralize(item.source))
+      return `${itemIndent(itemPath.slice(0, shared + offset))}${itemPrefix(item.prefix)}${text}`
+    }).join('\n')
+    if (shownPath.length > 0) parts.push(`${parts.pop()}\n${rows}`)
+    else parts.push(rows)
+    shownPath = itemPath
   }
-  return groups.map(({ heading, isHeading, parts }) => [...heading && !isHeading ? [`<sub>In “${neutralize(heading)}”</sub>`] : [], ...parts.map(({ text }) => text)].join('\n\n'))
+  return groups.map(({ heading, isHeading, parts }) => [...heading && !isHeading ? [`<sub>In “${neutralize(heading)}”</sub>`] : [], ...parts].join('\n\n'))
 }
 
 export const renderFiles = (files, { maxChars = 40000 } = {}) => {

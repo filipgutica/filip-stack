@@ -23,11 +23,21 @@ test('never splits a code span, bold text or link', () => {
   )
 })
 
+test('keeps list levels, line breaks and emphasis, and shows when they change', () => {
+  assert.equal(diff('- a\n  - b one\n- c', '- a\n  - b two\n- c'), '- a\n  - b <del>one</del> <ins>two</ins>')
+  assert.equal(diff('- a\n  - b', '- a\n- b'), '- b <sub>(was at list level 2)</sub>')
+  assert.equal(diff('One line\nthen two.', 'One line  \nthen two.'), 'One <del>line then</del> <ins>line<br>then</ins> two.')
+  assert.equal(diff('Use *old mode* in this case.', 'Use *new mode* in this case.'), 'Use <del>*old mode*</del> <ins>*new mode*</ins> in this case.')
+  assert.match(diff('Match a* and b now.', 'Match a* and c now.'), /^```diff\n-Match/u)
+})
+
 test('shows table edits by cell and code edits as a line diff', () => {
   assert.equal(
     diff('| Name | Use |\n| --- | --- |\n| a | one |\n| b | two |', '| Name | Use |\n| --- | --- |\n| a | one |\n| b | three |'),
     '| Name | Use |\n| --- | --- |\n| b | <del>two</del> <ins>three</ins> |',
   )
+  assert.match(diff('| Name | Use |\n| --- | --- |\n| Watch | On |', '| Name | Use |\n| --- | --- |\n| Watch |'), /^-\| Watch \| On \|$/mu)
+  assert.match(diff('| A |\n| --- |\n| b |', '| A |\n| :-: |\n| b |'), /^\+\| :-: \|$/mu)
   assert.equal(diff('```sh\nrun a\n```', '```sh\nrun b\n```'), '````diff\n ```sh\n-run a\n+run b\n ```\n````')
 })
 
@@ -35,10 +45,13 @@ test('the document cannot ping people, close issues or end the collapsed section
   const output = diff('', 'Ask @octocat about #12 and acme/api#7. Fixes https://github.com/acme/api/issues/9 </details> but `@types/node #1` stays.')
   assert.doesNotMatch(output, /@octocat|#12|api#7|Fixes https|<\/details>/u)
   assert.match(output, /`@types\/node #1`/u)
+  // Backtick runs of different lengths are literal text, so the tag after them would be live.
+  assert.match(diff('', 'A ``` b ` </details> c'), /^````+diff\n/u)
 })
 
 test('relative links resolve to the changed file, and long output says what it left out', () => {
   assert.match(diff('', 'See [x](../b.md).', { path: 'docs/a/c.md', blobUrl: 'https://github.com/o/r/blob/abc' }), /\(https:\/\/github\.com\/o\/r\/blob\/abc\/docs\/b\.md\)/u)
+  assert.match(diff('', 'Write `[x](b.md)`.', { path: 'a.md', blobUrl: 'https://example.com' }), /`\[x\]\(b\.md\)`/u)
   const files = [{ path: 'a.md', before: '# A\n\nx\n\n# B\n\ny', after: `# A\n\n${'long '.repeat(50)}\n\n# B\n\nz` }]
   assert.match(renderFiles(files, { maxChars: 300 }), /1 more changed section did not fit/u)
 })
