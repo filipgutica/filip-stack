@@ -66,5 +66,6 @@ promptfoo guidance tests verify that guidance behaves as intended. Ship a behavi
 - Run `pnpm check` before you commit. CI runs the same check.
 - Use Conventional Commits. PRs merge by squash, so the PR title becomes the commit on `main` and must be a Conventional Commit too; CI lints it. Choose its type for the whole PR's release impact. semantic-release on `main` versions the plugins and both marketplaces. Do not edit versions by hand.
 - Standalone skills ship from `main` when they merge and have no version. semantic-release bumps the plugins for every release, so a `BREAKING CHANGE:` footer belongs only on a change that breaks a plugin or marketplace. Describe a breaking standalone-skill change in the PR description.
+- An agent working for the maintainer may squash-merge its own PR into `main` without asking once every required check passes, the changed behavior is verified, and the PR has the independent review its risk needs with no blocker open.
 - Use the `release-and-refresh` skill to ship a change and refresh local Claude and Codex installs.
 - Repository development skills live in `.agents/skills/<name>/`, with a relative `.claude/skills/<name>` link and a `.gitignore` exception for that link.
