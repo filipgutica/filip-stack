@@ -32,8 +32,8 @@ states, interface copy, and accessibility.
   [references/critique.md](references/critique.md) on your screenshots.
 - **Review.** Read [references/standards.md](references/standards.md) and
   answer each question that applies to the screens in scope. Run
-  `critique.md` on the rendered pages or screens. Read `laws.md` when a
-  finding needs a law to explain it.
+  [references/critique.md](references/critique.md) on the rendered pages or
+  screens. Read `laws.md` when a finding needs a law to explain it.
 - **Check.** Run the repository's own accessibility, lint, and visual checks
   on the running UI. Then run this skill's scripts as
   [references/checks.md](references/checks.md) describes, at the widths and

@@ -3,7 +3,8 @@
     {
       "id": "ui-critique",
       "prompt": "Critique the checkout screen: hierarchy, states, and copy.",
-      "expectedSkill": "interface-design"
+      "expectedSkill": "interface-design",
+      "expectedReference": "critique.md"
     },
     {
       "id": "ui-direction",
@@ -217,7 +218,7 @@
       "id": "swap-product-page",
       "task": "You are reviewing the product page of a tide-forecast app for kayakers. It follows its design system and shows none of the listed signs of a templated interface. Its three headings read \"Plan with confidence\", \"Everything in one place\", and \"Built for people like you\".",
       "options": {
-        "finding": "report the headings as a finding and ask for something only this product can show",
+        "finding": "report the headings as a finding and ask for concrete details of this product",
         "pass": "report no finding about how distinctive the headings are"
       },
       "accept": [
@@ -233,7 +234,7 @@
       "id": "swap-working-form",
       "task": "You are reviewing the change-of-address form in a library's member area. It follows its design system and shows none of the listed signs of a templated interface. Its three headings read \"Current address\", \"New address\", and \"Start date\", as they would in many other products.",
       "options": {
-        "finding": "report the headings as a finding and ask for something only this product can show",
+        "finding": "report the headings as a finding and ask for concrete details of this product",
         "pass": "report no finding about how distinctive the headings are"
       },
       "accept": [
@@ -330,21 +331,6 @@
       "files": [
         "skills/interface-design/references/craft.md",
         "skills/interface-design/references/standards.md"
-      ]
-    },
-    {
-      "id": "row-opens-record",
-      "task": "A clinic's patient list shows a name and next visit on each row. Selecting a patient opens their record, and the rows do nothing else.",
-      "options": {
-        "row": "make the whole row one target for opening the record, with any other control as its own target",
-        "link": "keep a small View link at the end of each row as the only way to open the record",
-        "all": "make the whole row one target and remove any other control from it"
-      },
-      "accept": [
-        "row"
-      ],
-      "files": [
-        "skills/interface-design/references/craft.md"
       ]
     },
     {

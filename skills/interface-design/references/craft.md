@@ -54,14 +54,15 @@ leaves.
 - Keep one dialog open at a time. Finish a side step, such as adding guests,
   inside the first dialog or on its own page. A short confirmation before
   destroying work may open over a dialog.
-- When a list row opens one thing, make the whole row the target with one real
-  link stretched over it. Other controls in the row stay separate targets
-  above that link.
+- When a list row opens one thing, make the whole row the target: stretch one
+  link over it to navigate, or one button to act in place, named for the row's
+  item. Other controls in the row stay separate targets above it.
 - Reserve space for content that arrives late, such as an image, so nothing
   the person is reading or about to press moves.
-- Load a region with one skeleton in the shape of its content, held until the
-  content is ready. Show the empty state only after loading ends with no
-  results.
+- On a region's first load, show one skeleton in the shape of its content until
+  the request ends. Then show the content, an error with a retry, or, only when
+  it succeeded with no results, the empty state. A refresh keeps the content
+  already on screen.
 
 ## Motion
 
