@@ -705,16 +705,18 @@ test('update refreshes the nightly runner under the guide root its unit names, u
   const installedGate = join(guideRoot, 'runner/scripts/hub-gate.mjs')
   const update = () => run({ home, command: 'update', scriptPath })
 
-  append({ file: gate, text: '// first change\n' })
-  update()
-  assert.match(read(installedGate), /first change/)
+  for (const change of ['first install', 'later upgrade']) {
+    append({ file: gate, text: `// ${change}\n` })
+    update()
+    assert.ok(read(installedGate).includes(change), change)
+  }
 
   const receipt = join(guideRoot, 'setup.json')
   writeFileSync(receipt, JSON.stringify({ ...JSON.parse(read(receipt)), held: true }))
-  append({ file: gate, text: '// second change\n' })
+  append({ file: gate, text: '// change while held\n' })
   update()
-  assert.match(read(join(checkout, gate)), /second change/)
-  assert.doesNotMatch(read(installedGate), /second change/)
+  assert.match(read(join(checkout, gate)), /change while held/)
+  assert.doesNotMatch(read(installedGate), /change while held/)
 })
 
 // A fixture repository whose models.json the test edits.
