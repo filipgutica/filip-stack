@@ -28,14 +28,50 @@ test('setup gates collection, stamps the runner, and installs collection before 
   assert.equal(existsSync(root), false)
   await setup()
   const service = readFileSync(join(machine.env.XDG_CONFIG_HOME, 'systemd/user/workflow-analytics.service'), 'utf8')
-  assert.match(service, /"collect" "--if-due".*\nExecStart=.*"push"/u)
+  assert.match(service, /^ExecStart="[^"]+" "[^"]+workflow-analytics.mjs" "hourly" "--root"/mu)
   const expectedRelease = JSON.parse(readFileSync(new URL('.claude-plugin/plugin.json', plugin))).version
   assert.equal((await cli('status')).collectorRelease, expectedRelease)
   const copied = join(root, 'runner/scripts/workflow-analytics.mjs')
-  await runCli({ machine, script: copied, args: ['collect', '--if-due', '--root', root] })
+  const hourly = await runCli({ machine, script: copied, args: ['hourly', '--root', root] })
+  assert.equal(hourly.status, 0, hourly.stderr)
+  assert.equal(JSON.parse(hourly.stdout).status, 'disabled')
   assert.equal((await cli('print', '--night', night)).rows[0].collectorRelease, expectedRelease)
   assert.equal(existsSync(join(machine.guideRoot, 'hub.json')), false)
   assert.equal(await cli('push').then(({ status }) => status), 'disabled')
+})
+
+test('the hourly runner reports a crashed collector even when push succeeds', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup()
+  const script = join(root, 'runner/scripts/workflow-analytics.mjs')
+  const preload = join(machine.root, 'interrupt.mjs')
+  writeFileSync(preload, "if (process.argv[2] === 'collect') process.exit(73)")
+  const result = await runCli({ machine, script, args: ['hourly', '--root', root], env: { NODE_OPTIONS: '--import=' + preload } })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /collect.*73/u)
+  assert.equal(JSON.parse(result.stdout).status, 'disabled')
+  assert.equal((await cli('status')).lastCollect.status, 'failed')
+})
+
+test('collection fits a heap smaller than the combined tool results and counts every session', async (t) => {
+  const { machine, root, setup, cli } = scratch(t)
+  await setup()
+  const at = date + 'T12:00:00Z'
+  const text = 'x'.repeat(1024 * 1024)
+  for (let i = 0; i < 56; i++) {
+    const tool = claude.tool({ name: 'Read', input: {}, at })
+    writeClaudeSession({ machine, id: 'large-' + i, cwd: machine.personal, rows: [
+      claude.user({ text: 'Read it', at }), tool, claude.result({ toolUseId: tool.message.content[0].id, text, at }),
+    ] })
+  }
+  const result = await runCli({
+    machine, script: join(root, 'runner/scripts/workflow-analytics.mjs'), args: ['collect', '--night', night, '--root', root],
+    env: { NODE_OPTIONS: '--max-old-space-size=48' },
+  })
+  assert.equal(result.status, 0, result.stderr)
+  const { rows } = await cli('print', '--night', night)
+  assert.equal(rows[0].interactiveSessions, 56)
+  assert.equal(rows.filter((row) => row.kind === 'session' && row.tools.file === 1).length, 56)
 })
 
 test('native collection replaces a whole day, keeps migrated days, and validates the counts before writing', async (t) => {

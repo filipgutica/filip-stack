@@ -24,7 +24,6 @@ const label = 'dev.workflow-analytics'
 const systemdQuote = (value) => JSON.stringify(value.replace(/%/gu, '%%'))
 export const systemdArgument = (value) => systemdQuote(value.replace(/\$/gu, '$$$$'))
 const xml = (value) => value.replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char])
-const launchCommand = '"$1" "$2" collect --if-due --root "$3"; exec "$1" "$2" push --root "$3"'
 
 // The first folder on the setup shell's PATH that holds `name`.
 const folderOf = (name) => (process.env.PATH ?? '').split(delimiter).find((entry) => isAbsolute(entry) && existsSync(join(entry, name)))
@@ -35,6 +34,7 @@ const timerPath = () => [...new Set([dirname(process.execPath), folderOf('git'),
 const timerFor = ({ root, enable }) => {
   const node = process.execPath
   const script = join(root, 'runner/scripts/workflow-analytics.mjs')
+  const args = [node, script, 'hourly', '--root', root]
   const env = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'].filter((key) => process.env[key]).map((key) => [key, process.env[key]])
   env.push(['PATH', timerPath()])
   const systemdRoot = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
@@ -44,7 +44,6 @@ const timerFor = ({ root, enable }) => {
   if (process.platform === 'darwin') {
     const target = `gui/${process.getuid()}`
     const [file, other] = [enable, !enable].map((active) => join(active ? join(homedir(), 'Library/LaunchAgents') : join(root, 'timer'), `${label}.plist`))
-    const args = ['/bin/sh', '-c', launchCommand, label, node, script, root]
     return {
       files: [[file, [
         '<?xml version="1.0" encoding="UTF-8"?>', '<plist version="1.0"><dict>',
@@ -59,12 +58,11 @@ const timerFor = ({ root, enable }) => {
   }
   if (process.platform !== 'linux') throw new Error('the hourly timer supports Linux and macOS')
   const dir = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'systemd/user')
-  const command = (...args) => [node, script, ...args, '--root', root].map(systemdArgument).join(' ')
   return {
     files: [
       [join(dir, `${name}.service`), [
         '[Service]', 'Type=oneshot', ...env.map(([key, value]) => `Environment=${systemdQuote(`${key}=${value}`)}`),
-        `ExecStart=-${command('collect', '--if-due')}`, `ExecStart=${command('push')}`, '',
+        `ExecStart=${args.map(systemdArgument).join(' ')}`, '',
       ].join('\n')],
       [join(dir, `${name}.timer`), '[Timer]\nOnCalendar=hourly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n'],
     ],

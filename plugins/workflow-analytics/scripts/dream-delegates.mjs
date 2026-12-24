@@ -70,10 +70,10 @@ const codexDelegate = ({ event, result, host }) => {
 const codexSends = new Set(['send_message', 'followup_task', 'send_input'])
 const codexTarget = (input) => input?.target ?? input?.id ?? input?.agent_id
 
-const delegateOf = ({ event, result, host }) => {
-  if (event.name === t3('delegate_task')) return t3Delegate({ event, result })
-  if (event.name === 'spawn_agent') return codexDelegate({ event, result, host })
-  return nativeTools.has(event.name) ? nativeDelegate({ event, result, host }) : null
+const launcher = (name) => {
+  if (name === t3('delegate_task')) return t3Delegate
+  if (name === 'spawn_agent') return codexDelegate
+  return nativeTools.has(name) ? nativeDelegate : null
 }
 
 // A message to a child: the target thread or agent, the text, and the T3 mode.
@@ -90,10 +90,29 @@ const cancelTargetOf = (event) => {
   return event.name === 'TaskStop' ? event.input?.task_id : undefined
 }
 
+const isHandback = (event) => event.kind === 'user' && (event.parts ?? [event.text]).some((part) => agentHandback.test(part.trim()))
+
+// Discard unrelated tool payloads. Keep results without a local call: a fork may hold the launch.
+export const delegateSession = ({ host, hash, events }, source) => {
+  const unrelated = new Set()
+  const kept = []
+  for (const event of events) {
+    if (event.kind === 'tool') {
+      const call = unwrapToolCall(event)
+      if (!launcher(call.name)) {
+        unrelated.add(event.toolUseId)
+        if (!sendOf(call) && typeof cancelTargetOf(call) !== 'string') continue
+      }
+    } else if (event.kind !== 'result' && !isHandback(event)) continue
+    kept.push(event)
+  }
+  return { host, hash, source, events: kept.filter((event) => event.kind !== 'result' || !unrelated.has(event.toolUseId)) }
+}
+
 const newState = () => ({ seen: new Set(), calls: new Map(), delegates: [], byThread: new Map(), byKey: new Map(), byTask: new Map(), sends: [], cancels: [], others: [] })
 
 const addDelegate = ({ state, event, result, session }) => {
-  const found = delegateOf({ event, result, host: session.host })
+  const found = launcher(event.name)?.({ event, result, host: session.host })
   if (!found) return
   const delegate = { ...found, host: session.host, session, at: event.at, call: event.toolUseId, followUps: [], handbacks: [] }
   state.delegates.push(delegate)
@@ -126,7 +145,7 @@ const readSessionEvents = ({ state, session, results }) => {
   for (const event of session.events) {
     if (event.kind === 'tool') readToolEvent({ state, event, results, session })
     // A Codex message keeps its parts, so a hand-back behind a host part is still found.
-    if (event.kind === 'user' && (event.parts ?? [event.text]).some((part) => agentHandback.test(part.trim()))) state.handbacks = [...(state.handbacks ?? []), { ids: handbackIds(event.text), at: event.at }]
+    if (isHandback(event)) state.handbacks = [...(state.handbacks ?? []), { ids: handbackIds(event.text), at: event.at }]
   }
 }
 

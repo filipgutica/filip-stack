@@ -519,6 +519,7 @@ test('manual macOS setup keeps the plist in the client root and retries a failed
   const plist = JSON.parse(manual.stdout).units[0]
   assert.ok(plist.startsWith(root + '/'))
   assert.match(readFileSync(plist, 'utf8'), /<key>PATH<\/key><string>[^<]+/u)
+  assert.match(readFileSync(plist, 'utf8'), /workflow-analytics.mjs<\/string><string>hourly<\/string>/u)
   const activated = await setup()
   assert.equal(activated.status, 0, activated.stderr)
   assert.equal(readFileSync(log, 'utf8'), 'bootout\nprint\nprint\nbootstrap\nbootout\nprint\nprint\nbootstrap\n')
