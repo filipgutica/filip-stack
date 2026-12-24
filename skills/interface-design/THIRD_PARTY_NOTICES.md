@@ -11,6 +11,18 @@ and typeface choice to that design system, leaves notes on earlier attempts to
 the host's memory, and rewrites the remaining guidance as design and review
 rules.
 
+`references/critique.md` adapts review habits from Taste: the swap test from
+its `references/copy.md` and `references/copy-tells.md`, and the quarter-size
+check and the weakest-view fix from its `SKILL.md`. The advice in
+`references/craft.md` to study real apps also draws on its peer study. The
+local adaptation limits the swap test to pages that present a product, and
+leaves out Taste's scripts, hook, kits, section quotas, and art direction.
+
+The rules on dialogs, list rows, late content, skeletons, left bars, badges,
+real apps, and a second removal pass, with their examples, paraphrase the
+video [How to unslop your UI, part 1](https://x.com/gkurttech/status/2136014514784989589)
+by @gkurttech.
+
 `references/laws.md` adapts summaries from
 [Maze's collection of 21 UX laws](https://maze.co/collections/ux-ui-design/ux-laws/),
 as that file notes. `references/standards.md` paraphrases and links its
@@ -203,3 +215,31 @@ Author: Anthropic
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
+
+## Taste
+
+Source: https://github.com/Leonxlnx/taste-skill
+Tracked path: `skills/taste-skill`
+Baseline: `bada7b70eb0c` (default branch, reviewed 2026-12-24)
+
+MIT License
+
+Copyright (c) 2026 Leonxlnx
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

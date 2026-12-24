@@ -118,7 +118,7 @@ Install only the standalone skills you need with the
 | `guidance-audit` | Checks agent instructions, skills, and proposed rules against the current OpenAI and Anthropic guides for the models that run them. |
 | `hill-climb` | Improves a working change, or climbs toward a named goal, in small rounds, and keeps an edit only when it wins under the chosen rule: blind judges, a score, or both. Needs `council`. |
 | `home-repo` | Sets up a home repo where agent sessions start for work that spans several repos. |
-| `interface-design` | Designs, builds, reviews, or checks interfaces for task completion and accessibility. Adapted from [frontend-design](https://github.com/anthropics/skills). |
+| `interface-design` | Designs, builds, reviews, or checks interfaces for task completion and accessibility. Adapted from [frontend-design](https://github.com/anthropics/skills) and [Taste](https://github.com/Leonxlnx/taste-skill). |
 | `jira-work-links` | Creates or checks Jira relationships and verifies the PRs and commits behind an issue. |
 | `pr` | Writes a pull request description a reviewer can check quickly. Adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills). |
 | `pr-review-churn` | Finds review objections that recur across your GitHub PRs and proposes guidance to prevent them. |

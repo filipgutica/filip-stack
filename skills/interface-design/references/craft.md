@@ -1,8 +1,9 @@
 # Craft
 
 Rules for making an interface read clearly, adapted from Anthropic's
-`frontend-design` skill (see `THIRD_PARTY_NOTICES.md`). The owning design
-system wins wherever it sets a rule; these fill the gaps it leaves.
+`frontend-design` skill and other sources (see `THIRD_PARTY_NOTICES.md`). The
+owning design system wins wherever it sets a rule; these fill the gaps it
+leaves.
 
 ## Before you build or reshape a page or screen
 
@@ -11,6 +12,9 @@ system wins wherever it sets a rule; these fill the gaps it leaves.
   headline, a live demo, a real product image, or the key evidence. A big
   number with a small label, supporting stats, and a gradient accent is the
   default first screen; use it only when it best serves this subject.
+- For a new flow or screen type, study how two or three real apps handle the
+  same task. Borrow what they agree on, such as the total sitting beside the
+  pay button. The look still comes from the owning design system.
 - Sketch first. Write a short plan, in the owning design system's tokens and
   components when there is one: the layout as one-sentence descriptions or
   an ASCII wireframe, its alignment, and the one element that should stand
@@ -45,6 +49,20 @@ system wins wherever it sets a rule; these fill the gaps it leaves.
 - Group by meaning: related items share a region, spacing, or treatment;
   unrelated items do not.
 
+## Interaction and loading
+
+- Keep one dialog open at a time. Finish a side step, such as adding guests,
+  inside the first dialog or on its own page. A short confirmation before
+  destroying work may open over a dialog.
+- When a list row opens one thing, make the whole row the target with one real
+  link stretched over it. Other controls in the row stay separate targets
+  above that link.
+- Reserve space for content that arrives late, such as an image, so nothing
+  the person is reading or about to press moves.
+- Load a region with one skeleton in the shape of its content, held until the
+  content is ready. Show the empty state only after loading ends with no
+  results.
+
 ## Motion
 
 - Follow the owning design system's motion rules. `DESIGN.md` keeps content
@@ -58,7 +76,8 @@ system wins wherever it sets a rule; these fill the gaps it leaves.
 - Use the user's words for things, not the system's: "notifications", not
   "webhook config".
 - Describe what something is or does in plain terms; do not sell it.
-  Specific and legible beats clever.
+  Specific and legible beats clever: a file list is titled "Files", not "Your
+  files, finally free".
 - A button names its result: "Save changes", not "Submit". Keep the verb
   through the flow, so "Publish" leads to "Published".
 - An error says what happened and how to fix it, in the interface's voice.
@@ -66,7 +85,8 @@ system wins wherever it sets a rule; these fill the gaps it leaves.
 - An empty state invites the next action.
 - Use sentence case, active voice, and plain verbs, in a tone that fits the
   product and its audience. Give each piece of text one job, and cut text
-  that does none.
+  that does none, such as "Choose the account to export from" under a field
+  labeled "Account".
 
 ## Signs of a templated interface
 
@@ -79,6 +99,10 @@ not a finding.
 - Numbered markers on content that is not a sequence.
 - Content cut into identical cards with the same radius and shadow,
   whatever its importance.
+- A colored bar down the left edge of cards or rows, unless the color carries
+  a meaning that text or an icon also states.
+- A status badge on every row. Badge the exceptions, such as "Delayed", and
+  let plain text carry the normal state.
 - Gradient washes or glows used as decoration.
 - Fade-in entrances on every section, or hover motion on every card.
 - An arrow appended to every link or button.
