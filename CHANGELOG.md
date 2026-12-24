@@ -1,3 +1,11 @@
+# [6.103.0](https://github.com/filipgutica/filip-stack/compare/v6.102.1...v6.103.0) (2026-12-24)
+
+
+### Features
+
+* **guidance:** ask for everything up front and let repositories allow merges ([#469](https://github.com/filipgutica/filip-stack/issues/469)) ([613149d](https://github.com/filipgutica/filip-stack/commit/613149da523ec39449d87b3206e3a0b62640400e))
+* **pr:** link a formatted page of a PR's Markdown edits ([#473](https://github.com/filipgutica/filip-stack/issues/473)) ([a59f189](https://github.com/filipgutica/filip-stack/commit/a59f189c5f110cc9443f820ae75dc90f735f7075))
+
 ## [6.102.1](https://github.com/filipgutica/filip-stack/compare/v6.102.0...v6.102.1) (2026-12-24)
 
 
