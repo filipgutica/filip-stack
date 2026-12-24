@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const cli = fileURLToPath(new URL('../../cli/filip-stack.mjs', import.meta.url))
 const repository = fileURLToPath(new URL('../../', import.meta.url))
-const run = (args, script = cli) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' })
+const run = (args, script = cli, env = process.env) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env })
 
 test('help and version work without a source checkout', () => {
   const missing = join(tmpdir(), 'filip-stack-missing-checkout')
@@ -46,6 +46,17 @@ test('missing checkout and incomplete --repo return an actionable error', () => 
   const missing = run(['--repo', join(tmpdir(), 'filip-stack-missing-checkout'), 'status'])
   assert.equal(missing.status, 1)
   assert.match(missing.stderr, /clone filipgutica\/filip-stack there or pass --repo/)
-  assert.equal(run(['--repo']).status, 1)
-  assert.equal(run(['--repo', '--help']).status, 1)
+  for (const args of [['--repo'], ['--repo', '--help']]) {
+    const incomplete = run(args)
+    assert.equal(incomplete.status, 1)
+    assert.match(incomplete.stderr, /^filip-stack: --repo requires a directory$/m)
+  }
+})
+
+test('without --repo the command uses ~/code/filip-stack', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'filip-stack-home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const missing = run(['status'], cli, { ...process.env, HOME: home })
+  assert.equal(missing.status, 1)
+  assert.ok(missing.stderr.includes(`no source checkout at ${join(home, 'code/filip-stack')};`), missing.stderr)
 })

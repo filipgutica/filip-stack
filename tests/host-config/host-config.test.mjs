@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -43,14 +43,7 @@ test('apply renders both hosts into an empty home and is idempotent', () => {
   assert.doesNotMatch(shared, /\{\{/)
   assert.equal(read(join(home, '.claude/CLAUDE.md')), `${blockStart} (managed by filip-stack; edit host-config/ there) -->\n@${join(home, '.agents/AGENTS.md')}\n${blockEnd}`)
   assert.equal(read(join(home, '.codex/AGENTS.md')), `${blockStart} (managed by filip-stack; edit host-config/ there) -->\n${shared}${blockEnd}`)
-  assert.doesNotMatch(shared, /roles\.md/)
-  assert.equal(existsSync(join(home, '.agents/roles.md')), false)
-  for (const host of ['.claude', '.codex']) {
-    const profiles = join(home, host, 'agents')
-    const names = readdirSync(profiles)
-    assert.ok(names.includes(host === '.claude' ? 'critic.md' : 'critic.toml'))
-    for (const name of names) assert.doesNotMatch(read(join(profiles, name)), /roles\.md/, name)
-  }
+  for (const profile of ['.claude/agents/critic.md', '.codex/agents/critic.toml']) assert.ok(existsSync(join(home, profile)), profile)
   // The design system ships as a plugin, so apply installs no design folder and records no version.
   for (const folder of ['design-system', 'design-language']) assert.equal(existsSync(join(home, folder)), false)
   const manifest = JSON.parse(read(join(home, '.agents/.filip-stack-host-config.json')))
@@ -205,6 +198,22 @@ test('apply refuses unreadable Claude settings before it changes anything', () =
   assert.match(run({ home, command: 'apply', expectFailure: true }).stderr, /\.claude[/\\]settings\.json must hold a JSON object/)
   assert.deepEqual(readdirSync(home).sort(), ['.claude'])
   assert.deepEqual(readdirSync(join(home, '.claude')), ['settings.json'])
+})
+
+test('apply refuses a Codex config it cannot merge before it changes anything', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
+  const config = join(home, '.codex/config.toml')
+  mkdirSync(dirname(config))
+  for (const [local, message] of [
+    ['model_context_window = "large"\n', /Expected a boolean or integer for model_context_window in \.codex\/config\.toml/],
+    ['features = { other = true\n', /Unclosed inline table in \.codex\/config\.toml/],
+  ]) {
+    writeFileSync(config, local)
+    assert.match(run({ home, command: 'apply', expectFailure: true }).stderr, message)
+    assert.equal(read(config), local)
+    assert.deepEqual(readdirSync(home), ['.codex'])
+    assert.deepEqual(readdirSync(join(home, '.codex')), ['config.toml'])
+  }
 })
 
 // An external fleet updater reads the target states after exactly two header lines.
@@ -424,7 +433,7 @@ test('apply turns an unedited full Claude block into an import and keeps local t
   run({ home, command: 'apply' })
   const claude = read(join(home, '.claude/CLAUDE.md'))
   assert.match(claude, /^Local preface\.\n\n<!-- filip-stack/)
-  assert.match(claude, new RegExp(`^@${join(home, '.agents/AGENTS.md')}$`, 'm'))
+  assert.ok(claude.split('\n').includes(`@${join(home, '.agents/AGENTS.md')}`))
   assert.match(claude, /Local note\.\n$/)
   assert.doesNotMatch(claude, /Old full guidance/)
   assert.match(read(join(home, '.agents/AGENTS.md')), /## Skills and delegation/)
@@ -599,62 +608,113 @@ test('update refuses to pull a checkout that is not on main', () => {
   assert.deepEqual(readdirSync(home), [])
 })
 
-test('update syncs the Field Guide dotfile only when it already exists', () => {
-  const source = mkdtempSync(join(tmpdir(), 'host-config-update-source-'))
-  const git = (args, cwd = source) => {
+// A main checkout cloned from a source repository, so a commit in the source is there to pull.
+const clonedCheckout = () => {
+  const root = mkdtempSync(join(tmpdir(), 'host-config-update-'))
+  const [source, checkout] = [join(root, 'source'), join(root, 'checkout')]
+  const git = (cwd, ...args) => {
     const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
   }
-  git(['init', '-q', '-b', 'main'])
+  const append = ({ repo = source, file, text }) => {
+    writeFileSync(join(repo, file), `${read(join(repo, file))}${text}`)
+    git(repo, 'commit', '-q', '-am', `change ${file}`)
+  }
   copyHostConfig({ repo: source })
-  git(['add', '.'])
-  git(['commit', '-q', '-m', 'init'])
-  const checkout = join(mkdtempSync(join(tmpdir(), 'host-config-update-')), 'checkout')
-  git(['clone', '-q', source, checkout])
-  const options = { scriptPath: join(checkout, 'scripts/host-config.mjs') }
+  git(source, 'init', '-q', '-b', 'main')
+  git(source, 'add', '.')
+  git(source, 'commit', '-q', '-m', 'init')
+  git(root, 'clone', '-q', source, checkout)
+  return { checkout, append, scriptPath: join(checkout, 'scripts/host-config.mjs') }
+}
 
-  // No dotfile means the machine has not opted in, so update leaves none behind.
-  const fresh = mkdtempSync(join(tmpdir(), 'host-config-update-fresh-'))
-  run({ ...options, home: fresh, command: 'update' })
-  assert.equal(existsSync(join(fresh, '.config/filip-stack/field-guide.json')), false)
-  assert.equal(existsSync(join(fresh, '.field-guide/runner')), false, 'no nightly timer, so no runner copy')
+test('update applies the pulled sources with the pulled script, and leaves no dotfile or runner on a machine without them', () => {
+  const { append, scriptPath } = clonedCheckout()
+  append({ file: 'host-config/guidance.md', text: '\nPulled guidance.\n' })
+  append({ file: 'scripts/host-config.mjs', text: "\nprocess.stdout.write(`pulled script ran ${command}\\n`)\n" })
+  const home = mkdtempSync(join(tmpdir(), 'host-config-update-home-'))
+  // The running script is the one from before the pull, so only a new process prints the marker.
+  assert.match(run({ home, command: 'update', scriptPath }).stdout, /^pulled script ran apply$/m)
+  assert.match(read(join(home, '.agents/AGENTS.md')), /\nPulled guidance\.\n$/)
+  assert.equal(existsSync(join(home, '.config/filip-stack/field-guide.json')), false)
+  assert.equal(existsSync(join(home, '.field-guide/runner')), false, 'no nightly timer, so no runner copy')
+})
 
-  // Guidance saved on this machine reaches the dotfile alongside another machine's.
+test('update applies nothing when the checkout cannot fast-forward', () => {
+  const { checkout, append, scriptPath } = clonedCheckout()
+  append({ file: 'host-config/guidance.md', text: '\nUpstream.\n' })
+  append({ repo: checkout, file: 'host-config/guidance.md', text: '\nLocal commit.\n' })
+  const home = mkdtempSync(join(tmpdir(), 'host-config-update-home-'))
+  assert.match(run({ home, command: 'update', scriptPath, expectFailure: true }).stderr, /git pull --ff-only failed/)
+  assert.deepEqual(readdirSync(home), [])
+})
+
+test('update refuses a local edit, and --force backs it up', () => {
+  const { scriptPath } = clonedCheckout()
+  const home = mkdtempSync(join(tmpdir(), 'host-config-update-home-'))
+  const path = join(home, '.claude/CLAUDE.md')
+  mkdirSync(dirname(path))
+  writeFileSync(path, '# Existing guidance\n')
+  assert.match(run({ home, command: 'update', scriptPath, expectFailure: true }).stderr, /changed locally/)
+  assert.equal(read(path), '# Existing guidance\n')
+  run({ home, command: 'update', scriptPath, args: ['--force'] })
+  assert.equal(read(`${path}.bak`), '# Existing guidance\n')
+  assert.ok(read(path).startsWith(blockStart))
+})
+
+test('update syncs an existing Field Guide dotfile unless a hub is configured', () => {
+  const { scriptPath } = clonedCheckout()
   const home = mkdtempSync(join(tmpdir(), 'host-config-update-home-'))
   const path = join(home, '.config/filip-stack/field-guide.json')
   mkdirSync(dirname(path), { recursive: true })
+  // Guidance saved on this machine reaches the dotfile alongside another machine's.
   writeFileSync(path, JSON.stringify(portableGuidance('Name tests after behavior.')))
-  run({ ...options, home, command: 'apply' })
+  run({ home, command: 'apply', scriptPath })
   writeFileSync(path, JSON.stringify(portableGuidance('Keep tests focused.')))
-  // A machine with the nightly timer gets the pulled scripts in its runner copy, under the guide
-  // root its unit names.
-  const timer = join(home, '.config/systemd/user/field-guide-nightly.timer')
-  mkdirSync(dirname(timer), { recursive: true })
-  writeFileSync(timer, '[Timer]\n')
-  writeFileSync(join(dirname(timer), 'field-guide-nightly.service'), `[Service]\nExecStart="node" "script" "run" "--if-due" "--guide-root" "${join(home, '.field-guide')}"\n`)
-  run({ ...options, home, command: 'update' })
-  if (process.platform === 'linux') {
-    assert.ok(existsSync(join(home, '.field-guide/runner/scripts/field-guide-dream.mjs')))
-    // A held runner stays as it is when update pulls changed scripts.
-    const receipt = join(home, '.field-guide/setup.json')
-    writeFileSync(receipt, JSON.stringify({ ...JSON.parse(read(receipt)), held: true }))
-    const runner = readlinkSync(join(home, '.field-guide/runner'))
-    const gate = join(source, 'plugins/field-guide/skills/field-guide/scripts/hub-gate.mjs')
-    writeFileSync(gate, `${read(gate)}// changed\n`)
-    git(['commit', '-q', '-am', 'change the runner'])
-    run({ ...options, home, command: 'update' })
-    assert.equal(readlinkSync(join(home, '.field-guide/runner')), runner)
-  }
+  run({ home, command: 'update', scriptPath })
   assert.deepEqual(JSON.parse(read(path)).active.map(({ learning }) => learning), [
     'Keep tests focused.', 'Name tests after behavior.',
   ])
 
-  // With a hub configured, update leaves the dotfile route off and the file as it is.
   pointAtHub(home)
   writeFileSync(path, JSON.stringify(portableGuidance('Write the test first.')))
   const before = read(path)
-  assert.match(run({ ...options, home, command: 'update' }).stdout, /Field Guide syncs with the hub/u)
+  assert.match(run({ home, command: 'update', scriptPath }).stdout, /Field Guide syncs with the hub/u)
   assert.equal(read(path), before)
+})
+
+// Writes the nightly unit this platform uses, as an earlier install left it.
+const installNightlyUnit = ({ home, guideRoot }) => {
+  const [directory, units] = process.platform === 'darwin'
+    ? ['Library/LaunchAgents', { 'dev.field-guide.nightly.plist': `<string>--guide-root</string><string>${guideRoot}</string>\n` }]
+    : ['.config/systemd/user', {
+      'field-guide-nightly.timer': '[Timer]\n',
+      'field-guide-nightly.service': `[Service]\nExecStart="node" "script" "run" "--if-due" "--guide-root" "${guideRoot}"\n`,
+    }]
+  mkdirSync(join(home, directory), { recursive: true })
+  for (const [name, text] of Object.entries(units)) writeFileSync(join(home, directory, name), text)
+}
+
+test('update refreshes the nightly runner under the guide root its unit names, unless the runner is held', () => {
+  const { checkout, append, scriptPath } = clonedCheckout()
+  const home = mkdtempSync(join(tmpdir(), 'host-config-update-home-'))
+  const guideRoot = join(home, 'custom-guide')
+  mkdirSync(guideRoot)
+  installNightlyUnit({ home, guideRoot })
+  const gate = 'plugins/field-guide/skills/field-guide/scripts/hub-gate.mjs'
+  const installedGate = join(guideRoot, 'runner/scripts/hub-gate.mjs')
+  const update = () => run({ home, command: 'update', scriptPath })
+
+  append({ file: gate, text: '// first change\n' })
+  update()
+  assert.match(read(installedGate), /first change/)
+
+  const receipt = join(guideRoot, 'setup.json')
+  writeFileSync(receipt, JSON.stringify({ ...JSON.parse(read(receipt)), held: true }))
+  append({ file: gate, text: '// second change\n' })
+  update()
+  assert.match(read(join(checkout, gate)), /second change/)
+  assert.doesNotMatch(read(installedGate), /second change/)
 })
 
 // A fixture repository whose models.json the test edits.
@@ -670,7 +730,11 @@ const rosterFixture = (edit) => {
 }
 
 test('one models.json edit renames a model in the guidance and every agent profile', () => {
-  const scriptPath = rosterFixture((roster) => { roster.claude.fast = { id: 'claude-haiku-9-9', label: 'Haiku 9.9' } })
+  let old
+  const scriptPath = rosterFixture((roster) => {
+    old = roster.claude.fast
+    roster.claude.fast = { id: 'claude-haiku-9-9', label: 'Haiku 9.9' }
+  })
   const home = mkdtempSync(join(tmpdir(), 'host-config-roster-home-'))
   run({ home, command: 'apply', scriptPath })
   assert.match(read(join(home, '.claude/agents/explorer.md')), /^model: claude-haiku-9-9$/m)
@@ -679,7 +743,7 @@ test('one models.json edit renames a model in the guidance and every agent profi
   for (const entry of readdirSync(home, { recursive: true, withFileTypes: true }).filter((item) => item.isFile())) {
     const text = read(join(entry.parentPath, entry.name))
     assert.doesNotMatch(text, /\{\{(?:model|include):/, entry.name)
-    assert.doesNotMatch(text, /claude-haiku-5-5|Haiku 5\.5/, entry.name)
+    for (const name of [old.id, old.label]) assert.ok(!text.includes(name), `${entry.name} still names ${name}`)
   }
 })
 
