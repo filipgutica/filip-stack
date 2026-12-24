@@ -20,6 +20,8 @@ Read the repository's PR template and guidance first. Explicit user instructions
 ## Changes
 - **<Area>:** <behavior a reviewer sees>
 
+<Optional formatted Markdown changes, collapsed>
+
 ## Evidence
 - **Before:** <failing output or screenshot>
 - **After:** <passing output or screenshot>
@@ -68,6 +70,16 @@ Add one when it shows the key point faster than the sentences do. A rename, copy
 ### Changes
 
 Write one line per behavior, not per file. State the rule as a reviewer sees it, without conditions or internals that do not change that behavior.
+
+### Formatted Markdown changes
+
+When the PR edits prose in Markdown files, run the script in this skill's folder from the repository, with the PR's base and any paths to limit it to:
+
+```sh
+node <skill directory>/scripts/markdown-diff.mjs --base origin/main
+```
+
+Paste its output unchanged after Changes. It is a collapsed section that shows the edits as formatted text. Leave generated files such as changelogs out by naming the other paths. Rerun it and replace the section when the Markdown changes again. When it prints nothing, add nothing.
 
 ### Evidence
 

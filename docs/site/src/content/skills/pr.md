@@ -23,13 +23,14 @@ change reviewed, use [review-loop](../review-loop/). For other documents, use
 ## How it works
 
 Your repository's template comes first. Without one, every description has
-three sections, and four more parts appear when they help:
+three sections, and five more parts appear when they help:
 
 | Part | When it appears |
 | --- | --- |
 | Description, Changes, How to verify | Always |
 | Issue link, on the first line | The PR belongs to an issue or ticket |
 | Visual, such as a diff sketch, call tree, diagram or image | It shows the point faster than sentences do |
+| Formatted Markdown changes, collapsed | The PR edits prose in Markdown files |
 | Evidence, before and after | It shows something CI and the verify steps do not |
 | Merge risk | A revert cannot undo the change, or it can break things elsewhere |
 
