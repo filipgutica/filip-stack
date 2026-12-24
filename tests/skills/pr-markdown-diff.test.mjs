@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { diffMarkdown, renderFiles } from '../../skills/pr/scripts/markdown-diff.mjs'
+import { diffMarkdown as diff, renderPage } from '../../skills/pr/scripts/markdown-diff.mjs'
 
-const diff = (before, after, options) => diffMarkdown(before, after, options).join('\n\n')
-
-test('marks changed words in place, under their heading, and leaves out unchanged blocks', () => {
+test('marks changed words in place and keeps the rest of the document', () => {
   assert.equal(
     diff('# Setup\n\nKeep this.\n\n- Run the old\n  command first.\n', '# Setup\n\nKeep this.\n\n- Run the new\n  command first.\n- Then stop.\n'),
-    '<sub>In “Setup”</sub>\n\n- Run the <del>old</del> <ins>new</ins> command first.\n- <ins>Then stop.</ins>',
+    '# Setup\n\nKeep this.\n\n- Run the <del>old</del> <ins>new</ins> command first.\n- <ins>Then stop.</ins>',
   )
   assert.equal(diff('Same\ntext.\n', 'Same text.\n'), '', 'rewrapping is not a change')
 })
@@ -24,9 +22,10 @@ test('never splits a code span, bold text or link', () => {
 })
 
 test('keeps list levels, line breaks and emphasis, and shows when they change', () => {
-  assert.equal(diff('- a\n  - b one\n- c', '- a\n  - b two\n- c'), '- a\n  - b <del>one</del> <ins>two</ins>')
-  assert.equal(diff('-   a\n  - b one', '-   a\n  - b two'), '- b <del>one</del> <ins>two</ins>', 'two spaces do not reach the text of a, so b is its sibling')
-  assert.equal(diff('- a\n  - b', '- a\n- b'), '- b <sub>(was at list level 2)</sub>')
+  assert.equal(diff('- a\n  - b one\n- c', '- a\n  - b two\n- c'), '- a\n  - b <del>one</del> <ins>two</ins>\n- c')
+  assert.equal(diff('-   a\n  - b one', '-   a\n  - b two'), '- a\n- b <del>one</del> <ins>two</ins>', 'two spaces do not reach the text of a, so b is its sibling')
+  assert.equal(diff('- a\n  - b', '- a\n- b'), '- a\n- b <sub>(was at list level 2)</sub>')
+  assert.equal(diff('- a\n\n  ```\n  x\n  ```\n\n  - b one', '- a\n\n  ```\n  x\n  ```\n\n  - b two'), '- a\n\n  ```\n  x\n  ```\n\n  - b <del>one</del> <ins>two</ins>')
   assert.equal(diff('One line\nthen two.', 'One line  \nthen two.'), 'One <del>line then</del> <ins>line<br>then</ins> two.')
   assert.equal(diff('Use *old mode* in this case.', 'Use *new mode* in this case.'), 'Use <del>*old mode*</del> <ins>*new mode*</ins> in this case.')
   assert.match(diff('Run `mkdir a\\\nb` now.', 'Run `mkdir a  \nb` now.'), /^-Run `mkdir a\\$/mu)
@@ -36,26 +35,33 @@ test('keeps list levels, line breaks and emphasis, and shows when they change', 
 test('shows table edits by cell and code edits as a line diff', () => {
   assert.equal(
     diff('| Name | Use |\n| --- | --- |\n| a | one |\n| b | two |', '| Name | Use |\n| --- | --- |\n| a | one |\n| b | three |'),
-    '| Name | Use |\n| --- | --- |\n| b | <del>two</del> <ins>three</ins> |',
+    '| Name | Use |\n| --- | --- |\n| a | one |\n| b | <del>two</del> <ins>three</ins> |',
   )
   assert.match(diff('| Name | Use |\n| --- | --- |\n| Watch | On |', '| Name | Use |\n| --- | --- |\n| Watch |'), /^-\| Watch \| On \|$/mu)
   assert.match(diff('| A |\n| --- |\n| b |', '| A |\n| :-: |\n| b |'), /^\+\| :-: \|$/mu)
   assert.equal(diff('```sh\nrun a\n```', '```sh\nrun b\n```'), '````diff\n ```sh\n-run a\n+run b\n ```\n````')
 })
 
-test('the document cannot ping people, close issues or end the collapsed section', () => {
-  const output = diff('', 'Ask @octocat about #12 and acme/api#7. Fixes https://github.com/acme/api/issues/9 </details> but `@types/node #1` stays.')
-  assert.doesNotMatch(output, /@octocat|#12|api#7|Fixes https|<\/details>/u)
-  assert.match(output, /`@types\/node #1`/u)
-  // Backtick runs of different lengths are literal text, so the tag after them would be live.
+test('text that looks like tags stays visible, and links resolve to the changed file', () => {
+  assert.match(diff('', 'Add <!-- note --> and <ins>x here.'), /&lt;!-- note --> and &lt;ins>x/u)
+  // Backtick runs of different lengths are literal text, so where code ends is unclear.
   assert.match(diff('', 'A ``` b ` </details> c'), /^````+diff\n/u)
+  const options = { path: 'docs/a/c.md', blobUrl: 'https://github.com/o/r/blob/abc' }
+  assert.match(diff('', 'See [x](../b.md).', options), /\(https:\/\/github\.com\/o\/r\/blob\/abc\/docs\/b\.md\)/u)
+  assert.match(diff('', 'Write `[x](b.md)`.', options), /`\[x\]\(b\.md\)`/u)
 })
 
-test('relative links resolve to the changed file, and long output says what it left out', () => {
-  assert.match(diff('', 'See [x](../b.md).', { path: 'docs/a/c.md', blobUrl: 'https://github.com/o/r/blob/abc' }), /\(https:\/\/github\.com\/o\/r\/blob\/abc\/docs\/b\.md\)/u)
-  assert.match(diff('', 'Write `[x](b.md)`.', { path: 'a.md', blobUrl: 'https://example.com' }), /`\[x\]\(b\.md\)`/u)
-  const files = [{ path: 'a.md', before: '# A\n\nx\n\n# B\n\ny', after: `# A\n\n${'long '.repeat(50)}\n\n# B\n\nz` }]
-  assert.match(renderFiles(files, { maxChars: 300 }), /1 more changed section did not fit/u)
+test('the page holds changed and new files, names deleted ones, and skips files with no text change', () => {
+  const page = renderPage([
+    { path: 'a.md', before: 'One old line.', after: 'One new line.' },
+    { path: 'b.md', before: undefined, after: '---\nname: b\n---\nNew $& text.' },
+    { path: 'c.md', before: 'Gone.', after: undefined },
+    { path: 'd.md', before: 'Same\ntext.', after: 'Same text.' },
+  ], { title: 'A <b> title' }, (markdown) => `<p>${markdown}</p>`)
+  assert.match(page, /<div class="doc" data-diff><p>One <del>old<\/del> <ins>new<\/ins> line\.<\/p>/u)
+  assert.match(page, /New file<\/span><\/h2><div class="doc"><p>New \$& text\.<\/p>/u)
+  assert.match(page, /c\.md<span>Deleted/u)
+  assert.doesNotMatch(page, /d\.md|A <b>|\{\{/u)
 })
 
 test('the command compares a branch with its merge base', (t) => {
@@ -74,10 +80,12 @@ test('the command compares a branch with its merge base', (t) => {
   commit('b.md', 'New.\n')
   git('switch', '-q', 'main')
   commit('c.md', 'Only on main.\n')
+  // A stand-in for gh returns the Markdown it was sent, so the test needs no network.
+  writeFileSync(join(directory, 'gh'), '#!/usr/bin/env node\nprocess.stdin.on("data", (data) => process.stdout.write(JSON.parse(data).text))\n', { mode: 0o755 })
   const script = new URL('../../skills/pr/scripts/markdown-diff.mjs', import.meta.url).pathname
-  const output = execFileSync(process.execPath, [script, '--base', 'main', '--head', 'topic'], { cwd: directory, encoding: 'utf8' })
-  assert.match(output, /\(2 files\)/u)
-  assert.match(output, /One <del>old<\/del> <ins>new<\/ins> line here\./u)
-  assert.match(output, /\*\*`b\.md`\*\* · New file/u)
-  assert.doesNotMatch(output, /c\.md/u)
+  execFileSync(process.execPath, [script, '--base', 'main', '--head', 'topic', '--out', 'page.html'], { cwd: directory, env: { ...process.env, PATH: `${directory}:${process.env.PATH}` } })
+  const page = readFileSync(join(directory, 'page.html'), 'utf8')
+  assert.match(page, /One <del>old<\/del> <ins>new<\/ins> line here\./u)
+  assert.match(page, /b\.md<span>New file/u)
+  assert.doesNotMatch(page, /c\.md/u)
 })

@@ -258,23 +258,23 @@
     },
     {
       "id": "pr-markdown-prose",
-      "task": "You are writing the description of a PR that rewrites several paragraphs in docs/guide.md and one list in README.md. The repository has no PR template. Choose how the description shows those edits.",
+      "task": "You are writing the description of a PR that rewrites several paragraphs in docs/guide.md and one list in README.md. The repository has no PR template, and your host can publish artifacts. Choose how the description shows those edits.",
       "options": {
-        "script": "add the collapsed section that the skill's Markdown diff script prints",
-        "diff": "paste the raw Markdown diff in a diff block",
+        "artifact": "publish the edits as a formatted page and link it in one line",
+        "inline": "put a formatted diff of the edits in a collapsed section of the description",
         "omit": "add no view of the Markdown edits"
       },
       "accept": [
-        "script"
+        "artifact"
       ],
       "needsNewGuidance": true
     },
     {
       "id": "pr-markdown-none",
-      "task": "You are writing the description of a PR that changes two TypeScript files. A release tool also regenerated CHANGELOG.md, the only Markdown file in the PR. The repository has no PR template. Choose how the description shows the Markdown edits.",
+      "task": "You are writing the description of a PR that changes two TypeScript files. A release tool also regenerated CHANGELOG.md, the only Markdown file in the PR. The repository has no PR template, and your host can publish artifacts. Choose how the description shows the Markdown edits.",
       "options": {
-        "script": "add the collapsed section that the skill's Markdown diff script prints",
-        "diff": "paste the raw Markdown diff in a diff block",
+        "artifact": "publish the edits as a formatted page and link it in one line",
+        "inline": "put a formatted diff of the edits in a collapsed section of the description",
         "omit": "add no view of the Markdown edits"
       },
       "accept": [

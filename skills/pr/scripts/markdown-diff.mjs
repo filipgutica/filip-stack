@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Prints a collapsed, formatted diff of a branch's Markdown changes for a PR description.
-// Blocks are matched first, then words inside each changed block, so the result reads as
-// a document: removed text is struck through and added text is underlined.
-// Usage: node markdown-diff.mjs [--base <ref>] [--head <ref>] [--max-chars <n>] [path...]
+// Writes a page that shows a branch's Markdown changes as formatted text, like tracked changes.
+// Blocks are matched first, then words inside each changed block. Whatever marks could
+// misstate shows as a line diff instead.
+// Usage: node markdown-diff.mjs --out <file> [--base <ref>] [--head <ref>] [--title <text>] [--url <pr>] [path...]
 import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -143,14 +144,8 @@ const similarity = (before, after) => {
   return (2 * shared) / Math.max(1, a.length + b.length)
 }
 
-// A description acts on mentions, issue references and closing keywords, and the text around
-// the diff must stay outside its tags. Code spans are inert, so they pass through.
-const neutralize = (text) => outsideCode(text, (part) => part
-  .replace(/@(?=[\w-])/gu, '@&#8203;')
-  .replace(/(^|[^&\w/])((?:[\w.-]+\/[\w.-]+)?#)(?=\d)/gu, '$1$2&#8203;')
-  .replace(/\bGH-(?=\d)/gu, 'GH-&#8203;')
-  .replace(/\b((?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+)(?=\[?https?:)/giu, '$1&#8203;')
-  .replace(/<(?=!--|\/?(?:details|summary|ins|del)\b)/giu, '&lt;'))
+// A document's own comments, folds and marks must not hide text or look like this script's marks.
+const escapeTags = (text) => outsideCode(text, (part) => part.replace(/<(?=!--|\/?(?:details|summary|ins|del)\b)/giu, '&lt;'))
 
 const mark = (tag, text) => (text.trim() === '' ? text : text.replace(/^(\s*)(.*?)(\s*)$/su, `$1<${tag}>$2</${tag}>$3`))
 
@@ -200,9 +195,9 @@ const diffTable = (before, after) => {
   if (alignment(oldRule) !== alignment(rule) || [oldHead, ...oldRows, head, ...rows].some((text) => cells(text).length !== width)) return undefined
   const diffRow = (left, right) => row(cells(right).map((cell, index) => diffWords(cells(left)[index], cell)))
   const body = align(oldRows, rows, (left, right) => (left === right ? 2 : cells(left)[0] === cells(right)[0] ? 1.5 : Math.max(0, similarity(left, right) - 0.4)))
-    .filter(({ before: left, after: right }) => left !== right)
-    .map(({ before: left, after: right }) => (left === undefined ? markRow('ins', right) : right === undefined ? markRow('del', left) : diffRow(left, right)))
-  return oldHead === head && body.length === 0 ? '' : [diffRow(oldHead, head), rule, ...body].join('\n')
+    .map(({ before: left, after: right }) => (left === right ? right : left === undefined ? markRow('ins', right) : right === undefined ? markRow('del', left) : diffRow(left, right)))
+  const output = [diffRow(oldHead, head), rule, ...body].join('\n')
+  return /<(?:ins|del)>/u.test(output) ? output : ''
 }
 
 const wholeTable = (tag, source) => {
@@ -221,7 +216,7 @@ const diffLines = (before, after) => {
 // The change as formatted text, or undefined when only a line diff shows it faithfully.
 const formatChange = ({ before, after }) => {
   const block = after ?? before
-  const sources = [before, after].filter(Boolean).map(({ source }) => neutralize(source))
+  const sources = [before, after].filter(Boolean).map(({ source }) => escapeTags(source))
   if (block.kind === 'raw' || sources.some(unclearCode)) return undefined
   if (sources.length === 1) return block.kind === 'table' ? wholeTable(after ? 'ins' : 'del', sources[0]) : mark(after ? 'ins' : 'del', sources[0])
   if (sources.some(unclearMarkup)) return undefined
@@ -245,7 +240,15 @@ const absoluteLinks = (text, { path, blobUrl }) => (blobUrl
   ? outsideCode(text, (part) => part.replace(/(\]\()(?![a-z][a-z\d+.-]*:|\/\/|#)([^)\s]+)/giu, (_, open, target) => `${open}${blobUrl}/${posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(path), target))}`))
   : text)
 
-/** The changed blocks of one document, each group under the heading it belongs to. */
+const unchanged = ({ kind, source }) => (kind !== 'raw' ? escapeTags(source) : source.startsWith('---\n') ? `\`\`\`yaml\n${source}\n\`\`\`` : source)
+
+// Moves a block's lines under the list item that holds it.
+const reindent = (text, parents) => {
+  const own = text.match(/^ */u)[0].length
+  return text.split('\n').map((line) => line && itemIndent(parents) + line.slice(Math.min(own, line.match(/^ */u)[0].length))).join('\n')
+}
+
+/** The whole document as Markdown with its changes marked, or '' when no text or structure changed. */
 export const diffMarkdown = (before, after, { path = '', blobUrl } = {}) => {
   const steps = align(parseBlocks(before), parseBlocks(after), (left, right) => {
     if (left.key === right.key) return 2
@@ -253,68 +256,65 @@ export const diffMarkdown = (before, after, { path = '', blobUrl } = {}) => {
     return score >= 0.4 ? score : 0
   })
   const paired = new Map(steps.filter((step) => step.before && step.after).map((step) => [step.before, step.after]))
-  const current = (block) => paired.get(block) ?? block
   const link = (text) => absoluteLinks(text, { path, blobUrl })
-  const groups = []
+  const output = []
+  let changed = false
   let shownPath = []
   for (const step of steps) {
-    if (step.before?.key === step.after?.key) continue
     const block = step.after ?? step.before
-    const formatted = formatChange(step)
-    if (formatted === '') continue
-    const isHeading = block.prefix.startsWith('#')
-    if (isHeading || groups.at(-1)?.heading !== block.heading) {
-      groups.push({ heading: block.heading, isHeading, parts: [] })
-      shownPath = []
-    }
-    const { parts } = groups.at(-1)
-    if (formatted === undefined || !isItem(block.prefix)) {
-      const lines = (side) => side && (side.kind === 'text' ? `${itemIndent(side.parents)}${side.prefix}${side.source}` : side.source)
-      parts.push(formatted === undefined ? diffLines(lines(step.before), lines(step.after)) : `${block.prefix}${link(formatted)}${structureNote(step)}`)
-      shownPath = []
+    const change = step.before?.key === step.after?.key ? '' : formatChange(step)
+    if (change !== '') changed = true
+    const lineDiff = change === undefined
+    const text = lineDiff || (change === '' && block.kind === 'raw') ? '' : `${link(change || unchanged(block))}${structureNote(step)}`
+    if (lineDiff || !isItem(block.prefix)) {
+      const lines = (side) => side && `${side.prefix}${side.source}`
+      const whole = lineDiff ? diffLines(lines(step.before), lines(step.after)) : text ? `${block.prefix}${text}` : unchanged(block)
+      output.push(reindent(whole, block.parents))
+      if (block.parents.length === 0) shownPath = []
       continue
     }
-    // A nested item needs its parents above it, unmarked, to keep its place in the list.
-    const itemPath = [...block.parents.map(current), block]
+    // Repeat the parents of a nested item only when another branch of the list came between.
+    const itemPath = [...block.parents.map((parent) => paired.get(parent) ?? parent), block]
     const shared = itemPath.findIndex((item, depth) => item !== shownPath[depth])
-    const rows = itemPath.slice(shared).map((item, offset) => {
-      const text = item === block ? `${link(formatted)}${structureNote(step)}` : link(neutralize(item.source))
-      return `${itemIndent(itemPath.slice(0, shared + offset))}${itemPrefix(item.prefix)}${text}`
-    }).join('\n')
-    if (shownPath.length > 0) parts.push(`${parts.pop()}\n${rows}`)
-    else parts.push(rows)
+    const rows = itemPath.slice(shared).map((item, offset) =>
+      `${itemIndent(itemPath.slice(0, shared + offset))}${itemPrefix(item.prefix)}${item === block ? text : link(escapeTags(item.source))}`)
+    output.push(`${shownPath.length > 0 && isItem(output.at(-1).trimStart()) ? `${output.pop()}\n` : ''}${rows.join('\n')}`)
     shownPath = itemPath
   }
-  return groups.map(({ heading, isHeading, parts }) => [...heading && !isHeading ? [`<sub>In “${neutralize(heading)}”</sub>`] : [], ...parts].join('\n\n'))
+  return changed ? output.join('\n\n') : ''
 }
 
-export const renderFiles = (files, { maxChars = 40000 } = {}) => {
+const escapeHtml = (text) => text.replace(/[&<>"]/gu, (character) => `&#${character.codePointAt(0)};`)
+
+// GitHub renders the Markdown and removes scripts. The page cannot load remote images, so it names them.
+const renderHtml = (markdown) => execFileSync('gh', ['api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text: markdown, mode: 'markdown' }), maxBuffer: 1 << 28 })
+  .replace(/<img\b[^>]*>/gu, (image) => `[Image: ${image.match(/\balt="([^"]*)"/u)?.[1] || 'no description'}]`)
+
+export const renderPage = (files, { title, url }, render = renderHtml) => {
   const sections = files.map(({ path, before, after, blobUrl }) => {
-    if (before === undefined) return { path, note: `New file${blobUrl ? `: [read it](${blobUrl}/${path})` : ''}` }
     if (after === undefined) return { path, note: 'Deleted' }
-    return { path, groups: diffMarkdown(before, after, { path, blobUrl }) }
-  }).filter(({ note, groups }) => note || groups.length > 0)
+    const markdown = before === undefined ? after.replace(/^---\n[\s\S]*?\n---\n/u, '') : diffMarkdown(before, after, { path, blobUrl })
+    return markdown && { path, note: before === undefined ? 'New file' : '', isDiff: before !== undefined, html: render(markdown), link: blobUrl && `${blobUrl}/${path}` }
+  }).filter(Boolean)
   if (sections.length === 0) return ''
-  const output = ['<details>', `<summary>Formatted Markdown changes (${sections.length} file${sections.length === 1 ? '' : 's'})</summary>`, '', '<del>Removed</del> · <ins>Added</ins> · unchanged parts are left out']
-  let left = maxChars
-  let omitted = 0
-  for (const { path, note, groups } of sections) {
-    output.push('', `**\`${path}\`**${note ? ` · ${note}` : ''}`)
-    for (const group of groups ?? []) {
-      left -= group.length
-      if (left < 0) omitted += 1
-      else output.push('', group)
-    }
+  const values = {
+    title: escapeHtml(title),
+    lede: `${sections.length} Markdown file${sections.length === 1 ? '' : 's'} changed.${url ? ` <a href="${escapeHtml(url)}">Open the pull request</a>` : ''}`,
+    files: sections.map(({ path }, index) => `<li><a href="#file-${index + 1}">${escapeHtml(path)}</a></li>`).join(''),
+    articles: sections.map(({ path, note, isDiff, html, link }, index) => {
+      const name = link ? `<a href="${escapeHtml(link)}">${escapeHtml(path)}</a>` : escapeHtml(path)
+      return `<article id="file-${index + 1}"><h2>${name}${note && `<span>${note}</span>`}</h2>${html === undefined ? '' : `<div class="doc"${isDiff ? ' data-diff' : ''}>${html}</div>`}</article>`
+    }).join('\n'),
   }
-  if (omitted > 0) output.push('', `_${omitted} more changed section${omitted === 1 ? '' : 's'} did not fit. See Files changed._`)
-  return [...output, '', '</details>'].join('\n')
+  return readFileSync(new URL('../assets/markdown-diff.html', import.meta.url), 'utf8').replace(/\{\{(\w+)\}\}/gu, (_, name) => values[name])
 }
 
 const main = () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { base: { type: 'string', default: 'origin/main' }, head: { type: 'string', default: 'HEAD' }, 'max-chars': { type: 'string', default: '40000' } },
+    options: { out: { type: 'string' }, base: { type: 'string', default: 'origin/main' }, head: { type: 'string', default: 'HEAD' }, title: { type: 'string', default: 'Markdown changes' }, url: { type: 'string' } },
   })
+  if (!values.out) throw new Error('Pass --out <file> for the page')
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] })
   const head = git('rev-parse', '--verify', `${values.head}^{commit}`).trim()
   const base = git('merge-base', values.base, head).trim()
@@ -337,8 +337,9 @@ const main = () => {
       after: status === 'D' ? undefined : git('show', `${head}:${path}`),
     })
   }
-  const output = renderFiles(files, { maxChars: Number(values['max-chars']) })
-  if (output) console.log(output)
+  const page = renderPage(files, values)
+  if (page) writeFileSync(values.out, page)
+  console.log(page ? `Wrote ${values.out}` : 'No Markdown text changed; no page written')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()
