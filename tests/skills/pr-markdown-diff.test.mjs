@@ -29,6 +29,7 @@ test('keeps list levels, line breaks and emphasis, and shows when they change', 
   assert.equal(diff('- a\n  - b', '- a\n- b'), '- b <sub>(was at list level 2)</sub>')
   assert.equal(diff('One line\nthen two.', 'One line  \nthen two.'), 'One <del>line then</del> <ins>line<br>then</ins> two.')
   assert.equal(diff('Use *old mode* in this case.', 'Use *new mode* in this case.'), 'Use <del>*old mode*</del> <ins>*new mode*</ins> in this case.')
+  assert.match(diff('Run `mkdir a\\\nb` now.', 'Run `mkdir a  \nb` now.'), /^-Run `mkdir a\\$/mu)
   assert.match(diff('Match a* and b now.', 'Match a* and c now.'), /^```diff\n-Match/u)
 })
 

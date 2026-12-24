@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util'
 const fence = /^\s*(`{3,}|~{3,})/u
 const marker = /^(\s*)(#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|>\s?)/u
 const tableRow = /^\s*\|/u
+const codeSpan = '(?<!`)(`+)(?!`)(?:.*?[^`])\\1(?!`)'
 const isItem = (prefix) => /^(?:[-*+]|\d)/u.test(prefix)
 // Bullets and numbers render the same whichever character or number the source uses.
 const samePrefix = (prefix) => prefix.trim().replace(/^[*+]/u, '-').replace(/^\d+[.)]/u, '1.')
@@ -70,7 +71,9 @@ const parseBlocks = (markdown) => {
         && (!marker.test(lines[index]) || (quote && lines[index].trim().startsWith('>')))) index += 1
       const text = lines.slice(start, index).map((item, offset) => (quote ? item.replace(/^\s*>\s?/u, '') : offset === 0 ? item.replace(marker, '') : item))
       // A quote that holds more than one paragraph of text has a structure that joining would lose.
-      if (quote && text.some((item) => marker.test(item) || item.trim() === '' || item.startsWith('[!'))) push('raw', lines.slice(start, index).join('\n'))
+      // Inside a code span, a line's trailing spaces or backslash are code, which joining would change.
+      const lineEndInCode = [...text.join('\n').matchAll(new RegExp(codeSpan, 'gsu'))].some(([span]) => /(?: {2}|\\)\n/u.test(span))
+      if (lineEndInCode || (quote && text.some((item) => marker.test(item) || item.trim() === '' || item.startsWith('[!')))) push('raw', lines.slice(start, index).join('\n'))
       else {
         const block = push('text', joinLines(text), prefix)
         if (isItem(prefix)) {
@@ -118,7 +121,6 @@ const align = (a, b, score) => {
 const same = (left, right) => (left === right ? 1 : 0)
 
 // Code spans, emphasis and links stay whole, so a mark never splits their Markdown.
-const codeSpan = '(?<!`)(`+)(?!`)(?:.*?[^`])\\1(?!`)'
 const atom = `${codeSpan}|\\*\\*(?:(?!\\*\\*).)+\\*\\*|\\*[^*\\s](?:[^*]*[^*\\s])?\\*|(?<!\\w)_[^_\\s](?:[^_]*[^_\\s])?_(?!\\w)|~~(?:(?!~~).)+~~|!?\\[[^\\]]*\\](?:\\([^)]*\\)|\\[[^\\]]*\\])?|<[^>\\s][^>]*>`
 const tokenize = (text) => text.match(new RegExp(`\\s+|(?:${atom}|\\S)+`, 'gu')) ?? []
 const outsideCode = (text, change) => text.replace(new RegExp(`${codeSpan}|[^\`]+|\`+`, 'gu'), (part, ticks) => (ticks ? part : change(part)))
