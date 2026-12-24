@@ -24,12 +24,29 @@ test('never splits a code span, bold text or link', () => {
 test('keeps list levels, line breaks and emphasis, and shows when they change', () => {
   assert.equal(diff('- a\n  - b one\n- c', '- a\n  - b two\n- c'), '- a\n  - b <del>one</del> <ins>two</ins>\n- c')
   assert.equal(diff('-   a\n  - b one', '-   a\n  - b two'), '- a\n- b <del>one</del> <ins>two</ins>', 'two spaces do not reach the text of a, so b is its sibling')
-  assert.equal(diff('- a\n  - b', '- a\n- b'), '- a\n- b <sub>(was at list level 2)</sub>')
+  assert.equal(diff('- a\n  - b', '- a\n- b'), '- a\n  - <del>b</del>\n- <ins>b</ins>')
   assert.equal(diff('- a\n\n  ```\n  x\n  ```\n\n  - b one', '- a\n\n  ```\n  x\n  ```\n\n  - b two'), '- a\n\n  ```\n  x\n  ```\n\n  - b <del>one</del> <ins>two</ins>')
   assert.equal(diff('One line\nthen two.', 'One line  \nthen two.'), 'One <del>line then</del> <ins>line<br>then</ins> two.')
   assert.equal(diff('Use *old mode* in this case.', 'Use *new mode* in this case.'), 'Use <del>*old mode*</del> <ins>*new mode*</ins> in this case.')
   assert.match(diff('Run `mkdir a\\\nb` now.', 'Run `mkdir a  \nb` now.'), /^-Run `mkdir a\\$/mu)
   assert.match(diff('Match a* and b now.', 'Match a* and c now.'), /^```diff\n-Match/u)
+})
+
+test('never shows text as unchanged under another list item', () => {
+  const list = (first, second) => `- Hosted\n  - ${first}\n- Local\n  - ${second}`
+  const [on, off] = ['Turn it on.', 'Leave this off.']
+  assert.equal(diff(list(on, off), list(off, on)), `- Hosted\n  - <del>${on}</del>\n  - <ins>${off}</ins>\n- Local\n  - <del>${off}</del>\n  - <ins>${on}</ins>`)
+})
+
+test('a wrapped line that starts with a number stays in its paragraph', () => {
+  assert.equal(diff('Keep step\n3. Then run old checks.', 'Keep step\n3. Then run new checks.'), 'Keep step 3. Then run <del>old</del> <ins>new</ins> checks.')
+  assert.equal(diff('1. a\n2. b old', '1. a\n2. b new'), '1. a\n2. b <del>old</del> <ins>new</ins>')
+})
+
+test('keeps underlined headings and code inside lists as they are', () => {
+  assert.match(diff('Old title\n---\n\nText', 'New title\n---\n\nText'), /^```diff\n-Old title\n\+New title\n ---\n```/u)
+  assert.equal(diff('- Run:\n\n      # list\n      ls\n\nOld.', '- Run:\n\n      # list\n      ls\n\nNew.'), '- Run:\n\n      # list\n      ls\n\n<del>Old.</del>\n\n<ins>New.</ins>')
+  assert.match(diff('- Run:\n\n      # old', '- Run:\n\n      # new'), /^ {2}-\s+# old$/mu)
 })
 
 test('shows table edits by cell and code edits as a line diff', () => {
@@ -60,8 +77,10 @@ test('the page holds changed and new files, names deleted ones, and skips files 
   ], { title: 'A <b> title' }, (markdown) => `<p>${markdown}</p>`)
   assert.match(page, /<div class="doc" data-diff><p>One <del>old<\/del> <ins>new<\/ins> line\.<\/p>/u)
   assert.match(page, /New file<\/span><\/h2><div class="doc"><p>New \$& text\.<\/p>/u)
-  assert.match(page, /c\.md<span>Deleted/u)
+  assert.match(page, /c\.md<span>Deleted<\/span><\/h2><div class="doc" data-diff><p><del>Gone\.<\/del>/u)
   assert.doesNotMatch(page, /d\.md|A <b>|\{\{/u)
+  const image = renderPage([{ path: 'a.md', before: '![A](old.png)', after: '![A](new.png)' }], { title: 'A' }, () => '<img alt="A" src="old.png"><img src="new.png" alt="A">')
+  assert.match(image, /\[Image: A, old\.png\]\[Image: A, new\.png\]/u)
 })
 
 test('the command compares a branch with its merge base', (t) => {

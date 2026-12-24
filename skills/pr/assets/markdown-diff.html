@@ -77,6 +77,8 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
     table.replaceWith(scroll)
     scroll.append(table)
   }
+  // A change inside the document's own closed section must be visible.
+  for (const section of document.querySelectorAll('.doc details')) section.open ||= section.querySelector(marked) !== null
   const isHeading = (node) => node.matches('h1, h2, h3, h4, h5, h6, .markdown-heading')
   for (const doc of document.querySelectorAll('.doc[data-diff]')) {
     let run = []

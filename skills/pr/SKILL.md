@@ -75,10 +75,10 @@ Write one line per behavior, not per file. State the rule as a reviewer sees it,
 
 When the PR edits prose in Markdown files, publish the edits as a formatted page and link it in one line after Changes. Never paste a Markdown diff into the description.
 
-1. Once the PR has a number, run the script in this skill's folder from the repository. It needs a signed-in `gh`. Name the paths to leave out generated files such as changelogs. When it reports no text change, stop here.
+1. Once the PR is open and its commits are pushed, read its base branch and head commit with `gh pr view <number> --json baseRefName,headRefOid`, and fetch the base. Then run the script in this skill's folder from the repository. It needs a signed-in `gh`. Name the paths to leave out generated files such as changelogs. When it reports no text change, stop here.
 
    ```sh
-   node <skill directory>/scripts/markdown-diff.mjs --base origin/main --out <folder the artifact tool can read>/index.html --title "Markdown changes in <repository> #<number>" --url <PR link> [path...]
+   node <skill directory>/scripts/markdown-diff.mjs --base origin/<baseRefName> --head <headRefOid> --out <folder the artifact tool can read>/index.html --title "Markdown changes in <repository> #<number>" --url <PR link> [path...]
    ```
 
 2. Publish the file as an artifact with the host's artifact tool, and link it from the description as "Formatted Markdown changes". A new artifact is private to its owner, so tell the user to share it if others review the PR.

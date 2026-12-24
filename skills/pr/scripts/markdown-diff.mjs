@@ -12,6 +12,9 @@ import { parseArgs } from 'node:util'
 const fence = /^\s*(`{3,}|~{3,})/u
 const marker = /^(\s*)(#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|>\s?)/u
 const tableRow = /^\s*\|/u
+const rule = /^\s*([-*_])(?:\s*\1){2,}\s*$/u
+const underline = /^\s*(?:=+|-+)\s*$/u
+const indentOf = (line) => line.match(/^\s*/u)[0].replaceAll('\t', '    ').length
 const codeSpan = '(?<!`)(`+)(?!`)(?:.*?[^`])\\1(?!`)'
 const isItem = (prefix) => /^(?:[-*+]|\d)/u.test(prefix)
 // Bullets and numbers render the same whichever character or number the source uses.
@@ -19,7 +22,7 @@ const samePrefix = (prefix) => prefix.trim().replace(/^[*+]/u, '-').replace(/^\d
 const joinLines = (lines) => lines.map((line, index) => (index === lines.length - 1 ? line.trim() : line.trim().replace(/\\$/u, '') + (/(?: {2}|\\)$/u.test(line) ? '<br>' : ' '))).join('')
 
 // Fences, front matter, raw HTML, link definitions and indented code are `raw`: they show as line diffs.
-const rawBlockEnd = (lines, start) => {
+const rawBlockEnd = (lines, start, base) => {
   const line = lines[start]
   const open = line.match(fence)?.[1]
   let end = start + 1
@@ -27,7 +30,8 @@ const rawBlockEnd = (lines, start) => {
     while (end < lines.length && !(lines[end].trim().startsWith(open) && lines[end].trim().replaceAll(open[0], '') === '')) end += 1
     return end + 1
   }
-  const indentedCode = /^(?: {4}|\t)/u.test(line) && !marker.test(line) && (start === 0 || lines[start - 1].trim() === '')
+  if (rule.test(line)) return end
+  const indentedCode = indentOf(line) >= base + 4 && (start === 0 || lines[start - 1].trim() === '')
   if (!indentedCode && !/^\s*(?:<[a-z/!?]|\[[^\]]+\]:)/iu.test(line)) return start
   while (end < lines.length && lines[end].trim() !== '') end += 1
   return end
@@ -36,10 +40,10 @@ const rawBlockEnd = (lines, start) => {
 const parseBlocks = (markdown) => {
   const lines = markdown.replaceAll('\r\n', '\n').split('\n')
   const blocks = []
-  let heading = ''
   let parents = []
   const push = (kind, source, prefix = '') => {
-    const block = { kind, source, prefix, heading, parents, key: [kind, parents.length, samePrefix(prefix), source].join('\0') }
+    const parent = parents.at(-1)
+    const block = { kind, source, prefix, parent, base: parent?.contentIndent ?? 0, key: [kind, samePrefix(prefix), source].join('\0') }
     blocks.push(block)
     return block
   }
@@ -52,10 +56,10 @@ const parseBlocks = (markdown) => {
       index += 1
       continue
     }
-    const indent = line.match(/^\s*/u)[0].replaceAll('\t', '    ').length
+    const indent = indentOf(line)
     parents = parents.filter((parent) => indent >= parent.contentIndent)
     const prefix = line.match(marker)?.[2] ?? ''
-    index = parents.length > 0 && !fence.test(line) ? start : rawBlockEnd(lines, start)
+    index = rawBlockEnd(lines, start, parents.at(-1)?.contentIndent ?? 0)
     if (index > start) {
       push('raw', lines.slice(start, index).join('\n'))
     } else if (tableRow.test(line)) {
@@ -63,24 +67,30 @@ const parseBlocks = (markdown) => {
       push('table', lines.slice(start, index).join('\n'))
     } else if (prefix.startsWith('#')) {
       index += 1
-      heading = line.replace(marker, '').trim()
-      push('text', heading, prefix)
+      push('text', line.replace(marker, '').trim(), prefix)
     } else {
       const quote = prefix.startsWith('>')
       index += 1
+      // Text starts after the marker's spaces; five or more mean one space and indented code.
+      const [, bullet = '', spaces = ''] = isItem(prefix) ? prefix.match(/^(\S+)(\s+)/u) : []
+      const contentIndent = bullet ? indent + bullet.length + (spaces.length > 4 ? 1 : spaces.length) : parents.at(-1)?.contentIndent ?? 0
+      // Of the numbers, only 1 can start a list in the middle of a paragraph. A wrapped "step\n3." is text.
+      const wrapsNumber = (item) => /^\s*(?!1[.)])\d+[.)]\s/u.test(item) && indentOf(item) >= contentIndent
       while (index < lines.length && lines[index].trim() !== '' && !fence.test(lines[index]) && !tableRow.test(lines[index])
-        && (!marker.test(lines[index]) || (quote && lines[index].trim().startsWith('>')))) index += 1
+        && !rule.test(lines[index]) && !(prefix === '' && underline.test(lines[index]))
+        && (!marker.test(lines[index]) || wrapsNumber(lines[index]) || (quote && lines[index].trim().startsWith('>')))) index += 1
+      // A line of dashes or equals signs under a paragraph makes it a heading.
+      const underlined = prefix === '' && underline.test(lines[index] ?? '')
+      if (underlined) index += 1
       const text = lines.slice(start, index).map((item, offset) => (quote ? item.replace(/^\s*>\s?/u, '') : offset === 0 ? item.replace(marker, '') : item))
       // A quote that holds more than one paragraph of text has a structure that joining would lose.
       // Inside a code span, a line's trailing spaces or backslash are code, which joining would change.
       const lineEndInCode = [...text.join('\n').matchAll(new RegExp(codeSpan, 'gsu'))].some(([span]) => /(?: {2}|\\)\n/u.test(span))
-      if (lineEndInCode || (quote && text.some((item) => marker.test(item) || item.trim() === '' || item.startsWith('[!')))) push('raw', lines.slice(start, index).join('\n'))
+      if (underlined || lineEndInCode || (quote && text.some((item) => marker.test(item) || item.trim() === '' || item.startsWith('[!')))) push('raw', lines.slice(start, index).join('\n'))
       else {
         const block = push('text', joinLines(text), prefix)
         if (isItem(prefix)) {
-          // Text starts after the marker's spaces; five or more mean one space and indented code.
-          const [, bullet, spaces] = prefix.match(/^(\S+)(\s+)/u)
-          block.contentIndent = indent + bullet.length + (spaces.length > 4 ? 1 : spaces.length)
+          block.contentIndent = contentIndent
           parents = [...parents, block]
         }
       }
@@ -223,17 +233,10 @@ const formatChange = ({ before, after }) => {
   return block.kind === 'table' ? diffTable(...sources) : diffWords(...sources)
 }
 
-const itemIndent = (parents) => ' '.repeat(parents.reduce((total, { prefix }) => total + prefix.match(/^\S+/u)[0].length + 1, 0))
-const itemPrefix = (prefix) => prefix.trim() && `${prefix.trim()} `
-
-// A changed marker or list level has no words to show.
+// A changed marker has no words to show.
 const structureNote = ({ before, after }) => {
-  if (!before || !after) return ''
-  const notes = [
-    samePrefix(before.prefix) === samePrefix(after.prefix) ? '' : `was ${before.prefix.trim() ? `\`${before.prefix.trim()}\`` : 'plain text'}`,
-    before.parents.length === after.parents.length ? '' : `was at list level ${before.parents.length + 1}`,
-  ].filter(Boolean)
-  return notes.length > 0 ? ` <sub>(${notes.join(', ')})</sub>` : ''
+  if (!before || !after || samePrefix(before.prefix) === samePrefix(after.prefix)) return ''
+  return ` <sub>(was ${before.prefix.trim() ? `\`${before.prefix.trim()}\`` : 'plain text'})</sub>`
 }
 
 const absoluteLinks = (text, { path, blobUrl }) => (blobUrl
@@ -242,59 +245,68 @@ const absoluteLinks = (text, { path, blobUrl }) => (blobUrl
 
 const unchanged = ({ kind, source }) => (kind !== 'raw' ? escapeTags(source) : source.startsWith('---\n') ? `\`\`\`yaml\n${source}\n\`\`\`` : source)
 
-// Moves a block's lines under the list item that holds it.
-const reindent = (text, parents) => {
-  const own = text.match(/^ */u)[0].length
-  return text.split('\n').map((line) => line && itemIndent(parents) + line.slice(Math.min(own, line.match(/^ */u)[0].length))).join('\n')
-}
+const indentLines = (text, spaces) => text.split('\n').map((line) => line && spaces + line).join('\n')
+const dedent = (text, base) => text.split('\n').map((line) => line.slice(Math.min(base, line.match(/^ */u)[0].length))).join('\n')
+
+const alignBlocks = (before, after) => align(before, after, (left, right) => {
+  if (left.key === right.key) return 2
+  const score = left.kind === right.kind ? similarity(left.source, right.source) : 0
+  return score >= 0.4 ? score : 0
+})
 
 /** The whole document as Markdown with its changes marked, or '' when no text or structure changed. */
 export const diffMarkdown = (before, after, { path = '', blobUrl } = {}) => {
-  const steps = align(parseBlocks(before), parseBlocks(after), (left, right) => {
-    if (left.key === right.key) return 2
-    const score = left.kind === right.kind ? similarity(left.source, right.source) : 0
-    return score >= 0.4 ? score : 0
-  })
-  const paired = new Map(steps.filter((step) => step.before && step.after).map((step) => [step.before, step.after]))
-  const link = (text) => absoluteLinks(text, { path, blobUrl })
-  const output = []
+  const [oldBlocks, newBlocks] = [parseBlocks(before), parseBlocks(after)]
+  const inside = (blocks, parent) => blocks.filter((block) => block.parent === parent)
+  let output = ''
   let changed = false
-  let shownPath = []
-  for (const step of steps) {
+  let afterItem = false
+  const show = (step) => {
     const block = step.after ?? step.before
     const change = step.before?.key === step.after?.key ? '' : formatChange(step)
     if (change !== '') changed = true
-    const lineDiff = change === undefined
-    const text = lineDiff || (change === '' && block.kind === 'raw') ? '' : `${link(change || unchanged(block))}${structureNote(step)}`
-    if (lineDiff || !isItem(block.prefix)) {
+    if (change === undefined) {
       const lines = (side) => side && `${side.prefix}${side.source}`
-      const whole = lineDiff ? diffLines(lines(step.before), lines(step.after)) : text ? `${block.prefix}${text}` : unchanged(block)
-      output.push(reindent(whole, block.parents))
-      if (block.parents.length === 0) shownPath = []
-      continue
+      return diffLines(lines(step.before), lines(step.after))
     }
-    // Repeat the parents of a nested item only when another branch of the list came between.
-    const itemPath = [...block.parents.map((parent) => paired.get(parent) ?? parent), block]
-    const shared = itemPath.findIndex((item, depth) => item !== shownPath[depth])
-    const rows = itemPath.slice(shared).map((item, offset) =>
-      `${itemIndent(itemPath.slice(0, shared + offset))}${itemPrefix(item.prefix)}${item === block ? text : link(escapeTags(item.source))}`)
-    output.push(`${shownPath.length > 0 && isItem(output.at(-1).trimStart()) ? `${output.pop()}\n` : ''}${rows.join('\n')}`)
-    shownPath = itemPath
+    if (change === '' && block.kind === 'raw') return dedent(unchanged(block), block.base)
+    return `${absoluteLinks(change || dedent(unchanged(block), block.base), { path, blobUrl })}${structureNote(step)}`
   }
-  return changed ? output.join('\n\n') : ''
+  // Items inside a list item pair only with items inside its counterpart, so text never looks unchanged under another parent.
+  const walk = (oldSiblings, newSiblings, indent) => {
+    for (const step of alignBlocks(oldSiblings, newSiblings)) {
+      const block = step.after ?? step.before
+      const item = isItem(block.prefix)
+      const prefix = item ? `${block.prefix.trim()} ` : block.prefix
+      const text = show(step)
+      const childIndent = item ? indent + ' '.repeat(block.prefix.match(/^\S+/u)[0].length + 1) : indent
+      const shown = item ? prefix + indentLines(text, childIndent).slice(childIndent.length) : indentLines(text.startsWith('```') || block.kind !== 'text' ? text : prefix + text, indent)
+      output += `${output && (item && afterItem ? '\n' : '\n\n')}${item ? indent : ''}${shown}`
+      afterItem = item
+      walk(step.before ? inside(oldBlocks, step.before) : [], step.after ? inside(newBlocks, step.after) : [], childIndent)
+    }
+  }
+  walk(inside(oldBlocks), inside(newBlocks), '')
+  return changed ? output : ''
 }
 
 const escapeHtml = (text) => text.replace(/[&<>"]/gu, (character) => `&#${character.codePointAt(0)};`)
 
-// GitHub renders the Markdown and removes scripts. The page cannot load remote images, so it names them.
+// GitHub renders the Markdown and removes scripts.
 const renderHtml = (markdown) => execFileSync('gh', ['api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text: markdown, mode: 'markdown' }), maxBuffer: 1 << 28 })
-  .replace(/<img\b[^>]*>/gu, (image) => `[Image: ${image.match(/\balt="([^"]*)"/u)?.[1] || 'no description'}]`)
+
+// The page cannot load remote images, so it names each one and its file.
+const nameImages = (html, blobUrl) => html.replace(/<img\b[^>]*>/gu, (image) => {
+  const attribute = (name) => image.match(new RegExp(`\\s${name}="([^"]*)"`, 'u'))?.[1]
+  const source = attribute('data-canonical-src') ?? attribute('src') ?? ''
+  return `[Image: ${[attribute('alt'), source.replace(`${blobUrl}/`, '')].filter(Boolean).join(', ')}]`
+})
 
 export const renderPage = (files, { title, url }, render = renderHtml) => {
   const sections = files.map(({ path, before, after, blobUrl }) => {
-    if (after === undefined) return { path, note: 'Deleted' }
+    if (after === undefined) return { path, note: 'Deleted', isDiff: true, html: nameImages(render(diffMarkdown(before, '', { path, blobUrl })), blobUrl) }
     const markdown = before === undefined ? after.replace(/^---\n[\s\S]*?\n---\n/u, '') : diffMarkdown(before, after, { path, blobUrl })
-    return markdown && { path, note: before === undefined ? 'New file' : '', isDiff: before !== undefined, html: render(markdown), link: blobUrl && `${blobUrl}/${path}` }
+    return markdown && { path, note: before === undefined ? 'New file' : '', isDiff: before !== undefined, html: nameImages(render(markdown), blobUrl), link: blobUrl && `${blobUrl}/${path}` }
   }).filter(Boolean)
   if (sections.length === 0) return ''
   const values = {
@@ -303,7 +315,7 @@ export const renderPage = (files, { title, url }, render = renderHtml) => {
     files: sections.map(({ path }, index) => `<li><a href="#file-${index + 1}">${escapeHtml(path)}</a></li>`).join(''),
     articles: sections.map(({ path, note, isDiff, html, link }, index) => {
       const name = link ? `<a href="${escapeHtml(link)}">${escapeHtml(path)}</a>` : escapeHtml(path)
-      return `<article id="file-${index + 1}"><h2>${name}${note && `<span>${note}</span>`}</h2>${html === undefined ? '' : `<div class="doc"${isDiff ? ' data-diff' : ''}>${html}</div>`}</article>`
+      return `<article id="file-${index + 1}"><h2>${name}${note && `<span>${note}</span>`}</h2><div class="doc"${isDiff ? ' data-diff' : ''}>${html}</div></article>`
     }).join('\n'),
   }
   return readFileSync(new URL('../assets/markdown-diff.html', import.meta.url), 'utf8').replace(/\{\{(\w+)\}\}/gu, (_, name) => values[name])
