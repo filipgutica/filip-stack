@@ -544,7 +544,8 @@ symlink.
   Codex fallbacks), imported by a managed block in `~/.claude/CLAUDE.md` and
   copied into a managed block in `~/.codex/AGENTS.md`.
   A clear build request covers routine work and checks within its scope.
-  Delegates get the same limits. Merging still needs explicit approval.
+  Delegates get the same limits. Agents merge only with your
+  approval, or where the repository's instructions or Field Guide allow it.
 - Claude agent templates and output styles. Claude and Codex profiles carry
   their own instructions. Give delegates a task, inputs, write limits and
   expected evidence. No separate role file is needed.

@@ -44,5 +44,6 @@ has watcher, Macroscope, and rate-limit rules.
   After two pushes for bot findings, it stops and lists what is still open.
 - A ready PR, or a concrete blocker.
 
-Merging needs your explicit request. If another PR makes this one obsolete, it
+It merges when you ask, or when your guidance or the repository's instructions
+let agents merge and every gate they name passes. If another PR makes this one obsolete, it
 asks before closing unless already authorized.
