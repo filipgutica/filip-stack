@@ -26,12 +26,13 @@ const listAtRef = (ref, root) => {
 const readSkills = {
   base: () => {
     const ref = process.env.EVAL_BASE_REF ?? 'origin/main'
-    return skillRoots.flatMap((root) => listAtRef(ref, root)
+    return skillRoots.flatMap((root) => listAtRef(ref, root).sort()
       .map((name) => parseSkill(git(['show', `${ref}:${root}/${name}/SKILL.md`]))))
   },
   head: () => skillRoots.flatMap((root) => readdirSync(join(repoRoot, root), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-    .map((entry) => parseSkill(readFileSync(join(repoRoot, root, entry.name, 'SKILL.md'), 'utf8')))),
+    .map((entry) => entry.name).sort() // Git and the file system list folders in different orders.
+    .map((name) => parseSkill(readFileSync(join(repoRoot, root, name, 'SKILL.md'), 'utf8')))),
 }
 
 // Reads lazily and once per process, so loading this module runs no git command.

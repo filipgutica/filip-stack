@@ -9,6 +9,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { dailyCallBudget } from '../../evals/budget.mjs'
 import manifest from '../../package.json' with { type: 'json' }
 
 const runner = new URL('../../evals/run.mjs', import.meta.url).pathname
@@ -22,7 +23,7 @@ const runEval = async ({ args, env = {} }) => {
     // A dry run must work even when the configured path cannot be a database directory.
     const configDir = args.includes('--dry-run') ? log : home
     const child = spawn(process.execPath, [runner, ...args], {
-      env: { ...process.env, PROMPTFOO_CONFIG_DIR: configDir, ...env }, stdio: ['ignore', fd, fd],
+      env: { ...process.env, HOME: home, PROMPTFOO_CONFIG_DIR: configDir, ...env }, stdio: ['ignore', fd, fd],
     })
     const [status] = await once(child, 'close')
     return { status, output: readFileSync(log, 'utf8') }
@@ -98,6 +99,22 @@ test('with no key anywhere the runner names the secrets file and calls nothing',
   assert.notEqual(status, 0)
   assert.equal(requests.length, 0)
   assert.match(output, /Put one of the CLIProxyAPI client api-keys in .*\.config\/secrets\/cliproxy-client-key/u)
+})
+
+test('a run that would pass the call budget stops before any model call', async (t) => {
+  const { requests, env } = await startStub(t, '{"skill": "council"}')
+  const home = homeWithKey()
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const directory = join(home, '.cache', 'filip-stack')
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, 'eval-call-budget.jsonl'), `${JSON.stringify({ at: Date.now(), calls: dailyCallBudget })}\n`)
+  const { status, output } = await runEval({
+    args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.3-astra'],
+    env: { ...env, HOME: home },
+  })
+  assert.notEqual(status, 0)
+  assert.equal(requests.length, 0)
+  assert.match(output, /ask the user to approve --over-budget/u)
 })
 
 test('the autonomy eval compares both guidance versions and applies the gate', async (t) => {
