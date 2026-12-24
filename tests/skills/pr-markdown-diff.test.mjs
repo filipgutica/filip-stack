@@ -25,6 +25,7 @@ test('never splits a code span, bold text or link', () => {
 
 test('keeps list levels, line breaks and emphasis, and shows when they change', () => {
   assert.equal(diff('- a\n  - b one\n- c', '- a\n  - b two\n- c'), '- a\n  - b <del>one</del> <ins>two</ins>')
+  assert.equal(diff('-   a\n  - b one', '-   a\n  - b two'), '- b <del>one</del> <ins>two</ins>', 'two spaces do not reach the text of a, so b is its sibling')
   assert.equal(diff('- a\n  - b', '- a\n- b'), '- b <sub>(was at list level 2)</sub>')
   assert.equal(diff('One line\nthen two.', 'One line  \nthen two.'), 'One <del>line then</del> <ins>line<br>then</ins> two.')
   assert.equal(diff('Use *old mode* in this case.', 'Use *new mode* in this case.'), 'Use <del>*old mode*</del> <ins>*new mode*</ins> in this case.')

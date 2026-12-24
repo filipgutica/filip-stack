@@ -74,7 +74,9 @@ const parseBlocks = (markdown) => {
       else {
         const block = push('text', joinLines(text), prefix)
         if (isItem(prefix)) {
-          block.contentIndent = indent + prefix.match(/^\S+/u)[0].length + 1
+          // Text starts after the marker's spaces; five or more mean one space and indented code.
+          const [, bullet, spaces] = prefix.match(/^(\S+)(\s+)/u)
+          block.contentIndent = indent + bullet.length + (spaces.length > 4 ? 1 : spaces.length)
           parents = [...parents, block]
         }
       }
