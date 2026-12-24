@@ -1,3 +1,10 @@
+## [6.102.1](https://github.com/filipgutica/filip-stack/compare/v6.102.0...v6.102.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **workflow-analytics:** limit collector memory and report hourly failures ([#470](https://github.com/filipgutica/filip-stack/issues/470)) ([f72b37f](https://github.com/filipgutica/filip-stack/commit/f72b37f228afce533c56d9fffda7c07d88264491))
+
 # [6.102.0](https://github.com/filipgutica/filip-stack/compare/v6.101.0...v6.102.0) (2026-12-23)
 
 
