@@ -70,7 +70,7 @@ columns: the probe shows length and shape, not whether the reply is right.
 | `providers.yaml` | One main-thread model per host (Opus 5.6 and Astra 6.3), through the local CLIProxyAPI. The label (`claude` or `codex`) names the host whose guidance a prompt renders. |
 | `host-guidance.mjs`, `routing.mjs`, `rules.mjs` | Prompt functions, test generators, and scoring. `rules.mjs` builds every rules test: `rulesEval` for a fixed set of files, and the skill-rules tests |
 | `workflow-rules.mjs`, `coding-standards.mjs`, `hill-climb.mjs`, `retrieval.mjs`, `handoff.mjs`, `delegation-rules.mjs`, `host-rules.mjs` | Rules tests that `rulesEval` builds |
-| `budget.mjs` | Caps model calls in any 24 hours, with a ledger beside promptfoo's saved results |
+| `budget.mjs` | Caps planned model calls in any 24 hours, with a ledger in `~/.cache/filip-stack` |
 | `skill-scenarios.mjs` | Reads `tests/skills/scenarios/<skill>.json` and the `--no-base` and `--skill` options |
 | `reply.mjs` | Parses the span from the first `{` to the last `}` in a reply as JSON. Invalid JSON is a failed answer, not an error. |
 | `run.mjs` | The `pnpm eval:<name>` entry point: options, validation, the promptfoo run, reading its JSON export, printing the tables, and the exit code |

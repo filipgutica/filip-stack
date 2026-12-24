@@ -76,9 +76,9 @@ user, and ask before closing the PR unless closure was explicitly authorized.
 
 If nothing has changed, stay quiet rather than posting filler comments. Stop
 when `pr-wait` exits 0, or in T3 Code when the merge gate passes on the latest
-head. Merge only when the user requested it, or when the user's guidance or the
-repository's instructions on its default branch allow agents to merge and every
-gate they name passes. Otherwise report that the PR is ready. Right before a merge, run `git fetch` and
+head. Merge only when the user requested it, or when the repository's instructions on
+its default branch, or the user's stored guidance for that repository, allow agents
+to merge and every gate they and the user's guidance name passes. Otherwise report that the PR is ready. Right before a merge, run `git fetch` and
 check the PR again. Never merge when it is BEHIND or DIRTY, or when base commits
 that landed after the last green run touch this PR's files. Rebase, push, and
 wait for green again.

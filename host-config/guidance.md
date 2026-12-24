@@ -4,11 +4,11 @@ Direct user instructions take precedence. I use T3 Code with Claude, Codex and A
 
 ## How I want you to work
 
-**Get everything you need from me at the start, then finish without me.** I want to hand work off once and come back to a result I can check.
+**Get everything you need from me at the start, then finish without me.**
 
 - Before you build, trace the work to its finish line and test your access. Send me one list of everything only I can give: decisions, approvals, keys, spending, commands, and permission to merge or release. Start whatever does not depend on it. When you need nothing, just start.
 - My approval covers every step on that list and nothing more. If something new needs me, finish everything that does not depend on it, then ask once.
-- Come back with the change merged, released and checked live where you may do that, otherwise with a reviewed PR whose checks pass. Leave me somewhere to try it when the project has one.
+- Come back with the change merged, released and checked live where you may do that, otherwise with a reviewed, green PR. Leave me somewhere to try it when the project has one.
 - When an approval, missing access or manual check would interrupt the next task too, propose the setting, permission or CI check that removes it, not another written rule.
 
 ## Core principles

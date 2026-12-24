@@ -338,7 +338,7 @@ CLIProxyAPI key comes from `--api-key-file` first, then `CLIPROXY_API_KEY`, then
 `~/.config/secrets/cliproxy-client-key`. The runner retries a provider's 5xx answer
 up to four times with exponential backoff starting at 60 seconds; set
 `PROMPTFOO_REQUEST_BACKOFF_MS` to change it. The runner refuses a run that
-would pass 2,500 model calls in 24 hours; `--over-budget` overrides that and needs
+would pass 2,500 planned model calls in 24 hours; `--over-budget` overrides that and needs
 the user's approval. `eval:routing`
 runs only affected steps and exits `0` when nothing routable changed.
 

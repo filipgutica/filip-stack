@@ -23,7 +23,7 @@ const runEval = async ({ args, env = {} }) => {
     // A dry run must work even when the configured path cannot be a database directory.
     const configDir = args.includes('--dry-run') ? log : home
     const child = spawn(process.execPath, [runner, ...args], {
-      env: { ...process.env, PROMPTFOO_CONFIG_DIR: configDir, ...env }, stdio: ['ignore', fd, fd],
+      env: { ...process.env, HOME: home, PROMPTFOO_CONFIG_DIR: configDir, ...env }, stdio: ['ignore', fd, fd],
     })
     const [status] = await once(child, 'close')
     return { status, output: readFileSync(log, 'utf8') }
@@ -103,12 +103,14 @@ test('with no key anywhere the runner names the secrets file and calls nothing',
 
 test('a run that would pass the call budget stops before any model call', async (t) => {
   const { requests, env } = await startStub(t, '{"skill": "council"}')
-  const directory = mkdtempSync(join(tmpdir(), 'eval-budget-'))
-  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const home = homeWithKey()
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const directory = join(home, '.cache', 'filip-stack')
+  mkdirSync(directory, { recursive: true })
   writeFileSync(join(directory, 'eval-call-budget.jsonl'), `${JSON.stringify({ at: Date.now(), calls: dailyCallBudget })}\n`)
   const { status, output } = await runEval({
     args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.3-astra'],
-    env: { ...env, PROMPTFOO_CONFIG_DIR: directory },
+    env: { ...env, HOME: home },
   })
   assert.notEqual(status, 0)
   assert.equal(requests.length, 0)
