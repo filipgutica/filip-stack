@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { dailyCallBudget, reserveCalls } from './budget.mjs'
 import { formatTables, gate } from './gate.mjs'
 import { delegationRulesTests } from './delegation-rules.mjs'
 import { footerTests } from './footer.mjs'
@@ -64,7 +65,7 @@ const evals = {
 }
 
 const name = process.argv[2]
-const usage = `Usage: pnpm eval:${name ?? '<name>'} [--base <ref|none> | --no-base] [--skill <name>] [--attempts <n>] [--model <id>]... [--api-key-file <path>] [--dry-run]`
+const usage = `Usage: pnpm eval:${name ?? '<name>'} [--base <ref|none> | --no-base] [--skill <name>] [--attempts <n>] [--model <id>]... [--api-key-file <path>] [--dry-run] [--over-budget]`
 const definition = evals[name]
 if (!definition) throw new Error(`Unknown eval ${JSON.stringify(name)}; expected one of ${Object.keys(evals).join(', ')}`)
 const { values: options } = parseArgs({
@@ -76,6 +77,7 @@ const { values: options } = parseArgs({
     'api-key-file': { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
     'no-base': { type: 'boolean', default: false },
+    'over-budget': { type: 'boolean', default: false },
     skill: { type: 'string' },
   },
 })
@@ -122,7 +124,8 @@ const models = options.model.length > 0 ? options.model : providers
 
 const versions = noBase ? 1 : 2
 console.log(`${noBase ? 'No base' : `Base: ${options.base}`}; tests: ${tests.length}; attempts: ${attempts}; models: ${models.join(', ')}`)
-console.log(`Model calls: up to ${tests.length * attempts * versions} per model`)
+const callsPerModel = tests.length * attempts * versions
+console.log(`Model calls: up to ${callsPerModel} per model`)
 if (tests.length === 0) {
   console.log('No tests selected; nothing to run.')
   process.exit(0)
@@ -135,6 +138,14 @@ const defaultKeyFile = join(homedir(), '.config', 'secrets', 'cliproxy-client-ke
 const keyFile = options['api-key-file'] ?? (!env.CLIPROXY_API_KEY && existsSync(defaultKeyFile) ? defaultKeyFile : undefined)
 if (keyFile) env.CLIPROXY_API_KEY = (await readFile(keyFile, 'utf8')).trim()
 if (!env.CLIPROXY_API_KEY) throw new Error(`Put one of the CLIProxyAPI client api-keys in ${defaultKeyFile}, or pass --api-key-file`)
+
+const calls = callsPerModel * models.length
+const budget = reserveCalls({ calls, overBudget: options['over-budget'] })
+if (!budget.allowed) {
+  console.error(`This run needs up to ${calls} model calls, and ${budget.used} of the ${dailyCallBudget} allowed in 24 hours are used. Narrow it with --model, --skill or --attempts, wait, or ask the user to approve --over-budget.`)
+  process.exit(1)
+}
+console.log(`Call budget: ${budget.used} of ${dailyCallBudget} used in the last 24 hours, including this run`)
 
 const outputDir = mkdtempSync(join(tmpdir(), `eval-${name}-`))
 const output = join(outputDir, 'results.json')
