@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -21,7 +22,7 @@ import { pushDays, rejectedDates, stageOutbox } from './dream-ingest.mjs'
 import { expandHome } from './dream-reader.mjs'
 import { ledgerDays, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
 
-const usage = 'Usage: workflow-analytics.mjs <setup | collect | outbox | push | print | status | import-field-guide | backfill | parity> [--root <dir>]'
+const usage = 'Usage: workflow-analytics.mjs <setup | hourly | collect | outbox | push | print | status | import-field-guide | backfill | parity> [--root <dir>]'
 const flags = {
   root: { type: 'string' }, date: { type: 'string' }, 'retry-rejected': { type: 'boolean' }, night: { type: 'string' }, 'if-due': { type: 'boolean' },
   hub: { type: 'string' }, push: { type: 'boolean' }, source: { type: 'string', multiple: true },
@@ -31,7 +32,7 @@ const flags = {
 }
 const options = {
   setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev', 'remove', 'rollback', 'resume', 'sources-from-field-guide'],
-  collect: ['night', 'if-due'], print: ['night'], push: ['dev', 'retry-rejected', 'date'], outbox: ['dev'], status: ['dev'],
+  hourly: [], collect: ['night', 'if-due'], print: ['night'], push: ['dev', 'retry-rejected', 'date'], outbox: ['dev'], status: ['dev'],
   'import-field-guide': ['guide-root'], backfill: ['dev'], parity: ['from', 'to', 'field-guide'],
 }
 const setupModes = ['remove', 'rollback', 'resume']
@@ -152,16 +153,17 @@ const importFrom = ({ config, values }) => {
   return guideRoot
 }
 
+// Record the runner that attempted collection, including abrupt exits that bypass catch.
+const recordCollect = (db, at, status, escaped) => setState({ db, name: 'lastCollect', value: {
+  at, status, release: runningRelease, tree: treeHash({ dir: runningRunner, parts: runnerParts }), ...(escaped ? { escaped } : {}),
+} })
+
 const collect = ({ db, root, values }) => {
   const at = new Date().toISOString()
-  // A scheduled run records the runner it ran with, so an upgrade can be checked on each machine.
-  const record = (status, escaped) => setState({ db, name: 'lastCollect', value: {
-    at, status, release: runningRelease, tree: treeHash({ dir: runningRunner, parts: runnerParts }), ...(escaped ? { escaped } : {}),
-  } })
   try {
     const config = configuredSources(root)
     if (awaitingImport({ db, config })) {
-      record('awaiting-import')
+      recordCollect(db, at, 'awaiting-import')
       return { status: 'awaiting-import' }
     }
     // A client that imported before the reviewed-PR store existed seeds it here, once.
@@ -170,10 +172,10 @@ const collect = ({ db, root, values }) => {
       root, db, config, date: activityDate(values.night ?? localDate(Date.now())),
       collectorRelease: runningRelease, ifDue: values['if-due'],
     })
-    record(result.status, result.escaped)
+    recordCollect(db, at, result.status, result.escaped)
     return result
   } catch (error) {
-    record('failed')
+    recordCollect(db, at, 'failed')
     throw error
   }
 }
@@ -222,6 +224,20 @@ const commands = {
       report: cachedStatus({ root, dev: values.dev }),
       fieldGuide: (({ status, rejected }) => ({ status, rejected: rejected ?? [] }))(fieldGuideLane({ db, origin: hub?.url, path: readConfig(root)?.integrations?.fieldGuide })),
     }
+  },
+  // Keep push independent so a bad transcript cannot strand an earlier upload or Field Guide.
+  // The parent survives an out-of-memory abort and fails the timer even if push succeeds.
+  hourly: (context) => {
+    const at = new Date().toISOString()
+    const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'collect', '--if-due', '--root', context.root], {
+      stdio: ['ignore', 2, 2],
+    })
+    if (child.status !== 0) {
+      process.exitCode = 1
+      process.stderr.write(`Workflow analytics: collect failed (${child.error?.message ?? child.signal ?? child.status})\n`)
+      recordCollect(context.db, at, 'failed')
+    }
+    return commands.push(context)
   },
   collect,
   'import-field-guide': ({ db, root, values }) => {

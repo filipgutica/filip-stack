@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { dateBefore, datesBetween, isoWeek, localDate } from './dream-calendar.mjs'
-import { delegateRows, readDelegates } from './dream-delegates.mjs'
+import { delegateRows, delegateSession, readDelegates } from './dream-delegates.mjs'
 import { escapedBugs } from './dream-escaped.mjs'
 import { childKinds, openTranscript, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
 import { reviewRows } from './dream-reviews.mjs'
@@ -25,27 +25,25 @@ const readClassifiers = (root) => {
 
 const onDate = (date) => ({ at }) => typeof at === 'string' && localDate(at) === date
 
-const countDay = ({ sessions, date, collectorRelease }) => {
-  const onDay = onDate(date)
-  const counts = {
-    kind: 'day', date, collectorRelease, interactiveSessions: 0, eligibleSessions: 0,
-    typedPrompts: 0, eligiblePrompts: 0, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+const newDay = ({ date, collectorRelease }) => ({
+  kind: 'day', date, collectorRelease, interactiveSessions: 0, eligibleSessions: 0,
+  typedPrompts: 0, eligiblePrompts: 0, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+})
+
+const countSession = (counts, session) => {
+  const onDay = onDate(counts.date)
+  const prompts = session.prompts.filter(onDay)
+  if (session.kind === 'scheduled' && (prompts.length || session.events.some((event) => event.kind === 'user' && onDay(event)))) counts.scheduledRuns += 1
+  if (childKinds.has(session.kind)) counts.typedPrompts += prompts.length
+  if (session.kind !== 'interactive' || prompts.length === 0) return
+  counts.typedPrompts += prompts.length
+  counts.interactiveSessions += 1
+  if (session.eligible) {
+    counts.eligibleSessions += 1
+    counts.eligiblePrompts += prompts.filter(({ dropped }) => !dropped).length
+  } else {
+    counts.excluded[session.reason] += 1
   }
-  for (const session of sessions) {
-    const prompts = session.prompts.filter(onDay)
-    if (session.kind === 'scheduled' && (prompts.length || session.events.some((event) => event.kind === 'user' && onDay(event)))) counts.scheduledRuns += 1
-    if (childKinds.has(session.kind)) counts.typedPrompts += prompts.length
-    if (session.kind !== 'interactive' || prompts.length === 0) continue
-    counts.typedPrompts += prompts.length
-    counts.interactiveSessions += 1
-    if (session.eligible) {
-      counts.eligibleSessions += 1
-      counts.eligiblePrompts += prompts.filter(({ dropped }) => !dropped).length
-    } else {
-      counts.excluded[session.reason] += 1
-    }
-  }
-  return counts
 }
 
 const reviewWithRepo = ({ row, repo }) => row.pr?.startsWith('#') && repo.startsWith('github.com/')
@@ -60,30 +58,27 @@ const windowStart = ({ date, since }) => {
   return since && since > oldest ? since : oldest
 }
 
-// Every session active in the date's window, as of the end of `date`: what was written later
-// never changes the date.
-const readDate = ({ transcripts, config, classifiers, repos, date }) => {
-  const activeSince = windowStart({ date, since: config.since })
-  const sessions = transcripts.map((transcript) => readSession({ transcript, sources: config.sources, date, activeSince })).filter(Boolean)
-  const sourceOf = (session) => {
-    const [cwd] = session.cwds
-    return cwd ? realSourceFor({ path: cwd, sources: config.sources }) : null
+// Reduce each transcript to ledger rows and the events needed to link delegates across forks.
+// Only the current file needs its parsed rows and cached date cuts.
+const addSession = ({ reading, session, config, classifiers, repos }) => {
+  const { day, parents, sessions, reviews } = reading
+  countSession(day, session)
+  const [cwd] = session.cwds
+  const source = cwd && realSourceFor({ path: cwd, sources: config.sources })
+  if (!source) return
+  if (session.facts.transcriptRows > 0) {
+    sessions.push(sessionRow({
+      session, date: day.date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
+    }))
   }
-  const sources = new Map(sessions.map((session) => [session, sourceOf(session)]))
-  const parents = sessions.filter((session) => sources.get(session) && parentKinds.has(session.kind))
-  const reviews = parents.flatMap((session) => {
-    const rows = reviewRows({ session, classifiers })
-    if (!rows.some(({ pr }) => pr?.startsWith('#'))) return rows
-    const [cwd] = session.cwds
-    if (!repos.has(cwd)) repos.set(cwd, originOf({ repoRoot: cwd }))
-    return rows.map((row) => reviewWithRepo({ row, repo: repos.get(cwd) }))
-  })
-  return { sessions, reviews, sources, delegation: readDelegates(parents) }
+  if (!parentKinds.has(session.kind)) return
+  parents.push(delegateSession(session, source))
+  for (const row of reviewRows({ session, classifiers })) {
+    if (row.date !== day.date) continue
+    if (row.pr?.startsWith('#') && !repos.has(cwd)) repos.set(cwd, originOf({ repoRoot: cwd }))
+    reviews.push(reviewWithRepo({ row, repo: repos.get(cwd) }))
+  }
 }
-
-const sessionFacts = ({ session, date, source }) => sessionRow({
-  session, date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
-})
 
 // A day ends at the next local midnight.
 const dayEndMs = (date) => new Date(`${dateBefore({ date, days: -1 })}T00:00:00`).getTime()
@@ -104,19 +99,28 @@ const escapedFor = ({ reviewed, date, listMerged }) => {
  */
 export const measure = ({ root, db, key, config, dates, collectorRelease, listMerged }) => {
   const from = windowStart({ date: dates.toSorted()[0], since: config.since })
-  const transcripts = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() }).map(openTranscript)
+  const files = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
   const classifiers = readClassifiers(root)
   const repos = new Map()
-  const readings = dates.map((date) => {
-    const { sessions, reviews, sources, delegation } = readDate({ transcripts, config, classifiers, repos, date })
+  const windows = dates.map((date) => ({
+    day: newDay({ date, collectorRelease }), activeSince: windowStart({ date, since: config.since }),
+    sessions: [], reviews: [], parents: [],
+  }))
+  for (const file of files) {
+    const transcript = openTranscript(file)
+    for (const reading of windows) {
+      const session = readSession({ transcript, sources: config.sources, date: reading.day.date, activeSince: reading.activeSince })
+      if (session) addSession({ reading, session, config, classifiers, repos })
+    }
+  }
+  const readings = windows.map(({ day, sessions, reviews, parents }) => {
+    const { date } = day
     const facts = [
-      ...sessions.filter((session) => sources.get(session) && session.facts.transcriptRows > 0)
-        .map((session) => sessionFacts({ session, date, source: sources.get(session) })),
-      ...reviews.filter((row) => row.date === date),
-      ...delegateRows({ ...delegation, date, sourceOf: (session) => sources.get(session) }),
+      ...sessions, ...reviews,
+      ...delegateRows({ ...readDelegates(parents), date, sourceOf: (session) => session.source }),
     ]
     const prs = [...new Set(facts.flatMap(({ kind, pr }) => (kind === 'review-round' && pr?.includes('/') ? [pr] : [])))]
-    return { date, day: countDay({ sessions, date, collectorRelease }), facts, prs }
+    return { date, day, facts, prs }
   })
   const reviewed = [
     ...db.prepare('SELECT date, pr FROM reviewed_prs').all(),

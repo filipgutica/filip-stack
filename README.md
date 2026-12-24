@@ -321,6 +321,8 @@ source, and repeat `--source` for multiple roots. `print` shows the rows for
 the day before the specified night. Add `--push` to setup after you review the
 rows. Before you enable push, `outbox` stages the pending rows for inspection
 and `status` shows the release, last collection result, and rejected dates.
+If collection crashes, the hourly timer reports failure and `status` shows
+`lastCollect.status` as `failed`. The timer still tries to upload pending data.
 Run `push --retry-rejected` to retry rejected dates. Add `--date YYYY-MM-DD`
 to clear only that date's rejection. The next push after a collector release
 change also clears the rejections.
