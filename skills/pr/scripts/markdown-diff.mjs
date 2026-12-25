@@ -309,23 +309,105 @@ const nameImages = (html, blobUrl) => html.replace(/<img\b[^>]*>/gu, (image) => 
   return `[Image: ${[attribute('alt'), source.replace(`${blobUrl}/`, '')].filter(Boolean).join(', ')}]`
 })
 
+const voidTags = new Set(['br', 'col', 'hr', 'img', 'input', 'source', 'wbr'])
+
+// Every element of rendered HTML with its position and parent, or undefined when the tags do not pair up.
+const findElements = (html) => {
+  const elements = []
+  let parent
+  for (const match of html.matchAll(/<(\/?)([a-z][\w-]*)(?:"[^"]*"|'[^']*'|[^"'>])*>/giu)) {
+    const tag = match[2].toLowerCase()
+    if (voidTags.has(tag)) continue
+    if (!match[1]) {
+      parent = { tag, open: match[0], start: match.index, parent }
+      elements.push(parent)
+    } else {
+      if (parent?.tag !== tag) return undefined
+      parent.end = match.index + match[0].length
+      parent = parent.parent
+    }
+  }
+  return parent ? undefined : elements
+}
+
+const changedText = /<(?:ins|del)>/u
+const changedBlock = /<(?:ins|del|sub)>|class="[^"]*\bpl-(?:mi1|md)\b/u
+const foldToggle = (count, unit) => `<label><input type="checkbox">Show ${count} unchanged ${unit}</label>`
+
+// Folds what did not change. Checkboxes and CSS do it, because GitHub does not run scripts in a pull request artifact.
+const foldUnchanged = (html, isDiff) => {
+  const elements = findElements(html)
+  // Without a reliable structure, show everything.
+  if (!elements) return html.replace(/<details\b(?![^>]*\sopen\b)/giu, '<details open')
+  const source = ({ start, end }) => html.slice(start, end)
+  const childrenOf = (parent) => elements.filter((element) => element.parent === parent)
+  const inserts = []
+  const insert = (at, order, text) => inserts.push({ at, order, text })
+  // Calls fold with each run of two or more unchanged elements; folding one saves nothing.
+  const foldRuns = (items, isChanged, fold, keepLast = () => false) => {
+    let run = []
+    const close = (beforeChange) => {
+      if (beforeChange && run.length > 0 && keepLast(run.at(-1))) run.pop()
+      if (run.length > 1) fold(run)
+      run = []
+    }
+    for (const item of items) {
+      if (isChanged(item)) close(true)
+      else run.push(item)
+    }
+    close(false)
+  }
+  for (const element of elements) {
+    if (element.tag === 'table') {
+      insert(element.start, 2, '<div class="scroll">')
+      insert(element.end, -2, '</div>')
+    }
+    // A change inside the document's own closed section must be visible.
+    if (element.tag === 'details' && !/\sopen\b/u.test(element.open) && changedBlock.test(source(element))) insert(element.start + '<details'.length, 0, ' open')
+  }
+  if (isDiff) {
+    foldRuns(childrenOf(undefined), (block) => changedBlock.test(source(block)), (run) => {
+      insert(run[0].start, 1, `<div class="toggle">${foldToggle(run.length, 'blocks')}</div><div class="fold">`)
+      insert(run.at(-1).end, -1, '</div>')
+      // The heading right above a change stays visible, so the change has its place.
+    }, ({ tag, open }) => /^h[1-6]$/u.test(tag) || open.includes('markdown-heading'))
+    // A changed table shows its header and changed rows.
+    for (const body of elements.filter(({ tag, parent }) => tag === 'tbody' && changedText.test(source(parent)))) {
+      foldRuns(childrenOf(body), (row) => changedText.test(source(row)), (run) => {
+        insert(run[0].start, 1, `</tbody><tbody class="toggle"><tr><td colspan="${childrenOf(run[0]).length}">${foldToggle(run.length, 'rows')}</td></tr></tbody><tbody class="fold">`)
+        insert(run.at(-1).end, -1, '</tbody><tbody>')
+      })
+    }
+  }
+  let output = ''
+  let from = 0
+  for (const { at, text } of inserts.sort((left, right) => left.at - right.at || left.order - right.order)) {
+    output += html.slice(from, at) + text
+    from = at
+  }
+  return output + html.slice(from)
+}
+
 export const renderPage = (files, { title, url }, render = renderHtml) => {
   const sections = files.map(({ path, before, after, blobUrl }) => {
-    if (after === undefined) return { path, note: 'Deleted', isDiff: true, html: nameImages(render(diffMarkdown(before, '', { path, blobUrl })), blobUrl) }
+    if (after === undefined) return { path, note: 'Deleted', html: foldUnchanged(nameImages(render(diffMarkdown(before, '', { path, blobUrl })), blobUrl), true) }
     const markdown = before === undefined ? after.replace(/^---\n[\s\S]*?\n---\n/u, '') : diffMarkdown(before, after, { path, blobUrl })
-    return markdown && { path, note: before === undefined ? 'New file' : '', isDiff: before !== undefined, html: nameImages(render(markdown), blobUrl), link: blobUrl && `${blobUrl}/${path}` }
+    return markdown && { path, note: before === undefined ? 'New file' : '', html: foldUnchanged(nameImages(render(markdown), blobUrl), before !== undefined), link: blobUrl && `${blobUrl}/${path}` }
   }).filter(Boolean)
   if (sections.length === 0) return ''
   const values = {
     title: escapeHtml(title),
     lede: `${sections.length} Markdown file${sections.length === 1 ? '' : 's'} changed.${url ? ` <a href="${escapeHtml(url)}">Open the pull request</a>` : ''}`,
+    unfold: sections.some(({ html }) => html.includes('class="fold"')) ? '<label><input type="checkbox" id="unfold">Show full files</label>' : '',
     files: sections.map(({ path }, index) => `<li><a href="#file-${index + 1}">${escapeHtml(path)}</a></li>`).join(''),
-    articles: sections.map(({ path, note, isDiff, html, link }, index) => {
+    articles: sections.map(({ path, note, html, link }, index) => {
       const name = link ? `<a href="${escapeHtml(link)}">${escapeHtml(path)}</a>` : escapeHtml(path)
-      return `<article id="file-${index + 1}"><h2>${name}${note && `<span>${note}</span>`}</h2><div class="doc"${isDiff ? ' data-diff' : ''}>${html}</div></article>`
+      return `<article id="file-${index + 1}"><h2>${name}${note && `<span>${note}</span>`}</h2><div class="doc">${html}</div></article>`
     }).join('\n'),
   }
+  // GitHub shows the page in a sandboxed frame, where another site would replace the page with an error.
   return readFileSync(new URL('../assets/markdown-diff.html', import.meta.url), 'utf8').replace(/\{\{(\w+)\}\}/gu, (_, name) => values[name])
+    .replace(/<a (?=[^>]*\bhref="https?:)/gu, '<a target="_blank" rel="noopener" ')
 }
 
 const main = () => {

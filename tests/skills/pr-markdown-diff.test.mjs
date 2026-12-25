@@ -78,9 +78,9 @@ test('the page holds changed and new files, names deleted ones, and skips files 
     { path: 'c.md', before: 'Gone.', after: undefined },
     { path: 'd.md', before: 'Same\ntext.', after: 'Same text.' },
   ], { title: 'A <b> title' }, (markdown) => `<p>${markdown}</p>`)
-  assert.match(page, /<div class="doc" data-diff><p>One <del>old<\/del> <ins>new<\/ins> line\.<\/p>/u)
+  assert.match(page, /<div class="doc"><p>One <del>old<\/del> <ins>new<\/ins> line\.<\/p>/u)
   assert.match(page, /New file<\/span><\/h2><div class="doc"><p>New \$& text\.<\/p>/u)
-  assert.match(page, /c\.md<span>Deleted<\/span><\/h2><div class="doc" data-diff><p><del>Gone\.<\/del>/u)
+  assert.match(page, /c\.md<span>Deleted<\/span><\/h2><div class="doc"><p><del>Gone\.<\/del>/u)
   assert.doesNotMatch(page, /d\.md|A <b>|\{\{/u)
   const image = renderPage([{ path: 'a.md', before: '![A](old.png)', after: '![A](new.png)' }], { title: 'A' }, () => '<img alt="A" src="old.png"><img src="new.png" alt="A">')
   assert.match(image, /\[Image: A, old\.png\]\[Image: A, new\.png\]/u)
