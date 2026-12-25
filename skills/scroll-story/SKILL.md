@@ -87,7 +87,8 @@ dashboard voice, and no extra charts.
   point, such as the student on the top step or the marker settled beside
   "governed".
 - One main change per screen. It moves first and furthest. Supporting parts
-  arrive after it with less motion, and everything else stays still. Cut
+  arrive after it with less motion, and everything else stays still. In a
+  chart all bars move together, and the accent marks the main one. Cut
   motion that does not help explain the section.
 - A chart's bars, numbers and period come from one scroll position, so they
   always agree and scrolling back retraces them.

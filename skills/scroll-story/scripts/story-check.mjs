@@ -146,7 +146,7 @@ const labelProblems = ({ data, viewport }) => data.flatMap((d, i) => {
 
 // Judges one chart from samples taken on the way down and at the same scroll positions on the way
 // up. It compares each mark's drawn length with the number its label shows, never with a value the
-// page declares, on the scale of the chart's last state. A reduced-motion pass also gets the
+// page declares, on the scale of the largest value held at either end. A reduced-motion pass also gets the
 // motion pass's last sample. Repeats of a problem are reported once, with their count.
 export const chartFailures = ({ down, up, motion = null }) => {
   const all = [...down, ...up]
@@ -155,8 +155,8 @@ export const chartFailures = ({ down, up, motion = null }) => {
   const unread = all.flatMap((s) => s.data).find((d) => !readNumber(d.text))
   if (unread) return [`cannot read one plain number from the label "${unread.text}"`]
   const last = down.at(-1)
-  const largest = last.data.map((d) => ({ size: d.size, value: readNumber(d.text).value })).reduce((a, b) => (b.value > a.value ? b : a))
-  if (!(largest.value > 0 && largest.size > 0)) return ['the last values need a mark longer than zero to set the scale']
+  const largest = [...down[0].data, ...last.data].map((d) => ({ size: d.size, value: readNumber(d.text).value })).reduce((a, b) => (b.value > a.value ? b : a))
+  if (!(largest.value > 0 && largest.size > 0)) return ['the first or last values need a mark longer than zero to set the scale']
 
   const found = new Map()
   const add = (key, y, text) => {
@@ -233,7 +233,7 @@ const sampleChart = async ([n, y]) => {
 
 // Sweeps every chart down and back up, saves it part-way through a change and at its last values,
 // and returns its failures. `ends` keeps each width's last motion sample for the reduced pass.
-const checkCharts = async ({ page, tag, shot, width, reduce, ends }) => {
+const checkCharts = async ({ page, tag, shot, width, reduce, settle, ends }) => {
   const failures = []
   const count = await page.evaluate(() => document.querySelectorAll('[data-chart]').length)
   // The section screenshots already scrolled the whole page, which would hide a chart that only
@@ -241,6 +241,9 @@ const checkCharts = async ({ page, tag, shot, width, reduce, ends }) => {
   if (count) {
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
     await page.reload({ waitUntil: 'load' })
+    // A script may add the charts, or start moving them, after load.
+    await page.waitForFunction((n) => document.querySelectorAll('[data-chart]').length >= n, count)
+    await page.waitForTimeout(settle)
   }
   for (let n = 0; n < count; n += 1) {
     const range = await page.evaluate((k) => {
@@ -262,7 +265,10 @@ const checkCharts = async ({ page, tag, shot, width, reduce, ends }) => {
     for (const line of chartFailures({ down, up, motion: reduce ? ends.get(key) : null })) failures.push(`${name}: ${line}`)
     if (!reduce) ends.set(key, down.at(-1))
     const changed = down.flatMap((s, i) => (i && s.data.length && shown(s) !== shown(down[i - 1]) ? [i] : []))
-    const views = [['moving', changed[Math.floor(changed.length / 2)]], ['last', down.findIndex((s) => inView(s) && shown(s) === shown(down.at(-1)))]]
+    // The first position at a held value has changed too, so prefer one that differs on both sides.
+    const between = changed.filter((i) => down[i + 1] && shown(down[i + 1]) !== shown(down[i]))
+    const moving = between.length ? between : changed
+    const views = [['moving', moving[Math.floor(moving.length / 2)]], ['last', down.findIndex((s) => inView(s) && shown(s) === shown(down.at(-1)))]]
     for (const [view, i] of views) {
       if (!(i >= 0) || down[i].data.some((d) => d.size === null)) continue
       await page.evaluate(sampleChart, [n, stops[i]])
@@ -362,7 +368,7 @@ const run = async (opts) => {
         for (const s of sweepFailures(samples)) failures.push(`${tag}: at scroll ${s.y}, ${s.activeCount} active, active ${s.active}, nearest ${s.nearest}, text spans ${s.top}..${s.bottom}, visible area ${s.visibleTop}..${s.viewport}`)
         console.log(`${tag}: pinned sweep checked ${samples.filter((s) => s.pinned).length} positions`)
       }
-      failures.push(...await checkCharts({ page, tag, width, reduce, ends, shot: (name) => join(out, `${tag}-${name}.png`) }))
+      failures.push(...await checkCharts({ page, tag, width, reduce, settle, ends, shot: (name) => join(out, `${tag}-${name}.png`) }))
       await context.close()
     }
   } finally {

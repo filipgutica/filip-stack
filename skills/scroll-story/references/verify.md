@@ -45,7 +45,7 @@ For each width and theme it:
 The chart sweep fails when:
 
 - a number and the drawn length of its mark disagree, on the scale of the
-  chart's last values;
+  largest value held at either end;
 - a position shows different values or text on the way back up;
 - a label is under 12px on screen, cut off at the side, on another label, or
   half on a mark;

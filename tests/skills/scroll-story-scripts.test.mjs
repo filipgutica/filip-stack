@@ -119,7 +119,20 @@ test('passes a chart whose bars and labels move together, retrace on the way up 
 
 test('fails a chart whose label and bar disagree, or whose axis changes under the bars', () => {
   assert.match(moving(({ down, up }) => { down[3].data[0].size = 180; up[4].data[0].size = 180 }).join(), /shows 30 but its mark is 180px long, not 150px/)
-  assert.match(moving(({ down, up }) => { for (const s of [down[0], up[7]]) for (const d of s.data) d.size /= 2 }).join(), /shows 40 but its mark is 100px/)
+  assert.match(moving(({ down, up }) => { for (const s of [down[0], up[7]]) for (const d of s.data) d.size /= 2 }).join(), /shows 40 but its mark is 200px long, not 100px/)
+})
+
+test('judges a chart that falls a long way by its largest value, at either end', () => {
+  const alone = (list, change = () => {}) => {
+    const down = sweepOf(list).map((s) => ({ ...s, data: s.data.slice(0, 1) }))
+    change(down[0].data[0])
+    return chartFailures({ down, up: structuredClone(down).reverse() })
+  }
+  const fall = (end) => [48, 48, 48, 25, end, end, end]
+  assert.deepEqual(alone(fall(2)), [])
+  assert.deepEqual(alone(fall(0)), [])
+  // The first bar is a fifth too short for its label.
+  assert.match(alone(fall(2), (d) => { d.size *= 0.8 }).join(), /but its mark is/)
 })
 
 test('fails a chart that does not retrace its values when the reader scrolls back', () => {

@@ -87,7 +87,8 @@ scrub({
 
 The last list is the pacing: each pair is a share of the scroll and a period,
 and two pairs with the same period make a hold. `top` is the fixed scale, at
-least the largest value in any period. Round to the author's precision.
+least the largest value in any period. Widen the `4rem` kept beside the bars
+to fit the longest label. Round to the author's precision.
 
 Inline [playback.mjs](../scripts/playback.mjs) above this code in the same
 module script for a single file, without its `export` words. Leave the figure
@@ -98,7 +99,7 @@ and its ancestors free of reveal transforms and scrolling containers, as for
 ## Mark it for the check
 
 `story-check.mjs` sweeps each `[data-chart]` down and back up. Put
-`data-datum` on each row, with one `data-mark` and one `data-readout` inside.
+`data-chart` on the track, the element `scrub` receives. Put `data-datum` on each row, with one `data-mark` and one `data-readout` inside.
 Use `data-chart="y"` for columns that grow upward. Marks start at zero, and
 each label holds one number in one unit throughout, such as `$1,287`; put
 other words in their own element.
