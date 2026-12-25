@@ -1,3 +1,10 @@
+# [6.104.0](https://github.com/filipgutica/filip-stack/compare/v6.103.0...v6.104.0) (2026-12-25)
+
+
+### Features
+
+* **interface-design:** critique finished screens and catch generic UI patterns ([#475](https://github.com/filipgutica/filip-stack/issues/475)) ([7be0b3b](https://github.com/filipgutica/filip-stack/commit/7be0b3bdc93ff419c06586917a9f22cf663473fb))
+
 # [6.103.0](https://github.com/filipgutica/filip-stack/compare/v6.102.1...v6.103.0) (2026-12-24)
 
 
