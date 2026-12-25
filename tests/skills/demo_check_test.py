@@ -27,6 +27,7 @@ class TraceTest(unittest.TestCase):
 
     def test_changed_spacing_fails_because_it_can_alter_a_command_or_column(self):
         self.assertRegex(self.errors("fix/login    0h", "fix/login 0h")[0], "session.txt:8")
+        self.assertRegex(self.errors(">        restore", ">restore")[0], "session.txt:12")
 
     def test_unmarked_text_fails_even_beside_traced_lines(self):
         self.assertEqual(self.errors("</div>", "<b>Trusted by teams</b></div>"), ["no source: Trusted by teams"])
@@ -94,6 +95,11 @@ class PlaybackTest(unittest.TestCase):
         action = [self.strip(200 if i > 10 else 0) for i in range(90)]
         effect = [self.strip(200, 8 if i > 20 else 30) for i in range(90)]
         self.assertRegex(check_beat("swap", action, effect, 4, 30, 0.5, "")[0][0], "type is 4.0 px")
+
+    def test_a_result_too_faint_to_measure_fails(self):
+        action = [self.strip(200 if i > 10 else 0) for i in range(90)]
+        effect = [self.strip(20, 8) if i > 20 else self.strip(200) for i in range(90)]
+        self.assertRegex(check_beat("faint", action, effect, 4, 30, 0.5, "Done")[0][0], "type is 0.0 px")
 
     def test_type_is_measured_before_a_line_disappears(self):
         action = [self.strip(200 if i > 10 else 0) for i in range(90)]

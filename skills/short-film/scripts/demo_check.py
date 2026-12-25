@@ -77,7 +77,7 @@ def trace(page, root):
     errors = [f"no source: {text}" for text in parser.loose]
     review = []
     for block in parser.blocks:
-        text = block["text"].strip()
+        text = block["text"].strip("\n").rstrip()
         if block["source"] is None:
             review.append(text)
             if any(character.isdigit() for character in text):
@@ -86,8 +86,8 @@ def trace(page, root):
         line = source_line(root, block["source"])
         if line is None:
             errors.append(f"{block['source']}: no such line for: {text}")
-        elif text != line.strip():
-            errors.append(f"{block['source']}: shows {text!r}, source says {line.strip()!r}")
+        elif text != line.rstrip():
+            errors.append(f"{block['source']}: shows {text!r}, source says {line.rstrip()!r}")
     return errors, review + parser.media
 
 
@@ -129,8 +129,8 @@ def check_beat(name, action, effect, width, rate, scale, read):
         "action": float(acted[0] / rate),
         "effect": float(shown[0] / rate),
         "hold": float((len(effect) - shown[1]) / rate),
-        # A line that goes away leaves no type, so measure it before it goes.
-        "type": (type_height(effect[-1], width) or type_height(effect[0], width)) * scale,
+        # With nothing new to read, a blank result is a line that went away: measure it before.
+        "type": (type_height(effect[-1], width) or (0 if read else type_height(effect[0], width))) * scale,
     }
     errors = []
     if shown[0] <= acted[1]:
