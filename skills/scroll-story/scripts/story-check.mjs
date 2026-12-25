@@ -146,9 +146,10 @@ const labelProblems = ({ data, viewport }) => data.flatMap((d, i) => {
 
 // Judges one chart from samples taken on the way down and at the same scroll positions on the way
 // up, each once the chart has caught up with the scroll. `moving` holds samples taken right after a
-// scroll, when a gliding chart is still on its way: its labels must be right there too. It compares each mark's drawn length with the number its label shows, never with a value the
-// page declares, on the scale of the largest value held at either end. A reduced-motion pass also gets the
-// motion pass's last sample. Repeats of a problem are reported once, with their count.
+// scroll, when a gliding chart is still on its way: its labels must be right there too.
+// The check compares each mark's drawn length with the number its label shows, never with a value
+// the page declares, on the scale of the largest value held at either end. A reduced-motion pass
+// also gets the motion pass's last sample. Repeats of a problem are reported once, with their count.
 export const chartFailures = ({ down, up, moving = [], motion = null }) => {
   const all = [...down, ...up, ...moving]
   if (all.some((s) => !s.data.length)) return ['no [data-datum] in the chart']
