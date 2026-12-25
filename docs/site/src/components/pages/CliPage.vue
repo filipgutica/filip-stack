@@ -59,7 +59,7 @@ const tables = {
     {
       command: "host-config/claude-settings.json",
       description:
-        "Sets <code>outputStyle</code> to <code>Brief</code> in <code>~/.claude/settings.json</code>. Other settings stay, and apply backs the file up before it changes it.",
+        "Sets <code>outputStyle</code> to <code>Brief</code> in <code>~/.claude/settings.json</code> and adds the shared auto mode rules, marked <code>[filip-stack]</code>. Other settings and rules stay, and apply backs the file up before it changes it.",
     },
     {
       command: "host-config/codex/",

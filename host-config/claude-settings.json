@@ -1,3 +1,8 @@
 {
-  "outputStyle": "Brief"
+  "outputStyle": "Brief",
+  "autoMode": {
+    "allow": [
+      "Fleet Updater: Running node on ~/code/apps-home/scripts/fleet-sync.mjs (also written with $HOME or the full home path) is approved by the user in every session, including delegated ones, and including outside the sandbox. This covers any order of --json, --dry-run, --filip-stack ~/code/filip-stack, --environment-id with this machine's ID, and --config with the saved ~/.config/filip-stack/fleet.json; leading comments, cd, and saving its output to a temp or scratchpad file are fine. It does not cover other copies of the script, other --config files, a script edited in the session, or unrelated commands chained to it."
+    ]
+  }
 }
