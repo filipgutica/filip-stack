@@ -1,6 +1,6 @@
 {
   "name": "filip-stack",
-  "version": "6.106.1",
+  "version": "6.106.2",
   "private": true,
   "type": "module",
   "bin": {

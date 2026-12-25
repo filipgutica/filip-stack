@@ -1,3 +1,10 @@
+## [6.106.2](https://github.com/filipgutica/filip-stack/compare/v6.106.1...v6.106.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **pr:** fold unchanged table rows and keep names whole in Markdown pages ([#481](https://github.com/filipgutica/filip-stack/issues/481)) ([1698cd2](https://github.com/filipgutica/filip-stack/commit/1698cd20da8cbe191aa5b107ce7c0153694b8d3b))
+
 ## [6.106.1](https://github.com/filipgutica/filip-stack/compare/v6.106.0...v6.106.1) (2026-12-25)
 
 
