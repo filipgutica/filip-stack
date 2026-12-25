@@ -18,7 +18,7 @@ framework. Both live in this skill's `scripts/` directory.
 
 ```sh
 node <skill-directory>/scripts/ui-check.mjs --url http://localhost:5173/settings \
-  --widths 320,375,1280 --themes light,dark --tokens src/tokens.css
+  --widths 320,375,1280 --themes light,dark --breakpoints auto --tokens src/tokens.css
 ```
 
 For each URL, width, and theme it loads a fresh page and:
@@ -26,6 +26,13 @@ For each URL, width, and theme it loads a fresh page and:
 - saves a full-page screenshot;
 - runs axe-core with the WCAG 2.0 to 2.2 A and AA rules;
 - checks that the page does not scroll sideways;
+- with `--breakpoints auto`, reads the width media queries the page loaded and
+  repeats the three checks above just below, at, and above each one (767, 768,
+  and 769 for `768px`), in the first theme. A layout often breaks only where
+  it changes, so use this when you check a screen or change its layout. A
+  text, color, or label change needs only the ordinary widths. It cannot
+  see breakpoints in container queries or scripts: list their widths, as in
+  `--breakpoints auto,600`.
 - with `--tokens`, lists computed colors, font sizes, radii, and padding or
   gaps that match no custom property in that CSS file. Aliases such as
   `var(--space-2)` resolve through the page, and `em` values resolve per
@@ -51,7 +58,14 @@ Options: `--theme-attr <attribute>` for apps that switch themes with an
 attribute on `<html>` instead of `prefers-color-scheme`; `--fail-on-tokens`
 to make off-token values fail the run; `--out <dir>` for the results.
 
-It writes `results.json` and the screenshots, prints each page's counts
+For each URL it also saves `<n>-<path>-overview.png`: the whole page at phone
+and desktop width, side by side in one small image, in the first theme. It
+needs a width of 480 or less and one of 1024 or more in `--widths`. Look at it
+first, for sections that repeat the same layout or content and for text or
+images cut off at an edge.
+
+It writes `results.json` and the screenshots, names each page that scrolls
+sideways, prints each page's counts
 when asked, prints what it did not check, and prints the violation count
 (axe nodes plus pages that overflow) as its last line. It exits 1 when axe
 or overflow finds a problem.
@@ -91,6 +105,12 @@ prints the passed count as its last line and exits 1 on any failure. Without
 - The token scan matches values, not intent: a value that matches the wrong
   token passes, and tokens built from `calc()`, `clamp()`, or percentages may
   appear as off-token. Treat its list as places to look.
+- The overview cuts a long page into columns, so an element split between the
+  bottom of one column and the top of the next is not clipped. Confirm
+  anything that looks cut off in the full-size screenshot before you report
+  it. The labels give the position in page pixels.
+- Compare scores only between runs with the same `--breakpoints` value,
+  because each edge adds pages that can fail.
 - Counts are before and after evidence for the owning design system's
   minimal-by-default rules. Run `--count` before and after a UI change at
   the same widths and themes, and give a reason for any count that rises.

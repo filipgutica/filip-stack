@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Checks a running UI at each URL, width, and theme: screenshots, axe-core WCAG 2.2 AA, horizontal
 // overflow, computed values that match no design token, and with --count, visible words, boxes, and
-// controls.
+// controls. With --breakpoints, also checks just below, at, and above each breakpoint.
 // Usage: node ui-check.mjs --url <url> [--url <url>] [--widths 320,375,1280] [--themes light,dark]
-//   [--theme-attr data-theme] [--tokens <css file>] [--fail-on-tokens] [--count] [--project <dir>] [--out <dir>]
+//   [--breakpoints auto|768,1024] [--theme-attr data-theme] [--tokens <css file>] [--fail-on-tokens] [--count] [--project <dir>] [--out <dir>]
 // Playwright and @axe-core/playwright resolve from --project (default: the current directory).
-// Writes <out>/results.json and one PNG per combination. Prints the accessibility violation count as
+// Writes <out>/results.json and one PNG per combination, plus a phone and desktop overview per URL. Prints the accessibility violation count as
 // the last line. Exits 1 when a check fails and 2 when a check cannot run.
 
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -17,9 +17,18 @@ import { pathToFileURL } from 'node:url'
 export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 // Every page loads at this height; --count takes it as the first screen.
 const VIEWPORT_HEIGHT = 900
+// WCAG 1.4.10 asks for reflow down to this width, so a breakpoint found below it adds no checks.
+const MIN_REFLOW_WIDTH = 320
+
+const parseBreakpoints = (value) => {
+  const parts = value.split(',')
+  const listed = parts.filter((part) => part !== 'auto').map(Number)
+  if (listed.some((w) => !Number.isInteger(w) || w < 2)) throw new Error('--breakpoints takes auto, widths in px, or both')
+  return { auto: parts.includes('auto'), listed }
+}
 
 export const parseArgs = (argv) => {
-  const opts = { urls: [], widths: [375, 1280], themes: ['light', 'dark'], themeAttr: null, tokens: null, failOnTokens: false, count: false, project: process.cwd(), out: null }
+  const opts = { urls: [], widths: [375, 1280], themes: ['light', 'dark'], breakpoints: null, themeAttr: null, tokens: null, failOnTokens: false, count: false, project: process.cwd(), out: null }
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i]
     const value = () => {
@@ -30,6 +39,7 @@ export const parseArgs = (argv) => {
     if (flag === '--url') opts.urls.push(value())
     else if (flag === '--widths') opts.widths = value().split(',').map(Number)
     else if (flag === '--themes') opts.themes = value().split(',')
+    else if (flag === '--breakpoints') opts.breakpoints = parseBreakpoints(value())
     else if (flag === '--theme-attr') opts.themeAttr = value()
     else if (flag === '--tokens') opts.tokens = value()
     else if (flag === '--fail-on-tokens') opts.failOnTokens = true
@@ -50,6 +60,41 @@ export const tokenValues = (css) =>
 
 // A screenshot file stem that stays unique when two URLs share a path, such as `/?a` and `/?b`.
 export const fileStem = (url, index) => `${index + 1}-${new URL(url).pathname.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'home'}`
+
+// The width breakpoints, in px, in a list of media query texts, and the width queries it cannot read, such
+// as calc(). In a media query, em and rem are the browser's initial font size, 16px.
+export const breakpointsIn = (texts) => {
+  const length = String.raw`(\d*\.?\d+)(px|r?em)`
+  const widths = new RegExp(String.raw`(?<![\w-])(?:(?:min-|max-)?width\s*(?::|[<>]?=?)\s*${length}|${length}\s*[<>]=?\s*(?=width))`, 'g')
+  const breakpoints = new Set()
+  const unread = new Set()
+  for (const query of texts.flatMap((text) => text.split(','))) {
+    if (/^\s*(?:only\s+)?print\b/.test(query)) continue
+    for (const [, after, afterUnit, before, beforeUnit] of query.matchAll(widths)) {
+      breakpoints.add(Number(after ?? before) * ((afterUnit ?? beforeUnit) === 'px' ? 1 : 16))
+    }
+    if (/(?<![\w-])(?:min-|max-)?width\b/.test(query.replace(widths, ''))) unread.add(query.trim())
+  }
+  return { breakpoints: [...breakpoints].sort((a, b) => a - b), unread: [...unread] }
+}
+
+// Maps each width just below, at, and above a breakpoint to the breakpoints it tests. A fractional
+// breakpoint, such as 767.98px, takes effect between two whole widths, so "at" is the upper one.
+export const edgeWidths = (breakpoints) => {
+  const edges = new Map()
+  for (const breakpoint of breakpoints) {
+    for (const width of [-1, 0, 1].map((step) => Math.ceil(breakpoint) + step)) edges.set(width, [...edges.get(width) ?? [], breakpoint])
+  }
+  return new Map([...edges].sort(([a], [b]) => a - b))
+}
+
+// The phone and desktop widths an overview shows, or null when --widths lacks either.
+export const overviewWidths = (widths) => {
+  const nearest = (list, target) => list.toSorted((a, b) => Math.abs(a - target) - Math.abs(b - target))[0]
+  const phone = nearest(widths.filter((w) => w <= 480), 375)
+  const desktop = nearest(widths.filter((w) => w >= 1024), 1280)
+  return phone && desktop ? [phone, desktop] : null
+}
 
 // Fails the run with exit 2 when the page did not load, so an error page is never checked as a pass.
 export const assertLoaded = (response, url) => {
@@ -169,6 +214,48 @@ const countPage = async (page) => {
   return page.evaluate(countUi, VIEWPORT_HEIGHT)
 }
 
+// Every media query Chromium parsed for the page, including those in imported, cross-origin, and shadow DOM
+// stylesheets, whose rules page scripts cannot always read.
+const mediaQueries = async (page) => {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('DOM.enable')
+  await cdp.send('CSS.enable')
+  const { medias } = await cdp.send('CSS.getMediaQueries')
+  return medias.map((media) => media.text)
+}
+
+// Runs in a blank page. Lays the screenshots out small, side by side, and cuts a long page into columns that
+// read left to right, so the whole page fits in one image. Labels give each column's range in page pixels.
+const drawOverview = async (views) => {
+  const columnHeight = 800
+  document.body.style.cssText = 'margin:0;padding:16px;width:fit-content;max-width:1568px;display:flex;flex-wrap:wrap;gap:16px;background:#d4d4d4;color:#111;font:12px sans-serif'
+  for (const { width, shownWidth, src } of views) {
+    const img = new Image()
+    img.src = src
+    await img.decode()
+    const scale = shownWidth / width
+    const step = Math.floor(columnHeight / scale)
+    for (let top = 0; top < img.naturalHeight; top += step) {
+      const bottom = Math.min(top + step, img.naturalHeight)
+      const column = document.createElement('div')
+      const crop = document.createElement('div')
+      crop.style.cssText = `margin-top:4px;width:${img.naturalWidth * scale}px;height:${(bottom - top) * scale}px;background:url(${src}) 0 ${-top * scale}px / ${img.naturalWidth * scale}px auto no-repeat`
+      column.append(`${width}px wide, ${top} to ${bottom}`, crop)
+      document.body.append(column)
+    }
+  }
+}
+
+// Shows a 1280px page at quarter size, and a phone page larger so its text stays readable.
+const saveOverview = async (browser, views, path) => {
+  const page = await browser.newPage({ viewport: { width: 1600, height: VIEWPORT_HEIGHT } })
+  await page.evaluate(drawOverview, views.map(({ width, screenshot }) => ({
+    width, shownWidth: width <= 480 ? 160 : 320, src: `data:image/png;base64,${readFileSync(screenshot, 'base64')}`,
+  })))
+  await page.locator('body').screenshot({ path })
+  await page.close()
+}
+
 const countLine = ({ url, width, theme, counts: { firstScreen: f, wholePage: w } }) =>
   `Counts, first screen / whole page, ${url} at ${width}px ${theme}: words ${f.words} / ${w.words}, boxes ${f.boxes} / ${w.boxes}, controls ${f.controls} / ${w.controls}`
 
@@ -203,28 +290,54 @@ const run = async (opts) => {
   mkdirSync(out, { recursive: true })
   const browser = await chromium.launch()
   const runs = []
+  const overviews = []
+  const unread = new Set()
+  // Checks one combination in a fresh context, so each screenshot comes from a fresh page load. Counts and
+  // tokens stay at the ordinary widths, so an edge check never changes a before and after comparison of them.
+  const checkPage = async ({ url, index, width, theme, breakpoints = null }) => {
+    const context = await browser.newContext({ viewport: { width, height: VIEWPORT_HEIGHT }, colorScheme: theme })
+    const page = await context.newPage()
+    assertLoaded(await page.goto(url, { waitUntil: 'load' }), url)
+    if (opts.themeAttr) await page.evaluate(([attr, value]) => document.documentElement.setAttribute(attr, value), [opts.themeAttr, theme])
+    const counts = opts.count && !breakpoints ? await countPage(page) : null
+    const screenshot = join(out, `${fileStem(url, index)}-${width}-${theme}.png`)
+    await page.screenshot({ path: screenshot, fullPage: true })
+    const result = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
+    const offToken = tokens && !breakpoints ? await page.evaluate(offTokenScan, tokens) : null
+    runs.push({
+      url, width, theme, breakpoints, screenshot, overflow, offToken, counts,
+      axe: result.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => n.target.join(' ')) })),
+    })
+    const queries = opts.breakpoints?.auto && !breakpoints ? await mediaQueries(page) : []
+    await context.close()
+    return queries
+  }
+  // The layout at an edge does not depend on the theme, so edges run in the first theme only.
+  const checkEdges = async ({ url, index, queries }) => {
+    const found = breakpointsIn(queries)
+    for (const query of found.unread) unread.add(query)
+    const auto = found.breakpoints.filter((b) => b >= MIN_REFLOW_WIDTH)
+    if (opts.breakpoints.auto) console.log(`Breakpoints in ${url}: ${auto.length ? auto.map((b) => `${b}px`).join(', ') : 'no width media queries found'}`)
+    for (const [width, breakpoints] of edgeWidths(new Set([...auto, ...opts.breakpoints.listed]))) {
+      const tooNarrow = width < MIN_REFLOW_WIDTH && !breakpoints.some((b) => opts.breakpoints.listed.includes(b))
+      if (!tooNarrow && !opts.widths.includes(width)) await checkPage({ url, index, width, theme: opts.themes[0], breakpoints })
+    }
+  }
+  const overviewOf = overviewWidths(opts.widths)
   try {
     for (const [index, url] of opts.urls.entries()) {
+      const queries = []
       for (const width of opts.widths) {
-        for (const theme of opts.themes) {
-          // A fresh context per combination, so each screenshot comes from a fresh page load.
-          const context = await browser.newContext({ viewport: { width, height: VIEWPORT_HEIGHT }, colorScheme: theme })
-          const page = await context.newPage()
-          assertLoaded(await page.goto(url, { waitUntil: 'load' }), url)
-          if (opts.themeAttr) await page.evaluate(([attr, value]) => document.documentElement.setAttribute(attr, value), [opts.themeAttr, theme])
-          const counts = opts.count ? await countPage(page) : null
-          const screenshot = join(out, `${fileStem(url, index)}-${width}-${theme}.png`)
-          await page.screenshot({ path: screenshot, fullPage: true })
-          const result = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
-          const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
-          const offToken = tokens ? await page.evaluate(offTokenScan, tokens) : null
-          runs.push({
-            url, width, theme, screenshot, overflow, offToken, counts,
-            axe: result.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.map((n) => n.target.join(' ')) })),
-          })
-          await context.close()
-        }
+        for (const theme of opts.themes) queries.push(...await checkPage({ url, index, width, theme }))
       }
+      if (overviewOf) {
+        const file = join(out, `${fileStem(url, index)}-overview.png`)
+        const views = overviewOf.map((width) => runs.find((r) => r.url === url && r.width === width))
+        await saveOverview(browser, views, file)
+        overviews.push({ url, theme: opts.themes[0], widths: overviewOf, file })
+      }
+      if (opts.breakpoints) await checkEdges({ url, index, queries })
     }
   } finally {
     await browser.close()
@@ -232,10 +345,16 @@ const run = async (opts) => {
   const summary = summarize(runs, opts)
   const unchecked = ['Non-text contrast of control boundaries and states (WCAG 1.4.11)', 'Target size (WCAG 2.5.8)', 'Keyboard paths and focus order', 'Task success']
   if (!tokens) unchecked.push('Design tokens (pass --tokens)')
-  writeFileSync(join(out, 'results.json'), `${JSON.stringify({ summary, unchecked, runs }, null, 2)}\n`)
+  if (!opts.breakpoints) unchecked.push('Breakpoint edges (pass --breakpoints auto)')
+  if (opts.breakpoints?.auto) unchecked.push('Breakpoints set in container queries or scripts (list their widths in --breakpoints)')
+  if (unread.size) unchecked.push(`Breakpoints it could not read (list their widths in --breakpoints): ${[...unread].join(' | ')}`)
+  writeFileSync(join(out, 'results.json'), `${JSON.stringify({ summary, unchecked, overviews, runs }, null, 2)}\n`)
   console.log(`axe violations: ${summary.axe} nodes; horizontal overflow: ${summary.overflow} of ${runs.length} pages; off-token values: ${tokens ? summary.tokens : 'not checked'}`)
+  for (const r of runs.filter((x) => x.overflow)) console.log(`Sideways scroll: ${r.url} at ${r.width}px ${r.theme}${r.breakpoints ? ` (edge of ${r.breakpoints.map((b) => `${b}px`).join(', ')})` : ''}`)
   for (const counted of runs.filter((r) => r.counts)) console.log(countLine(counted))
   console.log(`Not checked: ${unchecked.join('; ')}`)
+  for (const { url, file } of overviews) console.log(`Overview of ${url}: ${file}`)
+  if (!overviews.length) console.log('Overview: skipped, because --widths needs a phone width (480 or less) and a desktop width (1024 or more)')
   console.log(`Results: ${join(out, 'results.json')}`)
   console.log(summary.violations)
   return summary.failed ? 1 : 0

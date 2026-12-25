@@ -65,6 +65,10 @@ jobs:
           pnpm --dir apps/workflow-analytics-ui exec playwright install --with-deps chromium
           pnpm --dir apps/workflow-analytics-ui test:browser
 
+      # Uses the Chromium, Playwright and axe-core installed for the Hub UI above.
+      - name: Test interface-design browser checks
+        run: pnpm test:skills:browser
+
       # Only the release job on a main push downloads it.
       - name: Upload tested Analytics UI
         if: github.event_name == 'push'
