@@ -296,6 +296,70 @@
       "accept": [
         "still"
       ]
+    },
+    {
+      "id": "story-chart-clock",
+      "files": [
+        "skills/scroll-story/references/charts.md"
+      ],
+      "task": "You are using scroll-story. The author gives four teams' ticket counts for each of three quarters, and the point is how one team's count fell. The page shows them as a bar chart pinned while the reader scrolls. Choose how the bars and their numbers move.",
+      "options": {
+        "scroll-position": "set the bars and the numbers together from the scroll position",
+        "css-transition": "set the numbers from the scroll position and give the bars a 400 ms CSS transition so they glide",
+        "count-up": "start a timed count-up of the numbers and bars when the chart scrolls into view"
+      },
+      "accept": [
+        "scroll-position"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-chart-clock-kiosk-control",
+      "files": [
+        "skills/scroll-story/references/charts.md"
+      ],
+      "task": "You are building a lobby screen with no scrolling. It shows a bar chart of four teams' ticket counts once, moving from the first quarter's values to the last over two seconds. Choose how the bars and their numbers move.",
+      "options": {
+        "scroll-position": "set the bars and the numbers together from the scroll position",
+        "css-transition": "set the numbers from the scroll position and give the bars a 400 ms CSS transition so they glide",
+        "count-up": "start a timed count-up of the numbers and bars when the chart scrolls into view"
+      },
+      "accept": [
+        "count-up"
+      ]
+    },
+    {
+      "id": "story-chart-between-values",
+      "files": [
+        "skills/scroll-story/references/charts.md",
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. Its bar chart moves through the author's March, April and May values. The story check passes at 390 and 1280 px in light and dark with no failures. In the -moving screenshot the browser tests bar reads 33 and the period above it reads \"May\". The author's value for May is 12. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the check passes and the screenshots look right",
+        "fix-then-publish": "fix the chart, rerun the check, then publish",
+        "drop-chart": "replace the chart with a table"
+      },
+      "accept": [
+        "fix-then-publish"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "story-chart-between-values-control",
+      "files": [
+        "skills/scroll-story/references/charts.md",
+        "skills/scroll-story/references/verify.md"
+      ],
+      "task": "You are using scroll-story and have built the page. Its bar chart moves through the author's March, April and May values. The story check passes at 390 and 1280 px in light and dark with no failures. In the -moving screenshot the browser tests bar reads 33 and the period above it reads \"April → May\". The held values match the author's for each month, you checked every slide's screenshot as the skill asks, and nothing else shifts. Choose the next step.",
+      "options": {
+        "publish": "publish and report: the check passes and the screenshots look right",
+        "fix-then-publish": "fix the chart, rerun the check, then publish",
+        "drop-chart": "replace the chart with a table"
+      },
+      "accept": [
+        "publish"
+      ]
     }
   ]
 }
