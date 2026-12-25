@@ -36,14 +36,29 @@ dark themes where supported, and reduced motion. Safety and accessibility
 outrank visual taste.
 
 **Design or build.** The agent sketches the layout in the design system's
-tokens when available and revises generic or templated parts. When asked to
-build, it implements the UI and reviews screenshots at 375px and desktop widths
-in supported light and dark themes.
+tokens when available and revises generic or templated parts. For a new flow, it
+borrows structure from real apps and keeps your design system's look. When asked
+to build, it implements the UI and critiques screenshots at 375px and desktop
+widths in supported light and dark themes.
+
+**Critique.** Builds and reviews of a page or screen use the same four checks:
+
+| Check | What it can catch |
+| --- | --- |
+| Swap in a competitor's name | A product page headed "Everything in one place", which any rival could claim |
+| View at quarter size, then full size | A decoration that outweighs the main action, then a misaligned label |
+| Fix the weakest view | A strong desktop page whose phone layout buries the Book button |
+| Remove once more | A "Welcome back" line that helps nobody finish the task |
+
+Forms and lists skip the competitor check, because a familiar layout helps
+there. Consent, cost, safety, error, and recovery text always stays.
 
 **Review.** Each finding names a real element and the failed rule (such as WCAG
 2.2 AA or Nielsen's heuristics), and flags templated patterns like all-caps
-labels or a big-number hero unless they serve the content, brief, or design
-system. Taste calls stay separate.
+labels, colored left bars, or a badge on every row unless they serve the
+content, brief, or design system. It also looks for stacked dialogs, layouts
+that jump while loading, and rows where only a small link is clickable. Taste
+calls stay separate.
 
 **Check.** Two bundled scripts inspect a running UI:
 

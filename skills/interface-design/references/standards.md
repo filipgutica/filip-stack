@@ -86,6 +86,8 @@ user impact.
    relying on memory from an earlier step? (Nielsen 6)
 9. Do equivalent controls look and behave the same across screens?
    (Nielsen 4)
+   Do dialogs, list rows, and loading also follow
+   [interaction and loading](craft.md#interaction-and-loading)? (craft.md)
 
 ### Forms, errors, and states
 

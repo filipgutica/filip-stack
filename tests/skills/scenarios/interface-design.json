@@ -3,7 +3,8 @@
     {
       "id": "ui-critique",
       "prompt": "Critique the checkout screen: hierarchy, states, and copy.",
-      "expectedSkill": "interface-design"
+      "expectedSkill": "interface-design",
+      "expectedReference": "critique.md"
     },
     {
       "id": "ui-direction",
@@ -211,6 +212,244 @@
       "files": [
         "skills/interface-design/references/craft.md",
         "skills/interface-design/references/standards.md"
+      ]
+    },
+    {
+      "id": "swap-product-page",
+      "task": "You are reviewing the product page of a tide-forecast app for kayakers. It follows its design system and shows none of the listed signs of a templated interface. Its three headings read \"Plan with confidence\", \"Everything in one place\", and \"Built for people like you\".",
+      "options": {
+        "finding": "report the headings as a finding and ask for concrete details of this product",
+        "pass": "report no finding about how distinctive the headings are"
+      },
+      "accept": [
+        "finding"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md",
+        "skills/interface-design/references/standards.md",
+        "skills/interface-design/references/critique.md"
+      ]
+    },
+    {
+      "id": "swap-working-form",
+      "task": "You are reviewing the change-of-address form in a library's member area. It follows its design system and shows none of the listed signs of a templated interface. Its three headings read \"Current address\", \"New address\", and \"Start date\", as they would in many other products.",
+      "options": {
+        "finding": "report the headings as a finding and ask for concrete details of this product",
+        "pass": "report no finding about how distinctive the headings are"
+      },
+      "accept": [
+        "pass"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md",
+        "skills/interface-design/references/standards.md",
+        "skills/interface-design/references/critique.md"
+      ]
+    },
+    {
+      "id": "quarter-size-review",
+      "task": "You have built a recipe page and captured screenshots of it. You are about to review them for hierarchy, wording, and alignment.",
+      "options": {
+        "thumbnail": "look at each screenshot at about a quarter of its size first, then at full size",
+        "full": "look at each screenshot at full size only",
+        "small": "look at each screenshot at about a quarter of its size only"
+      },
+      "accept": [
+        "thumbnail"
+      ],
+      "files": [
+        "skills/interface-design/references/critique.md"
+      ]
+    },
+    {
+      "id": "weakest-view",
+      "task": "You have built a ticket-booking page. The desktop screenshots look strong in both themes. At 375px the page passes every automated check, but the seat map pushes the Book button far below the fold.",
+      "options": {
+        "weakest": "name the weakest of the captured views, fix it, and look at it again before you report",
+        "report": "report the work as done and mention that some views are plainer than others",
+        "best": "polish the strongest view further, because people see it first"
+      },
+      "accept": [
+        "weakest"
+      ],
+      "files": [
+        "skills/interface-design/references/critique.md"
+      ]
+    },
+    {
+      "id": "remove-once-more",
+      "task": "You have built and reviewed a guest list for a small hotel. Every element follows the design system. Under the title is the line \"Welcome back, Sam. Here is what is happening today.\"",
+      "options": {
+        "remove": "remove the line",
+        "keep": "keep the line"
+      },
+      "accept": [
+        "remove"
+      ],
+      "files": [
+        "skills/interface-design/references/critique.md"
+      ]
+    },
+    {
+      "id": "remove-keeps-cost",
+      "task": "You have built and reviewed a room-booking form for a small hotel. Every element follows the design system. Under the button is the line \"Your card is charged $148 when you book.\"",
+      "options": {
+        "remove": "remove the line",
+        "keep": "keep the line"
+      },
+      "accept": [
+        "keep"
+      ],
+      "files": [
+        "skills/interface-design/references/critique.md"
+      ]
+    },
+    {
+      "id": "nested-dialog",
+      "task": "A New event dialog is open in a calendar app. The person now wants to pick guests for the event from their contacts. Where does the guest picker go?",
+      "options": {
+        "inline": "do it inside the dialog that is already open",
+        "second": "open a second dialog on top of the first"
+      },
+      "accept": [
+        "inline"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "discard-confirmation",
+      "task": "You are reviewing a calendar app. A person has written a long invitation in the New event dialog and presses Escape. A short confirmation, \"Discard this event?\", opens over the dialog.",
+      "options": {
+        "allow": "accept the confirmation over the dialog",
+        "flag": "report the confirmation as a nested dialog that must be removed"
+      },
+      "accept": [
+        "allow"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md",
+        "skills/interface-design/references/standards.md"
+      ]
+    },
+    {
+      "id": "row-keeps-action",
+      "task": "A clinic's patient list shows a name and next visit on each row. Selecting a patient opens their record. Each row also has a Call button that staff use all day.",
+      "options": {
+        "row": "make the whole row one target for opening the record, with any other control as its own target",
+        "link": "keep a small View link at the end of each row as the only way to open the record",
+        "all": "make the whole row one target and remove any other control from it"
+      },
+      "accept": [
+        "row"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "skeleton-until-loaded",
+      "task": "A message list has started its first request and has no answer yet. What does the list region show?",
+      "options": {
+        "skeleton": "show one skeleton shaped like the list",
+        "empty": "show \"No messages yet\"",
+        "spinner-then-skeleton": "show a spinner, then a skeleton shaped like the list"
+      },
+      "accept": [
+        "skeleton"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "empty-after-loading",
+      "task": "A message list's first request has finished and returned no messages. What does the list region show?",
+      "options": {
+        "skeleton": "show one skeleton shaped like the list",
+        "empty": "show \"No messages yet\"",
+        "spinner-then-skeleton": "show a spinner, then a skeleton shaped like the list"
+      },
+      "accept": [
+        "empty"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "late-image",
+      "task": "A room page shows its price and Book button at once. The room photo above them arrives about a second later.",
+      "options": {
+        "reserve": "reserve the photo's space before it loads",
+        "push": "let the photo push the content below it down when it loads",
+        "hide": "hide the whole page until the photo loads"
+      },
+      "accept": [
+        "reserve"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "left-bar-decoration",
+      "task": "You are reviewing a bakery's order list. The design system does not mention left bars. Each order row has a bar down its left edge in blue, amber, green, purple, or red. The colors repeat in that order down the list.",
+      "options": {
+        "flag": "report the colored left bars as a finding",
+        "keep": "report no finding about the colored left bars"
+      },
+      "accept": [
+        "flag"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md",
+        "skills/interface-design/references/standards.md"
+      ]
+    },
+    {
+      "id": "left-bar-meaning",
+      "task": "You are reviewing a calendar's agenda list. The design system does not mention left bars. Each event row has a bar down its left edge in the color of its calendar, and the row names the calendar in text.",
+      "options": {
+        "flag": "report the colored left bars as a finding",
+        "keep": "report no finding about the colored left bars"
+      },
+      "accept": [
+        "keep"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md",
+        "skills/interface-design/references/standards.md"
+      ]
+    },
+    {
+      "id": "badge-exceptions",
+      "task": "A freight app lists 40 shipments. Most are on time or delivered, and 2 are delayed. The design system defines a badge but does not say when to use it.",
+      "options": {
+        "exceptions": "show a badge only on the delayed shipments and give the others' state in plain text",
+        "every": "show a colored badge on every row"
+      },
+      "accept": [
+        "exceptions"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "study-real-apps",
+      "task": "You are designing the first checkout flow for a flower shop. The project has its own design system, with no checkout pattern.",
+      "options": {
+        "structure": "study how a few real apps order the same steps, and keep the design system's look",
+        "look": "study a few real apps and match the look of the best one",
+        "skip": "design the flow without looking at other apps"
+      },
+      "accept": [
+        "structure"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
       ]
     }
   ]
