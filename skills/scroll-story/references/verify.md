@@ -38,8 +38,9 @@ For each width and theme it:
    and, at every position where the list is pinned, checks that exactly one
    stage is active, that it is the step nearest the reading line, and that
    its text is fully on screen. A sequence that never pins fails;
-5. sweeps each `[data-chart]` down and back up in 40px steps, starting from a
-   fresh load, and saves it part-way through a change
+5. sweeps each `[data-chart]` down and back up from a fresh load. It measures every
+   40px, alternating between a chart that has caught up with the scroll and
+   one still gliding to it, and saves it part-way through a change
    (`-chart-<n>-moving`) and at its last values (`-chart-<n>-last`).
 
 The chart sweep fails when:

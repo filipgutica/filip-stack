@@ -123,7 +123,7 @@ export const readNumber = (text) => {
 
 const MIN_LABEL_PX = 12
 // How many sweep positions must show the whole chart at its first and at its last values.
-const HOLD_SAMPLES = 3
+const HOLD_SAMPLES = 2
 
 const overlap = (a, b) => ({ x: Math.min(a.right, b.right) - Math.max(a.left, b.left), y: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) })
 const shown = (s) => s.data.map((d) => d.text).join('|')
@@ -145,11 +145,12 @@ const labelProblems = ({ data, viewport }) => data.flatMap((d, i) => {
 })
 
 // Judges one chart from samples taken on the way down and at the same scroll positions on the way
-// up. It compares each mark's drawn length with the number its label shows, never with a value the
+// up, each once the chart has caught up with the scroll. `moving` holds samples taken right after a
+// scroll, when a gliding chart is still on its way: its labels must be right there too. It compares each mark's drawn length with the number its label shows, never with a value the
 // page declares, on the scale of the largest value held at either end. A reduced-motion pass also gets the
 // motion pass's last sample. Repeats of a problem are reported once, with their count.
-export const chartFailures = ({ down, up, motion = null }) => {
-  const all = [...down, ...up]
+export const chartFailures = ({ down, up, moving = [], motion = null }) => {
+  const all = [...down, ...up, ...moving]
   if (all.some((s) => !s.data.length)) return ['no [data-datum] in the chart']
   if (all.some((s) => s.data.some((d) => d.size === null))) return ['each [data-datum] needs one [data-mark] and one [data-readout]']
   const unread = all.flatMap((s) => s.data).find((d) => !readNumber(d.text))
@@ -204,11 +205,13 @@ export const chartFailures = ({ down, up, motion = null }) => {
 }
 
 // Runs in the page: scrolls to one position, lets the page draw its next frame, and measures the
-// nth chart. A mark or label still catching up on a transition or timer is measured as it is.
-const sampleChart = async ([n, y]) => {
+// nth chart. A mark or label still catching up on a transition or timer is measured as it is. With
+// settle, it first waits up to a second for a chart that says it is gliding to arrive.
+const sampleChart = async ([n, y, settle]) => {
   window.scrollTo({ top: y, behavior: 'instant' })
   for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame)
   const chart = document.querySelectorAll('[data-chart]')[n]
+  for (let i = 0; settle && i < 60 && chart.hasAttribute('data-gliding'); i += 1) await new Promise(requestAnimationFrame)
   const box = ({ left, right, top, bottom }) => ({ left, right, top, bottom })
   const textBox = (el) => {
     const range = document.createRange()
@@ -252,19 +255,24 @@ const checkCharts = async ({ page, tag, shot, width, reduce, settle, ends }) => 
       const { top, bottom } = document.querySelectorAll('[data-chart]')[k].getBoundingClientRect()
       return { start: Math.max(0, top + scrollY - innerHeight), end: Math.min(bottom + scrollY, document.documentElement.scrollHeight - innerHeight) }
     }, n)
+    // Settling takes longest, so do it at every other step and measure in passing between them.
     const stops = []
-    for (let y = range.start; y < range.end; y += SWEEP_STEP) stops.push(y)
+    const passing = []
+    for (let y = range.start; y < range.end; y += SWEEP_STEP * 2) stops.push(y)
     stops.push(range.end)
     const sweep = async (list) => {
       const samples = []
-      for (const y of list) samples.push(await page.evaluate(sampleChart, [n, y]))
+      for (const [i, y] of list.entries()) {
+        if (i) passing.push(await page.evaluate(sampleChart, [n, (list[i - 1] + y) / 2, false]))
+        samples.push(await page.evaluate(sampleChart, [n, y, true]))
+      }
       return samples
     }
     const down = await sweep(stops)
     const up = await sweep(stops.toReversed())
     const key = `${width}-${n}`
     const name = `${tag}: chart ${n + 1}`
-    for (const line of chartFailures({ down, up, motion: reduce ? ends.get(key) : null })) failures.push(`${name}: ${line}`)
+    for (const line of chartFailures({ down, up, moving: passing, motion: reduce ? ends.get(key) : null })) failures.push(`${name}: ${line}`)
     if (!reduce) ends.set(key, down.at(-1))
     const changed = down.flatMap((s, i) => (i && s.data.length && shown(s) !== shown(down[i - 1]) ? [i] : []))
     // The first position at a held value has changed too, so prefer one that differs on both sides.
@@ -273,7 +281,7 @@ const checkCharts = async ({ page, tag, shot, width, reduce, settle, ends }) => 
     const views = [['moving', moving[Math.floor(moving.length / 2)]], ['last', down.findIndex((s) => inView(s) && shown(s) === shown(down.at(-1)))]]
     for (const [view, i] of views) {
       if (!(i >= 0) || down[i].data.some((d) => d.size === null)) continue
-      await page.evaluate(sampleChart, [n, stops[i]])
+      await page.evaluate(sampleChart, [n, stops[i], true])
       await page.screenshot({ path: shot(`chart-${n + 1}-${view}`) })
     }
     console.log(`${name} checked at ${stops.length} positions, down and up`)
