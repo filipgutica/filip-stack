@@ -1,3 +1,10 @@
+## [6.106.3](https://github.com/filipgutica/filip-stack/compare/v6.106.2...v6.106.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **scroll-story:** remove the moving-chart guidance and sharpen developer demos ([#482](https://github.com/filipgutica/filip-stack/issues/482)) ([90d734e](https://github.com/filipgutica/filip-stack/commit/90d734e6467ea8a6b2dfe99d2c00c495b29bf7ac))
+
 ## [6.106.2](https://github.com/filipgutica/filip-stack/compare/v6.106.1...v6.106.2) (2026-12-25)
 
 
