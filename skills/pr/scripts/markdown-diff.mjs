@@ -317,13 +317,14 @@ const findElements = (html) => {
   let parent
   for (const match of html.matchAll(/<(\/?)([a-z][\w-]*)(?:"[^"]*"|'[^']*'|[^"'>])*>/giu)) {
     const tag = match[2].toLowerCase()
-    if (voidTags.has(tag)) continue
+    const end = match.index + match[0].length
     if (!match[1]) {
-      parent = { tag, open: match[0], start: match.index, parent }
-      elements.push(parent)
+      const element = { tag, open: match[0], start: match.index, end, parent }
+      elements.push(element)
+      if (!voidTags.has(tag)) parent = element
     } else {
       if (parent?.tag !== tag) return undefined
-      parent.end = match.index + match[0].length
+      parent.end = end
       parent = parent.parent
     }
   }

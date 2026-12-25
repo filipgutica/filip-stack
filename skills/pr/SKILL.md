@@ -73,15 +73,15 @@ Write one line per behavior, not per file. State the rule as a reviewer sees it,
 
 ### Supporting pages
 
-Put a page that supports the PR, such as a report or an interactive comparison, in the PR's **Artifacts** tab as a [GitHub pull request artifact](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts), and link it in one line. Any host with a signed-in `gh` can publish one. GitHub Actions artifacts are a different feature.
+Put a page that supports the PR, such as a report or an interactive comparison, in the PR's **Artifacts** tab as a [GitHub pull request artifact](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts), and link it in one line. Any host can publish one with a `gh` account that can write to the repository's pull requests. GitHub Actions artifacts are a different feature.
 
 ```sh
 gh api -X PUT 'repos/<owner>/<repo>/pulls/<number>/artifacts/<name>' -f type=embedded_html -F body=@<file> --jq .number
 ```
 
 - The command prints the artifact's number. Link it as `[<page title>](https://github.com/<owner>/<repo>/pull/<number>/artifacts/<artifact number>)`, because GitHub shortens a bare URL to a link to the PR.
-- Publishing the same name again updates the page and keeps the link.
-- Use one self-contained HTML file. GitHub does not run its `<script>` elements, so build interaction with HTML and CSS. For a Markdown file, use `type=generic`.
+- To update a page the PR already links, send the new body to that artifact number, which works whoever published it and keeps the link: `gh api -X PATCH 'repos/<owner>/<repo>/pulls/<number>/artifacts/<artifact number>' -F body=@<file>`. A `PUT` under the same name updates only your own artifact.
+- Use one self-contained HTML file. GitHub does not run its `<script>` elements, so build interaction with HTML and CSS. It may also block links that leave the page, so show any address a reader needs as text. For a Markdown file, use `type=generic`.
 - Treat the page as readable by everyone who can open the PR.
 - The feature is in public preview. Tell the user that each viewer first turns on **Pull Request Artifacts** under their profile picture > **Feature preview**.
 - When GitHub refuses the request, publish with the host's artifact tool instead, and tell the user to share that page if others review the PR. When neither works, leave the line out and tell the user.
@@ -97,7 +97,7 @@ When the PR edits prose in Markdown files, publish the edits as a formatted supp
    ```
 
 2. Publish the file under the name `markdown-changes`, and link it as "Formatted Markdown changes".
-3. When the Markdown changes again, rerun the script and publish the same name.
+3. When the Markdown changes again, rerun the script and update the linked artifact.
 
 ### Evidence
 

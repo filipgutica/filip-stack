@@ -19,8 +19,8 @@ const html = table([
 // The document's own subscript is not a change.
 const untouched = table([row('water', 'H<sub>2</sub>O'), row('salt', 'NaCl'), row('iron', 'Fe')])
 
-// Two unchanged blocks, then a heading that places the change below it.
-const blocks = '<p>One.</p><p>Two.</p><div class="markdown-heading"><h2>Place</h2></div><p>New <ins>text</ins>.</p>'
+// Three unchanged blocks, then a heading that places the change below it.
+const blocks = '<p>One.</p><hr><p>Two.</p><div class="markdown-heading"><h2>Place</h2></div><p>New <ins>text</ins>.</p>'
 const ownFold = '<details><summary>More</summary><p>Hidden <del>text</del>.</p></details>'
 
 let browser
@@ -55,7 +55,7 @@ test('a changed table folds its unchanged rows and keeps the header', async () =
 test('unchanged blocks fold, and the heading above a change stays', async () => {
   const shown = async () => Promise.all(['One.', 'Two.', 'Place', 'New text.'].map((text) => page.getByText(text, { exact: true }).isVisible()))
   assert.deepEqual(await shown(), [false, false, true, true])
-  await page.getByRole('checkbox', { name: 'Show 2 unchanged blocks' }).check()
+  await page.getByRole('checkbox', { name: 'Show 3 unchanged blocks' }).check()
   assert.deepEqual(await shown(), [true, true, true, true])
 })
 
