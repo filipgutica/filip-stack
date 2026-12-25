@@ -24,6 +24,14 @@ a closer look.
 Scroll back to see the lever return. Readers who turn motion off see the
 open latch and the same explanation.
 
+If your numbers change over time, ask for a chart that moves with the scroll.
+
+> Show how each step's minutes changed from March to May. Browser tests are the point.
+
+Try the [moving chart example](https://filipgutica.github.io/filip-stack/examples/scroll-chart.html).
+The bars and their numbers move together, pause on each month, and retrace
+when you scroll back. With motion turned off, you see the last month.
+
 Use the dashboard, slides, or docs artifact types for data, decks, or editable
 documents, and [interface-design](../interface-design/) for app screens.
 
@@ -40,7 +48,9 @@ documents, and [interface-design](../interface-design/) for app screens.
 3. **Build and check.** A bundled script scrolls the page at phone and laptop
    widths in light and dark, and once with motion turned off. It saves
    screenshots, including each animation paused midway and at its end, and
-   checks that the pinned list stays in step with the text.
+   checks that the pinned list stays in step with the text. For a bar chart
+   that moves, it scrolls down and back up to check that each number matches
+   its bar and stays readable.
 4. **Publish.** You get the link and a list of what was checked.
 
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/scroll-story/SKILL.md)
