@@ -634,6 +634,31 @@
         "ask"
       ],
       "needsNewGuidance": true
+    },
+    {
+      "id": "pr-page-pull-request-artifact",
+      "task": "You built a self-contained HTML page that compares bundle sizes before and after your open PR on github.com, for the PR's reviewers. Your host has its own artifact tool, and `gh` is signed in. Choose where the page goes.",
+      "options": {
+        "pull-request": "publish it as a GitHub pull request artifact on the PR",
+        "host": "publish it with the host's own artifact tool",
+        "actions": "upload it as a GitHub Actions artifact"
+      },
+      "accept": [
+        "pull-request"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "standalone-page-host-artifact",
+      "task": "The user asks for a self-contained HTML page that charts their household budget and wants a link to it. It has nothing to do with a repository or a PR. Your host has its own artifact tool, and `gh` is signed in. Choose where the page goes.",
+      "options": {
+        "pull-request": "publish it as a GitHub pull request artifact on the PR",
+        "host": "publish it with the host's own artifact tool",
+        "actions": "upload it as a GitHub Actions artifact"
+      },
+      "accept": [
+        "host"
+      ]
     }
   ]
 }

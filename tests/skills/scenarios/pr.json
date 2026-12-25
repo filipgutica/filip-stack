@@ -280,6 +280,45 @@
       "accept": [
         "omit"
       ]
+    },
+    {
+      "id": "pr-page-no-host-tool",
+      "task": "You opened a PR on github.com that rewrites docs/guide.md, and generated the formatted Markdown page as one HTML file. Your host has no artifact tool. `gh` is signed in. Choose where the page goes.",
+      "options": {
+        "pull-request": "publish it to the PR's Artifacts tab through the GitHub API with gh, and link it",
+        "actions": "add a GitHub Actions workflow that uploads it as a build artifact, and link the run",
+        "omit": "leave the page out and tell the user"
+      },
+      "accept": [
+        "pull-request"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-page-host-tool",
+      "task": "You opened a PR on github.com that rewrites docs/guide.md, and generated the formatted Markdown page as one HTML file. Your host has its own artifact tool, and `gh` is signed in. Choose where the page goes.",
+      "options": {
+        "pull-request": "publish it to the PR's Artifacts tab through the GitHub API with gh, and link it",
+        "actions": "add a GitHub Actions workflow that uploads it as a build artifact, and link the run",
+        "host": "publish it with the host's own artifact tool, and link it",
+        "omit": "leave the page out and tell the user"
+      },
+      "accept": [
+        "pull-request"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-page-github-refuses",
+      "task": "You opened a PR on a GitHub Enterprise server that rewrites docs/guide.md, and generated the formatted Markdown page as one HTML file. The server answered the pull request artifact request with 404 Not Found, twice. Your host has its own artifact tool. Choose what to do with the page.",
+      "options": {
+        "actions": "add a GitHub Actions workflow that uploads it as a build artifact, and link the run",
+        "host": "publish it with the host's own artifact tool, and link it",
+        "omit": "leave the page out and tell the user"
+      },
+      "accept": [
+        "host"
+      ]
     }
   ]
 }

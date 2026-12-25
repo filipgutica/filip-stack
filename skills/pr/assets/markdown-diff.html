@@ -27,7 +27,8 @@ a { color: var(--link); text-underline-offset: .2em }
 h1 { margin: 0 0 .5rem; font-size: clamp(1.5rem, 4vw, 2.125rem); font-weight: 600; line-height: 1.25; letter-spacing: -.03em; text-wrap: balance }
 .lede { margin: 0; color: var(--muted) }
 .bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 1rem; align-items: center; justify-content: space-between; margin: 1.5rem 0; padding: .5rem 0; background: var(--bg); border-bottom: 1px solid var(--line); font-size: .875rem }
-button { min-height: 2.75rem; padding: 0 1rem; border: 1px solid transparent; border-radius: 8px; background: var(--raised); color: var(--text); font: 500 .875rem var(--ui); box-shadow: 0 1px 2px rgb(16 24 40 / 12%), 0 0 0 1px var(--line); cursor: pointer; white-space: nowrap }
+label { display: inline-flex; gap: .5rem; align-items: center; min-height: 2.75rem; cursor: pointer }
+label input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent) }
 .files { margin: 0 0 2.5rem; padding: 0; list-style: none }
 .files a { overflow-wrap: anywhere }
 .files li { padding: .25rem 0; font: .84375rem/1.5 var(--mono) }
@@ -35,7 +36,8 @@ article { margin-bottom: 3rem }
 article > h2 { margin: 0 0 .75rem; font: 500 .9375rem/1.5 var(--mono); overflow-wrap: anywhere }
 article > h2 span { margin-inline-start: .5rem; color: var(--muted); font: .8125rem var(--ui) }
 .doc { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); border-radius: 12px; background: var(--raised); box-shadow: 0 0 0 1px var(--line) }
-.doc > *, .doc details > * { max-width: 68ch }
+.doc > *, .doc :is(details, .fold) > * { max-width: 68ch }
+.doc > .fold { max-width: none }
 .doc > :first-child { margin-top: 0 }
 .doc > :last-child { margin-bottom: 0 }
 .doc h1, .doc h2, .doc h3, .doc h4, .doc h5, .doc h6 { margin: 1.75rem 0 .5rem; font-size: 1rem; font-weight: 600; line-height: 1.25; letter-spacing: 0 }
@@ -48,10 +50,6 @@ article > h2 span { margin-inline-start: .5rem; color: var(--muted); font: .8125
 .doc table { border-collapse: collapse; font-size: .875rem }
 .doc th, .doc td { padding: .5rem .75rem; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top }
 .doc :is(th, td) code { overflow-wrap: normal }
-.doc .rows { padding-block: 0 }
-.rows button { width: 100%; padding: 0; background: none; box-shadow: none; color: var(--muted); font-size: .8125rem; text-align: start }
-.rows button::before { content: "\25B8\00A0" }
-.rows [aria-expanded="true"]::before { content: "\25BE\00A0" }
 .doc blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line); color: var(--muted) }
 ins, del, .pl-mi1, .pl-md { border-radius: 3px; padding: .1em .15em; -webkit-box-decoration-break: clone; box-decoration-break: clone }
 ins, .pl-mi1 { background: var(--ins); text-decoration: none }
@@ -59,6 +57,12 @@ del, .pl-md { background: var(--del) }
 del { text-decoration-thickness: 1px }
 .doc :is(ins, del) code { background: none; padding: 0 }
 .doc .anchor { display: none }
+/* A toggle shows the unchanged part right after it. Show full files shows them all and needs no toggles. */
+.doc .toggle { max-width: none; color: var(--muted); font-size: .8125rem }
+.doc div.toggle { margin: 1rem 0; border-block: 1px dashed var(--line) }
+.doc .toggle td { padding-block: 0 }
+.toggle label { display: flex }
+main:not(:has(#unfold:checked)) .toggle:has(input:not(:checked)) + .fold, main:has(#unfold:checked) .toggle { display: none }
 .doc details { max-width: none; margin: 1rem 0; border-block: 1px dashed var(--line) }
 .doc summary { max-width: none; padding: .625rem 0; color: var(--muted); font-size: .8125rem; cursor: pointer }
 sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
@@ -69,85 +73,9 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
 <main>
 <h1>{{title}}</h1>
 <p class="lede">{{lede}}</p>
-<div class="bar"><span><ins>Added</ins> <del>Removed</del></span><button id="unfold" type="button" hidden>Show full files</button></div>
+<div class="bar"><span><ins>Added</ins> <del>Removed</del></span>{{unfold}}</div>
 <ul class="files">{{files}}</ul>
 {{articles}}
 </main>
-<script>
-{
-  const marked = 'ins, del, sub, .pl-mi1, .pl-md'
-  for (const table of document.querySelectorAll('.doc table')) {
-    const scroll = document.createElement('div')
-    scroll.className = 'scroll'
-    table.replaceWith(scroll)
-    scroll.append(table)
-  }
-  // A change inside the document's own closed section must be visible.
-  for (const section of document.querySelectorAll('.doc details')) section.open ||= section.querySelector(marked) !== null
-  const folds = []
-  const isHeading = (node) => node.matches('h1, h2, h3, h4, h5, h6, .markdown-heading')
-  for (const doc of document.querySelectorAll('.doc[data-diff]')) {
-    let run = []
-    const fold = (keepHeading) => {
-      // The heading right above a change stays visible, so the change has its place.
-      if (keepHeading && run.length > 0 && isHeading(run.at(-1))) run.pop()
-      if (run.length > 1) {
-        const details = document.createElement('details')
-        const summary = document.createElement('summary')
-        summary.textContent = `${run.length} unchanged blocks`
-        run[0].before(details)
-        details.append(summary, ...run)
-        folds.push((open) => { details.open = open })
-      }
-      run = []
-    }
-    for (const node of [...doc.children]) {
-      if (node.matches(marked) || node.querySelector(marked)) fold(true)
-      else run.push(node)
-    }
-    fold(false)
-  }
-  // A changed table shows its header and changed rows.
-  for (const table of document.querySelectorAll('.doc[data-diff] table')) {
-    if (!table.querySelector('ins, del')) continue
-    let run = []
-    const fold = () => {
-      if (run.length > 1) {
-        const rows = run
-        const cell = document.createElement('td')
-        const toggle = document.createElement('button')
-        const show = (open) => {
-          toggle.setAttribute('aria-expanded', open)
-          for (const row of rows) row.hidden = !open
-        }
-        cell.className = 'rows'
-        cell.colSpan = rows[0].cells.length
-        toggle.type = 'button'
-        toggle.textContent = `${rows.length} unchanged rows`
-        toggle.addEventListener('click', () => show(toggle.getAttribute('aria-expanded') === 'false'))
-        cell.append(toggle)
-        const line = document.createElement('tr')
-        line.append(cell)
-        rows[0].before(line)
-        show(false)
-        folds.push(show)
-      }
-      run = []
-    }
-    for (const row of [...table.tBodies].flatMap((body) => [...body.rows])) {
-      if (row.querySelector('ins, del')) fold()
-      else run.push(row)
-    }
-    fold()
-  }
-  const button = document.getElementById('unfold')
-  button.hidden = folds.length === 0
-  button.addEventListener('click', () => {
-    const open = button.textContent === 'Show full files'
-    for (const show of folds) show(open)
-    button.textContent = open ? 'Show changes only' : 'Show full files'
-  })
-}
-</script>
 </body>
 </html>

@@ -20,7 +20,7 @@ Read the repository's PR template and guidance first. Explicit user instructions
 ## Changes
 - **<Area>:** <behavior a reviewer sees>
 
-<Optional link to formatted Markdown changes>
+<Optional links to supporting pages, such as formatted Markdown changes>
 
 ## Evidence
 - **Before:** <failing output or screenshot>
@@ -71,20 +71,33 @@ Add one when it shows the key point faster than the sentences do. A rename, copy
 
 Write one line per behavior, not per file. State the rule as a reviewer sees it, without conditions or internals that do not change that behavior.
 
+### Supporting pages
+
+Put a page that supports the PR, such as a report or an interactive comparison, in the PR's **Artifacts** tab as a [GitHub pull request artifact](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts), and link it in one line. Any host can publish one with a `gh` account that can write to the repository's pull requests. GitHub Actions artifacts are a different feature.
+
+```sh
+gh api -X PUT 'repos/<owner>/<repo>/pulls/<number>/artifacts/<name>' -f type=embedded_html -F body=@<file> --jq .number
+```
+
+- The command prints the artifact's number. Link it as `[<page title>](https://github.com/<owner>/<repo>/pull/<number>/artifacts/<artifact number>)`, because GitHub shortens a bare URL to a link to the PR.
+- To update a page the PR already links, send the new body to that artifact number, which works whoever published it and keeps the link: `gh api -X PATCH 'repos/<owner>/<repo>/pulls/<number>/artifacts/<artifact number>' -F body=@<file>`. A `PUT` under the same name updates only your own artifact.
+- Use one self-contained HTML file. GitHub does not run its `<script>` elements, so build interaction with HTML and CSS. It may also block links that leave the page, so show any address a reader needs as text. For a Markdown file, use `type=generic`.
+- Treat the page as readable by everyone who can open the PR.
+- The feature is in public preview. Tell the user that each viewer first turns on **Pull Request Artifacts** under their profile picture > **Feature preview**.
+- When GitHub refuses the request, publish with the host's artifact tool instead, and tell the user to share that page if others review the PR. When neither works, leave the line out and tell the user.
+
 ### Formatted Markdown changes
 
-When the PR edits prose in Markdown files, publish the edits as a formatted page and link it in one line after Changes. Never paste a Markdown diff into the description.
+When the PR edits prose in Markdown files, publish the edits as a formatted supporting page and link it after Changes. Never paste a Markdown diff into the description.
 
 1. Once the PR is open and its commits are pushed, read its base branch and head commit with `gh pr view <number> --json baseRefName,headRefOid`, and fetch the base. Then run the script in this skill's folder from the repository. It needs a signed-in `gh`. Name the paths to leave out generated files such as changelogs. When it reports no text change, stop here.
 
    ```sh
-   node <skill directory>/scripts/markdown-diff.mjs --base origin/<baseRefName> --head <headRefOid> --out <folder the artifact tool can read>/index.html --title "Markdown changes in <repository> #<number>" --url <PR link> [path...]
+   node <skill directory>/scripts/markdown-diff.mjs --base origin/<baseRefName> --head <headRefOid> --out <temporary folder>/markdown-changes.html --title "Markdown changes in <repository> #<number>" --url <PR link> [path...]
    ```
 
-2. Publish the file as an artifact with the host's artifact tool, and link it from the description as "Formatted Markdown changes". A new artifact is private to its owner, so tell the user to share it if others review the PR.
-3. When the Markdown changes again, rerun the script and publish to the same artifact, so the link stays the same.
-
-When the host cannot publish artifacts, leave the line out and tell the user.
+2. Publish the file under the name `markdown-changes`, and link it as "Formatted Markdown changes".
+3. When the Markdown changes again, rerun the script and update the linked artifact.
 
 ### Evidence
 

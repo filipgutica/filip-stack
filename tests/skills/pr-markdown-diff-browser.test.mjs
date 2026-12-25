@@ -2,7 +2,7 @@
 // project: `pnpm --dir apps/workflow-analytics-ui install`, then `playwright install chromium`.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { after, before, test } from 'node:test'
+import { after, before, beforeEach, test } from 'node:test'
 import { renderPage } from '../../skills/pr/scripts/markdown-diff.mjs'
 
 const { chromium } = createRequire(new URL('../../apps/workflow-analytics-ui/package.json', import.meta.url))('playwright')
@@ -19,40 +19,63 @@ const html = table([
 // The document's own subscript is not a change.
 const untouched = table([row('water', 'H<sub>2</sub>O'), row('salt', 'NaCl'), row('iron', 'Fe')])
 
+// Three unchanged blocks, then a heading that places the change below it.
+const blocks = '<p>One.</p><hr><p>Two.</p><div class="markdown-heading"><h2>Place</h2></div><p>New <ins>text</ins>.</p>'
+const ownFold = '<details><summary>More</summary><p>Hidden <del>text</del>.</p></details>'
+
 let browser
 let page
 before(async () => {
   browser = await chromium.launch()
-  page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-  await page.setContent(renderPage([{ path: 'README.md', before: 'a', after: 'b' }], { title: 'Changes' }, () => html + untouched))
+  // GitHub does not run a pull request artifact's scripts.
+  page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
+  page.setDefaultTimeout(5000)
 })
+beforeEach(() => page.setContent(renderPage([{ path: 'README.md', before: 'a', after: 'b' }], { title: 'Changes', url: 'https://github.com/o/r/pull/1' }, () => html + untouched + blocks + ownFold)))
 after(() => browser?.close())
 
 const visible = () => page.locator('table').first().locator('tr:visible').evaluateAll((rows) => rows.map((item) => item.cells[0].textContent.trim()))
+const showAll = () => page.getByRole('checkbox', { name: 'Show full files' })
 
 test('a changed table folds its unchanged rows and keeps the header', async () => {
-  const folded = ['Skill', '3 unchanged rows', 'short-film', 'todos', 'walkthrough']
-  const all = ['Skill', '3 unchanged rows', 'agent-ready-environments', 'babysit-pr', 'council', 'short-film', 'todos', 'walkthrough']
+  const folded = ['Skill', 'Show 3 unchanged rows', 'short-film', 'todos', 'walkthrough']
+  const names = ['agent-ready-environments', 'babysit-pr', 'council', 'short-film', 'todos', 'walkthrough']
   assert.deepEqual(await visible(), folded, 'a single unchanged row stays, because folding it saves nothing')
-  const fold = page.getByRole('button', { name: '3 unchanged rows' })
-  await fold.click()
-  assert.deepEqual(await visible(), all)
-  assert.equal(await fold.getAttribute('aria-expanded'), 'true')
-  await fold.click()
+  const fold = page.getByRole('checkbox', { name: 'Show 3 unchanged rows' })
+  await fold.check()
+  assert.deepEqual(await visible(), ['Skill', 'Show 3 unchanged rows', ...names])
+  await fold.uncheck()
   assert.deepEqual(await visible(), folded)
-  await page.getByRole('button', { name: 'Show full files' }).click()
-  assert.deepEqual(await visible(), all)
-  await page.getByRole('button', { name: 'Show changes only' }).click()
+  await showAll().check()
+  assert.deepEqual(await visible(), ['Skill', ...names])
+  await showAll().uncheck()
   assert.deepEqual(await visible(), folded)
 })
 
-test('an unchanged table that stays visible keeps its rows', async () => {
+test('unchanged blocks fold, and the heading above a change stays', async () => {
+  const shown = async () => Promise.all(['One.', 'Two.', 'Place', 'New text.'].map((text) => page.getByText(text, { exact: true }).isVisible()))
+  assert.deepEqual(await shown(), [false, false, true, true])
+  await page.getByRole('checkbox', { name: 'Show 3 unchanged blocks' }).check()
+  assert.deepEqual(await shown(), [true, true, true, true])
+})
+
+test("a change inside the document's own closed section is visible", async () => {
+  assert.equal(await page.getByText('Hidden text.').isVisible(), true)
+})
+
+test('an unchanged table keeps its rows', async () => {
+  await showAll().check()
   assert.equal(await page.locator('table').nth(1).locator('tr:visible').count(), 4)
-  assert.equal(await page.locator('table').nth(1).getByRole('button').count(), 0)
+  assert.equal(await page.locator('table').nth(1).getByRole('checkbox').count(), 0)
+})
+
+test('a file link jumps in the page, and a link to another site opens a new tab', async () => {
+  const targets = await page.locator('a').evaluateAll((links) => links.map((link) => [link.getAttribute('href'), link.target]))
+  assert.deepEqual(targets, [['https://github.com/o/r/pull/1', '_blank'], ['#file-1', '']])
 })
 
 test('names in a table never break inside a word at phone width', async () => {
-  await page.getByRole('button', { name: 'Show full files' }).click()
+  await showAll().check()
   const lines = await page.locator('td code').evaluateAll((names) => names.map((name) => [name.textContent, name.getClientRects().length]))
   for (const [name, count] of lines) assert.ok(count <= name.split('-').length, `${name} takes ${count} lines`)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page itself does not scroll sideways')
