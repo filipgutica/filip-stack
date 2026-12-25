@@ -47,6 +47,11 @@ article > h2 span { margin-inline-start: .5rem; color: var(--muted); font: .8125
 .doc .scroll { max-width: 100%; overflow-x: auto }
 .doc table { border-collapse: collapse; font-size: .875rem }
 .doc th, .doc td { padding: .5rem .75rem; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top }
+.doc :is(th, td) code { overflow-wrap: normal }
+.doc .rows { padding-block: 0 }
+.rows button { width: 100%; padding: 0; background: none; box-shadow: none; color: var(--muted); font-size: .8125rem; text-align: start }
+.rows button::before { content: "\25B8\00A0" }
+.rows [aria-expanded="true"]::before { content: "\25BE\00A0" }
 .doc blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line); color: var(--muted) }
 ins, del, .pl-mi1, .pl-md { border-radius: 3px; padding: .1em .15em; -webkit-box-decoration-break: clone; box-decoration-break: clone }
 ins, .pl-mi1 { background: var(--ins); text-decoration: none }
@@ -79,6 +84,7 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
   }
   // A change inside the document's own closed section must be visible.
   for (const section of document.querySelectorAll('.doc details')) section.open ||= section.querySelector(marked) !== null
+  const folds = []
   const isHeading = (node) => node.matches('h1, h2, h3, h4, h5, h6, .markdown-heading')
   for (const doc of document.querySelectorAll('.doc[data-diff]')) {
     let run = []
@@ -91,6 +97,7 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
         summary.textContent = `${run.length} unchanged blocks`
         run[0].before(details)
         details.append(summary, ...run)
+        folds.push((open) => { details.open = open })
       }
       run = []
     }
@@ -100,12 +107,44 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
     }
     fold(false)
   }
-  const folds = [...document.querySelectorAll('.doc[data-diff] > details')].filter((fold) => fold.firstChild.textContent.endsWith('unchanged blocks'))
+  // A changed table shows its header and changed rows.
+  for (const table of document.querySelectorAll('.doc[data-diff] table')) {
+    if (!table.querySelector('ins, del')) continue
+    let run = []
+    const fold = () => {
+      if (run.length > 1) {
+        const rows = run
+        const cell = document.createElement('td')
+        const toggle = document.createElement('button')
+        const show = (open) => {
+          toggle.setAttribute('aria-expanded', open)
+          for (const row of rows) row.hidden = !open
+        }
+        cell.className = 'rows'
+        cell.colSpan = rows[0].cells.length
+        toggle.type = 'button'
+        toggle.textContent = `${rows.length} unchanged rows`
+        toggle.addEventListener('click', () => show(toggle.getAttribute('aria-expanded') === 'false'))
+        cell.append(toggle)
+        const line = document.createElement('tr')
+        line.append(cell)
+        rows[0].before(line)
+        show(false)
+        folds.push(show)
+      }
+      run = []
+    }
+    for (const row of [...table.tBodies].flatMap((body) => [...body.rows])) {
+      if (row.querySelector('ins, del')) fold()
+      else run.push(row)
+    }
+    fold()
+  }
   const button = document.getElementById('unfold')
   button.hidden = folds.length === 0
   button.addEventListener('click', () => {
     const open = button.textContent === 'Show full files'
-    for (const fold of folds) fold.open = open
+    for (const show of folds) show(open)
     button.textContent = open ? 'Show changes only' : 'Show full files'
   })
 }
