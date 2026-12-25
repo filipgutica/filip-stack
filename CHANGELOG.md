@@ -1,3 +1,10 @@
+## [6.106.1](https://github.com/filipgutica/filip-stack/compare/v6.106.0...v6.106.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **scroll-story:** glide moving charts between scroll steps ([#479](https://github.com/filipgutica/filip-stack/issues/479)) ([3d0080c](https://github.com/filipgutica/filip-stack/commit/3d0080c54c88b16c4603265878b1e9af1bafddae))
+
 # [6.106.0](https://github.com/filipgutica/filip-stack/compare/v6.105.0...v6.106.0) (2026-12-25)
 
 
