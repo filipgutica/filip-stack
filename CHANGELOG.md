@@ -1,3 +1,10 @@
+# [6.108.0](https://github.com/filipgutica/filip-stack/compare/v6.107.0...v6.108.0) (2026-12-25)
+
+
+### Features
+
+* **pr:** publish supporting pages as GitHub pull request artifacts ([#484](https://github.com/filipgutica/filip-stack/issues/484)) ([9644fe8](https://github.com/filipgutica/filip-stack/commit/9644fe87e5121c4299f1247a18b1cb66668a4e13))
+
 # [6.107.0](https://github.com/filipgutica/filip-stack/compare/v6.106.3...v6.107.0) (2026-12-25)
 
 
