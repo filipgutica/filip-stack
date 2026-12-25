@@ -168,6 +168,11 @@ test('fails reduced motion that moves, stops short of the final values or keeps 
   assert.deepEqual(reduced(sweepOf([10, 10, 10])), [])
   assert.match(reduced(sweepOf([40, 40, 40])).join(), /shows 40\|20 with reduced motion, but motion ends on 10\|20/)
   assert.match(reduced(sweepOf([40, 20, 10])).join(), /with reduced motion/)
+  // A chart that ends at zero rests with no marks at all, and a mark left behind still fails.
+  const empty = (size) => [0, 40, 80].map((y) => ({ ...chartAt(y, 0), height: 300 })).map((s) => ({ ...s, data: [{ ...s.data[0], size }] }))
+  const zero = (size) => chartFailures({ down: empty(size), up: empty(size).reverse(), motion: { ...empty(0)[0], height: 2400 } })
+  assert.deepEqual(zero(0), [])
+  assert.match(zero(30).join(), /shows 0 but its mark is 30px long, not 0px/)
   assert.match(reduced(sweepOf([10, 10, 10]), 2400).join(), /scroll travel/)
 })
 

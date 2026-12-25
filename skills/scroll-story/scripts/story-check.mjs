@@ -156,7 +156,9 @@ export const chartFailures = ({ down, up, motion = null }) => {
   if (unread) return [`cannot read one plain number from the label "${unread.text}"`]
   const last = down.at(-1)
   const largest = [...down[0].data, ...last.data].map((d) => ({ size: d.size, value: readNumber(d.text).value })).reduce((a, b) => (b.value > a.value ? b : a))
-  if (!(largest.value > 0 && largest.size > 0)) return ['the first or last values need a mark longer than zero to set the scale']
+  // At rest a chart that ends at zero has no length to set a scale from, and needs none.
+  const emptyAtRest = motion !== null && largest.value === 0
+  if (!emptyAtRest && !(largest.value > 0 && largest.size > 0)) return ['the first or last values need a mark longer than zero to set the scale']
 
   const found = new Map()
   const add = (key, y, text) => {
@@ -164,12 +166,12 @@ export const chartFailures = ({ down, up, motion = null }) => {
     entry.count += 1
     found.set(key, entry)
   }
-  const scale = largest.size / largest.value
+  const scale = emptyAtRest ? 0 : largest.size / largest.value
   for (const s of all) {
     s.data.forEach((d, i) => {
       const { value, unit } = readNumber(d.text)
       // Rounding can hide half a digit in this label and in the one that set the scale.
-      const slack = 1.5 + scale * unit / 2 * (1 + value / largest.value)
+      const slack = 1.5 + scale * unit / 2 * (1 + value / (largest.value || 1))
       if (Math.abs(d.size - value * scale) > slack) add(`sync ${i}`, s.y, `value ${i + 1} shows ${d.text} but its mark is ${Math.round(d.size)}px long, not ${Math.round(value * scale)}px`)
     })
     for (const problem of labelProblems(s)) add(problem, s.y, problem)
