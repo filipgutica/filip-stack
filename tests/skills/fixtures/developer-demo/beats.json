@@ -1,0 +1,8 @@
+{
+  "delivery_width": 830,
+  "beats": [
+    { "name": "list", "window": [0, 4.6], "action": [150, 245, 700, 80], "effect": [150, 625, 1000, 80], "read": "main feat/search fix/login ✓" },
+    { "name": "clean", "window": [4.5, 9], "action": [150, 785, 1500, 80], "effect": [150, 885, 1500, 80], "read": "restore: wtree new fix/login" },
+    { "name": "list again", "window": [9.05, 13], "action": [150, 245, 700, 80], "effect": [150, 625, 1000, 80], "read": "main feat/search" }
+  ]
+}

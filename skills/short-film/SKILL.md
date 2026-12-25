@@ -9,7 +9,7 @@ Deliver the requested stage. For revisions, start with the local shot notes, foo
 
 ## Find the film
 
-- Identify the audience, the change they should notice and the final image or sound. For demos, verify screen states and show the action and its consequence.
+- Identify the audience, the change they should notice and the final image or sound. For demos, verify screen states and show the action and its consequence. For a CLI, library, API or other developer tool, read [Developer demos](references/developer-demos.md) before planning shots.
 - Check runtime, format, assets, rights and budget. State reversible assumptions and settle consequential choices early. Spending, uploads and publication require explicit authorization.
 - Use references to choose staging, lens, palette, motion, pacing and sound for original scenes. Compare style frames. Save an approved one and track proportions, props, lighting direction and motifs.
 - For a new film, board turning points and time a rough cut with dialogue, effects and silence. Watch muted and listen without picture. Trim redundant narration. Let reactions finish.
