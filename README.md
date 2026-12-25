@@ -125,7 +125,7 @@ Install only the standalone skills you need with the
 | `pr-sweep` | Ranks PRs by benefit and risk. With your permission, it fixes small blockers, closes superseded PRs and merges only high-benefit, low-risk changes. |
 | `review-loop` | Reviews a change once with one read-only reviewer, fixes in-scope findings and rechecks them at most once. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `scroll-story` | Presents a proposal, explainer, or guide as a scroll-driven page with illustrations that act out each section. Adapted from [motion-skills](https://github.com/iart-ai/motion-skills). |
-| `short-film` | Turns a brief into an animated film or recuts an existing video into standalone YouTube Shorts and Instagram Reels. |
+| `short-film` | Turns a brief into an animated film or recuts an existing video into standalone YouTube Shorts and Instagram Reels. Developer demos adapted from [motion-skills](https://github.com/iart-ai/motion-skills). |
 | `simplify-pass` | Simplifies selected code after an independent review, preserving its observable behavior. |
 | `todos` | Keeps the items you defer for later in one list that any agent on any machine can read and clear. |
 | `vue-best-practices` | Guides Vue component, composable, and test work with explicit state ownership and component contracts. |

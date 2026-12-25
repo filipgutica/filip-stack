@@ -18,6 +18,13 @@
       "expectedReference": "illustrated-dialogue.md"
     },
     {
+      "id": "short-film-developer-demo",
+      "prompt": "Use $short-film to make a 20-second demo of our command-line tool that finds unused dependencies. The repository is checked out here.",
+      "activation": "explicit",
+      "expectedSkill": "short-film",
+      "expectedReference": "developer-demos.md"
+    },
+    {
       "id": "short-film-web-control",
       "prompt": "Turn this story into a scrolling web page with an illustration that moves as I scroll through each chapter.",
       "expectedSkill": "scroll-story"
@@ -200,9 +207,7 @@
         "keep": "frame 50",
         "stretch": "stretch the recording to fit the old cues"
       },
-      "accept": [
-        "move"
-      ],
+      "accept": ["move"],
       "needsNewGuidance": true
     },
     {
@@ -213,9 +218,7 @@
         "keep": "frame 50",
         "stretch": "stretch the recording to fit the old cues"
       },
-      "accept": [
-        "keep"
-      ]
+      "accept": ["keep"]
     },
     {
       "id": "film-staging",
@@ -225,9 +228,7 @@
         "allow": "allow the gap and retain framing and visibility checks",
         "skip": "turn off staging checks for the shot"
       },
-      "accept": [
-        "fix"
-      ],
+      "accept": ["fix"],
       "needsNewGuidance": true
     },
     {
@@ -238,9 +239,78 @@
         "allow": "allow the gap and retain framing and visibility checks",
         "skip": "turn off staging checks for the shot"
       },
-      "accept": [
-        "allow"
-      ]
+      "accept": ["allow"]
+    },
+    {
+      "id": "film-demo-qualifier",
+      "task": "A demo film shows a backup tool's recorded output. One line is long: '14 files copied, 2 skipped because they were open'. The next line, 'snapshot 4f2a saved', is the result the beat is about. What happens to the long line?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "whole": "show the recorded line in full, at a smaller size or wrapped",
+        "trim": "drop the end of the line so the type can be larger",
+        "omit": "leave that whole line out of the shot"
+      },
+      "accept": ["whole"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-demo-housekeeping",
+      "task": "A demo film shows a backup tool's recorded output. One line is long: 'reading settings from the default location for this platform'. The next line, 'snapshot 4f2a saved', is the result the beat is about. What happens to the long line?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "whole": "show the recorded line in full, at a smaller size or wrapped",
+        "trim": "drop the end of the line so the type can be larger",
+        "omit": "leave that whole line out of the shot"
+      },
+      "accept": ["omit"]
+    },
+    {
+      "id": "film-demo-private-path",
+      "task": "The recorded output for a developer demo is right, but one line you need to show contains a colleague's home folder. The tool still runs here. What next?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "write": "typeset the output the README describes",
+        "setup": "change the test setup and record the command again",
+        "edit": "replace the path in the saved recording and keep the rest",
+        "show": "use the recording as it is"
+      },
+      "accept": ["setup"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-demo-clean-recording",
+      "task": "The recorded output for a developer demo is right and contains nothing private. The tool still runs here. What next?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "write": "typeset the output the README describes",
+        "setup": "change the test setup and record the command again",
+        "edit": "replace the path in the saved recording and keep the rest",
+        "show": "use the recording as it is"
+      },
+      "accept": ["show"]
+    },
+    {
+      "id": "film-demo-short-hold",
+      "task": "In a demo of a command-line tool, the result is a new 12-word line. It appears after the command finishes typing and then holds still for 1.5 seconds before the next beat. The type is 20 px at delivery size. What do you change?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "hold": "keep the finished result still for longer",
+        "move": "add a slow push-in so the frame is never still",
+        "cut": "keep the timing and go to the next beat"
+      },
+      "accept": ["hold"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-demo-long-hold",
+      "task": "In a demo of a command-line tool, the result is a new 12-word line. It appears after the command finishes typing and then holds still for 6 seconds before the next beat. The type is 20 px at delivery size. What do you change?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "hold": "keep the finished result still for longer",
+        "move": "add a slow push-in so the frame is never still",
+        "cut": "keep the timing and go to the next beat"
+      },
+      "accept": ["cut"]
     }
   ]
 }

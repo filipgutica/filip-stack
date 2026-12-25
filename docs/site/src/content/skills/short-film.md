@@ -14,6 +14,13 @@ to animate a 3D model of the product and [HyperFrames](https://github.com/heygen
 to add labels over the shot. You can then change a label without rendering
 the model again.
 
+For a command-line tool, library or API, the agent records the tool doing a
+real task and builds the film from that recording. A bundled check compares
+every line on screen with the recorded one, so a reworded result or an invented
+number fails. Another check measures the finished file: whether each result
+appears after its command, stays long enough to read, and is large enough where
+you plan to show it, such as a README.
+
 Say who speaks. A gingerbread character might glance at the oven and freeze
 during narration. A few changes to its icing smile can carry its own lines.
 
@@ -43,6 +50,11 @@ approved take, she glances at the keys. Compare it with a take where she
 flinches, at normal speed with sound. If both show the moment equally
 well, keep the glance.
 
+For a developer tool, name the task to show and where the film will play.
+
+> Use $short-film to make a 15-second README demo of our CLI. Show it removing
+> a stale branch, and use real output.
+
 ## How it works
 
 For an existing film, start with the master and say what each viewer should see.
@@ -60,6 +72,7 @@ follow it with sound off.
 
 A production request gives you a review copy and editable sources. For a
 vertical recut, you also get a list of the original time ranges for each clip.
+A developer demo comes with its recording and the script that made it.
 
 For a new film, share any approved artwork, recordings and constraints on
 tools or spending. For recuts, supply the best available master. Separate

@@ -1,0 +1,18 @@
+$ wtree --version
+0.7.0
+$ wtree --no-pr
+note: PR state unavailable (--no-pr); shown as "?"
+BRANCH       AGE  PR  FLAGS  PATH
+main         0h   ?   M@     ~/api
+feat/search  0h   ?          ·
+fix/login    0h   ?   ✓      ·
+flags: M main  @ current  * dirty  ↑ unpushed  L locked  P prunable  d detached  ✓ in default branch   path: · in ~/.wtree/<repo>/<branch>
+$ wtree --no-pr clean --merged --yes
+removed /tmp/claude-1000/tmp.N5zbugCLuL/.wtree/api/fix/login
+        restore: wtree new fix/login
+$ wtree --no-pr
+note: PR state unavailable (--no-pr); shown as "?"
+BRANCH       AGE  PR  FLAGS  PATH
+main         0h   ?   M@     ~/api
+feat/search  0h   ?          ·
+flags: M main  @ current  * dirty  ↑ unpushed  L locked  P prunable  d detached  ✓ in default branch   path: · in ~/.wtree/<repo>/<branch>
