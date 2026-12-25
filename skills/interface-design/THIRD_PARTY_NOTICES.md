@@ -11,16 +11,13 @@ and typeface choice to that design system, leaves notes on earlier attempts to
 the host's memory, and rewrites the remaining guidance as design and review
 rules.
 
-`references/critique.md` adapts review habits from Taste: the swap test from
-its `references/copy.md` and `references/copy-tells.md`, and the quarter-size
-check and the weakest-view fix from its `SKILL.md`. The advice in
-`references/craft.md` to study real apps also draws on its peer study. The
-local adaptation limits the swap test to pages that present a product, and
-leaves out Taste's scripts, hook, kits, section quotas, and art direction.
+The advice in `references/craft.md` to study real apps draws on Taste's peer
+study. The local adaptation leaves out Taste's scripts, hook, kits, section
+quotas, and art direction.
 
 The rules on dialogs, list rows, late content, skeletons, left bars, badges,
-real apps, and a second removal pass, with their examples, paraphrase the
-video [How to unslop your UI, part 1](https://x.com/gkurttech/status/2136014514784989589)
+and real apps, with their examples, paraphrase the video
+[How to unslop your UI, part 1](https://x.com/gkurttech/status/2136014514784989589)
 by @gkurttech.
 
 `references/laws.md` adapts summaries from
