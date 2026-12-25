@@ -66,7 +66,7 @@ jobs:
           pnpm --dir apps/workflow-analytics-ui test:browser
 
       # Uses the Chromium, Playwright and axe-core installed for the Hub UI above.
-      - name: Test interface-design browser checks
+      - name: Test skill pages in Chromium
         run: pnpm test:skills:browser
 
       # Only the release job on a main push downloads it.
