@@ -37,7 +37,28 @@ For each width and theme it:
 4. when the page has a `[data-step]` sequence, sweeps through it in 40px steps
    and, at every position where the list is pinned, checks that exactly one
    stage is active, that it is the step nearest the reading line, and that
-   its text is fully on screen. A sequence that never pins fails.
+   its text is fully on screen. A sequence that never pins fails;
+5. sweeps each `[data-chart]` down and back up in 40px steps, starting from a
+   fresh load, and saves it part-way through a change
+   (`-chart-<n>-moving`) and at its last values (`-chart-<n>-last`).
+
+The chart sweep fails when:
+
+- a number and the drawn length of its mark disagree, on the scale of the
+  largest value held at either end;
+- a position shows different values or text on the way back up;
+- a label is under 12px on screen, cut off at the side, on another label, or
+  half on a mark;
+- values change while part of the chart is off screen, or the whole chart is
+  never held in view at its first or last values;
+- reduced motion shows anything but the last values, or keeps the scroll
+  travel;
+- the values never change, or a label is not one plain number.
+
+It cannot tell whether the numbers match the author's, whether there is a
+hold at each value in between, or whether a line or area chart is right.
+Check those yourself against the source. [Charts](charts.md) names the
+attributes it reads.
 
 `--settle` is the wait in milliseconds before each screenshot. Set it longer
 than the page's longest one-shot motion, delay included; the default fits a
@@ -68,6 +89,9 @@ cover, each figure, and the pinned section at phone width. Check that:
   height is mostly empty: give it a figure that helps explain its idea, or
   a larger one, or remove a figure that does not help and let the section
   take its content's height. Then rerun these checks;
+- in each `-chart-<n>-moving` screenshot, the main change is the one thing
+  that stands out, the period says the values are in between, and names,
+  title and units sit where they do in `-last`;
 - text stays readable on its background in both themes;
 - the phone layout stacks into one column with the figure inside or below the
   text, not beside it, and the cover shows its title before its figure.
