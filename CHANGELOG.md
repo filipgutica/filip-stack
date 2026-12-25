@@ -1,3 +1,11 @@
+# [6.105.0](https://github.com/filipgutica/filip-stack/compare/v6.104.0...v6.105.0) (2026-12-25)
+
+
+### Features
+
+* **interface-design:** check breakpoint edges and save a page overview ([#476](https://github.com/filipgutica/filip-stack/issues/476)) ([445c040](https://github.com/filipgutica/filip-stack/commit/445c040068f28551cb96796384d7519f1f7ad2da))
+* **scroll-story:** move charts with the scroll and check their numbers ([#477](https://github.com/filipgutica/filip-stack/issues/477)) ([43f4bb2](https://github.com/filipgutica/filip-stack/commit/43f4bb2a7655a53768ee3690ad9eb3a1a5cf2e2f))
+
 # [6.104.0](https://github.com/filipgutica/filip-stack/compare/v6.103.0...v6.104.0) (2026-12-25)
 
 
