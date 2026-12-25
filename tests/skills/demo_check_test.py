@@ -25,6 +25,9 @@ class TraceTest(unittest.TestCase):
     def test_part_of_a_line_fails_because_it_can_drop_a_qualifier(self):
         self.assertRegex(self.errors("$ wtree --no-pr clean --merged --yes", "$ wtree clean --yes")[0], "session.txt:10")
 
+    def test_changed_spacing_fails_because_it_can_alter_a_command_or_column(self):
+        self.assertRegex(self.errors("fix/login    0h", "fix/login 0h")[0], "session.txt:8")
+
     def test_unmarked_text_fails_even_beside_traced_lines(self):
         self.assertEqual(self.errors("</div>", "<b>Trusted by teams</b></div>"), ["no source: Trusted by teams"])
 
@@ -71,6 +74,11 @@ class PlaybackTest(unittest.TestCase):
     def test_hold_shorter_than_the_reading_time_fails(self):
         self.assertRegex(self.beat(read="one two three four five six seven eight nine")[0][0], "holds 2.1 s, needs 3.0 s")
 
+    def test_a_result_that_flashes_and_reverts_fails(self):
+        action = [self.strip(200 if i > 10 else 0) for i in range(90)]
+        effect = [self.strip(200 if i == 25 else 0) for i in range(90)]
+        self.assertEqual(check_beat("flash", action, effect, 4, 30, 0.5, "")[0], ["flash: effect does not last"])
+
     def test_slow_fade_counts_as_movement_until_it_settles(self):
         self.assertRegex(self.beat(effect=(25, 85))[0][0], "clean: effect holds 0")
 
@@ -81,6 +89,11 @@ class PlaybackTest(unittest.TestCase):
 
     def test_type_too_small_at_delivery_size_fails(self):
         self.assertRegex(self.beat(size=22)[0][0], "type is 11.0 px")
+
+    def test_small_type_replacing_large_type_fails(self):
+        action = [self.strip(200 if i > 10 else 0) for i in range(90)]
+        effect = [self.strip(200, 8 if i > 20 else 30) for i in range(90)]
+        self.assertRegex(check_beat("swap", action, effect, 4, 30, 0.5, "")[0][0], "type is 4.0 px")
 
     def test_type_is_measured_before_a_line_disappears(self):
         action = [self.strip(200 if i > 10 else 0) for i in range(90)]

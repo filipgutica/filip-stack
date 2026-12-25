@@ -77,7 +77,7 @@ def trace(page, root):
     errors = [f"no source: {text}" for text in parser.loose]
     review = []
     for block in parser.blocks:
-        text = " ".join(block["text"].split())
+        text = block["text"].strip()
         if block["source"] is None:
             review.append(text)
             if any(character.isdigit() for character in text):
@@ -86,8 +86,8 @@ def trace(page, root):
         line = source_line(root, block["source"])
         if line is None:
             errors.append(f"{block['source']}: no such line for: {text}")
-        elif text != " ".join(line.split()):
-            errors.append(f"{block['source']}: shows {text!r}, source says {' '.join(line.split())!r}")
+        elif text != line.strip():
+            errors.append(f"{block['source']}: shows {text!r}, source says {line.strip()!r}")
     return errors, review + parser.media
 
 
@@ -123,12 +123,14 @@ def check_beat(name, action, effect, width, rate, scale, read):
         return [f"{name}: action never shows"], {}
     if not shown:
         return [f"{name}: effect never shows"], {}
+    if not differs(effect[-1], effect[0]):
+        return [f"{name}: effect does not last"], {}
     measured = {
         "action": float(acted[0] / rate),
         "effect": float(shown[0] / rate),
         "hold": float((len(effect) - shown[1]) / rate),
-        # Before or after, because an effect can be a line going away.
-        "type": max(type_height(frame, width) for frame in (effect[0], effect[-1])) * scale,
+        # A line that goes away leaves no type, so measure it before it goes.
+        "type": (type_height(effect[-1], width) or type_height(effect[0], width)) * scale,
     }
     errors = []
     if shown[0] <= acted[1]:

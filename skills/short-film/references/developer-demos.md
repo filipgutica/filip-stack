@@ -17,7 +17,7 @@ Keep on-screen text in the HTML and reveal it with motion. Text typed in by a sc
 - `data-source="session.txt:8"` names the recorded line. Quote install commands, code and product claims from the repository's own files the same way. Save a copy beside the composition.
 - `data-editorial` marks a label such as "Before". It may orient the viewer but never state what the product does, a number or a comparison.
 
-Show whole lines. You may leave lines out, but not words, because a dropped flag or qualifier changes the claim. If a missing line would change what viewers conclude, such as a warning or a confirmation prompt, show it.
+Show whole lines with their spacing, using `white-space: pre`. You may leave lines out, but not words, because a dropped flag or qualifier changes the claim. If a missing line would change what viewers conclude, such as a warning or a confirmation prompt, show it.
 
 ```sh
 python3 "$SKILL_DIR/scripts/demo_check.py" trace index.html
@@ -48,7 +48,7 @@ Render with the pipeline in use. For HyperFrames, run its `check` first for clip
   "read": "restore: wtree new fix/login"}]}
 ```
 
-`action` and `effect` are x, y, width and height. Box one line of the smallest type people must read as the effect, without borders. `window` starts before the action and ends before that line next changes. `read` is the new text.
+`action` and `effect` are x, y, width and height. Box one line of the smallest type people must read as the effect, without borders. `window` starts before the action and ends before that line next changes. `read` is the new text, empty when a line goes away.
 
 ```sh
 python3 "$SKILL_DIR/scripts/demo_check.py" playback film.mp4 beats.json

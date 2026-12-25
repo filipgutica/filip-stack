@@ -2,7 +2,7 @@
 # Records session.txt from the installed wtree in a throwaway repository with
 # one worktree already in main and one with new work. Usage: capture.sh > session.txt
 # Needs Git, wtree and util-linux script. Leaves its temporary folder for you to inspect.
-set -eu
+set -euo pipefail
 demo=$(mktemp -d)
 export HOME="$demo" GIT_CONFIG_GLOBAL="$demo/.gitconfig" NO_COLOR=1
 {
