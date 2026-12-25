@@ -87,6 +87,16 @@ test('a value between two keys stays unrounded, so a bar can move smoothly under
   assert.deepEqual([-1, 0.5, 1, 1.5, 3].map((at) => valueAt(at, series)), [48, 46.5, 45, 28.5, 12])
 })
 
+test('a glide closes in on the scroll position without passing it, at any frame rate, then lands', async () => {
+  const { glide } = await import('../../skills/scroll-story/scripts/playback.mjs')
+  const step = glide({ shown: 0, target: 1, elapsed: 16 })
+  assert.ok(step > 0 && step < 0.3, `first frame moved ${step}`)
+  // Two 8 ms frames land where one 16 ms frame does.
+  assert.ok(Math.abs(glide({ shown: glide({ shown: 0, target: 1, elapsed: 8 }), target: 1, elapsed: 8 }) - step) < 1e-9)
+  assert.ok(glide({ shown: 1, target: 0, elapsed: 16 }) > 0.7)
+  assert.equal(glide({ shown: 0.9995, target: 1, elapsed: 16 }), 1)
+})
+
 test('reads one plainly formatted number from a chart label, with its precision', () => {
   assert.deepEqual(readNumber('$1,287 total'), { value: 1287, unit: 1 })
   assert.deepEqual(readNumber('4.25%'), { value: 4.25, unit: 0.01 })
@@ -133,6 +143,14 @@ test('judges a chart that falls a long way by its largest value, at either end',
   assert.deepEqual(alone(fall(0)), [])
   // The first bar is a fifth too short for its label.
   assert.match(alone(fall(2), (d) => { d.size *= 0.8 }).join(), /but its mark is/)
+})
+
+test('fails a chart whose label and bar disagree only while they glide to the scroll position', () => {
+  const settled = { down: sweepOf(values), up: sweepOf(values).reverse() }
+  const gliding = chartAt(100, 33)
+  assert.deepEqual(chartFailures({ ...settled, moving: [gliding] }), [])
+  gliding.data[0].size = 150
+  assert.match(chartFailures({ ...settled, moving: [gliding] }).join(), /shows 33 but its mark is 150px long, not 165px/)
 })
 
 test('fails a chart that does not retrace its values when the reader scrolls back', () => {

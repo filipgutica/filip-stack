@@ -12,8 +12,8 @@ Never invent a value, and never add a chart the text does not need.
 - Move one step at a time, from one of the author's periods to the next. The
   scale, order, names and units stay still, so a bar grows only because its
   value did.
-- Hold on each of the author's values for more of the scroll than the move
-  between them takes, and longest on the last. A reader can stop anywhere, so
+- Hold on each of the author's values for at least as much of the scroll as
+  the move between them takes, and longest on the last. A reader can stop anywhere, so
   while the bars move, the period reads "March → April": the numbers in
   between are not data.
 - Give the period its own line. Beside the title, a longer one can wrap and
@@ -29,6 +29,11 @@ One function, `show`, sets every bar, number and period from one position. The
 number sits after its bar in the same row, so it follows the bar's end. Give
 none of them a CSS transition, a timer or a count-up of its own: each would
 lag the scroll and show a number its bar does not match.
+
+`smooth` glides that one position to the scroll over a few frames, so a wheel
+notch does not jump the bars, and they still agree with their numbers on the
+way. Spread each move over at least 300px of scroll. Size the track in `svh`:
+`dvh` changes as a phone's address bar hides, which would shift the chart.
 
 Write the last values in the HTML, so the chart is complete without scripts,
 under reduced motion and on a short screen. The scroll travel exists only
@@ -56,8 +61,8 @@ under `[data-playing]`.
 .lane{display:flex;align-items:center;gap:var(--space-2)}
 .bar{flex:none;height:clamp(2.5rem,9vh,4.5rem);width:calc((100% - 4rem) * var(--share));background:var(--color-border);border-radius:0 4px 4px 0}
 .main .bar{background:var(--color-accent)}
-.chart[data-playing]{height:320dvh}
-.chart[data-playing] .chart-view{position:sticky;top:0;min-height:100dvh;align-content:center}
+.chart[data-playing]{height:360svh}
+.chart[data-playing] .chart-view{position:sticky;top:0;min-height:100svh;align-content:center}
 ```
 
 ```js
@@ -79,8 +84,9 @@ const show = (at) => {
 }
 scrub({
   track: chart,
+  smooth: true,
   still: '(prefers-reduced-motion: reduce), (max-height: 30rem)',
-  draw: (progress) => show(valueAt(progress, [[0, 0], [.2, 0], [.32, 1], [.52, 1], [.68, 2], [1, 2]])),
+  draw: (progress) => show(valueAt(progress, [[0, 0], [.2, 0], [.36, 1], [.56, 1], [.76, 2], [1, 2]])),
   rest: () => show(periods.length - 1),
 })
 ```
