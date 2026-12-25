@@ -17,7 +17,6 @@ section without a figure takes its content's height.
 | The answer sits between two extremes | A line with an end mark per extreme | A marker overshoots both ways, then settles | Marker beside the middle label |
 | Two things grow together | Two labelled bars on one scale | Both widths step up in sync, on a loop | Both bars long |
 | Many signals build one picture | Labelled chips on the left, a ring on the right | Chips slide in one by one, curves draw to the ring, the ring fills | Ring three-quarters full |
-| The author's own numbers change across periods or options | [A chart that moves with the scroll](charts.md) | Bars and their numbers move together, one period at a time | The last values, held |
 | A process the reader should see work | A live miniature of the process, such as bars an insertion sort reorders | Runs step by step with the compared items in the accent, reshuffles, repeats | Sorted, in the text colour |
 | A request passes through layers | Stacked layers with a wire beside them | A dot travels down and back, the governing layer glows as it passes | Dot beside the governing layer |
 | A cycle that repeats, such as a work loop | Labelled stops round a loop, with a dot | The dot circles; each stop lights as the dot reaches it, then dims ([lit loop](#lit-loop)) | Every stop plain, the dot in a gap between two stops |

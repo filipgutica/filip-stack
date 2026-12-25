@@ -41,10 +41,9 @@ dashboard voice, and no extra charts.
    when every section of the source maps to a screen, every fact survives
    once, and no idea appears on two screens.
 2. **Pick one illustration per screen.** For each screen, name the motion that
-   acts out its idea, and keep it the one main change on that screen. When a
-   body section's content would leave most of a laptop screen empty, add a
-   figure if one helps explain its idea. A body section without a figure
-   takes its content's height. Read
+   acts out its idea. When a body section's content would leave most of a
+   laptop screen empty, add a figure if one helps explain its idea. A body
+   section without a figure takes its content's height. Read
    [the illustration catalogue](references/illustrations.md) to choose. A
    staged progression (levels, phases, a pipeline) whose every stage carries
    a paragraph of its own detail gets a pinned scrollytelling graphic; stages
@@ -52,9 +51,7 @@ dashboard voice, and no extra charts.
    When the reader should control a continuous move through supplied frames,
    use [Scroll playback](references/playback.md). Map scroll position to frames
    and hold on the key views. Keep the final still at normal content height
-   for reduced motion, missing frames or disabled scripts. When the author's
-   own numbers change across periods or options, use
-   [Charts that move with the scroll](references/charts.md). Done when each
+   for reduced motion, missing frames or disabled scripts. Done when each
    figure maps to one idea, its final state works without motion, and no
    body section is mostly empty.
 3. **Build the page.** Read [layout and motion patterns](references/patterns.md)
@@ -75,7 +72,6 @@ dashboard voice, and no extra charts.
    graphic is pinned, no body section is mostly empty at laptop width, and
    the mid-motion and reduced-motion screenshots show no marker resting on a
    label and every label in its theme colour.
-   A moving chart also passes the chart sweep, down and back up.
    Fix and rerun until it does.
 5. **Publish and report.** Publish to the destination the user named. Report
    the link, what each screen's figure shows, what you checked and at which
@@ -86,12 +82,6 @@ dashboard voice, and no extra charts.
 - Motion explains: each animation ends in a state that states the section's
   point, such as the student on the top step or the marker settled beside
   "governed".
-- One main change per screen. It moves first and furthest. Supporting parts
-  arrive after it with less motion, and everything else stays still. In a
-  chart all bars move together, and the accent marks the main one. Cut
-  motion that does not help explain the section.
-- A chart's bars, numbers and period come from one scroll position, so they
-  always agree and scrolling back retraces them.
 - The static final state is the default. Add motion only when JavaScript runs
   and the reader has not asked for reduced motion.
 - Loops run only while their figure is on screen.

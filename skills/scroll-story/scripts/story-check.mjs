@@ -4,7 +4,6 @@
 // settles, and sweeps the [data-step] sequence to check that the active step's text is fully on
 // screen wherever the pinned [data-stage] list is pinned. Sections with running animations also
 // get a screenshot paused midway and at the end, and each width gets a reduced-motion pass.
-// Each [data-chart] is swept down and back up to check that bars, labels and scroll agree.
 // Usage: node story-check.mjs --file <page.html or http(s) URL> [--project <dir>] [--widths 390,1280]
 //   [--themes light,dark] [--settle 4500] [--out <dir>]
 // Playwright resolves from --project (default: the current directory). Prints one line per failure.
@@ -113,183 +112,6 @@ const sample = () => {
   return { y: Math.round(scrollY), onLine, pinTop: Math.round(pinTop), activeCount, active, nearest, top: Math.round(top), bottom: Math.round(bottom), visibleTop, viewport: innerHeight }
 }
 
-// The one number a chart label shows and the size of its last digit, or null when the label holds
-// no number, several, a negative one, or separators this check would misread.
-export const readNumber = (text) => {
-  const match = text.match(/^[^\d\-\u2212]*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\D*$/)
-  if (!match || /[.,]$/.test(text.slice(0, text.search(/\d/)))) return null
-  return { value: Number(match[1].replaceAll(',', '') + (match[2] ?? '')), unit: 10 ** -Math.max(0, (match[2] ?? '').length - 1) }
-}
-
-const MIN_LABEL_PX = 12
-// How many sweep positions must show the whole chart at its first and at its last values.
-const HOLD_SAMPLES = 2
-
-const overlap = (a, b) => ({ x: Math.min(a.right, b.right) - Math.max(a.left, b.left), y: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) })
-const shown = (s) => s.data.map((d) => d.text).join('|')
-const inView = ({ data, viewport }) => data.every(({ mark, label }) => [mark, label].every((box) => box.top >= -1 && box.bottom <= viewport.height + 1))
-
-const labelProblems = ({ data, viewport }) => data.flatMap((d, i) => {
-  const name = `value ${i + 1}`
-  const problems = []
-  if (d.font < MIN_LABEL_PX) problems.push(`${name}'s label is ${Math.round(d.font)}px on screen, under ${MIN_LABEL_PX}px`)
-  if (d.label.left < -1 || d.label.right > viewport.width + 1) problems.push(`${name}'s label is cut off at the side`)
-  data.forEach((other, k) => {
-    const label = overlap(d.label, other.label)
-    if (k > i && label.x > 1 && label.y > 1) problems.push(`${name}'s label overlaps the label of value ${k + 1}`)
-    const mark = overlap(d.label, other.mark)
-    const inside = mark.x >= d.label.right - d.label.left - 1 && mark.y >= d.label.bottom - d.label.top - 1
-    if (mark.x > 1 && mark.y > 1 && !inside) problems.push(`${name}'s label sits half on a mark`)
-  })
-  return problems
-})
-
-// Judges one chart from samples taken on the way down and at the same scroll positions on the way
-// up, each once the chart has caught up with the scroll. `moving` holds samples taken right after a
-// scroll, when a gliding chart is still on its way: its labels must be right there too.
-// The check compares each mark's drawn length with the number its label shows, never with a value
-// the page declares, on the scale of the largest value held at either end. A reduced-motion pass
-// also gets the motion pass's last sample. Repeats of a problem are reported once, with their count.
-export const chartFailures = ({ down, up, moving = [], motion = null }) => {
-  const all = [...down, ...up, ...moving]
-  if (all.some((s) => !s.data.length)) return ['no [data-datum] in the chart']
-  if (all.some((s) => s.data.some((d) => d.size === null))) return ['each [data-datum] needs one [data-mark] and one [data-readout]']
-  const unread = all.flatMap((s) => s.data).find((d) => !readNumber(d.text))
-  if (unread) return [`cannot read one plain number from the label "${unread.text}"`]
-  const last = down.at(-1)
-  const largest = [...down[0].data, ...last.data].map((d) => ({ size: d.size, value: readNumber(d.text).value })).reduce((a, b) => (b.value > a.value ? b : a))
-  // At rest a chart that ends at zero has no length to set a scale from, and needs none.
-  const emptyAtRest = motion !== null && largest.value === 0
-  if (!emptyAtRest && !(largest.value > 0 && largest.size > 0)) return ['the first or last values need a mark longer than zero to set the scale']
-
-  const found = new Map()
-  const add = (key, y, text) => {
-    const entry = found.get(key) ?? { text: `at scroll ${y}, ${text}`, count: 0 }
-    entry.count += 1
-    found.set(key, entry)
-  }
-  const scale = emptyAtRest ? 0 : largest.size / largest.value
-  for (const s of all) {
-    s.data.forEach((d, i) => {
-      const { value, unit } = readNumber(d.text)
-      // Rounding can hide half a digit in this label and in the one that set the scale.
-      const slack = 1.5 + scale * unit / 2 * (1 + value / (largest.value || 1))
-      if (Math.abs(d.size - value * scale) > slack) add(`sync ${i}`, s.y, `value ${i + 1} shows ${d.text} but its mark is ${Math.round(d.size)}px long, not ${Math.round(value * scale)}px`)
-    })
-    for (const problem of labelProblems(s)) add(problem, s.y, problem)
-  }
-  const back = new Map(up.map((s) => [s.y, s]))
-  for (const s of down) {
-    const again = back.get(s.y)
-    if (!again) continue
-    s.data.forEach((d, i) => {
-      const { text, size } = again.data[i]
-      if (text !== d.text || Math.abs(size - d.size) > 1) add(`reverse ${i}`, s.y, `value ${i + 1} shows ${d.text} on the way down and ${text} on the way up`)
-    })
-    if (s.words !== again.words) add('words', s.y, 'the chart\'s text differs on the way up')
-  }
-
-  const failures = () => [...found.values()].map(({ text, count }) => (count > 1 ? `${text} (${count} positions)` : text))
-  if (motion) {
-    for (const s of all) if (shown(s) !== shown(motion)) add('still', s.y, `the chart shows ${shown(s)} with reduced motion, but motion ends on ${shown(motion)}`)
-    if (motion.height > motion.viewport.height && last.height >= motion.height) add('travel', last.y, 'the chart keeps its scroll travel with reduced motion')
-    return failures()
-  }
-  if (down.every((s) => shown(s) === shown(last))) return [...failures(), 'the values never change; leave data-chart off a chart that does not move']
-  down.forEach((s, i) => {
-    if (i && shown(s) !== shown(down[i - 1]) && !inView(s)) add('unseen', s.y, 'the chart changes while part of it is off screen')
-  })
-  const held = (end) => down.filter((s) => shown(s) === shown(end) && inView(s)).length >= HOLD_SAMPLES
-  if (!held(down[0])) add('first', down[0].y, 'the reader never gets the whole chart held at its first values')
-  if (!held(last)) add('last', last.y, 'the reader never gets the whole chart held at its last values')
-  return failures()
-}
-
-// Runs in the page: scrolls to one position, lets the page draw its next frame, and measures the
-// nth chart. A mark or label still catching up on a transition or timer is measured as it is. With
-// settle, it first waits up to a second for a chart that says it is gliding to arrive.
-const sampleChart = async ([n, y, settle]) => {
-  window.scrollTo({ top: y, behavior: 'instant' })
-  for (let i = 0; i < 2; i += 1) await new Promise(requestAnimationFrame)
-  const chart = document.querySelectorAll('[data-chart]')[n]
-  for (let i = 0; settle && i < 60 && chart.hasAttribute('data-gliding'); i += 1) await new Promise(requestAnimationFrame)
-  const box = ({ left, right, top, bottom }) => ({ left, right, top, bottom })
-  const textBox = (el) => {
-    const range = document.createRange()
-    range.selectNodeContents(el)
-    return box(range.getBoundingClientRect())
-  }
-  // An SVG scaled to its column draws its text smaller than its font size says.
-  const fontOf = (el) => parseFloat(getComputedStyle(el).fontSize) * (el.getScreenCTM ? Math.abs(el.getScreenCTM().d) : 1)
-  return {
-    y: Math.round(scrollY), height: chart.getBoundingClientRect().height, words: chart.textContent,
-    viewport: { width: document.documentElement.clientWidth, height: innerHeight },
-    data: [...chart.querySelectorAll('[data-datum]')].map((datum) => {
-      const marks = datum.querySelectorAll('[data-mark]'), labels = datum.querySelectorAll('[data-readout]')
-      if (marks.length !== 1 || labels.length !== 1) return { size: null }
-      const mark = marks[0].getBoundingClientRect()
-      return {
-        text: labels[0].textContent.trim(), font: fontOf(labels[0]),
-        size: chart.dataset.chart === 'y' ? mark.height : mark.width,
-        mark: box(mark), label: textBox(labels[0]),
-      }
-    }),
-  }
-}
-
-// Sweeps every chart down and back up, saves it part-way through a change and at its last values,
-// and returns its failures. `ends` keeps each width's last motion sample for the reduced pass.
-const checkCharts = async ({ page, tag, shot, width, reduce, settle, ends }) => {
-  const failures = []
-  const count = await page.evaluate(() => document.querySelectorAll('[data-chart]').length)
-  // The section screenshots already scrolled the whole page, which would hide a chart that only
-  // runs forward. Start the sweep from a fresh load at the top, as a reload restores the scroll.
-  if (count) {
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
-    await page.reload({ waitUntil: 'load' })
-    // A script may add the charts, or start moving them, after load.
-    await page.waitForFunction((n) => document.querySelectorAll('[data-chart]').length >= n, count)
-    await page.waitForTimeout(settle)
-  }
-  for (let n = 0; n < count; n += 1) {
-    const range = await page.evaluate((k) => {
-      const { top, bottom } = document.querySelectorAll('[data-chart]')[k].getBoundingClientRect()
-      return { start: Math.max(0, top + scrollY - innerHeight), end: Math.min(bottom + scrollY, document.documentElement.scrollHeight - innerHeight) }
-    }, n)
-    // Settling takes longest, so do it at every other step and measure in passing between them.
-    const stops = []
-    const passing = []
-    for (let y = range.start; y < range.end; y += SWEEP_STEP * 2) stops.push(y)
-    stops.push(range.end)
-    const sweep = async (list) => {
-      const samples = []
-      for (const [i, y] of list.entries()) {
-        if (i) passing.push(await page.evaluate(sampleChart, [n, (list[i - 1] + y) / 2, false]))
-        samples.push(await page.evaluate(sampleChart, [n, y, true]))
-      }
-      return samples
-    }
-    const down = await sweep(stops)
-    const up = await sweep(stops.toReversed())
-    const key = `${width}-${n}`
-    const name = `${tag}: chart ${n + 1}`
-    for (const line of chartFailures({ down, up, moving: passing, motion: reduce ? ends.get(key) : null })) failures.push(`${name}: ${line}`)
-    if (!reduce) ends.set(key, down.at(-1))
-    const changed = down.flatMap((s, i) => (i && s.data.length && shown(s) !== shown(down[i - 1]) ? [i] : []))
-    // The first position at a held value has changed too, so prefer one that differs on both sides.
-    const between = changed.filter((i) => down[i + 1] && shown(down[i + 1]) !== shown(down[i]))
-    const moving = between.length ? between : changed
-    const views = [['moving', moving[Math.floor(moving.length / 2)]], ['last', down.findIndex((s) => inView(s) && shown(s) === shown(down.at(-1)))]]
-    for (const [view, i] of views) {
-      if (!(i >= 0) || down[i].data.some((d) => d.size === null)) continue
-      await page.evaluate(sampleChart, [n, stops[i], true])
-      await page.screenshot({ path: shot(`chart-${n + 1}-${view}`) })
-    }
-    console.log(`${name} checked at ${stops.length} positions, down and up`)
-  }
-  return failures
-}
-
 const load = (project) => {
   const req = createRequire(join(resolve(project), 'package.json'))
   for (const name of ['playwright', 'playwright-core', '@playwright/test']) {
@@ -304,7 +126,6 @@ const run = async (opts) => {
   mkdirSync(out, { recursive: true })
   const url = pageUrl(opts.file)
   const failures = []
-  const ends = new Map()
   const browser = await chromium.launch()
   try {
     for (const { width, theme, reduce } of passes(opts.widths, opts.themes)) {
@@ -379,7 +200,6 @@ const run = async (opts) => {
         for (const s of sweepFailures(samples)) failures.push(`${tag}: at scroll ${s.y}, ${s.activeCount} active, active ${s.active}, nearest ${s.nearest}, text spans ${s.top}..${s.bottom}, visible area ${s.visibleTop}..${s.viewport}`)
         console.log(`${tag}: pinned sweep checked ${samples.filter((s) => s.pinned).length} positions`)
       }
-      failures.push(...await checkCharts({ page, tag, width, reduce, settle, ends, shot: (name) => join(out, `${tag}-${name}.png`) }))
       await context.close()
     }
   } finally {

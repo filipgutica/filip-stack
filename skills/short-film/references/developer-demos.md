@@ -28,10 +28,11 @@ It fails on unmarked or altered text and lists labels and pictures for you to ju
 ## Stage the action and its effect
 
 - Give each beat one action and the change it causes. Finish the command, pause briefly, then show the result. Keep both in view.
+- Let movement connect the action to its effect. Move the thing the command acted on into its result: a port into its table row, or a stopped job marked and then removed. A result that only fades in explains less.
 - Keep one stage. Leave the terminal, code or page in place and change only what the action changed. When a row disappears, its neighbors stay put.
-- Open on the task, not a title card. Two or three beats usually carry the idea. End on the result, then the install command if the brief needs one.
+- Open on the task, not a title card. Start the first action within about a second, and let any opening question share the frame with it. Two or three beats usually carry the idea. End on the result, then the install command if the brief needs one.
 - Choose one easing curve, one base duration and one kind of transition, and reuse them. Move one thing at a time and hold still while people read. Stillness is part of the demo.
-- Take color and type from the product. Let the action fill the frame. Skip step numbers, progress bars and decoration.
+- Take color and type from the product. Let the action fill the frame. When a wide table is too small to read whole, show all of it first, just long enough to place the viewer. Then enlarge once to the columns the beat is about, with no text cut at the edge and any warning or qualifier still in view. Skip step numbers, progress bars and decoration.
 - You may shorten waiting. Say so on screen when speed is part of the claim.
 
 ## Size type for where it plays
