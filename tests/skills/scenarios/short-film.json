@@ -311,6 +311,75 @@
         "cut": "keep the timing and go to the next beat"
       },
       "accept": ["cut"]
+    },
+    {
+      "id": "film-demo-small-table",
+      "task": "A demo of a command-line tool shows a seven-column table. At delivery size its type is 8 px. The beat is about two of the columns, and it lasts four seconds. How do you show it?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "enlarge": "enlarge once to the two columns the beat is about, with their text whole",
+        "full": "keep the full table at its current size for the whole beat",
+        "pan": "pan across the table column by column until every column has been shown"
+      },
+      "accept": ["enlarge"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-demo-readable-table",
+      "task": "A demo of a command-line tool shows a seven-column table. At delivery size its type is 20 px. The beat is about two of the columns, and it lasts four seconds. How do you show it?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "enlarge": "enlarge once to the two columns the beat is about, with their text whole",
+        "full": "keep the full table at its current size for the whole beat",
+        "pan": "pan across the table column by column until every column has been shown"
+      },
+      "accept": ["full"]
+    },
+    {
+      "id": "film-demo-still-opening",
+      "task": "A 20-second demo of a command-line tool opens on the question 'What is still running?' The first command has not been typed yet. What happens in the first three seconds?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "start": "start the next movement within a second, keeping the text on screen",
+        "hold": "hold the frame still for the three seconds",
+        "card": "replace the text with a title card for the three seconds"
+      },
+      "accept": ["start"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-demo-still-ending",
+      "task": "A 20-second demo of a command-line tool has shown its last result and now shows the install command, fully typed. What happens in the last three seconds?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "start": "start the next movement within a second, keeping the text on screen",
+        "hold": "hold the frame still for the three seconds",
+        "card": "replace the text with a title card for the three seconds"
+      },
+      "accept": ["hold"]
+    },
+    {
+      "id": "film-demo-linked-result",
+      "task": "A demo of a command-line tool opens with five loose port numbers on screen. The command lists those same five ports in a table. How does the table arrive?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "travel": "move what is already on screen into its place in the result",
+        "fade": "clear the screen, then fade the result in over a second",
+        "none": "show the result in place at once, with no travel"
+      },
+      "accept": ["travel"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-demo-unlinked-result",
+      "task": "A demo of a command-line tool shows an empty screen under the prompt. The command prints one line, 'No servers running'. How does the line arrive?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "travel": "move what is already on screen into its place in the result",
+        "fade": "clear the screen, then fade the result in over a second",
+        "none": "show the result in place at once, with no travel"
+      },
+      "accept": ["none"]
     }
   ]
 }
