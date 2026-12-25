@@ -556,6 +556,11 @@ symlink.
   Brief keeps replies short: outcome first, full sentences, proof linked
   instead of pasted. Other settings, the indent unit, line endings and key
   order stay. Apply backs the file up before it changes it.
+- Shared Claude auto mode rules, from `autoMode.allow` in the same file. Apply
+  adds each one to `autoMode.allow` in `~/.claude/settings.json` with a
+  `[filip-stack]` prefix, and later updates or removes only the rules with that
+  prefix. A machine's own rules stay. The shared rules are public, so keep
+  private details and machine-specific rules in the machine's own settings.
 - Codex defaults in `~/.codex/config.toml` come from `host-config/codex-defaults.toml`.
   The context window is 400,000 tokens. On supported providers, experimental
   background compaction can start at 65% (260,000 tokens) for both main agents

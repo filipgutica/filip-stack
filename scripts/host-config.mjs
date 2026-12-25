@@ -356,11 +356,30 @@ const writeMerged = ({ target, path, state, before, after }) => {
   process.stdout.write(`wrote ${target}\n`)
 }
 
-// Sets the top-level keys in host-config/claude-settings.json, such as the fleet's default output
-// style, and keeps every other setting. The file keeps its indent unit, line endings and key order.
 const claudeSettingsTarget = '.claude/settings.json'
+
+// Apply puts this prefix on each shared auto mode rule it writes, so a later apply can update or remove
+// the shared rules and leave the machine's own rules alone.
+const sharedRulePrefix = '[filip-stack] '
+const isSharedRule = (rule) => typeof rule === 'string' && rule.startsWith(sharedRulePrefix)
+// Claude Code replaces its built-in rules with the list unless the list holds "$defaults", so a new
+// list starts with it. A machine that has a list keeps its own choice.
+const mergeAutoMode = ({ local, shared }) => {
+  const isObject = local === undefined || (local !== null && typeof local === 'object' && !Array.isArray(local))
+  const { allow = ['$defaults'] } = (isObject && local) || {}
+  if (!isObject || !Array.isArray(allow)) {
+    fail(`autoMode in ${claudeSettingsTarget} must be an object, and its allow a list. Fix it, then rerun apply.`)
+  }
+  const rules = (shared?.allow ?? []).map((rule) => sharedRulePrefix + rule)
+  if (JSON.stringify(allow.filter(isSharedRule)) === JSON.stringify(rules)) return local
+  return { ...local, allow: [...allow.filter((rule) => !isSharedRule(rule)), ...rules] }
+}
+
+// Sets the top-level keys in host-config/claude-settings.json, such as the fleet's default output
+// style, merges its auto mode rules, and keeps every other setting. The file keeps its indent unit,
+// line endings and key order.
 const claudeSettings = (home) => {
-  const defaults = JSON.parse(read(join(sourceRoot, 'claude-settings.json')))
+  const { autoMode, ...defaults } = JSON.parse(read(join(sourceRoot, 'claude-settings.json')))
   const path = join(home, claudeSettingsTarget)
   const before = existsSync(path) ? read(path) : ''
   const bom = before.startsWith('﻿') ? '﻿' : ''
@@ -376,6 +395,7 @@ const claudeSettings = (home) => {
       fail(`${claudeSettingsTarget} must hold a JSON object. Fix it, then rerun apply.`)
     }
   }
+  defaults.autoMode = mergeAutoMode({ local: settings.autoMode, shared: autoMode })
   if (Object.entries(defaults).every(([key, value]) => JSON.stringify(settings[key]) === JSON.stringify(value))) {
     return { target: claudeSettingsTarget, path, before, after: before, state: 'current' }
   }

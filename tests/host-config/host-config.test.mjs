@@ -29,6 +29,7 @@ const run = ({ home, command, args = [], expectFailure = false, scriptPath = scr
 }
 
 const read = (path) => readFileSync(path, 'utf8')
+const sharedRules = JSON.parse(read(join(sourceRoot, 'claude-settings.json'))).autoMode.allow.map((rule) => `[filip-stack] ${rule}`)
 const states = (home) => run({ home, command: 'status' }).stdout.split('\n').slice(2).filter(Boolean)
 
 test('apply renders both hosts into an empty home and is idempotent', () => {
@@ -164,27 +165,55 @@ test('Claude starts with the Brief output style, kept out of the manifest', () =
   const home = mkdtempSync(join(tmpdir(), 'host-config-claude-'))
   const settings = join(home, '.claude/settings.json')
   run({ home, command: 'apply' })
-  assert.equal(read(settings), '{\n  "outputStyle": "Brief"\n}\n')
+  // A list without "$defaults" would switch off Claude Code's built-in auto mode rules.
+  assert.equal(read(settings), `${JSON.stringify({ outputStyle: 'Brief', autoMode: { allow: ['$defaults', ...sharedRules] } }, null, 2)}\n`)
   assert.ok(existsSync(join(home, '.claude/output-styles/brief.md')))
   if (process.platform !== 'win32') assert.equal(statSync(settings).mode & 0o777, 0o600)
   // The manifest retires entire files. It must never own the user's settings.
   assert.equal(JSON.parse(read(join(home, '.agents/.filip-stack-host-config.json'))).files['.claude/settings.json'], undefined)
 })
 
-test('Claude sync sets only the output style, keeps local settings and skips a second write', () => {
+test('Claude sync sets only the shared settings, keeps local settings and skips a second write', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-claude-'))
   const settings = join(home, '.claude/settings.json')
   mkdirSync(dirname(settings))
-  const local = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Concise",\r\n\t"permissions": { "allow": ["Bash(ls)"] }\r\n}'
+  const local = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Concise",\r\n\t"permissions": { "allow": ["Bash(ls)"] },\r\n\t"autoMode": { "allow": [] }\r\n}'
   writeFileSync(settings, local)
   assert.ok(states(home).some((line) => /^update +\.claude[/\\]settings\.json$/.test(line)))
   run({ home, command: 'apply' })
-  const expected = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Brief",\r\n\t"permissions": {\r\n\t\t"allow": [\r\n\t\t\t"Bash(ls)"\r\n\t\t]\r\n\t}\r\n}'
+  const expected = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Brief",\r\n\t"permissions": {\r\n\t\t"allow": [\r\n\t\t\t"Bash(ls)"\r\n\t\t]\r\n\t},\r\n\t"autoMode": {\r\n\t\t"allow": [\r\n'
+    + `${sharedRules.map((rule) => `\t\t\t${JSON.stringify(rule)}`).join(',\r\n')}\r\n\t\t]\r\n\t}\r\n}`
   assert.equal(read(settings), expected)
   assert.equal(read(`${settings}.bak`), local)
   assert.ok(states(home).every((line) => line.startsWith('current')))
   assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
   assert.equal(existsSync(`${settings}.bak.1`), false)
+})
+
+test('Claude sync replaces only the shared auto mode rules', () => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-claude-'))
+  const settings = join(home, '.claude/settings.json')
+  mkdirSync(dirname(settings))
+  const local = { outputStyle: 'Brief', autoMode: { soft_deny: ['$defaults', 'Local block'], allow: ['$defaults', '[filip-stack] Retired rule', 'Local rule'] } }
+  writeFileSync(settings, JSON.stringify(local))
+  run({ home, command: 'apply' })
+  const synced = JSON.parse(read(settings))
+  assert.deepEqual(synced.autoMode, { soft_deny: ['$defaults', 'Local block'], allow: ['$defaults', 'Local rule', ...sharedRules] })
+  // A rule the user adds after the shared ones is not a reason to rewrite the file.
+  synced.autoMode.allow.push('Later local rule')
+  writeFileSync(settings, JSON.stringify(synced))
+  assert.ok(states(home).every((line) => line.startsWith('current')))
+
+  // A source without shared rules retires them and adds nothing to a machine that never had any.
+  const repo = join(mkdtempSync(join(tmpdir(), 'host-config-fixture-')), 'repo')
+  copyHostConfig({ repo })
+  writeFileSync(join(repo, 'host-config/claude-settings.json'), '{ "outputStyle": "Brief" }')
+  const scriptPath = join(repo, 'scripts/host-config.mjs')
+  run({ home, command: 'apply', scriptPath })
+  assert.deepEqual(JSON.parse(read(settings)).autoMode.allow, ['$defaults', 'Local rule', 'Later local rule'])
+  writeFileSync(settings, '{}')
+  run({ home, command: 'apply', scriptPath })
+  assert.deepEqual(JSON.parse(read(settings)), { outputStyle: 'Brief' })
 })
 
 test('apply refuses unreadable Claude settings before it changes anything', () => {
@@ -196,6 +225,10 @@ test('apply refuses unreadable Claude settings before it changes anything', () =
   assert.match(result.stderr, /\.claude[/\\]settings\.json is not valid JSON/)
   writeFileSync(settings, '["outputStyle"]')
   assert.match(run({ home, command: 'apply', expectFailure: true }).stderr, /\.claude[/\\]settings\.json must hold a JSON object/)
+  for (const autoMode of [null, [], { allow: 'Local rule' }]) {
+    writeFileSync(settings, JSON.stringify({ autoMode }))
+    assert.match(run({ home, command: 'apply', expectFailure: true }).stderr, /autoMode in \.claude[/\\]settings\.json must be an object/)
+  }
   assert.deepEqual(readdirSync(home).sort(), ['.claude'])
   assert.deepEqual(readdirSync(join(home, '.claude')), ['settings.json'])
 })
