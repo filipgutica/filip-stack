@@ -74,7 +74,8 @@ export const breakpointsIn = (texts) => {
     for (const [match] of query.matchAll(widths)) {
       for (const [, size, unit] of match.matchAll(new RegExp(length, 'g'))) breakpoints.add(Number(size) * (unit === 'px' ? 1 : 16))
     }
-    if (/(?<![\w-])(?:min-|max-)?width\b/.test(query.replace(widths, ''))) unread.add(query.trim())
+    // What remains after the widths it read: another width, or a comparison with a side it could not read.
+    if (/(?<![\w-])(?:min-|max-)?width\b|#\s*[<>=]|[<>=]\s*#/.test(query.replace(widths, '#'))) unread.add(query.trim())
   }
   return { breakpoints: [...breakpoints].sort((a, b) => a - b), unread: [...unread] }
 }

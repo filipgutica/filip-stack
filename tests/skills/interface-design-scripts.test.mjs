@@ -50,6 +50,10 @@ test('reads every width breakpoint from media query text, and names the ones it 
   assert.deepEqual(read('print and (max-width: 500px), (min-device-width: 700px), (min-height: 400px)'), [])
   assert.deepEqual(breakpointsIn(['(min-width: calc(20em + 100px))', '(min-width: 640px)']),
     { breakpoints: [640], unread: ['(min-width: calc(20em + 100px))'] })
+  // A range can have one side it reads and one it cannot.
+  assert.deepEqual(breakpointsIn(['(400px < width < calc(800px + 10em))']), { breakpoints: [400], unread: ['(400px < width < calc(800px + 10em))'] })
+  assert.deepEqual(breakpointsIn(['(calc(10em + 1px) <= width < 700px)']), { breakpoints: [700], unread: ['(calc(10em + 1px) <= width < 700px)'] })
+  assert.deepEqual(breakpointsIn(['(400px < width) and (height > 300px)']), { breakpoints: [400], unread: [] })
 })
 
 test('checks just below, at, and above each breakpoint, once per width', () => {
