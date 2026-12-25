@@ -109,7 +109,7 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
   }
   // A changed table shows its header and changed rows.
   for (const table of document.querySelectorAll('.doc[data-diff] table')) {
-    if (!table.querySelector(marked)) continue
+    if (!table.querySelector('ins, del')) continue
     let run = []
     const fold = () => {
       if (run.length > 1) {
@@ -135,7 +135,7 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
       run = []
     }
     for (const row of [...table.tBodies].flatMap((body) => [...body.rows])) {
-      if (row.querySelector(marked)) fold()
+      if (row.querySelector('ins, del')) fold()
       else run.push(row)
     }
     fold()

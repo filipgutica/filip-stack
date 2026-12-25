@@ -34,6 +34,9 @@ three sections, and five more parts appear when they help:
 | Evidence, before and after | It shows something CI and the verify steps do not |
 | Merge risk | A revert cannot undo the change, or it can break things elsewhere |
 
+The Markdown page folds what did not change, including unchanged table rows.
+Open one fold, or select **Show full files** to open them all.
+
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/pr/SKILL.md)
 has the rules for each part, and
 [visual shapes](https://github.com/filipgutica/filip-stack/blob/main/skills/pr/references/visuals.md)

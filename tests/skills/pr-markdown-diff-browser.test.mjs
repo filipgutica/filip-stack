@@ -16,17 +16,19 @@ const html = table([
   row('todos', use),
   row('walkthrough', '<del>Old.</del>'),
 ])
+// The document's own subscript is not a change.
+const untouched = table([row('water', 'H<sub>2</sub>O'), row('salt', 'NaCl'), row('iron', 'Fe')])
 
 let browser
 let page
 before(async () => {
   browser = await chromium.launch()
   page = await browser.newPage({ viewport: { width: 390, height: 844 } })
-  await page.setContent(renderPage([{ path: 'README.md', before: 'a', after: 'b' }], { title: 'Changes' }, () => html))
+  await page.setContent(renderPage([{ path: 'README.md', before: 'a', after: 'b' }], { title: 'Changes' }, () => html + untouched))
 })
 after(() => browser?.close())
 
-const visible = () => page.locator('tr:visible').evaluateAll((rows) => rows.map((item) => item.cells[0].textContent.trim()))
+const visible = () => page.locator('table').first().locator('tr:visible').evaluateAll((rows) => rows.map((item) => item.cells[0].textContent.trim()))
 
 test('a changed table folds its unchanged rows and keeps the header', async () => {
   const folded = ['Skill', '3 unchanged rows', 'short-film', 'todos', 'walkthrough']
@@ -42,6 +44,11 @@ test('a changed table folds its unchanged rows and keeps the header', async () =
   assert.deepEqual(await visible(), all)
   await page.getByRole('button', { name: 'Show changes only' }).click()
   assert.deepEqual(await visible(), folded)
+})
+
+test('an unchanged table that stays visible keeps its rows', async () => {
+  assert.equal(await page.locator('table').nth(1).locator('tr:visible').count(), 4)
+  assert.equal(await page.locator('table').nth(1).getByRole('button').count(), 0)
 })
 
 test('names in a table never break inside a word at phone width', async () => {
