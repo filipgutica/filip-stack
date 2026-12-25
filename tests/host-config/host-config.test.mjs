@@ -203,6 +203,17 @@ test('Claude sync replaces only the shared auto mode rules', () => {
   synced.autoMode.allow.push('Later local rule')
   writeFileSync(settings, JSON.stringify(synced))
   assert.ok(states(home).every((line) => line.startsWith('current')))
+
+  // A source without shared rules retires them and adds nothing to a machine that never had any.
+  const repo = join(mkdtempSync(join(tmpdir(), 'host-config-fixture-')), 'repo')
+  copyHostConfig({ repo })
+  writeFileSync(join(repo, 'host-config/claude-settings.json'), '{ "outputStyle": "Brief" }')
+  const scriptPath = join(repo, 'scripts/host-config.mjs')
+  run({ home, command: 'apply', scriptPath })
+  assert.deepEqual(JSON.parse(read(settings)).autoMode.allow, ['$defaults', 'Local rule', 'Later local rule'])
+  writeFileSync(settings, '{}')
+  run({ home, command: 'apply', scriptPath })
+  assert.deepEqual(JSON.parse(read(settings)), { outputStyle: 'Brief' })
 })
 
 test('apply refuses unreadable Claude settings before it changes anything', () => {

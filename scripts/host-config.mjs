@@ -364,13 +364,13 @@ const sharedRulePrefix = '[filip-stack] '
 const isSharedRule = (rule) => typeof rule === 'string' && rule.startsWith(sharedRulePrefix)
 // Claude Code replaces its built-in rules with the list unless the list holds "$defaults", so a new
 // list starts with it. A machine that has a list keeps its own choice.
-const mergeAutoMode = ({ local = {}, shared }) => {
-  const isObject = local !== null && typeof local === 'object' && !Array.isArray(local)
-  const { allow = ['$defaults'] } = isObject ? local : {}
+const mergeAutoMode = ({ local, shared }) => {
+  const isObject = local === undefined || (local !== null && typeof local === 'object' && !Array.isArray(local))
+  const { allow = ['$defaults'] } = (isObject && local) || {}
   if (!isObject || !Array.isArray(allow)) {
     fail(`autoMode in ${claudeSettingsTarget} must be an object, and its allow a list. Fix it, then rerun apply.`)
   }
-  const rules = shared.allow.map((rule) => sharedRulePrefix + rule)
+  const rules = (shared?.allow ?? []).map((rule) => sharedRulePrefix + rule)
   if (JSON.stringify(allow.filter(isSharedRule)) === JSON.stringify(rules)) return local
   return { ...local, allow: [...allow.filter((rule) => !isSharedRule(rule)), ...rules] }
 }
