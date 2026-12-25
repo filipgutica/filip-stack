@@ -65,13 +65,14 @@ export const fileStem = (url, index) => `${index + 1}-${new URL(url).pathname.re
 // as calc(). In a media query, em and rem are the browser's initial font size, 16px.
 export const breakpointsIn = (texts) => {
   const length = String.raw`(\d*\.?\d+)(px|r?em)`
-  const widths = new RegExp(String.raw`(?<![\w-])(?:(?:min-|max-)?width\s*(?::|[<>]?=?)\s*${length}|${length}\s*[<>]=?\s*(?=width))`, 'g')
+  const compare = String.raw`\s*[<>=]=?\s*`
+  const widths = new RegExp(String.raw`(?<![\w-])(?:min-|max-)?width(?:\s*:\s*|${compare})${length}|${length}${compare}width\b(?:${compare}${length})?`, 'g')
   const breakpoints = new Set()
   const unread = new Set()
   for (const query of texts.flatMap((text) => text.split(','))) {
     if (/^\s*(?:only\s+)?print\b/.test(query)) continue
-    for (const [, after, afterUnit, before, beforeUnit] of query.matchAll(widths)) {
-      breakpoints.add(Number(after ?? before) * ((afterUnit ?? beforeUnit) === 'px' ? 1 : 16))
+    for (const [match] of query.matchAll(widths)) {
+      for (const [, size, unit] of match.matchAll(new RegExp(length, 'g'))) breakpoints.add(Number(size) * (unit === 'px' ? 1 : 16))
     }
     if (/(?<![\w-])(?:min-|max-)?width\b/.test(query.replace(widths, ''))) unread.add(query.trim())
   }

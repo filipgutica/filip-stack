@@ -30,7 +30,8 @@ For each URL, width, and theme it loads a fresh page and:
   repeats the three checks above just below, at, and above each one (767, 768,
   and 769 for `768px`), in the first theme. A layout often breaks only where
   it changes, so use this when you check a screen or change its layout. A
-  text, color, or label change needs only the ordinary widths. It cannot
+  text, color, or label change needs only the ordinary widths. `auto` skips
+  widths below 320, where WCAG does not ask a page to reflow. It cannot
   see breakpoints in container queries or scripts: list their widths, as in
   `--breakpoints auto,600`.
 - with `--tokens`, lists computed colors, font sizes, radii, and padding or

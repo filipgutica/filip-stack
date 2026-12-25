@@ -45,6 +45,7 @@ test('reads every width breakpoint from media query text, and names the ones it 
   assert.deepEqual(read('screen and (min-width: 48em)'), [768])
   assert.deepEqual(read('(600px <= width < 50rem)'), [600, 800])
   assert.deepEqual(read('(width >= 40rem) and (width < 1000px)'), [640, 1000])
+  for (const text of ['(768px <= width)', '(768px = width)', '(width = 768px)']) assert.deepEqual(breakpointsIn([text]), { breakpoints: [768], unread: [] })
   // Print rules, screen size and height do not change the layout as the window narrows.
   assert.deepEqual(read('print and (max-width: 500px), (min-device-width: 700px), (min-height: 400px)'), [])
   assert.deepEqual(breakpointsIn(['(min-width: calc(20em + 100px))', '(min-width: 640px)']),
