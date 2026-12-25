@@ -1,3 +1,10 @@
+# [6.106.0](https://github.com/filipgutica/filip-stack/compare/v6.105.0...v6.106.0) (2026-12-25)
+
+
+### Features
+
+* **short-film:** trace and check developer demos ([#478](https://github.com/filipgutica/filip-stack/issues/478)) ([b93473b](https://github.com/filipgutica/filip-stack/commit/b93473b2b7a2b962e856b28cffc82ccfff3a8eb9))
+
 # [6.105.0](https://github.com/filipgutica/filip-stack/compare/v6.104.0...v6.105.0) (2026-12-25)
 
 
