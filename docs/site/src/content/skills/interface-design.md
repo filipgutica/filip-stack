@@ -65,7 +65,11 @@ calls stay separate.
 - `ui-check.mjs` runs axe-core (WCAG 2.0 to 2.2 A and AA), checks sideways
   scrolling, saves screenshots, optionally checks tokens (`--tokens`), and with
   `--count` counts visible words, boxes, and controls without screen-reader-only
-  text. Counts never fail a run.
+  text. Counts never fail a run. With `--breakpoints auto`, it also checks 1px
+  below, at, and 1px above each width where the layout changes, which catches a
+  page that fits at 375px and 1280px but breaks at 768px. It saves one small
+  overview image of the phone and desktop pages, so repeated sections and
+  cut-off content stand out.
 - `ui-modes.mjs` checks 375px layouts under reduced motion, dark mode, 200%
   text, and grayscale, and runs Playwright tasks when supplied via `--tasks`.
 
