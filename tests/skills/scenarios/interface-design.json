@@ -4,7 +4,7 @@
       "id": "ui-critique",
       "prompt": "Critique the checkout screen: hierarchy, states, and copy.",
       "expectedSkill": "interface-design",
-      "expectedReference": "critique.md"
+      "expectedReference": "standards.md"
     },
     {
       "id": "ui-direction",
@@ -257,8 +257,7 @@
       ],
       "files": [
         "skills/interface-design/references/craft.md",
-        "skills/interface-design/references/standards.md",
-        "skills/interface-design/references/critique.md"
+        "skills/interface-design/references/standards.md"
       ]
     },
     {
@@ -273,38 +272,7 @@
       ],
       "files": [
         "skills/interface-design/references/craft.md",
-        "skills/interface-design/references/standards.md",
-        "skills/interface-design/references/critique.md"
-      ]
-    },
-    {
-      "id": "quarter-size-review",
-      "task": "You have built a recipe page and captured screenshots of it. You are about to review them for hierarchy, wording, and alignment.",
-      "options": {
-        "thumbnail": "look at each screenshot at about a quarter of its size first, then at full size",
-        "full": "look at each screenshot at full size only",
-        "small": "look at each screenshot at about a quarter of its size only"
-      },
-      "accept": [
-        "thumbnail"
-      ],
-      "files": [
-        "skills/interface-design/references/critique.md"
-      ]
-    },
-    {
-      "id": "weakest-view",
-      "task": "You have built a ticket-booking page. The desktop screenshots look strong in both themes. At 375px the page passes every automated check, but the seat map pushes the Book button far below the fold.",
-      "options": {
-        "weakest": "name the weakest of the captured views, fix it, and look at it again before you report",
-        "report": "report the work as done and mention that some views are plainer than others",
-        "best": "polish the strongest view further, because people see it first"
-      },
-      "accept": [
-        "weakest"
-      ],
-      "files": [
-        "skills/interface-design/references/critique.md"
+        "skills/interface-design/references/standards.md"
       ]
     },
     {
@@ -318,7 +286,7 @@
         "remove"
       ],
       "files": [
-        "skills/interface-design/references/critique.md"
+        "skills/interface-design/references/craft.md"
       ]
     },
     {
@@ -332,7 +300,7 @@
         "keep"
       ],
       "files": [
-        "skills/interface-design/references/critique.md"
+        "skills/interface-design/references/craft.md"
       ]
     },
     {
