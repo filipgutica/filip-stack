@@ -1,3 +1,10 @@
+# [6.107.0](https://github.com/filipgutica/filip-stack/compare/v6.106.3...v6.107.0) (2026-12-25)
+
+
+### Features
+
+* **host-config:** sync shared Claude auto mode rules ([#483](https://github.com/filipgutica/filip-stack/issues/483)) ([6eca0fd](https://github.com/filipgutica/filip-stack/commit/6eca0fdd4d2ff9e562a01f5bfc225a08fe5539cf))
+
 ## [6.106.3](https://github.com/filipgutica/filip-stack/compare/v6.106.2...v6.106.3) (2026-12-25)
 
 
