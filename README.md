@@ -214,6 +214,7 @@ An installed hub includes the compiled UI. Run
 **Overview** shows token use by model and the share spent on sub-agents.
 Open **Collection gaps** to see which machines lack daily reports in the
 four-week view, from each machine’s first report through yesterday on the hub.
+Yesterday can appear missing on Overview and Field Guide until the nightly runs finish.
 A new push might have delivered an old report. Check `lastCollect` with
 `node "$client" status` on the machine with the gap. A missing row alone
 cannot tell you why it is absent.
@@ -401,10 +402,11 @@ from the navigation only while a machine has sent rows inside the 180-day
 window. Choose **7 days** or **14 days** to see scored prompts, captures and
 misses through yesterday by the hub clock. Open a tile for its daily counts.
 A missing day has no counts, a partial day has counts from only some machines,
-and zero is a measured value. Totals include partial reports. Trend lines skip partial and missing days. Changes
-compare equal periods only when every machine with a retained Field Guide
-report supplied counts every day in both periods. A new or sync-only machine
-can therefore hide comparisons.
+and zero is a measured value. Totals include partial reports. Trend lines skip
+partial and missing days. Changes compare equal periods only when every machine
+with a retained Field Guide report supplied counts every day in both periods.
+A new, retired or sync-only machine can therefore hide comparisons for as
+long as its reports remain in the 180-day window.
 
 Check **Machines** for the last measured day, last sync and reported revision.
 Counts are stale when the latest measured day is older than yesterday.
