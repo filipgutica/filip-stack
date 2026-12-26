@@ -1,3 +1,10 @@
+# [6.109.0](https://github.com/filipgutica/filip-stack/compare/v6.108.0...v6.109.0) (2026-12-26)
+
+
+### Features
+
+* **skills:** add a read-only de-slop audit ([#485](https://github.com/filipgutica/filip-stack/issues/485)) ([52a6fa1](https://github.com/filipgutica/filip-stack/commit/52a6fa19e9855f5538dfd1e6772fd41149dc4df0))
+
 # [6.108.0](https://github.com/filipgutica/filip-stack/compare/v6.107.0...v6.108.0) (2026-12-25)
 
 
