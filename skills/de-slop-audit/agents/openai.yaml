@@ -1,0 +1,4 @@
+interface:
+  display_name: "De-slop Audit"
+  short_description: "Find unnecessary code and estimate safe removals"
+  default_prompt: "Use $de-slop-audit to audit this repository, challenge every finding, and report risks and net line savings without editing code."
