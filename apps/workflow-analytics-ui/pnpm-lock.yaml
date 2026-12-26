@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@filipgutica/design-system':
-        specifier: 1.0.49
-        version: 1.0.49
+        specifier: 1.0.62
+        version: 1.0.62
       '@filipgutica/ui-react':
         specifier: 0.2.0
-        version: 0.2.0(@filipgutica/design-system@1.0.49)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)
+        version: 0.2.0(@filipgutica/design-system@1.0.62)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -78,8 +78,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@filipgutica/design-system@1.0.49':
-    resolution: {integrity: sha512-hT8EADnN9m/BzWR9uh3/T/MGdamE8AlmN0dUNjsZZr/ivjCEO57gFfkkTe+VRQOwd1K0mxekQ8ECA6lDEGR9NA==}
+  '@filipgutica/design-system@1.0.62':
+    resolution: {integrity: sha512-KgFifDjNdacdTO5veybmbXLug+l/+s9stLYaqQU4nKx82tNvu9DxbIzfebMjPKpa9+mmtGxeShDgESQngTGj2w==}
     engines: {node: '>=22.12'}
 
   '@filipgutica/ui-react@0.2.0':
@@ -621,14 +621,14 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
-  '@filipgutica/design-system@1.0.49':
+  '@filipgutica/design-system@1.0.62':
     dependencies:
       jsonc-parser: 3.3.1
 
-  '@filipgutica/ui-react@0.2.0(@filipgutica/design-system@1.0.49)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)':
+  '@filipgutica/ui-react@0.2.0(@filipgutica/design-system@1.0.62)(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(redux@5.0.1)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@filipgutica/design-system': 1.0.49
+      '@filipgutica/design-system': 1.0.62
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       react-is: 19.3.1
