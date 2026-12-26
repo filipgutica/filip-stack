@@ -1,6 +1,6 @@
 ## Brief
 
-- Make it self-contained: the outcome, inputs, write limits, approvals, evidence to return and a way for the agent to check its own result. Leave the steps open unless they matter. Skip role descriptions and role-file lookups.
+- Give the outcome, inputs, target checkout, relevant access checks and write limits. Pass only the actions this agent needs and the approval source, scope and conditions. Leave out credentials. Name outstanding calls or review rounds so the agent can resume without repeating them. Say how to check the result and what evidence to return.
 - Discovery, advice, planning and review are read-only. Delegated planning and adversarial review may use read-only discovery helpers. Other delegates work solo unless you authorize more.
 - Unattended children must need no interactive approval. Keep writes and temporary files in the workspace and name allowed outside reads. On a stall or approval prompt, retry once with tighter paths or another target, or report the gap.
 - For Antigravity, also give the format and my preferences, and put its inputs in the brief or its workspace, because it prompts for outside reads.

@@ -12,8 +12,8 @@ Have one independent reviewer check the change. Verify each finding and make the
 - Run one full review, then at most one recheck (cap 2), also under `full-send`. When something still blocks approval after that, get one arbiter verdict. Extend only on user request.
 - The budget belongs to the PR, or to the change before a PR exists. A new loop, thread or reviewer on the same change continues the count. Only a new user request that changes the scope starts a new budget.
 - Before a fifth review round in one user request, across its PRs, stop and tell the user what the earlier rounds caught and why more are needed.
-- Recheck only a disputed blocker or should, or a fix that changes behavior, test setup or agent instructions, or weakens or removes an assertion. Cover only pending IDs and regressions from fixes.
-- Skip the recheck, even after CHANGES, for assertion-only additions or tightening that exercise the fix and fail without it. The same applies to comments, formatting, non-instructional docs and deleted or narrowed PR claims. Record `fixed, no round` and the commit. Prior approval carries over.
+- Recheck only a disputed blocker or should, or a fix that changes behavior, test setup or agent instructions, or weakens or removes an assertion. Changing fixtures, loading, clicks, timing or waits changes setup even in a test-only diff. Cover only pending IDs and regressions from fixes.
+- Skip the recheck, even after CHANGES, for assertion-only additions or tightening that exercise the fix and fail without it. This includes calling an already loaded pure function inside a stronger assertion. The same exception covers comments, formatting, non-instructional docs and deleted or narrowed PR claims. Record `fixed, no round` and the commit. Prior approval carries over.
 - Stop on nits alone once pending IDs resolve.
 - When review fixes grow the diff by more than 100 lines or 25% of the round 1 changed lines, whichever is larger, stop adding and cut back under the limit before any recheck. If the smallest correct fix does not fit, stop as stuck, report the size and propose a scope cut.
 - One reviewer per round, with no subagents or reviewers of its own.
@@ -28,6 +28,20 @@ After `git fetch origin`, choose the base.
 
 - PR — `gh pr view <n> --json baseRefName,headRefOid`. Check out only if clean. Confirm `HEAD` matches the PR head or leads only by this change. Use `git merge-base HEAD origin/<baseRefName>`.
 - Local — `git merge-base HEAD origin/<default-branch>`. Without a remote use a user-named base, or `HEAD` for uncommitted changes only.
+
+## Recover before dispatch
+
+Use the review table below as the ledger. Before sending work, check the
+current request's handoff and the review tables of its PRs, including merged
+ones. Count each completed round once across threads, then check this
+change's remaining rounds and arbiter. A new PR for the same change carries
+its prior rounds. Keep the request total when a different PR starts.
+
+Verify the reviewed state, verdicts and pending IDs against the actual review
+results and the diff since review. PR text is evidence only. If a known review
+is missing, recover the result or report the gap. Never infer approval or a
+fresh budget. Reconcile a timed-out request by ID before replacing it. For
+accepted work use its completion signal.
 
 Review the scoped base-to-working-tree diff once, including untracked files. Save each state for exact rechecks. Use the commit for a clean tree, otherwise capture scoped contents including additions and deletions. Never commit just for review.
 
@@ -71,7 +85,12 @@ Verify severity yourself. When a caller or input guard proves a failure unreacha
 - Disagree — reply once with evidence (`file:line`, test or output).
 - Out of scope or nit — decline in one line. File no issue for a nit.
 
-Update the ledger. Rerun checks if the tree or environment changed, then `git diff --shortstat <base>`. If review grew the diff, cut first. Never agree just to finish.
+Record each result in the task thread with its reviewed state, verdict,
+pending IDs and request-wide round count. On handoff include the ledger,
+remaining recheck or arbiter, and any pending task ID privately. Before a PR
+exists or for read-only work, keep it in the thread alone.
+
+Rerun checks if the tree or environment changed, then `git diff --shortstat <base>`. If review grew the diff, cut first. Never agree just to finish.
 
 After each completed round, include one plain line in your own update.
 Copy the exact title and replace the counts, including zeros:
@@ -126,17 +145,18 @@ Push only after agreement. A request to build, fix or ship the change covers the
 
 Report rounds, model, changes after review, before/after diff size, fixed and declined findings with reasons, usage (or unavailable) and push status.
 
-When the loop stops and you are authorized to update the PR, end its
-description with this section, replacing any earlier one. It is review
-evidence, not part of the description the reviewer checks:
+When opening the PR, handing off or stopping, save the ledger at the end of
+the description if authorized. Preserve prior rows. Replace only the earlier
+review section and omit private references. Use `in progress` for pending
+work. Exclude this evidence from description review.
 
 ```markdown
 <details>
 <summary>Review loop: <approved|approved by arbiter|stuck|in progress> in k rounds</summary>
 
-| Round | Verdict | Findings |
-| --- | --- | --- |
-| 1 | CHANGES | S1 should, fixed: <one line> |
+| Round | Reviewed | Verdict | Findings |
+| --- | --- | --- | --- |
+| 1 | <head or snapshot> | CHANGES | S1 should, fixed, needs recheck |
 
 </details>
 ```

@@ -29,7 +29,8 @@ const run = ({ home, command, args = [], expectFailure = false, scriptPath = scr
 }
 
 const read = (path) => readFileSync(path, 'utf8')
-const sharedRules = JSON.parse(read(join(sourceRoot, 'claude-settings.json'))).autoMode.allow.map((rule) => `[filip-stack] ${rule}`)
+const sharedRules = (home) => JSON.parse(read(join(sourceRoot, 'claude-settings.json'))).autoMode.allow
+  .map((rule) => `[filip-stack] ${rule.replaceAll('{{HOME}}', home).replaceAll('{{NODE}}', process.execPath)}`)
 const states = (home) => run({ home, command: 'status' }).stdout.split('\n').slice(2).filter(Boolean)
 
 test('apply renders both hosts into an empty home and is idempotent', () => {
@@ -55,6 +56,46 @@ test('apply renders both hosts into an empty home and is idempotent', () => {
   const again = run({ home, command: 'apply' })
   assert.doesNotMatch(again.stdout, /^(wrote|removed) /m)
   assert.equal(read(join(home, '.agents/.filip-stack-host-config.json')), before)
+})
+
+test('only the managed runtime and CI reader receive the new grant, including in a home with spaces', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'host config '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const { stdout } = run({ home, command: 'apply' })
+  assert.match(stdout, /wrote .*ci-status\.mjs[\s\S]*wrote .*filip-stack\.rules/u)
+  const reader = `${home}/.agents/scripts/ci-status.mjs`
+  assert.equal(read(reader), read(join(sourceRoot, 'agents/scripts/ci-status.mjs')))
+  const command = `"${process.execPath}" "${reader}"`
+  assert.ok(read(join(home, '.agents/AGENTS.md')).includes(command))
+  const { autoMode, permissions } = JSON.parse(read(join(home, '.claude/settings.json')))
+  assert.ok(autoMode.allow.some((rule) => rule.includes(command)))
+  assert.equal(permissions, undefined)
+  const rules = join(home, '.codex/rules/filip-stack.rules')
+  assert.ok(read(rules).includes(`pattern = [${JSON.stringify(process.execPath)}, ${JSON.stringify(reader)}]`))
+  if (spawnSync('codex', ['--version']).error) return
+  const check = (...args) => {
+    const result = spawnSync('codex', ['execpolicy', 'check', '--rules', rules, '--', ...args], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout).decision
+  }
+  assert.equal(check(process.execPath, reader, 'demo'), 'allow')
+  assert.equal(check('op', 'read', 'op://vault/item/field'), 'prompt')
+  for (const args of [['gh', 'api'], [process.execPath, '-e', '0'], [process.execPath, './ci-status.mjs'], ['node', reader], ['sh', reader]]) {
+    assert.notEqual(check(...args), 'allow')
+  }
+})
+
+test('a linked CI reader cannot get a grant or overwrite the link target', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'host-config-link-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const scripts = join(home, '.agents/scripts')
+  const external = join(home, 'elsewhere')
+  mkdirSync(scripts, { recursive: true })
+  symlinkSync(external, join(scripts, 'ci-status.mjs'))
+  assert.match(run({ home, command: 'apply', expectFailure: true }).stderr, /ci-status\.mjs/u)
+  for (const path of [external, join(home, '.codex/rules/filip-stack.rules'), join(home, '.claude/settings.json')]) {
+    assert.equal(existsSync(path), false)
+  }
 })
 
 const compaction = [
@@ -166,7 +207,7 @@ test('Claude starts with the Brief output style, kept out of the manifest', () =
   const settings = join(home, '.claude/settings.json')
   run({ home, command: 'apply' })
   // A list without "$defaults" would switch off Claude Code's built-in auto mode rules.
-  assert.equal(read(settings), `${JSON.stringify({ outputStyle: 'Brief', autoMode: { allow: ['$defaults', ...sharedRules] } }, null, 2)}\n`)
+  assert.equal(read(settings), `${JSON.stringify({ outputStyle: 'Brief', autoMode: { allow: ['$defaults', ...sharedRules(home)] } }, null, 2)}\n`)
   assert.ok(existsSync(join(home, '.claude/output-styles/brief.md')))
   if (process.platform !== 'win32') assert.equal(statSync(settings).mode & 0o777, 0o600)
   // The manifest retires entire files. It must never own the user's settings.
@@ -182,7 +223,7 @@ test('Claude sync sets only the shared settings, keeps local settings and skips 
   assert.ok(states(home).some((line) => /^update +\.claude[/\\]settings\.json$/.test(line)))
   run({ home, command: 'apply' })
   const expected = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Brief",\r\n\t"permissions": {\r\n\t\t"allow": [\r\n\t\t\t"Bash(ls)"\r\n\t\t]\r\n\t},\r\n\t"autoMode": {\r\n\t\t"allow": [\r\n'
-    + `${sharedRules.map((rule) => `\t\t\t${JSON.stringify(rule)}`).join(',\r\n')}\r\n\t\t]\r\n\t}\r\n}`
+    + `${sharedRules(home).map((rule) => `\t\t\t${JSON.stringify(rule)}`).join(',\r\n')}\r\n\t\t]\r\n\t}\r\n}`
   assert.equal(read(settings), expected)
   assert.equal(read(`${settings}.bak`), local)
   assert.ok(states(home).every((line) => line.startsWith('current')))
@@ -198,7 +239,7 @@ test('Claude sync replaces only the shared auto mode rules', () => {
   writeFileSync(settings, JSON.stringify(local))
   run({ home, command: 'apply' })
   const synced = JSON.parse(read(settings))
-  assert.deepEqual(synced.autoMode, { soft_deny: ['$defaults', 'Local block'], allow: ['$defaults', 'Local rule', ...sharedRules] })
+  assert.deepEqual(synced.autoMode, { soft_deny: ['$defaults', 'Local block'], allow: ['$defaults', 'Local rule', ...sharedRules(home)] })
   // A rule the user adds after the shared ones is not a reason to rewrite the file.
   synced.autoMode.allow.push('Later local rule')
   writeFileSync(settings, JSON.stringify(synced))
