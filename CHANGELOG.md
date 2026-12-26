@@ -1,3 +1,10 @@
+# [6.112.0](https://github.com/filipgutica/filip-stack/compare/v6.111.0...v6.112.0) (2026-12-26)
+
+
+### Features
+
+* show collection gaps and compare complete Field Guide periods ([#489](https://github.com/filipgutica/filip-stack/issues/489)) ([f1c530e](https://github.com/filipgutica/filip-stack/commit/f1c530ec7e2b0d163e5e359a4b70b4926f0c1f84))
+
 # [6.111.0](https://github.com/filipgutica/filip-stack/compare/v6.110.0...v6.111.0) (2026-12-26)
 
 
