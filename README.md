@@ -111,6 +111,7 @@ Install only the standalone skills you need with the
 | `checkpoint` | Records current work, evidence, and next actions for a pause or handoff. |
 | `council` | Asks several models separately to answer a question, review a plan, or gate a PR. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `de-slop-audit` | Finds unnecessary code and ineffective tests across a repository and estimates how many lines you could safely remove. |
+| `de-slop-ui` | Finds redundant controls, copy and steps across a product and shows what people could safely skip. |
 | `delegate-e2e` | Gives another agent ownership of a task through delivery while you keep working in the current thread. |
 | `drift-audit` | Checks whether a project still serves the people it was built for and which decisions are worth revisiting. |
 | `full-send` | Takes a change or PR through review and CI, then merges it or returns a verdict. Needs `review-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |

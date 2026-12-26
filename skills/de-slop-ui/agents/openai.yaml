@@ -1,0 +1,4 @@
+interface:
+  display_name: "De-slop UI"
+  short_description: "Audit redundant interface elements and unnecessary steps"
+  default_prompt: "Use $de-slop-ui to audit this interface, challenge every finding and estimate what could go without editing the product."
