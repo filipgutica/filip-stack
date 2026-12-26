@@ -222,6 +222,10 @@ const pageChecks = {
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
       new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => !/^\d/u.test(text))).size === 2)))
     await checkMachinesTable(page)
+    const gaps = page.getByText('Collection gaps', { exact: true })
+    await gaps.press('Enter')
+    assert.match(await page.locator('.analytics-coverage').innerText(), /Dec 7.*dev/u)
+    await gaps.press('Enter')
     const overview = await page.locator('main').textContent()
     assert.doesNotMatch(overview, /cutover/iu)
     assert.match(overview, /Tokens per PR and per sub-agent task are unknown/u)
@@ -278,6 +282,20 @@ const pageChecks = {
   },
   'Field Guide': async ({ page }) => {
     await page.getByRole('cell', { name: '42', exact: true }).waitFor()
+    assert.match(await page.locator('aside').innerText(), /Stale counts on 1 of 2 machines/u)
+    assert.deepEqual(await page.locator('#daily > section tbody tr').nth(1).locator('td').allTextContents(), ['Dec 7', 'Missing', '—', '—', '—', '—'])
+    await page.getByText('No complete days to plot in this period.').waitFor()
+    assert.deepEqual(await page.locator('#daily > section tbody tr').first().locator('td').allTextContents(), ['Dec 8', 'Partial · missing solo', '14', '12', '1', '2'])
+    assert.equal(await page.getByText(/vs prior/u).count(), 0)
+    const longer = page.getByRole('button', { name: '14 days' })
+    await longer.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await longer.getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.locator('#daily > section tbody tr').count(), 14)
+    await page.getByRole('button', { name: '7 days' }).press('Enter')
+    await page.getByRole('link', { name: 'See daily counts' }).press('Enter')
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'daily')
+    assert.equal(await page.locator('#daily > section tbody tr').count(), 7)
     await page.getByRole('region', { name: 'Captures and misses by week' }).getByRole('table').waitFor()
   },
 }
@@ -322,6 +340,54 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
   }
 }
 
+// Two machines report every night, including one measured zero. The current
+// week has 6 × 2 × 12 scores, the prior week 7 × 2 × 8.
+const seedComparison = (stateDir) => {
+  const db = new DatabaseSync(join(stateDir, 'hub.db'))
+  try {
+    for (const machine of ['dev', 'solo']) {
+      for (let offset = 1; offset <= 14; offset++) {
+        const date = dateBefore({ date: localDate(Date.now()), days: offset })
+        const scoredPrompts = offset === 3 ? 0 : offset > 7 ? 8 : 12
+        const day = scoredPrompts ? { ...fieldGuideCounts, scoredPrompts, eligiblePrompts: 12 + offset % 4 } : {
+          ...fieldGuideCounts, eligiblePrompts: 0, scoredPrompts: 0, corrections: 0, captures: 0,
+          misses: { shown: 0, notShown: 0, unknown: 0 },
+        }
+        storeFieldGuide({ db, machine, text: serializeFieldGuideDay({ date, day, sync: null }) })
+      }
+    }
+  } finally {
+    db.close()
+  }
+}
+
+const checkComparison = async ({ browser, url, stateDir }) => {
+  seedComparison(stateDir)
+  for (const colorScheme of ['light', 'dark']) {
+    const page = await browser.newPage({ colorScheme, viewport: { width: 1200, height: 900 } })
+    try {
+      await page.goto(`${url}/field-guide`)
+      await page.getByText('+32 vs prior 7 days', { exact: true }).waitFor({ timeout: 5000 })
+      const tile = page.getByRole('link', { name: /Scored prompts/u })
+      assert.equal(await tile.locator('.ui-stat-value').textContent(), '144')
+      await tile.press('Enter')
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'daily')
+      await page.locator('#daily summary').press('Enter')
+      assert.deepEqual(await page.locator('#daily details tbody tr td:nth-child(4)').allTextContents(), Array(7).fill('16'))
+      await page.locator('#daily summary').press('Enter')
+      await page.getByRole('button', { name: '7 days' }).focus()
+      assert.deepEqual(await page.locator('#daily > section tbody tr').nth(2).locator('td').allTextContents(), ['Dec 6', 'Complete', '0', '0', '0', '0'])
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      if (capture) await page.screenshot({ path: join(capture, `comparison-${colorScheme}.png`), fullPage: true })
+      await page.getByRole('button', { name: '14 days' }).press('Enter')
+      assert.equal(await page.getByText(/vs prior/u).count(), 0)
+      assert.equal(await tile.locator('.ui-stat-value').textContent(), '256')
+    } finally {
+      await page.close()
+    }
+  }
+}
+
 let stateDir
 let browser
 try {
@@ -339,6 +405,7 @@ try {
   for (const [width, scheme] of [[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark'], [375, 'light']]) {
     await checkAnalytics({ browser, url: hub.url, width, scheme })
   }
+  await checkComparison({ browser, url: hub.url, stateDir })
 } finally {
   await browser?.close()
   child.kill()

@@ -101,7 +101,7 @@ const contents = skill && content
           />
           <h1 id="title">Workflow Analytics</h1>
           <p class="lede">View counts of coding sessions, reviews, and delegates in a separate hub.</p>
-          <p>Overview shows daily trends by machine. It cannot measure guidance cost or assign tokens to a PR or task.</p>
+          <p>Overview shows daily trends by machine. Open Collection gaps to find missing days even after a successful push. It cannot measure guidance cost or assign tokens to a PR or task.</p>
           <p>On Review loops, compare loop and panel findings by round. The table shows how many review attempts have a recorded decision. Separate critic and council counts, budget hits and arbiter calls are unknown.</p>
           <p>Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
         </section>
@@ -128,7 +128,7 @@ const contents = skill && content
         </section>
         <section aria-labelledby="field-guide-section">
           <h2 id="field-guide-section">Show Field Guide counts</h2>
-          <p>A client set up from a Field Guide root that writes <code>analytics-export.json</code> also sends its captures, misses, and last sync on a separate route. The hub then adds a Field Guide page. <a :href="`${repository}#show-field-guide-counts`">Read how the section works</a>.</p>
+          <p>A client set up from a Field Guide root that writes <code>analytics-export.json</code> also sends its captures, misses, and last sync on a separate route. On Field Guide, choose 7 or 14 days and open a tile to check daily counts. Missing or partial days in either period hide the comparison. <a :href="`${repository}#show-field-guide-counts`">Read how the section works</a>.</p>
         </section>
       </template>
       <GuidesPage v-else-if="page === guidesHref" />

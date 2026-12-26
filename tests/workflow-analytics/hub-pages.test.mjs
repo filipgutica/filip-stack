@@ -152,3 +152,42 @@ test('Overview gives the Field Guide question every retained Field Guide row, wh
     { machine: 'machine-a', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
   ])
 })
+
+test('a new push and a Field Guide sync cannot fill a missing collection date', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db, store } = hubDb(t)
+  const yesterday = dateBefore({ date: today, days: 1 })
+  store('machine-a', first, [])
+  store('machine-a', yesterday, [])
+  store('machine-b', first, [])
+  storeFieldGuide({ db, machine: 'machine-a', text: JSON.stringify({ date: second, day: guide, sync: null }) })
+  storeFieldGuide({ db, machine: 'machine-b', text: JSON.stringify({ date: yesterday, day: null, sync: { at: new Date(now).toISOString(), revision: 1 } }) })
+  const overview = hubPages['/overview'](db)
+  assert.equal(overview.machines[1].pushedAt, new Date(now).toISOString())
+  assert.deepEqual(overview.collection.slice(-3), [
+    { date: first, missing: [] },
+    { date: second, missing: ['machine-a', 'machine-b'] },
+    { date: yesterday, missing: ['machine-b'] },
+  ])
+  assert.equal(overview.machines[1].lastDay, first)
+  assert.deepEqual(overview.collection.at(-4).missing, [])
+  const page = hubPages['/field-guide'](db)
+  assert.equal(page.daily.length, 28)
+  assert.deepEqual(page.daily.at(-2), {
+    date: second, missing: ['machine-b'], reported: 1, eligible: 20, scored: 16, captures: 0, misses: 0,
+  })
+  assert.deepEqual(page.daily.at(-1), { date: yesterday, missing: ['machine-a', 'machine-b'], reported: 0 })
+  assert.deepEqual(page.machines.map(({ lastDay }) => lastDay), [second, null])
+})
+
+test('daily Field Guide counts add machines, replace retries and exclude today', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db } = hubDb(t)
+  for (const [machine, date, captures] of [['a', second, 10], ['a', second, 0], ['b', second, 4], ['a', today, 30]]) {
+    const day = { ...guide, captures, misses: { shown: 1, notShown: 2, unknown: 3 } }
+    storeFieldGuide({ db, machine, text: JSON.stringify({ date, day, sync: null }) })
+  }
+  const page = hubPages['/field-guide'](db)
+  assert.deepEqual(page.daily.at(-2), { date: second, missing: [], reported: 2, eligible: 40, scored: 32, captures: 4, misses: 12 })
+  assert.equal(page.machines[0].lastDay, second)
+})

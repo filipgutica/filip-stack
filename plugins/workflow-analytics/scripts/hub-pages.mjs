@@ -1,6 +1,6 @@
 // The hub's page projections. The client imports hub-analytics.mjs for parity, so that file stays
 // unchanged during the parity freeze; the Overview and Review loops projections live here instead.
-import { dateBefore, localDate } from './dream-calendar.mjs'
+import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { analyticsPages } from './hub-analytics.mjs'
 import { ledgerDays, outcomeKeys } from './dream-wire-schema.mjs'
 
@@ -19,12 +19,16 @@ const ledgerRows = ({ db, start, kinds }) => db.prepare(`
   ORDER BY date, machine, json_each.key
 `).all(start, ...kinds).map(({ machine, value }) => ({ machine, ...JSON.parse(value) }))
 
-const machineList = (db) => db.prepare(`
-  SELECT machine AS label, pushed_at AS pushedAt, (
+// A resend refreshes pushed_at even when it carries an old day. Only dated
+// envelopes prove collection. Don't expect a machine before its first envelope.
+const machineList = (db, today) => db.prepare(`
+  SELECT machine AS label, pushed_at AS pushedAt,
+    (SELECT min(date) FROM ingest_ledger WHERE machine = ingest_machines.machine) AS firstDay,
+    (SELECT max(date) FROM ingest_ledger WHERE machine = ingest_machines.machine AND date < ?) AS lastDay, (
     SELECT json_extract(metrics, '$.collectorRelease') FROM ingest_metrics
     WHERE machine = ingest_machines.machine ORDER BY date DESC LIMIT 1
   ) AS collectorRelease FROM ingest_machines ORDER BY machine
-`).all()
+`).all(today)
 
 // One machine's counts for one date. A follow-up or cancel sent on a later date still counts
 // against the delegate's own date, so `later` holds the whole window's follow-ups and cancels.
@@ -76,6 +80,10 @@ const overview = (db) => {
   const fieldGuide = fieldGuideCounts({ db, start })
   const key = ({ machine, date }) => `${date} ${machine}`
   const core = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date >= ?').all(start).map(key))
+  const machines = machineList(db, today)
+  const collection = datesBetween({ from: start, to: dateBefore({ date: today, days: 1 }) }).map((date) => ({
+    date, missing: machines.filter(({ label, firstDay }) => firstDay && date >= firstDay && !core.has(key({ date, machine: label }))).map(({ label }) => label),
+  }))
   const guides = new Map(fieldGuide.map((entry) => [key(entry), entry.day]))
   const byDay = Map.groupBy(rows, key)
   const later = new Map([...Map.groupBy(rows.filter(({ kind }) => kind === 'follow-up' || kind === 'delegate-cancel'), ({ machine }) => machine)]
@@ -91,7 +99,7 @@ const overview = (db) => {
   })
   const models = Map.groupBy(rows.filter(({ kind }) => kind === 'session').flatMap(({ models }) => models), ({ model }) => model)
   return {
-    machines: machineList(db),
+    machines, collection,
     days,
     fieldGuide: fieldGuideCounts({ db, start: dateBefore({ date: today, days: ledgerDays }) }).map(({ machine, date, day }) => ({ machine, date, ...guideFields(day) })),
     weekStart,
@@ -137,4 +145,31 @@ const reviewLoops = (db) => {
   }
 }
 
-export const hubPages = { ...analyticsPages, '/overview': overview, '/review-loops': reviewLoops }
+// Compare the same reporting population across two equal periods. A sync is
+// evidence of participation, never a measurement. Keep absent counts absent.
+const fieldGuidePage = (db) => {
+  const page = analyticsPages['/field-guide'](db)
+  const today = localDate(Date.now())
+  const start = dateBefore({ date: today, days: 28 })
+  const rows = fieldGuideCounts({ db, start: dateBefore({ date: today, days: ledgerDays }) }).filter(({ date }) => date < today)
+  const last = new Map(rows.map(({ machine, date }) => [machine, date]))
+  const machines = page.machines.map((machine) => ({ ...machine, lastDay: last.get(machine.label) ?? null }))
+  const byDate = Map.groupBy(rows, ({ date }) => date)
+  const daily = datesBetween({ from: start, to: dateBefore({ date: today, days: 1 }) }).map((date) => {
+    const entries = byDate.get(date) ?? []
+    const received = new Set(entries.map(({ machine }) => machine))
+    const missing = machines.map(({ label }) => label).filter((label) => !received.has(label))
+    const coverage = { date, missing, reported: entries.length }
+    if (!entries.length) return coverage
+    return {
+      ...coverage,
+      eligible: sum(entries.map(({ day }) => day.eligiblePrompts)),
+      scored: sum(entries.map(({ day }) => day.scoredPrompts)),
+      captures: sum(entries.map(({ day }) => day.captures)),
+      misses: sum(entries.map(({ day: { misses } }) => misses.shown + misses.notShown + misses.unknown)),
+    }
+  })
+  return { ...page, machines, daily }
+}
+
+export const hubPages = { ...analyticsPages, '/overview': overview, '/field-guide': fieldGuidePage, '/review-loops': reviewLoops }

@@ -146,3 +146,67 @@
 .analytics-changes .ui-meta {
   display: block;
 }
+
+.analytics-dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, 26%);
+  gap: var(--space-6);
+}
+
+.analytics-attention {
+  border-inline-start: 1px solid var(--color-border-subtle);
+  padding-inline-start: var(--space-5);
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.analytics-attention p {
+  margin: 0;
+}
+
+.analytics-attention a,
+.analytics-link,
+.analytics-coverage summary {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.analytics-attention a:focus-visible,
+.analytics-link:focus-visible,
+#daily:focus-visible,
+#sources:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.analytics-coverage,
+#daily [data-wrap] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#daily details {
+  max-width: none;
+  min-width: 0;
+  margin-block: var(--space-2);
+}
+
+#daily details[open] {
+  color: var(--color-text);
+  margin-bottom: var(--space-5);
+}
+
+@media (max-width: 48rem) {
+  .analytics-dashboard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .analytics-attention {
+    border: 0;
+    padding: 0;
+  }
+}
