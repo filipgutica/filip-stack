@@ -1,3 +1,10 @@
+# [6.110.0](https://github.com/filipgutica/filip-stack/compare/v6.109.0...v6.110.0) (2026-12-26)
+
+
+### Features
+
+* **skills:** add a read-only UI and UX de-slop audit ([#486](https://github.com/filipgutica/filip-stack/issues/486)) ([b073dc2](https://github.com/filipgutica/filip-stack/commit/b073dc29e7bb37faecb3f581993a14d0a8eb5428))
+
 # [6.109.0](https://github.com/filipgutica/filip-stack/compare/v6.108.0...v6.109.0) (2026-12-26)
 
 
