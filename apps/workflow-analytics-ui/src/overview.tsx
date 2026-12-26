@@ -24,7 +24,8 @@ type Day = {
 }
 export type OverviewData = {
   names: Names
-  machines: { label: string; pushedAt: string; collectorRelease: string }[]
+  machines: { label: string; pushedAt: string; collectorRelease: string; firstDay: string; lastDay: string | null }[]
+  collection: { date: string; missing: string[] }[]
   days: Day[]
   // Every retained Field Guide date, which the Field Guide question reads instead of `days`.
   fieldGuide: Day[]
@@ -183,7 +184,8 @@ const rollingCorrections = (days: Day[]) => [...new Set(days.map(({ machine }) =
 
 const fieldGuideTodo = ({ hasFieldGuide, scoredShare }: { hasFieldGuide: boolean; scoredShare: number | null }) => {
   if (!hasFieldGuide) return "Turn on the Field Guide section on a client that runs Field Guide's nightly report."
-  if (scoredShare !== null && scoredShare < minScoredShare) return `Nightly scoring covered only ${Math.round(scoredShare)}% of prompts. Fix scoring before you read this trend.`
+  if (scoredShare === null) return 'No eligible prompts were reported.'
+  if (scoredShare < minScoredShare) return `Nightly scoring covered only ${Math.round(scoredShare)}% of prompts. Fix scoring before you read this trend.`
   return 'Nothing to change. Lower is better: watch whether this line falls.'
 }
 
@@ -195,7 +197,7 @@ const FieldGuideQuestion = ({ fieldGuide: days, chart }: Context) => {
   const scoredShare = percent(total(days, 'scoredPrompts'), total(days, 'fieldGuidePrompts'))
   const answer = !hasFieldGuide ? 'No machine has sent Field Guide counts.' : corrections === null
     ? `No day has ${minScored} scored prompts yet, too few to read.`
-    : <>On days with at least {minScored} scored prompts, you corrected the agent <strong>{oneDecimal(corrections)}</strong> times per 100 scored prompts.</>
+    : <>On days with at least {minScored} scored prompts, you corrected the agent <strong>{oneDecimal(corrections)}</strong> times per 100 scored prompts. <a className="analytics-link" href="/field-guide">Check daily coverage</a></>
   const rolling = rollingCorrections(days)
   // The chart starts at its first plotted day, not at the first day the Overview holds.
   const first = rolling.filter((day) => day.scoredPrompts >= minScored).map(({ date }) => date).sort()[0]
@@ -232,21 +234,35 @@ const WeeklyChanges = ({ days, reviews, weekStart }: Context) => {
 
 const questions = [TokensQuestion, ReviewQuestion, FirstTimeQuestion, FieldGuideQuestion, GuidanceQuestion, WeeklyChanges]
 
-export const Overview = ({ data: { names, machines, days, fieldGuide, tokens, reviews, weekStart } }: { data: OverviewData }) => {
-  const dates = [...new Set(days.map(({ date }) => date))].sort()
-  // A machine that sends only Field Guide rows has no pushed core days, so it is not in `machines`.
-  const labels = [...new Set([...machines.map(({ label }) => label), ...days.map(({ machine }) => machine)])]
+export const Overview = ({ data: { names, machines, collection, days, fieldGuide, tokens, reviews, weekStart } }: { data: OverviewData }) => {
+  const gaps = collection.filter(({ missing }) => missing.length)
+  const yesterday = collection.at(-1)!.date
+  const stale = machines.filter(({ lastDay }) => lastDay && lastDay < yesterday)
+  const first = machines.map(({ firstDay }) => firstDay).sort()[0]
+  const dates = collection.map(({ date }) => date).filter((date) => date >= first)
+  const today = days.find((day) => day.newTokens !== undefined && day.date > yesterday)?.date
+  if (today) dates.push(today)
+  const hasCore = days.some((day) => day.newTokens !== undefined)
+  const labels = machines.map(({ label }) => label)
   const context = { days, fieldGuide, tokens, reviews, weekStart, chart: { days, dates, labels, names } }
   return <>
     <SectionHeader level={1} title="Overview">
-      <StatusLine tone={dates.length ? 'info' : 'warning'}>
-        {dates.length
-          ? `${labels.length} machine${labels.length === 1 ? '' : 's'}, daily from ${showDate(dates[0])} to ${showDate(dates.at(-1) ?? '')}.`
-          : 'Waiting for the first push.'}
+      <StatusLine tone={gaps.length || !hasCore ? 'warning' : 'info'}>
+        {gaps.length
+          ? `${gaps.length} ${gaps.length === 1 ? 'day has' : 'days have'} missing collection data${stale.length ? ` · ${stale.length} stale ${stale.length === 1 ? 'machine' : 'machines'}` : ''}. Totals use reported days.`
+          : hasCore ? `Collection dates run from ${showDate(dates[0])} to ${showDate(dates.at(-1)!)}.` : 'Waiting for the first collection.'}
       </StatusLine>
+      {gaps.length > 0 && <details className="analytics-how analytics-coverage">
+        <summary>Collection gaps</summary>
+        <p>Checking from each machine’s first report through yesterday. A push can resend an older day. Check <code>lastCollect</code> in the client’s <code>status</code> output.</p>
+        {stale.map(({ label, lastDay }) => <p key={label}>Stale · {machineName(names, label)} last reported {showDate(lastDay!)}.</p>)}
+        <ul>{gaps.slice().reverse().map(({ date, missing }) => <li key={date}>
+          <time dateTime={date}>{showDate(date)}</time> · {missing.map((label) => machineName(names, label)).join(', ')}
+        </li>)}</ul>
+      </details>}
     </SectionHeader>
     {/* The Field Guide question has its own window, so its retained days alone are enough to show it. */}
-    {questions.filter((Section) => dates.length > 0 || (Section === FieldGuideQuestion && fieldGuide.length > 0))
+    {questions.filter((Section) => hasCore || (Section === FieldGuideQuestion && fieldGuide.length > 0))
       .map((Section, index) => <Section key={index} {...context} />)}
     <HubTable title="Machines" empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
       columns={['Machine', 'Release (newest day)', 'Last push']}>
