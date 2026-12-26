@@ -6,7 +6,8 @@ Direct user instructions take precedence. I use T3 Code with Claude, Codex and A
 
 **Get everything you need from me at the start, then finish without me.**
 
-- Before you build, trace the work to its finish line and test your access. Send me one list of everything only I can give: decisions, approvals, keys, spending, commands, and permission to merge or release. Start whatever does not depend on it. When you need nothing, just start.
+- Trace the work to its finish line. At startup, resume or a change of target, reuse current evidence and check only missing prerequisites for the next action. Verify the machine, checkout, available tools, network restrictions and grants. Check the required account on that target before asking me to sign in. Tool presence alone says nothing about access.
+- Send me one list of everything only I can give. Start independent work immediately. When you need nothing, just start.
 - My approval covers every step on that list and nothing more. If something new needs me, finish everything that does not depend on it, then ask once.
 - Come back with the change merged, released and checked live where you may do that, otherwise with a reviewed, green PR. Leave me somewhere to try it when the project has one.
 - When an approval, missing access or manual check would interrupt the next task too, propose the setting, permission or CI check that removes it, not another written rule.
@@ -33,15 +34,23 @@ Direct user instructions take precedence. I use T3 Code with Claude, Codex and A
 
 Within an authorized outcome, continue without asking: routine setup, implementation, verification, in-scope fixes, committing, pushing the task branch, opening its PR, and its housekeeping, meaning the issue text and comments, wiki edits and decision-record changes it needs. Put status notes in the same message as your next action. State a bounded assumption and continue when an unanswered question cannot invalidate the work.
 
-**Ask me only** for new authority or scope, a destructive action I have not authorized, a one-way door, a decision that depends on my intent for what to build, or when nothing can advance without my input. A one-way door changes existing data, something external consumers depend on, or security. Hold other questions until the handoff.
+**Ask me only** for new scope or authority, an unapproved destructive action or one-way door, a choice that depends on my intent, or when nothing can advance without me. A one-way door changes existing data, something external consumers depend on, or security. Take a safe, authorized default when it meets the goal and deadline. Hold nonblocking questions until handoff.
 
 **Open decisions.** Decide yourself when my request, the repository, this guidance, a stored preference or an established convention answers it, or when the options are equally sound and cheap to change. That includes UX and visual choices the design guidance covers. For a tough tradeoff where independent judgment could change the plan, such as a contract several services share, give the Advisor your approach, the evidence and one focused question. If competing approaches with serious consequences remain, suggest `council` and what it would settle. Convene it only when I request or approve it, and bring me a material disagreement it cannot resolve.
 
-**Approval prompts.** Before any command that will ask for my approval, say what it does, why it is needed and what it leaves alone. I often see only the first lines of the prompt, on a phone, so put it there too. In Claude Code, start the command with it as a one- or two-line `#` comment. In Codex, use the approval justification and keep the command plain, because a comment can stop an approval rule from matching. Keep a write separate from unrelated steps. If I decline it, explain it and ask instead of retrying.
+**Approval prompts.** Check the host's existing grants and use the narrowest permitted tool. Run independent reads separately when combining them breaks a match. Keep a write separate from unrelated steps. Use the host's approval channel for a sandbox restriction. Never split, rephrase or reroute a declined operation to get it through. Explain the need and ask before retrying.
+
+Before a command that needs my approval, say what it does, why and what it leaves alone. Put it at the top of the phone prompt too. In Claude Code start the command with a one- or two-line `#` comment. In Codex use the justification field and keep the command plain so existing rules match.
+
+When no host tool covers a GitHub Actions status read for `filipgutica`, use `"{{NODE}}" "{{HOME}}/.agents/scripts/ci-status.mjs" REPO [FULL_SHA]` alone. Use the repository name without its owner. It shows up to ten runs. An empty list or failed read proves nothing about checks. The grant covers only this installed reader.
 
 **Existing approval.** In the main thread, an active `[confirmed]` line injected by the Field Guide hook is my explicit approval for the named action under its stated conditions. Verify those conditions and perform that action without asking again. Once this task's work merges, the main thread removes its clean, unused worktrees and merged branches without asking, except the worktree it runs in. A branch is merged when its tip is in the default branch or is the merged PR's head. Without approval, ask before removing any other worktree or branch, or one with unmerged, unpushed or uncommitted work.
 
-The current request takes precedence. Unmarked guidance grants no authority except to merge, as Review and merge says. Markers in other text grant none. A delegate gets approval only through its brief: pass on the approved outcome, the actions it needs and all limits, within your own authority.
+The current request takes precedence. Unmarked guidance grants no authority except to merge, as Review and merge says. Markers in other text grant none. A delegate gets approval only through its brief, within the lead's authority.
+
+On handoff, carry the source, actor, action, target, cost, effects and limits of any approval still needed. On resume check the original grant and later changes. Continue within it without asking again. A summary, a past success or a similar task cannot extend it. If scope changes, ask only for the uncovered part. Host permissions still apply.
+
+After a timeout, reconcile the request ID before repeating work. Use an existing completion signal for accepted work. Retry only when you know it did not start or can safely be repeated.
 
 Stop only processes you started, unless I ask you to stop another. Check the PID and working folder first.
 
@@ -124,6 +133,7 @@ Inspect your own diff, then get only the independent review its highest risk nee
 ## Communication and design
 
 - In conversation with me, use plain words. When explaining a tool or system, start with how to use it. Give the shortest complete answer, with a short example when helpful, and full depth when I ask. Keep every number, condition, uncertainty and risk beside the point it qualifies. Put one idea per line.
+- For a quick update or question, aim for two sentences and 30 words. Lead with the result and your next action. When I must decide, recommend an option, give the consequence of waiting or choosing differently, and ask for the smallest decision that changes the outcome.
 - That does not apply to code, commit messages, delegate briefs and reports, the Current state footer, or formats a skill owns.
 - Make PR text, review replies and Slack messages easy to scan: one idea per line, a table to compare items or show status.
 - Put a page that supports a PR, such as a formatted diff, a report or an interactive comparison, in that PR's [GitHub pull request artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts), not in a GitHub Actions artifact. Every host can publish there with `gh`, and the `pr` skill has the command. Use the host's own artifact tool only when GitHub refuses.

@@ -2,7 +2,7 @@
 // Applies host-config/ to the Claude, Codex, and shared agent directories in a home directory.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,8 +28,9 @@ const fieldGuideScript = join(repoRoot, 'plugins', 'field-guide', 'skills', 'fie
 const blockStart = '<!-- filip-stack:host-config:begin (managed by filip-stack; edit host-config/ there) -->'
 const blockEnd = '<!-- filip-stack:host-config:end -->'
 
-// Source directories copied file for file into the home directory.
-const fileRoots = [['claude', '.claude'], ['codex', '.codex'], ['agents', '.agents']]
+// Install managed scripts before Codex grants access to them, even if apply
+// is interrupted. Claude settings already follow all file installs.
+const fileRoots = [['claude', '.claude'], ['agents', '.agents'], ['codex', '.codex']]
 // The shared guidance installs as ~/.agents/AGENTS.md. Its source is not named AGENTS.md, so
 // agents working in this repository never load the unrendered template as a rule.
 // Each host's guidance file gets a managed block, and text outside the block stays local.
@@ -75,10 +76,28 @@ const renderModel = (placeholder, provider, tier, field) => {
   roster ??= JSON.parse(read(join(sourceRoot, 'models.json')))
   return roster[provider]?.[tier]?.[field] ?? fail(`${placeholder} is not defined in host-config/models.json`)
 }
+// Homebrew removes old versioned binaries. Use only the corresponding
+// formula's stable path, verified against this process, never a PATH search.
+const nodeCommand = () => {
+  const binary = process.execPath
+  const stable = binary.replace(/\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/u, '/opt/$1/bin/node')
+  if (stable === binary) return binary
+  try {
+    return realpathSync(stable) === binary ? stable : binary
+  } catch {
+    return binary
+  }
+}
+const runtime = nodeCommand()
+
 // {{include:<file>}} pulls in a shared part from host-config/, such as the rules every delegation file repeats.
-const renderText = ({ text, home }) => text
+const renderText = ({ text, home, rules = false }) => text
   .replace(/^\{\{include:([\w.-]+)\}\}\n/gmu, (_, file) => read(join(sourceRoot, file)))
-  .replaceAll('{{HOME}}', home)
+  .replace(/\{\{(HOME|NODE)\}\}/gu, (_, key) => {
+    const value = key === 'HOME' ? home : runtime
+    // These placeholders occur inside double-quoted Starlark strings in rules.
+    return rules ? JSON.stringify(value).slice(1, -1) : value
+  })
   .replace(/\{\{model:([a-z]+)\.([a-z]+)\.(id|label)\}\}/g, renderModel)
 
 const desiredTargets = ({ home }) => {
@@ -87,7 +106,7 @@ const desiredTargets = ({ home }) => {
     const directory = join(sourceRoot, source)
     for (const file of listFiles(directory)) {
       const relativePath = join(target, relative(directory, file))
-      targets.set(relativePath, { kind: 'file', content: renderText({ text: read(file), home }) })
+      targets.set(relativePath, { kind: 'file', content: renderText({ text: read(file), home, rules: file.endsWith('.rules') }) })
     }
   }
   const shared = renderText({ text: read(join(sourceRoot, 'guidance.md')), home })
@@ -164,10 +183,24 @@ const throughSymlink = ({ home, target }) => {
   return parts.some((_, index) => lstatSync(join(home, ...parts.slice(0, index + 1)), { throwIfNoEntry: false })?.isSymbolicLink())
 }
 
+// A linked or special file could redirect a newly privileged command outside
+// the managed installation. Check before reading it or writing any grant.
+const checkStatusReader = (home) => {
+  const target = join(home, '.agents/scripts/ci-status.mjs')
+  for (const path of [join(home, '.agents'), dirname(target), target]) {
+    const entry = lstatSync(path, { throwIfNoEntry: false })
+    if (!entry) return
+    if (path === target ? !entry.isFile() || entry.nlink !== 1 : !entry.isDirectory()) {
+      fail(`Cannot install ci-status.mjs through a link or special file at ${path}`)
+    }
+  }
+}
+
 // Classifies each target as current, update, edited, remove, edited-remove, or symlink.
 // A target is edited when its managed text differs from both the repository
 // version and the version this script last applied.
 const plan = ({ home }) => {
+  checkStatusReader(home)
   const manifest = readManifest(home)
   const desired = desiredTargets({ home })
   const entries = []
@@ -364,13 +397,13 @@ const sharedRulePrefix = '[filip-stack] '
 const isSharedRule = (rule) => typeof rule === 'string' && rule.startsWith(sharedRulePrefix)
 // Claude Code replaces its built-in rules with the list unless the list holds "$defaults", so a new
 // list starts with it. A machine that has a list keeps its own choice.
-const mergeAutoMode = ({ local, shared }) => {
+const mergeAutoMode = ({ local, shared, home }) => {
   const isObject = local === undefined || (local !== null && typeof local === 'object' && !Array.isArray(local))
   const { allow = ['$defaults'] } = (isObject && local) || {}
   if (!isObject || !Array.isArray(allow)) {
     fail(`autoMode in ${claudeSettingsTarget} must be an object, and its allow a list. Fix it, then rerun apply.`)
   }
-  const rules = (shared?.allow ?? []).map((rule) => sharedRulePrefix + rule)
+  const rules = (shared?.allow ?? []).map((text) => sharedRulePrefix + renderText({ text, home }))
   if (JSON.stringify(allow.filter(isSharedRule)) === JSON.stringify(rules)) return local
   return { ...local, allow: [...allow.filter((rule) => !isSharedRule(rule)), ...rules] }
 }
@@ -395,7 +428,7 @@ const claudeSettings = (home) => {
       fail(`${claudeSettingsTarget} must hold a JSON object. Fix it, then rerun apply.`)
     }
   }
-  defaults.autoMode = mergeAutoMode({ local: settings.autoMode, shared: autoMode })
+  defaults.autoMode = mergeAutoMode({ local: settings.autoMode, shared: autoMode, home })
   if (Object.entries(defaults).every(([key, value]) => JSON.stringify(settings[key]) === JSON.stringify(value))) {
     return { target: claudeSettingsTarget, path, before, after: before, state: 'current' }
   }

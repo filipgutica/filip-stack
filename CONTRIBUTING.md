@@ -104,7 +104,8 @@ Contract validators enforce these limits:
 
 `scripts/host-config.mjs` copies `host-config/claude`, `host-config/codex`, and
 `host-config/agents` to the targets in [README.md](README.md#host-config),
-substituting `{{HOME}}`, `{{include:<file>}}` with a file from `host-config/`,
+substituting `{{HOME}}`, `{{NODE}}` with the verified runtime path,
+`{{include:<file>}}` with a file from `host-config/`,
 and `{{model:<provider>.<tier>.<id|label>}}` from `host-config/models.json`, and
 writes a manifest to
 `~/.agents/.filip-stack-host-config.json`.

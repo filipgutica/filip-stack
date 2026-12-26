@@ -15,6 +15,15 @@ prefix_rule(
     pattern = ["node", "{{HOME}}/.agents/scripts/model-usage.mjs"],
     decision = "allow",
     justification = "Reads Codex and Claude usage for choosing delegation targets.",
-    match = ["node {{HOME}}/.agents/scripts/model-usage.mjs"],
-    not_match = ["node {{HOME}}/.agents/scripts/other.mjs"],
+    match = [["node", "{{HOME}}/.agents/scripts/model-usage.mjs"]],
+    not_match = [["node", "{{HOME}}/.agents/scripts/other.mjs"]],
+)
+
+# Bind both paths. The reader rejects extra arguments before the request.
+prefix_rule(
+    pattern = ["{{NODE}}", "{{HOME}}/.agents/scripts/ci-status.mjs"],
+    decision = "allow",
+    justification = "Read only GitHub Actions run status for a filipgutica repository.",
+    match = [["{{NODE}}", "{{HOME}}/.agents/scripts/ci-status.mjs", "filip-stack"]],
+    not_match = [["node", "ci-status.mjs"], ["{{NODE}}", "-e", "0"], ["gh", "run", "list"]],
 )

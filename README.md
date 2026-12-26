@@ -486,7 +486,15 @@ the shipped category names and the client keeps the patterns local.
 
 ## Guardrails
 
-Guardrails is a separate, optional plugin. Its `PreToolUse` hook checks every
+Guardrails is a separate, optional plugin. At startup, resume, clear and
+compaction, Claude Code and Codex get a short hint about the hook's platform,
+nearby Git marker, common tools visible on its PATH and any explicit Codex
+network restriction. It sends no paths, repository text or credentials,
+starts no probes against services and saves no state. The agent checks the
+actual target when access or identity matters. A listed tool alone cannot
+establish sign-in or permission.
+
+Its `PreToolUse` hook checks every
 shell command your agent runs, including inside `bash -c` and `zsh -i -c`
 wrappers. Its `PermissionRequest` hook runs only when a command is about to
 ask for your approval.
@@ -569,16 +577,32 @@ symlink.
   and subagents. Apply removes any top-level `model_auto_compact_token_limit`
   so Codex chooses the fallback limit. Profiles and unrelated settings stay local.
 - Codex agent profiles and `~/.codex/rules/filip-stack.rules` (1Password prompt
-  and `model-usage.mjs` sandbox exception).
+  and sandbox exceptions for the usage and CI status readers).
 - Delegation tables in `~/.agents/delegation/`, one file per lead provider, with
   model names from `host-config/models.json`. Threads read their provider's file
   before they delegate, so the global guidance stays short.
-- Helper scripts `~/.agents/scripts/model-usage.mjs` and
+- Helper scripts `~/.agents/scripts/ci-status.mjs`, `~/.agents/scripts/model-usage.mjs` and
   `~/.agents/scripts/check-secret-exposure.mjs`.
 
 Text outside a managed block stays local and wins on conflict. `apply` removes
 previously managed files the repository no longer ships, including unchanged
 files from older `~/design-system` and `~/design-language` installs.
+
+**GitHub Actions status.** When the host has no matching tool, use the exact
+Node and script paths in the installed guidance. For example, replace `REPO`
+with `filip-stack` and omit `[FULL_SHA]` for the ten latest runs, or supply a
+40-character lowercase commit SHA to filter them. The command returns run
+and workflow IDs, commit, status and conclusion. It cannot certify all
+required checks or fetch logs and artifacts.
+
+Claude auto mode receives a scoped rule. Codex binds the installed script
+and Node paths. Apply uses Homebrew's stable formula path only when it
+resolves to the running Node executable. If you move to a different
+runtime, reapply. The reader validates every argument, accepts only repository names
+under `filipgutica` and sends one GET to GitHub's Actions API with redirects
+disabled. It can read public status without signing in. It uses an existing
+`GH_TOKEN` or `GITHUB_TOKEN` if supplied, and never runs a login or shell.
+Keep the installed runtime and scripts under your control.
 
 **Design system:** For UX and visual work, guidance points to the repository's
 design system first, then to the separate

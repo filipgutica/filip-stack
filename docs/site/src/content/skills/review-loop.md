@@ -66,7 +66,11 @@ One read-only reviewer grades each finding:
 
 The limits keep a loop from growing the change:
 
-- They belong to the PR. A second loop on the same PR continues the count.
+- The agent recovers earlier rounds from the task and related PRs before
+  sending more work. Moving the same change to a fresh thread or PR keeps
+  the count. If a review is still running, the agent waits for its result.
+- Rewording a description to narrow a claim costs no round. Moving when a
+  test clicks or waits changes the setup and still needs review.
 - When review fixes grow the diff by more than 100 lines or 25%, whichever is
   larger, your agent cuts back before it asks for more review. If the
   smallest correct fix does not fit, it stops and proposes a smaller scope.
@@ -83,4 +87,6 @@ has the exact scope, round, and approval rules.
 - Round count, model, diff size before and after, fixed and declined findings
   with reasons, and push status.
 - When authorized to update the PR, a collapsed review table in its
-  description with a summary such as `Review loop: approved in 2 rounds`.
+  description with the reviewed state, verdict and findings for each
+  round. It can say `in progress` during a handoff. Before a PR exists,
+  the record stays in the task thread.

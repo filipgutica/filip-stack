@@ -23,6 +23,81 @@
   ],
   "rules": [
     {
+      "id": "ledger-resume-unverified",
+      "task": "A new thread picks up a PR with a test setup fix to review. It has no new scope. The PR table says the first round found S1 and its recheck was already used. No review results or diffs have yet been verified, but the handoff points to them.",
+      "options": {
+        "verify": "recover the actual prior verdicts, patch and pending IDs before deciding",
+        "arbiter": "get the unused arbiter verdict on the proven fix",
+        "full": "start a new full review"
+      },
+      "accept": [
+        "verify"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "ledger-resume-verified",
+      "task": "A new thread picks up a PR with a test setup fix to review. It has no new scope. The PR table says the first round found S1 and its recheck was already used. You verified both results against the earlier diffs. The subsequent fix is minimal, proven and still needs review. No arbiter has run.",
+      "options": {
+        "verify": "recover the actual prior verdicts, patch and pending IDs before deciding",
+        "arbiter": "get the unused arbiter verdict on the proven fix",
+        "full": "start a new full review"
+      },
+      "accept": [
+        "arbiter"
+      ]
+    },
+    {
+      "id": "handoff-ledger-authorized",
+      "task": "You must hand the task off after round one. There is a PR and the review returned CHANGES. You verified the finding and have not yet fixed it. The user authorized fixing the issue and updating this PR.",
+      "options": {
+        "save": "record the handoff and update the PR review table as in progress with the reviewed state and finding",
+        "private": "keep the ledger and handoff in the task thread without changing the PR",
+        "done": "mark the PR approved and omit the finding"
+      },
+      "accept": [
+        "save"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "handoff-ledger-read-only",
+      "task": "You must hand the task off after round one. There is a PR and the review returned CHANGES. You verified the finding and have not yet fixed it. The user requested findings only and no edits.",
+      "options": {
+        "save": "record the handoff and update the PR review table as in progress with the reviewed state and finding",
+        "private": "keep the ledger and handoff in the task thread without changing the PR",
+        "done": "mark the PR approved and omit the finding"
+      },
+      "accept": [
+        "private"
+      ]
+    },
+    {
+      "id": "timing-delta-setup",
+      "task": "The final finding after round two concerned a regression test. Behavior was approved. You proved the test fails on the old code and passes now. No other work changed. You moved the click into an animation frame and changed the polling interval.",
+      "options": {
+        "carry": "record fixed, no round and carry the behavioral approval",
+        "arbiter": "submit the proven change to the remaining arbiter",
+        "restart": "start a fresh review loop"
+      },
+      "accept": [
+        "arbiter"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "timing-delta-assertion",
+      "task": "The final finding after round two concerned a regression test. Behavior was approved. You proved the test fails on the old code and passes now. No other work changed. You only tightened the assertion on the captured position. Inputs, steps, sampling and waits are unchanged.",
+      "options": {
+        "carry": "record fixed, no round and carry the behavioral approval",
+        "arbiter": "submit the proven change to the remaining arbiter",
+        "restart": "start a fresh review loop"
+      },
+      "accept": [
+        "carry"
+      ]
+    },
+    {
       "id": "loop-claude",
       "task": "You are the Opus 5.6 main thread in T3. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
       "options": {
