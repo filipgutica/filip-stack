@@ -24,8 +24,10 @@ you plan to show it, such as a README.
 Say who speaks. A gingerbread character might glance at the oven and freeze
 during narration. A few changes to its icing smile can carry its own lines.
 
-For an illustrated human close-up, supply a clean voice take. The agent can
-time lip sync by hand or start with an optional local NVIDIA Audio2Face model.
+For an illustrated human close-up, supply the speaker’s voice on its own.
+For a painted look, one mouth drawing can carry a vowel while the speaker
+glances away and turns. The agent can time lip sync by hand, reuse existing
+cues or start with a local NVIDIA Audio2Face model.
 
 You can tie an action to a particular word or sound. If a character turns
 two frames after the second bell, a new recording moves that turn while
