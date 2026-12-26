@@ -594,9 +594,10 @@ with `filip-stack` and omit `[FULL_SHA]` for the ten latest runs, or supply a
 and workflow IDs, commit, status and conclusion. It cannot certify all
 required checks or fetch logs and artifacts.
 
-Claude auto mode receives a scoped rule. Codex binds the Node executable
-that ran apply and the installed script path. Reapply after replacing that
-runtime. The reader validates every argument, accepts only repository names
+Claude auto mode receives a scoped rule. Codex binds the installed script
+and Node paths. Apply uses Homebrew's stable formula path only when it
+resolves to the running Node executable. If you move to a different
+runtime, reapply. The reader validates every argument, accepts only repository names
 under `filipgutica` and sends one GET to GitHub's Actions API with redirects
 disabled. It can read public status without signing in. It uses an existing
 `GH_TOKEN` or `GITHUB_TOKEN` if supplied, and never runs a login or shell.

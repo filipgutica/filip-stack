@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -29,8 +29,12 @@ const run = ({ home, command, args = [], expectFailure = false, scriptPath = scr
 }
 
 const read = (path) => readFileSync(path, 'utf8')
+const installedNode = (home) => {
+  const rules = read(join(home, '.codex/rules/filip-stack.rules'))
+  return JSON.parse(rules.match(/pattern = (\[.*ci-status\.mjs"\])/u)[1])[0]
+}
 const sharedRules = (home) => JSON.parse(read(join(sourceRoot, 'claude-settings.json'))).autoMode.allow
-  .map((rule) => `[filip-stack] ${rule.replaceAll('{{HOME}}', home).replaceAll('{{NODE}}', process.execPath)}`)
+  .map((rule) => `[filip-stack] ${rule.replaceAll('{{HOME}}', home).replaceAll('{{NODE}}', installedNode(home))}`)
 const states = (home) => run({ home, command: 'status' }).stdout.split('\n').slice(2).filter(Boolean)
 
 test('apply renders both hosts into an empty home and is idempotent', () => {
@@ -65,24 +69,54 @@ test('only the managed runtime and CI reader receive the new grant, including in
   assert.match(stdout, /wrote .*ci-status\.mjs[\s\S]*wrote .*filip-stack\.rules/u)
   const reader = `${home}/.agents/scripts/ci-status.mjs`
   assert.equal(read(reader), read(join(sourceRoot, 'agents/scripts/ci-status.mjs')))
-  const command = `"${process.execPath}" "${reader}"`
+  const node = installedNode(home)
+  assert.equal(realpathSync(node), process.execPath)
+  const command = `"${node}" "${reader}"`
   assert.ok(read(join(home, '.agents/AGENTS.md')).includes(command))
   const { autoMode, permissions } = JSON.parse(read(join(home, '.claude/settings.json')))
   assert.ok(autoMode.allow.some((rule) => rule.includes(command)))
   assert.equal(permissions, undefined)
   const rules = join(home, '.codex/rules/filip-stack.rules')
-  assert.ok(read(rules).includes(`pattern = [${JSON.stringify(process.execPath)}, ${JSON.stringify(reader)}]`))
+  assert.ok(read(rules).includes(`pattern = [${JSON.stringify(node)}, ${JSON.stringify(reader)}]`))
   if (spawnSync('codex', ['--version']).error) return
   const check = (...args) => {
     const result = spawnSync('codex', ['execpolicy', 'check', '--rules', rules, '--', ...args], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
     return JSON.parse(result.stdout).decision
   }
-  assert.equal(check(process.execPath, reader, 'demo'), 'allow')
+  assert.equal(check(node, reader, 'demo'), 'allow')
   assert.equal(check('op', 'read', 'op://vault/item/field'), 'prompt')
-  for (const args of [['gh', 'api'], [process.execPath, '-e', '0'], [process.execPath, './ci-status.mjs'], ['node', reader], ['sh', reader]]) {
+  for (const args of [
+    ['gh', 'api'], [node, '-e', '0'], [node, './ci-status.mjs'], ['node', reader], ['sh', reader],
+    ['bash', '-lc', `${command} demo && gh run rerun 42`], ['zsh', '-c', `${command} demo > report`],
+  ]) {
     assert.notEqual(check(...args), 'allow')
   }
+})
+
+test('Homebrew upgrades preserve the exact grant only through the matching formula link', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'host-config-brew-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const stable = join(root, 'opt/node')
+  mkdirSync(dirname(stable))
+  const apply = (version, linked) => {
+    const keg = join(root, 'Cellar/node', version)
+    const node = join(keg, 'bin/node')
+    mkdirSync(dirname(node), { recursive: true })
+    writeFileSync(node, '')
+    if (linked) {
+      rmSync(stable, { force: true })
+      symlinkSync(keg, stable)
+    }
+    const home = join(root, 'home')
+    const setup = 'data:text/javascript,' + encodeURIComponent(`process.execPath = ${JSON.stringify(node)}`)
+    const result = spawnSync(process.execPath, ['--import', setup, script, 'apply', '--home', home], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    return installedNode(home)
+  }
+  assert.equal(apply('24.0', true), join(stable, 'bin/node'))
+  assert.equal(apply('24.1', true), join(stable, 'bin/node'))
+  assert.equal(apply('24.2', false), join(root, 'Cellar/node/24.2/bin/node'))
 })
 
 test('a linked CI reader cannot get a grant or overwrite the link target', (t) => {

@@ -2,7 +2,7 @@
 // Applies host-config/ to the Claude, Codex, and shared agent directories in a home directory.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -76,11 +76,25 @@ const renderModel = (placeholder, provider, tier, field) => {
   roster ??= JSON.parse(read(join(sourceRoot, 'models.json')))
   return roster[provider]?.[tier]?.[field] ?? fail(`${placeholder} is not defined in host-config/models.json`)
 }
+// Homebrew removes old versioned binaries. Use only the corresponding
+// formula's stable path, verified against this process, never a PATH search.
+const nodeCommand = () => {
+  const binary = process.execPath
+  const stable = binary.replace(/\/Cellar\/(node(?:@\d+)?)\/[^/]+\/bin\/node$/u, '/opt/$1/bin/node')
+  if (stable === binary) return binary
+  try {
+    return realpathSync(stable) === binary ? stable : binary
+  } catch {
+    return binary
+  }
+}
+const runtime = nodeCommand()
+
 // {{include:<file>}} pulls in a shared part from host-config/, such as the rules every delegation file repeats.
 const renderText = ({ text, home, rules = false }) => text
   .replace(/^\{\{include:([\w.-]+)\}\}\n/gmu, (_, file) => read(join(sourceRoot, file)))
   .replace(/\{\{(HOME|NODE)\}\}/gu, (_, key) => {
-    const value = key === 'HOME' ? home : process.execPath
+    const value = key === 'HOME' ? home : runtime
     // These placeholders occur inside double-quoted Starlark strings in rules.
     return rules ? JSON.stringify(value).slice(1, -1) : value
   })
