@@ -1,3 +1,10 @@
+# [6.111.0](https://github.com/filipgutica/filip-stack/compare/v6.110.0...v6.111.0) (2026-12-26)
+
+
+### Features
+
+* **agents:** surface session context and keep approvals and reviews scoped ([#487](https://github.com/filipgutica/filip-stack/issues/487)) ([fdc0981](https://github.com/filipgutica/filip-stack/commit/fdc09812f5188ff6f1be079643e15b1bb1d3a7db))
+
 # [6.110.0](https://github.com/filipgutica/filip-stack/compare/v6.109.0...v6.110.0) (2026-12-26)
 
 

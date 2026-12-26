@@ -1,6 +1,6 @@
 {
   "name": "guardrails",
-  "version": "6.110.0",
+  "version": "6.111.0",
   "description": "Report session context, deny AI attribution in commits and pull requests, ask before 1Password CLI calls, and explain commands that need approval.",
   "author": {
     "name": "Filip Gutica"
