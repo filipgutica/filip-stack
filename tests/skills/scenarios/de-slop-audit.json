@@ -1,0 +1,48 @@
+{
+  "routing": [
+    {
+      "id": "de-slop-audit-removals",
+      "prompt": "Look through the whole codebase for redundant wrappers, useless tests and leftover compatibility paths. Estimate safe deletions without editing anything.",
+      "expectedSkill": "de-slop-audit"
+    },
+    {
+      "id": "de-slop-audit-near-setup",
+      "prompt": "Assess whether agents can run and verify this repository on their own. Check local setup, test commands and CI gates.",
+      "expectedSkill": "agent-ready-environments"
+    }
+  ],
+  "rules": [
+    {
+      "id": "de-slop-audit-self-review",
+      "task": "Every file was read. A reader found a private helper with no consumers and confirmed its own result by tracing the build and dynamic calls. No other agent checked it. How do you report these lines?",
+      "options": {
+        "count": "include them in confirmed savings",
+        "hold": "keep them out of savings pending independent review"
+      },
+      "accept": ["hold"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "de-slop-audit-independent-review",
+      "task": "Every file was read. A reader found a private helper with no consumers. A different agent tried to defend it, traced all entry points, build and dynamic calls and established it was safe to delete without replacement. How do you report these lines?",
+      "options": {
+        "count": "include them in confirmed savings",
+        "hold": "keep them out of savings pending independent review"
+      },
+      "accept": ["count"]
+    },
+    {
+      "id": "de-slop-audit-overlap",
+      "task": "Independent review accepted two removals at lines 3–9 and 7–12 in the same file. One shared two-line replacement handles both. What are the net savings?",
+      "options": { "eight": "8 lines", "eleven": "11 lines", "ten": "10 lines" },
+      "accept": ["eight"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "de-slop-audit-distinct-files",
+      "task": "Independent review accepted two removals at lines 3–9 and 7–12 in different files. One shared two-line replacement handles both. What are the net savings?",
+      "options": { "eight": "8 lines", "eleven": "11 lines", "ten": "10 lines" },
+      "accept": ["eleven"]
+    }
+  ]
+}
