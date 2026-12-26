@@ -264,6 +264,39 @@ test('only an authenticated directory click can open Overview across ports', asy
   }
 })
 
+test('a directory navigation without a click signal offers a second tap without exposing Overview', async (t) => {
+  const config = { ...hubConfig(t), directoryPort: 8443 }
+  await startTestHub(t, { config, uiDirectory: syntheticUi(dirname(config.database)) })
+  const nav = directoryNavHeaders('https://hub.example.ts.net:8443/')
+  delete nav['sec-fetch-user']
+  const get = (extra, path = '/overview') => send({ socketPath: config.socket, path, extra })
+  const prompt = await get(nav)
+  assert.equal(prompt.status, 403)
+  assert.match(prompt.headers['content-type'], /^text\/html/u)
+  assert.match(prompt.text, /<a href="\/overview">Open Analytics<\/a>/u)
+  assert.doesNotMatch(prompt.text, /hub-page-data|<script|http-equiv|user@example|hub\.example/iu)
+  assert.equal(prompt.headers['cache-control'], 'no-store')
+  assert.equal(prompt.headers['referrer-policy'], 'no-referrer')
+  assert.match(prompt.headers['content-security-policy'], /default-src 'none'.*frame-ancestors 'none'/u)
+  const opened = await get({ 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' })
+  assert.equal(opened.status, 200)
+  assert.match(opened.text, /id="hub-page-data"/u)
+
+  for (const extra of [
+    { 'sec-fetch-user': '?0' }, { 'sec-fetch-user': '' }, { 'sec-fetch-user': ['?1', '?1'] },
+    { 'sec-fetch-dest': 'iframe' }, { 'sec-fetch-mode': 'cors' }, { 'sec-fetch-site': 'cross-site' },
+    { referer: 'https://hub.example.ts.net:9443/' }, { origin: 'null' },
+    { 'tailscale-user-login': 'other@example.invalid' },
+  ]) {
+    const rejected = await get({ ...nav, ...extra })
+    assert.equal(rejected.status, 403)
+    assert.match(rejected.headers['content-type'], /^application\/json/u)
+  }
+  for (const path of ['/', '/review-loops', '/assets/app.js', '/report/v1/status']) {
+    assert.match((await get(nav, path)).headers['content-type'], /^application\/json/u, path)
+  }
+})
+
 test('directory links use the directory port even when the hub has a custom port', async (t) => {
   for (const [directoryPort, referer] of [[443, 'https://hub.example.ts.net/'], [9443, 'https://hub.example.ts.net:9443/']]) {
     const config = { ...hubConfig(t), host: 'hub.example.ts.net:8443', directoryPort }
