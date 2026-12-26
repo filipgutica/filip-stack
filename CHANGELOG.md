@@ -1,3 +1,10 @@
+## [6.112.1](https://github.com/filipgutica/filip-stack/compare/v6.112.0...v6.112.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **workflow-analytics:** let Safari users confirm directory links to Overview ([#490](https://github.com/filipgutica/filip-stack/issues/490)) ([5dc639e](https://github.com/filipgutica/filip-stack/commit/5dc639e569a22570be46a25d12a959393d867329))
+
 # [6.112.0](https://github.com/filipgutica/filip-stack/compare/v6.111.0...v6.112.0) (2026-12-26)
 
 
