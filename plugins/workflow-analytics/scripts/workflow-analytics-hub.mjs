@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -107,7 +108,7 @@ const checkBodyless = (headers) => {
 }
 
 // Same-site includes other services. Only the configured directory can link to Overview.
-const directoryClick = ({ headers, origin, directoryPort }) => {
+const directoryNavigation = ({ headers, origin, directoryPort }) => {
   if (directoryPort === undefined || headers.has('origin')) return false
   const directory = new URL(origin)
   directory.port = String(directoryPort)
@@ -115,7 +116,12 @@ const directoryClick = ({ headers, origin, directoryPort }) => {
   return matches('referer', directory.href)
     && matches('sec-fetch-mode', 'navigate')
     && matches('sec-fetch-dest', 'document')
-    && matches('sec-fetch-user', '?1')
+}
+
+const checkDirectoryClick = (headers) => {
+  // WebKit omits this signal. Keep the refusal, but let the reader start a new same-origin navigation.
+  if (!headers.has('sec-fetch-user')) return 'confirm'
+  if (single({ headers, name: 'sec-fetch-user' }) !== '?1') refuse(403, 'invalid page fetch site')
 }
 
 const checkPageRead = ({ request, headers, origin, directoryPort }) => {
@@ -123,11 +129,28 @@ const checkPageRead = ({ request, headers, origin, directoryPort }) => {
   checkBodyless(headers)
   if (headers.has('sec-fetch-site')) {
     const site = single({ headers, name: 'sec-fetch-site' })
-    if (site === 'same-site' && request.url === '/overview' && directoryClick({ headers, origin, directoryPort })) return
+    if (site === 'same-site' && request.url === '/overview' && directoryNavigation({ headers, origin, directoryPort })) {
+      return checkDirectoryClick(headers)
+    }
     if (site !== 'none' && site !== 'same-origin') refuse(403, 'invalid page fetch site')
   }
   if (headers.has('origin') && single({ headers, name: 'origin' }) !== origin) refuse(403, 'invalid page origin')
 }
+
+// No request values, scripts, assets or hub data on the confirmation page.
+const confirmationStyle = `body { color-scheme: light dark; background: Canvas; color: CanvasText;
+  font: 1rem/1.5 system-ui, sans-serif; max-width: 26rem; margin: 15vh auto; padding: 0 1.5rem }
+h1 { font-size: 1.5rem; line-height: 1.25 }
+a { display: inline-block; padding: .75rem 1.25rem; border-radius: .5rem; font-weight: 600;
+  color: white; background: #4b45d1; text-decoration: none }
+a:focus-visible { outline: 3px solid CanvasText; outline-offset: 4px }
+@media (prefers-color-scheme: dark) { a { background: #a5a1ff; color: black } }`
+const styleHash = createHash('sha256').update(confirmationStyle).digest('base64')
+const confirmationPage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Workflow Analytics</title><style>${confirmationStyle}</style>
+<main><h1>Workflow Analytics</h1><p>Confirm to view your private dashboard.</p>
+<a href="/overview">Open Analytics</a></main></html>`
 
 const sendAsset = ({ response, headers, asset }) => {
   const { bytes, contentType, etag } = asset
@@ -163,8 +186,16 @@ const servePage = ({ request, response, headers, ui, db, origin, config }) => {
   }
   const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
   if (!asset && !pagePaths.has(request.url)) return false
-  checkPageRead({ request, headers, origin, directoryPort: config?.directoryPort })
-  if (asset) sendAsset({ response, headers, asset })
+  const access = checkPageRead({ request, headers, origin, directoryPort: config?.directoryPort })
+  if (access === 'confirm') {
+    response.writeHead(403, {
+      ...pageHeaders,
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-security-policy': `default-src 'none'; style-src 'sha256-${styleHash}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      'content-length': Buffer.byteLength(confirmationPage),
+    }).end(confirmationPage)
+  } else if (asset) sendAsset({ response, headers, asset })
   else sendDocument({ response, ui, db, path: request.url, names: config?.labels ?? {} })
   return true
 }

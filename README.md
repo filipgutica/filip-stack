@@ -302,10 +302,12 @@ check the hostname and port without receiving the path or query.
    rel="noopener" referrerpolicy="strict-origin">Workflow Analytics</a>
 ```
 
-The reader still needs an allowed login. Safari and other WebKit browsers
-[do not send the click header](https://webkit.org/b/247697) (`Sec-Fetch-User`).
-In those browsers, or if the browser hides the referrer, paste the Overview
-address into the address bar.
+The reader still needs an allowed login. In Safari and other browsers that
+[omit the click header](https://webkit.org/b/247697) (`Sec-Fetch-User`), tap
+**Open Analytics** to continue. The first request still returns 403, with a
+confirmation page that contains no dashboard data. The second tap opens
+Overview from the hub itself. If the browser also hides the referrer, paste
+the Overview address into the address bar.
 
 ### Set up a client
 
