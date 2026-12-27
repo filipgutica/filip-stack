@@ -241,7 +241,7 @@ checks only the working tree (used for new models). See
 | `pnpm eval:handoff` | Current state footer rules and thread renaming | `tests/host-config/handoff-scenarios.json` |
 | `pnpm eval:host-rules` | Other host guidance rules | `tests/host-config/host-rules-scenarios.json` |
 | `pnpm eval:workflow-rules` | Other Workflow rules | `tests/workflow/workflow-rules-scenarios.json` |
-| `pnpm eval:coding-standards` | Coding rules in Engineering, its review reference and the council gate | `tests/host-config/coding-standards-scenarios.json` |
+| `pnpm eval:coding-standards` | Coding rules in Engineering and its review reference | `tests/host-config/coding-standards-scenarios.json` |
 | `pnpm eval:skill-rules` | Standalone skill decision points | `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:hill-climb` | `hill-climb` score checks, locked files, and holdout | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | Retrieval queries and post-compaction rereads | `tests/host-config/retrieval-scenarios.json` |
@@ -304,10 +304,9 @@ enforces this):
 - **`routing`:** `{ id, prompt, expectedSkill, alsoAccept?, expectedReference? }`
   with at least one positive prompt and one near miss (`expectedSkill: null` or
   another skill).
-- **Manual-only skills:** Optional file. Any routing scenarios set
-  `activation: "explicit"` and name `$<skill>` to test `expectedReference`,
-  paired with a near miss. Without a reference, the runner names the explicit
-  prompt it skips. A passing near miss cannot prove the host loaded the skill.
+- **Manual-only skills:** Use a near miss to check where a prompt routes without the manual skill.
+  Explicit prompts name `$<skill>` and must test an `expectedReference`.
+  Put decisions after invocation in `rules`.
 - **`rules` (optional):** `{ id, task, options, accept, files? }`. `files` adds
   extra repo files (such as a reference) alongside `SKILL.md`.
 

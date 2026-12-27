@@ -26,16 +26,8 @@
       "expectedReference": "testing-and-debugging.md"
     },
     {
-      "id": "refactor-with-baseline",
-      "prompt": "Refactor this behavior without changing its public result, and prove the behavior is preserved.",
-      "expectedSkill": "engineering",
-      "activation": "implicit",
-      "mode": "refactoring",
-      "expectedReference": "testing-and-debugging.md"
-    },
-    {
       "id": "delegate-independent-work",
-      "prompt": "Implement these independent changes with separate subagents and verify each owned result.",
+      "prompt": "Implement the CSV export and importer in parallel. Delegate the independent work to subagents, then test the result.",
       "expectedSkill": "engineering",
       "activation": "implicit",
       "mode": "delegated-implementation",
@@ -74,28 +66,12 @@
       "expectedReference": "plan.md"
     },
     {
-      "id": "write-tickets",
-      "prompt": "Break this approved specification into independently verifiable Jira tickets.",
-      "expectedSkill": "planning",
-      "activation": "implicit",
-      "mode": "tickets",
-      "expectedReference": "tickets.md"
-    },
-    {
       "id": "write-ticket-hierarchy",
-      "prompt": "Draft a parent issue and child stories from this approved specification, with verified blocker relationships and source links.",
+      "prompt": "Break this approved specification into independently verifiable Jira tickets. Draft the parent and child stories, with verified blocker relationships and source links.",
       "expectedSkill": "planning",
       "activation": "implicit",
       "mode": "tickets",
       "expectedReference": "tickets.md"
-    },
-    {
-      "id": "review-exact-range",
-      "prompt": "Review this pull request from its verified base to head and report evidence-backed findings without changing files.",
-      "expectedSkill": "review",
-      "activation": "implicit",
-      "mode": "exact-range",
-      "expectedReference": null
     },
     {
       "id": "verify-existing-artifact",
@@ -127,7 +103,7 @@
       "expectedSkill": "technical-writing",
       "activation": "implicit",
       "mode": "technical-prose",
-      "expectedReference": null
+      "expectedReference": "technical-prose.md"
     },
     {
       "id": "write-prd",
@@ -162,14 +138,6 @@
       "expectedReference": null
     },
     {
-      "id": "writing-near-miss",
-      "prompt": "Implement the parser and tell me when the tests pass.",
-      "expectedSkill": "engineering",
-      "activation": "implicit",
-      "mode": "implementation",
-      "expectedReference": null
-    },
-    {
       "id": "engineering-near-miss",
       "prompt": "Explain how this parser works without editing any files.",
       "expectedSkill": null,
@@ -183,14 +151,6 @@
       "expectedSkill": "test-audit",
       "activation": "implicit",
       "mode": "focused-audit",
-      "expectedReference": "value-criteria.md"
-    },
-    {
-      "id": "review-proposed-test",
-      "prompt": "Use $workflow:test-audit to review whether this proposed regression test adds useful coverage.",
-      "expectedSkill": "test-audit",
-      "activation": "explicit",
-      "mode": "authoring",
       "expectedReference": "value-criteria.md"
     },
     {

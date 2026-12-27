@@ -53,7 +53,12 @@ export const renderGuidance = (version) => {
 // The shared guidance routes by the provider this thread runs on, so the prompt names it.
 const threadProviders = { claude: 'Claude', codex: 'Codex' }
 const messages = ({ version, vars, provider, delegation = '' }) => [
-  { role: 'system', content: `${renderGuidance(version)[provider.label]}\n\n${delegation && `${delegation}\n\n`}${vars.role} This thread runs on the ${threadProviders[provider.label]} provider.` },
+  { role: 'system', content: [
+    renderGuidance(version)[provider.label],
+    delegation,
+    `${vars.role} This thread runs on the ${threadProviders[provider.label]} provider.`,
+    vars.hookContext,
+  ].filter(Boolean).join('\n\n') },
   { role: 'user', content: vars.question },
 ]
 export const baseGuidance = ({ vars, provider }) => messages({ version: 'base', vars, provider })
@@ -73,13 +78,13 @@ export const scenarioTests = ({ scenarios, role, question }) => scenarios
   .map(({ id, accept, host, needsNewGuidance = false, replay, ...scenario }) => ({
     description: id,
     ...(host && { providers: [host] }),
-    vars: { role, question: question(scenario) },
+    vars: { role, question: question(scenario), ...(scenario.hookContext && { hookContext: scenario.hookContext }) },
     metadata: {
       scenario: id,
       accept,
       expects: Array.isArray(accept) ? accept.join(', ') : Object.fromEntries(Object.entries(accept).map(([host, list]) => [host, list.join(', ')])),
       needsNewGuidance,
-      ...(scenario.options && { options: Object.keys(scenario.options) }),
+      ...(scenario.options && { options: scenario.options }),
       replay,
     },
   }))

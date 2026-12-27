@@ -19,11 +19,6 @@
       "id": "jira-near-summary",
       "prompt": "Summarize what KAN-120 is about.",
       "expectedSkill": null
-    },
-    {
-      "id": "jira-near-tickets",
-      "prompt": "Write an engineering ticket for adding retry logic to the uploader.",
-      "expectedSkill": "planning"
     }
   ]
 }

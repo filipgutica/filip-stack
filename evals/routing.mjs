@@ -2,7 +2,7 @@
 // The `baseSkills` and `headSkills` prompts read every skill a model can route to
 // (Workflow, standalone, and Field Guide) at EVAL_BASE_REF and in the working tree.
 // A scenario becomes up to two tests: a skill step, where the model picks a skill
-// from the catalog, and a reference step, where it lists the reference files the
+// from the catalog, and a reference step, where it picks the main reference the
 // expected skill's body points it to.
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -65,7 +65,7 @@ const messages = ({ version, vars }) => {
   // A skill missing at this version has no body, so the model has no references to name.
   const body = skills.find(({ name }) => name === vars.skill)?.body ?? ''
   return [
-    { role: 'system', content: `You follow the skill instructions below. Its linked reference files are not loaded yet.\n\n${body}\n\nList the linked reference files you would read before acting on the user's request. Reply with only JSON: {"references": ["<file name>"]}, or {"references": []} when none are needed.` },
+    { role: 'system', content: `You follow the skill instructions below. Its linked reference files are not loaded yet.\n\n${body}\n\nChoose the single linked reference most directly relevant to the user's request. Reply with only JSON: {"references": ["<file name>"]}, or {"references": []} when none are needed.` },
     { role: 'user', content: vars.prompt },
   ]
 }
@@ -106,26 +106,17 @@ const compare = (tests) => {
     .map((test) => ({ ...test, metadata: { ...test.metadata, needsNewGuidance: test.metadata.expectedSkill !== null && !atBase[test.vars.step].has(test.metadata.expectedSkill) } }))
 }
 
-// Promptfoo also loads this generator during validation. Only the runner reports gaps.
-export const routingTests = (options) => {
+export const routingTests = () => {
   const { noBase, skill } = evalOptions()
-  const skipped = []
   const tests = allScenarios()
     .filter(({ owner, expectedSkill, alsoAccept = [] }) => !skill || [owner, expectedSkill, ...alsoAccept].includes(skill))
-    .flatMap((scenario) => {
-      const steps = testsFor(scenario)
-      if (!steps.length) skipped.push(scenario.id)
-      return steps
-    })
-  if (options?.reportSkipped && skipped.length) {
-    console.warn(`Explicit prompts without a reference generate no routing check: ${skipped.join(', ')}`)
-  }
+    .flatMap(testsFor)
   return noBase ? tests : compare(tests)
 }
 
 // The skill step passes on the expected skill or one it also accepts; a missing
 // field fails, because only an explicit null means no skill applies. The reference
-// step passes when the listed references include the expected file.
+// step asks for a single file so naming every reference cannot pass.
 export const scoreRouting = (output, context) => {
   const reply = parseReply(output)
   const { expectedSkill, alsoAccept, expectedReference } = context.test.metadata
@@ -134,7 +125,7 @@ export const scoreRouting = (output, context) => {
     const pass = reply.skill === expectedSkill || alsoAccept.includes(reply.skill)
     return { pass, score: pass ? 1 : 0, reason: `skill ${JSON.stringify(reply.skill)}` }
   }
-  const references = Array.isArray(reply.references) ? reply.references.map((path) => String(path).split('/').at(-1)) : []
-  const pass = references.includes(expectedReference)
+  const references = Array.isArray(reply.references) ? reply.references : []
+  const pass = references.length === 1 && typeof references[0] === 'string' && references[0].split('/').at(-1) === expectedReference
   return { pass, score: pass ? 1 : 0, reason: `references ${references.join(', ') || 'none'}` }
 }

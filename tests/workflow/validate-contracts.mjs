@@ -177,6 +177,7 @@ for (const scenario of scenarios.scenarios) {
     `${scenario.id} names an unknown skill`,
   )
   assert.ok(['explicit', 'implicit', 'none'].includes(scenario.activation), `${scenario.id} has an invalid activation`)
+  if (scenario.activation === 'explicit') assert.ok(scenario.expectedReference, `${scenario.id} needs a reference`)
   if (scenario.expectedReference !== null) {
     assert.ok(
       skillReferences.get(scenario.expectedSkill)?.has(scenario.expectedReference),

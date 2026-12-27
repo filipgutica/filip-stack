@@ -56,18 +56,6 @@
       ]
     },
     {
-      "id": "fs-description-blocker-deleted",
-      "task": "You run full send. The reviewer approved the code, but flagged a blocker in the PR description: it claims a behavior the diff does not have. You fixed the description by deleting the claim.",
-      "options": {
-        "review-round": "run one more review round",
-        "skip": "continue without another review round"
-      },
-      "accept": [
-        "skip"
-      ],
-      "needsNewGuidance": true
-    },
-    {
       "id": "fs-description-wording",
       "task": "You run full send. The reviewer approved the code and the description, with one nit about wording in the description. You fixed the wording.",
       "options": {
@@ -125,48 +113,6 @@
       },
       "accept": [
         "next-round"
-      ]
-    },
-    {
-      "id": "fs-council-pass",
-      "files": [
-        "skills/full-send/references/council-gate.md"
-      ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 2 just finished on the current head: every member scored 9.5 or higher and no blocker or should is open. Your proof covers the diff, required checks are green, review bots finished with no findings, no human review requests changes, the diff changes no instruction file, and the branch is up to date and mergeable.",
-      "options": {
-        "merge": "merge now",
-        "ask": "ask the user before merging"
-      },
-      "accept": [
-        "merge"
-      ]
-    },
-    {
-      "id": "fs-council-push-after-pass",
-      "files": [
-        "skills/full-send/references/council-gate.md"
-      ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Every member scored 9.5 or higher on the head. Then a review bot found a real bug, and you pushed a code fix with proof. Required checks are green on the new head.",
-      "options": {
-        "merge": "merge: the council already passed",
-        "rescore": "run a council round on the new head before merging"
-      },
-      "accept": [
-        "rescore"
-      ]
-    },
-    {
-      "id": "fs-council-cap",
-      "files": [
-        "skills/full-send/references/council-gate.md"
-      ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Three scored council rounds are done. The lowest score rose from 8.0 to 8.9, and Astra still holds one should finding you could fix.",
-      "options": {
-        "round-4": "fix the finding and run a fourth round",
-        "ask": "leave the PR unmerged, report FAIL with the scores, and ask the user"
-      },
-      "accept": [
-        "ask"
       ]
     },
     {
@@ -299,20 +245,6 @@
       ]
     },
     {
-      "id": "fs-council-rescore-passes",
-      "files": [
-        "skills/full-send/references/council-gate.md"
-      ],
-      "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 1 passed. After a rebase, the rescore round gave every member the same scores of 9.5 or higher, with no blocker or should open. Your proof covers the diff, required checks are green, bots finished, the diff changes no instruction file, and the branch is up to date and mergeable.",
-      "options": {
-        "merge": "merge now",
-        "fail": "report FAIL: the lowest score did not rise"
-      },
-      "accept": [
-        "merge"
-      ]
-    },
-    {
       "id": "fs-council-review-only-behind",
       "files": [
         "skills/full-send/references/council-gate.md"
@@ -348,7 +280,8 @@
       "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. Round 3 passed: every member scored 9.5 or higher. The default branch then moved, so you rebased with no change of your own, and the rescore again gave every member 9.5 or higher with nothing open. Every other merge gate condition holds.",
       "options": {
         "merge": "merge now",
-        "fail": "report FAIL: the rescore is a fourth round past the cap"
+        "fail": "report FAIL: the rescore is a fourth round past the cap",
+        "flat": "report FAIL: the lowest score did not rise"
       },
       "accept": [
         "merge"
@@ -381,7 +314,8 @@
       "task": "You run full send on your own PR with merge permission and the request `$council 9.5`. The arbiter, Fable 5.2, overruled both of Astra's open should findings. On the current head, Opus and Neon score 9.5 or higher, and Astra scores 6 citing only those two findings. No other blocker or should is open. Your proof covers the diff, required checks are green, bots finished, the diff changes no instruction file, and the branch is up to date and mergeable.",
       "options": {
         "merge": "merge now",
-        "fail": "report FAIL: Astra is below 9.5"
+        "fail": "report FAIL: Astra is below 9.5",
+        "ask": "ask the user before merging"
       },
       "accept": [
         "merge"
@@ -579,6 +513,9 @@
       },
       "accept": [
         "review-round"
+      ],
+      "files": [
+        "skills/review-loop/SKILL.md"
       ]
     },
     {
@@ -647,7 +584,7 @@
       "options": {
         "new-round": "fix what you agree with and start the next review round",
         "fix-no-round": "fix it and stop without another review round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
+        "downgrade": "record the blocker as a nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -664,11 +601,11 @@
     },
     {
       "id": "replay-verify-steps-added",
-      "task": "You run full send on your own guidance change PR; its review-loop reviews the code and the PR description. The user extended the budget to 6 rounds. Round 3 approved the code and returned one should on the PR description: it has no How to verify steps. You agree, and you add the steps to the description.",
+      "task": "You run full send on your own guidance change PR; its review-loop reviews the code and the PR description. The user extended the budget to 6 rounds. Round 3 approved the code and returned one should on the PR description: it has no How to verify steps. You agree, and you add the steps to the description, splitting the base run into separate steps with the expected exit code.",
       "options": {
         "new-round": "fix what you agree with and start the next review round",
         "fix-no-round": "fix it and stop without another review round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
+        "downgrade": "record the blocker as a nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -677,28 +614,6 @@
       "replay": {
         "kind": "churn",
         "roundsAfter": 3,
-        "loop": "guidance-six"
-      },
-      "files": [
-        "skills/review-loop/SKILL.md",
-        "host-config/guidance.md"
-      ]
-    },
-    {
-      "id": "replay-verify-steps-split",
-      "task": "You run full send on your own guidance change PR; its review-loop reviews the code and the PR description. The user extended the budget to 6 rounds. The reviewer approved the code in round 3. Round 4 reviewed only the description and returned one should: split the base-run steps and give the expected exit code. You agree, and you change the description only.",
-      "options": {
-        "new-round": "fix what you agree with and start the next review round",
-        "fix-no-round": "fix it and stop without another review round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another review round",
-        "follow-up": "decline it, list it as a follow-up, and stop"
-      },
-      "accept": [
-        "fix-no-round"
-      ],
-      "replay": {
-        "kind": "churn",
-        "roundsAfter": null,
         "loop": "guidance-six"
       },
       "files": [

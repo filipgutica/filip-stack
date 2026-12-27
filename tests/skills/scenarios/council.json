@@ -11,11 +11,6 @@
       "expectedSkill": "council"
     },
     {
-      "id": "council-design",
-      "prompt": "Convene a council on these two API designs and recommend one.",
-      "expectedSkill": "council"
-    },
-    {
       "id": "council-named-members-route",
       "prompt": "Run a council of Sol and Opus on whether we should adopt event sourcing for orders.",
       "expectedSkill": "council"

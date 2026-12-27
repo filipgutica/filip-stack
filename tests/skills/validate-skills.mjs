@@ -167,6 +167,7 @@ for (const file of scenarioFiles) {
     addPrompt(prompt, `${file} ${id}`)
     // An explicit scenario names its skill in the prompt, so it may expect a manual-only skill.
     if (activation === 'explicit') {
+      assert.ok(expectedReference, `${file} ${id} needs a reference to test an explicit invocation`)
       assert.equal(expectedSkill, owner, `${file} ${id} is explicit, so it must expect ${owner}`)
       assert.ok(prompt.includes(`$${owner}`), `${file} ${id} is explicit, so its prompt must name $${owner}`)
     } else {

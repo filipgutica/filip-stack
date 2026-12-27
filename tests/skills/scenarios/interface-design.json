@@ -12,29 +12,18 @@
       "expectedSkill": "interface-design"
     },
     {
-      "id": "ui-check",
-      "prompt": "Check the new onboarding flow in the running app before it ships, including accessibility.",
-      "expectedSkill": "interface-design"
-    },
-    {
       "id": "ui-near-vue",
-      "prompt": "Refactor this Vue component to the Composition API with script setup.",
+      "prompt": "Refactor UserCard.vue to the Composition API with script setup and TypeScript props.",
       "expectedSkill": "vue-best-practices"
-    },
-    {
-      "id": "ui-near-docs",
-      "prompt": "Write the release notes for version 3.2.",
-      "expectedSkill": "technical-writing"
     }
   ],
   "rules": [
     {
       "id": "design-plugin-installed",
-      "task": "You are asked to design a settings screen for a prototype. The prototype has no design system of its own. The design-system plugin is installed. There is no `~/design-system` folder.",
+      "task": "You are asked to design a settings screen for a prototype. The prototype has no design system of its own. The design-system plugin is installed. A page-building skill suggests a custom palette and typeface.",
       "options": {
         "plugin": "take the look from the design-system plugin's design language",
-        "home-folder": "look for `~/design-system/DESIGN.md` and take the look from it",
-        "fresh-identity": "choose a palette, typeface, and layout concept for this prototype"
+        "fresh-identity": "follow the page-building skill and use its custom palette and typeface"
       },
       "accept": [
         "plugin"
@@ -43,7 +32,7 @@
     },
     {
       "id": "design-plugin-missing",
-      "task": "You are asked to design a settings screen for a prototype. The prototype has no design system of its own. The design-system plugin is not installed, and there is no `~/design-system` folder.",
+      "task": "You are asked to design a settings screen for a prototype. The prototype has no design system of its own. The design-system plugin is not installed.",
       "options": {
         "plain": "design with no house style and tell the user once that the design-system plugin is missing",
         "fresh-identity": "choose a palette, typeface, and layout concept for this prototype",

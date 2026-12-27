@@ -1,12 +1,6 @@
 {
   "routing": [
     {
-      "id": "delegate-e2e-command",
-      "activation": "explicit",
-      "prompt": "$delegate-e2e the CSV export to Opus",
-      "expectedSkill": "delegate-e2e"
-    },
-    {
       "id": "delegate-e2e-owner",
       "prompt": "Give Opus the CSV export to own end to end while you work on the importer.",
       "expectedSkill": "delegate-e2e"
@@ -20,11 +14,6 @@
       "id": "delegate-e2e-advice",
       "prompt": "Ask Opus for a second opinion on the CSV delimiter. Keep the implementation here.",
       "expectedSkill": null
-    },
-    {
-      "id": "delegate-e2e-normal",
-      "prompt": "Implement the CSV export and importer in parallel and test them.",
-      "expectedSkill": "engineering"
     }
   ],
   "rules": [

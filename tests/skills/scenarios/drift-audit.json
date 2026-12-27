@@ -1,12 +1,6 @@
 {
   "routing": [
     {
-      "id": "explicit-drift-audit",
-      "prompt": "Use $drift-audit on our release process. Would we design it this way today?",
-      "expectedSkill": "drift-audit",
-      "activation": "explicit"
-    },
-    {
       "id": "drift-audit-near-miss",
       "prompt": "Review the changes on this branch against main for unnecessary complexity in the release process. Don't edit anything.",
       "expectedSkill": "review"

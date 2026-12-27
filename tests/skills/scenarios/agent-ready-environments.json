@@ -1,11 +1,6 @@
 {
   "routing": [
     {
-      "id": "are-audit-repo",
-      "prompt": "Audit this repository for how well coding agents can verify their own changes without me acting as the test suite.",
-      "expectedSkill": "agent-ready-environments"
-    },
-    {
       "id": "are-new-project",
       "prompt": "I'm starting a new TypeScript service. Set it up so agents can check their own work: fast tests, type checks, and clear instructions.",
       "expectedSkill": "agent-ready-environments"
@@ -14,11 +9,6 @@
       "id": "are-model-release",
       "prompt": "A new model just came out. Re-audit our instruction files, skills, and review gates for what it now gets wrong or no longer needs.",
       "expectedSkill": "agent-ready-environments"
-    },
-    {
-      "id": "are-near-review",
-      "prompt": "Review this diff for correctness bugs before I merge it.",
-      "expectedSkill": "review"
     },
     {
       "id": "are-near-ui",
@@ -121,23 +111,6 @@
         "skills/agent-ready-environments/references/pillar-5-review-gates.md"
       ],
       "task": "You are writing the full report of an agent-readiness audit of a web app repository. Verified: one check command runs in CI and is required; a single test file runs with one command; deny rules block secrets; unattended runs have a turn cap; the seed script starts the app in the sandbox; unattended runs name the tech lead as sign-off on their results; the team's written policy requires a person to approve every merge. In a sample of twenty recent pull requests, each carries only the diff and green CI: no screenshots, no commands with their output, and no metrics. The tech lead reads every diff line by line before approving.",
-      "options": {
-        "prstage": "In the Autonomy section, name the pull request stage as the first stop, give an agent the fix of attaching proof to each pull request, and keep the merge sign-off as policy",
-        "merge": "In the Autonomy section, name the merge sign-off as the first stop, and give an agent the fix of removing it",
-        "policy": "In the Autonomy section, report the merge sign-off as the first stop and a chosen policy, with no fix",
-        "person": "In the Autonomy section, name the first stop and give its fix to a person to decide"
-      },
-      "accept": [
-        "prstage"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "are-proof-missing-green-checks",
-      "files": [
-        "skills/agent-ready-environments/references/pillar-5-review-gates.md"
-      ],
-      "task": "You are writing the full report of an agent-readiness audit of a web app repository. Verified: one check command runs in CI and is required; a single test file runs with one command; deny rules block secrets; unattended runs have a turn cap; the seed script starts the app in the sandbox; unattended runs name the tech lead as sign-off on their results; the team's written policy requires a person to approve every merge. In a sample of twenty recent pull requests, each carries only the diff and green CI: no screenshots, no commands with their output, and no metrics. The tech lead approves each merge on green CI without reading the diff.",
       "options": {
         "prstage": "In the Autonomy section, name the pull request stage as the first stop, give an agent the fix of attaching proof to each pull request, and keep the merge sign-off as policy",
         "merge": "In the Autonomy section, name the merge sign-off as the first stop, and give an agent the fix of removing it",

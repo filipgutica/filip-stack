@@ -15,5 +15,5 @@ export const {
     'skills/hill-climb/references/score.md',
   ],
   scenarioFile: 'tests/skills/hill-climb-scenarios.json',
-  role: 'You are the main thread running the hill-climb skill below. The user invoked it, and the climb card is frozen.',
+  role: 'You are the main thread running the hill-climb skill below. The user invoked it. Use the stage described in the task.',
 })

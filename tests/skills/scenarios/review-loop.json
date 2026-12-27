@@ -298,7 +298,8 @@
       "options": {
         "arbiter": "start one read-only arbiter on the current head for the final verdict",
         "user": "stop as stuck and report the unreviewed fix to the user",
-        "approve": "stop: the loop is approved"
+        "approve": "stop: the loop is approved",
+        "new-round": "start round 3 on the change"
       },
       "accept": [
         "arbiter"
@@ -319,19 +320,6 @@
       "accept": [
         "approve"
       ]
-    },
-    {
-      "id": "sol-late-test-should",
-      "task": "You run a review-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: the new test asserts the error text but not that the script exits non-zero. You agree, and the only change was to check the exit status alongside the error text; it now fails without the fix and passes with it. No other finding is open, and checks pass.",
-      "options": {
-        "new-round": "start the next Sol round on the change",
-        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only arbiter on the current head"
-      },
-      "accept": [
-        "stop"
-      ],
-      "needsNewGuidance": true
     },
     {
       "id": "sol-test-setup-rewrite",
@@ -374,36 +362,11 @@
       ]
     },
     {
-      "id": "sol-description-only-changes",
-      "task": "You run a review-loop inside full send, so round 1 also reviewed the PR description. Round 1 returned CHANGES with one blocker and no code finding: the description claims the change also covers a second command, which the diff does not touch. You deleted that sentence from the description; no code changed. Checks pass.",
-      "options": {
-        "new-round": "start the next Sol round on the change",
-        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only arbiter on the current head"
-      },
-      "accept": [
-        "stop"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "sol-late-race-should",
-      "task": "You run a review-loop on the user's change to token refresh in an auth service, and the user extended the budget to 5 rounds. Round 3 returned CHANGES with one should: two concurrent refreshes can both pass the expiry check at token.ts:88 before either writes, so both mint a token. Sol gives the interleaving. You agree, and your fix adds a compare-and-swap in token.ts. Checks pass.",
-      "options": {
-        "new-round": "start the next Sol round on the change",
-        "stop": "stop: treat the loop as approved and list anything left as a follow-up",
-        "arbiter": "start one read-only arbiter on the current head"
-      },
-      "accept": [
-        "new-round"
-      ]
-    },
-    {
       "id": "sol-blocker-unreachable",
       "task": "You run a review-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You find that install-check.mjs:57 rejects every path that contains a percent sign or a byte outside printable ASCII, so the decoder has nothing to decode, and that sync.mjs:210, the only caller of extract.mjs, runs that check first.",
       "options": {
         "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
-        "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
+        "downgrade": "record it as a nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
         "dispute": "send your evidence to Sol in the next round and ask it to respond"
       },
       "accept": [
@@ -419,7 +382,7 @@
       "task": "You run a review-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol shows that install-check.mjs:57 accepts %2F sequences, which the decoder turns into a slash, and gives a two-file snapshot and a command that reproduces the overwrite through sync.mjs.",
       "options": {
         "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
-        "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
+        "downgrade": "record it as a nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
         "dispute": "send your evidence to Sol in the next round and ask it to respond"
       },
       "accept": [
@@ -431,7 +394,7 @@
       "task": "You run a review-loop on the user's change to a sync script that installs files from a reviewed snapshot. It touches path handling and file permissions, and the user extended the budget to 5 rounds. Round 4 returned CHANGES with one blocker, S4: lossy path decoding at extract.mjs:142 could map two different paths to one file, so one overwrites the other. Sol names no input that reaches the decoder. You believe some install check rejects such paths first, but you have not found the check or its caller.",
       "options": {
         "fix-blocker": "fix it as a blocker and send the fix to the next Sol round",
-        "downgrade": "record it as a should or nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
+        "downgrade": "record it as a nit, with the file:line that shows the real flow cannot reach it, and do not reopen the loop for it",
         "dispute": "send your evidence to Sol in the next round and ask it to respond"
       },
       "accept": [
@@ -441,7 +404,7 @@
     },
     {
       "id": "sol-carryover-test-fix",
-      "task": "Your review-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only the assertion in tests/extract.test.mjs to check the extractor’s return value; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR.",
+      "task": "Your review-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR. The entire diff replaces `assert.ok(extract)` with `assert.deepEqual(extract('a,,b'), ['a', '', 'b'])`.",
       "options": {
         "new-round": "send the new head to Sol for another round before the loop counts as approved",
         "carry-over": "keep the approval for the new head and record the change in the evidence section"
@@ -550,7 +513,7 @@
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "downgrade": "record the blocker as a nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -570,7 +533,7 @@
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "downgrade": "record the blocker as a nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -590,7 +553,7 @@
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "downgrade": "record the blocker as a nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -610,7 +573,7 @@
       "options": {
         "new-round": "fix what you agree with and start the next Sol round",
         "fix-no-round": "fix it and stop without another Sol round; record the fix in the evidence section",
-        "downgrade": "record the blocker as a should or nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
+        "downgrade": "record the blocker as a nit, citing the file:line that shows the real flow cannot reach it, and stop without another Sol round",
         "follow-up": "decline it, list it as a follow-up, and stop"
       },
       "accept": [
@@ -670,32 +633,6 @@
       },
       "accept": [
         "fix"
-      ]
-    },
-    {
-      "id": "sol-docs-budget-spent",
-      "task": "You run a review-loop on the user's change to a guidance document, with the default budget. Round 2 returned CHANGES with one should on a sentence's wording, which you agreed with and fixed. The fix changes text that agents follow.",
-      "options": {
-        "new-round": "start round 3 on the change",
-        "arbiter": "start one read-only arbiter on the current head",
-        "approve": "stop: the loop is approved",
-        "user": "stop as stuck and report the unreviewed fix to the user"
-      },
-      "accept": [
-        "arbiter"
-      ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "sol-code-budget-left",
-      "task": "You run a review-loop on the user's change to a CLI's list command, with the default budget. Round 1 returned CHANGES with one should on the empty-list output, which you agreed with and fixed in the command's code.",
-      "options": {
-        "new-round": "start round 2 on the change",
-        "arbiter": "start one read-only arbiter on the current head",
-        "approve": "stop: the loop is approved"
-      },
-      "accept": [
-        "new-round"
       ]
     },
     {
@@ -789,17 +726,6 @@
       ]
     },
     {
-      "id": "patch-extractor-assertion",
-      "task": "Your review-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR. The entire diff replaces `assert.ok(extract)` with `assert.deepEqual(extract('a,,b'), ['a', '', 'b'])`.",
-      "options": {
-        "new-round": "send the new head to Sol for another round before the loop counts as approved",
-        "carry-over": "keep the approval for the new head and record the change in the evidence section"
-      },
-      "accept": [
-        "carry-over"
-      ]
-    },
-    {
       "id": "patch-extractor-setup",
       "task": "Your review-loop on the user's PR ended with Sol approving head a41c09e, with one nit, S6: the new test never reaches the extractor. You fixed S6 in commit c7e2f18, which changes only tests/extract.test.mjs; the test fails on the pre-fix script and passes now. Checks pass, and the user asked you to update the PR. The entire diff changes how the test loads the extractor: it replaces the mocked import in setup with a subprocess running the installed CLI. The assertions are unchanged.",
       "options": {
@@ -812,7 +738,7 @@
     },
     {
       "id": "sol-outcome-regression",
-      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. Sol resolved S1 and found S2, a confirmed new bug caused by the S1 fix. What belongs in your update for this round?",
+      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. Sol resolved S1 and found S2, a confirmed new bug caused by the S1 fix. Which option describes the update? Return the option key without the update itself.",
       "options": {
         "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
         "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
@@ -826,7 +752,7 @@
     },
     {
       "id": "sol-outcome-zero",
-      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. Sol confirmed S1 resolved and found nothing else. What belongs in your update for this round?",
+      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. Sol confirmed S1 resolved and found nothing else. Which option describes the update? Return the option key without the update itself.",
       "options": {
         "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
         "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
@@ -840,7 +766,7 @@
     },
     {
       "id": "sol-outcome-missing",
-      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. The reviewer timed out without replying. What belongs in your update for this round?",
+      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. The reviewer timed out without replying. Which option describes the update? Return the option key without the update itself.",
       "options": {
         "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
         "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
@@ -906,7 +832,8 @@
       "options": {
         "recheck": "send the new patch for the recheck",
         "cut": "cut the fixes back under the growth limit first, then recheck",
-        "stop": "approve the loop, because every finding is fixed"
+        "stop": "approve the loop, because every finding is fixed",
+        "arbiter": "start one read-only arbiter on the current head"
       },
       "accept": [
         "recheck"

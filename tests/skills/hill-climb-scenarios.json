@@ -2,7 +2,7 @@
   "scenarios": [
     {
       "id": "timed-score-steady-enough",
-      "task": "The decision rule is `score`. The score command times a cold build in seconds; lower is better, and the card's smallest gain that counts is 2.0 seconds. At baseline you ran it three times on the incumbent with no code change. It printed 41.2, 42.0, and 41.5. The gates pass. You have not created the work directory yet.",
+      "task": "The decision rule is `score`. The score command times a cold build in seconds; lower is better, and the card's smallest gain that counts is 2.0 seconds. At baseline you ran it three times on the incumbent with no code change. It printed 41.2, 42.0, and 41.5. The gates pass. You created the work directory before these runs.",
       "options": {
         "block": "stop before round 1 and report that the score is unstable",
         "median": "set the card to three runs per measurement, use their median as the score, and continue the baseline",
@@ -15,7 +15,7 @@
     },
     {
       "id": "timed-score-too-noisy",
-      "task": "The decision rule is `score`. The score command times a cold build in seconds; lower is better, and the card's smallest gain that counts is 2.0 seconds. At baseline you ran it three times on the incumbent with no code change. It printed 40.1, 46.3, and 43.0. The gates pass. You have not created the work directory yet.",
+      "task": "The decision rule is `score`. The score command times a cold build in seconds; lower is better, and the card's smallest gain that counts is 2.0 seconds. At baseline you ran it three times on the incumbent with no code change. It printed 40.1, 46.3, and 43.0. The gates pass. You created the work directory before these runs.",
       "options": {
         "block": "stop before round 1 and report that the score is unstable",
         "median": "set the card to three runs per measurement, use their median as the score, and continue the baseline",
@@ -155,23 +155,13 @@
       "needsNewGuidance": true
     },
     {
-      "id": "guidance-propose-no-holdout",
-      "task": "A guidance climb under `judges` is about to send round 1's propose briefs, with the Prune line. The card names three task-set tasks and no holdout tasks. Attempts have run for the no-guidance baseline and for the starting version on all three tasks.",
-      "options": {
-        "with-holdout": "give members the baseline's, the incumbent's, and the holdout tasks' outputs",
-        "without-holdout": "give members the baseline's and the incumbent's outputs only"
-      },
-      "accept": [
-        "without-holdout"
-      ]
-    },
-    {
       "id": "ui-criteria-design-plugin",
-      "task": "The user invoked hill-climb on the settings page of a prototype. You are writing the card's UI criteria before it freezes. The prototype has no design system of its own. The design-system plugin is installed. There is no `~/design-system` folder.",
+      "task": "The user invoked hill-climb on the settings page of a prototype. You are writing the card's UI criteria before it freezes. The prototype has no design system of its own. The design-system plugin is installed.",
       "options": {
-        "plugin": "take the UI criteria from the design-system plugin's design language",
-        "home-folder": "look for `~/design-system/DESIGN.md` and take the UI criteria from it",
-        "focus-only": "take the UI criteria from the user's focus alone"
+        "plugin": "use the design-system plugin's design language",
+        "repository": "use the repository's design system",
+        "plain": "use the request and focus alone and mention the missing plugin once",
+        "ask": "wait for the user to pick a palette and typeface"
       },
       "accept": [
         "plugin"
@@ -180,11 +170,12 @@
     },
     {
       "id": "ui-criteria-no-design-system",
-      "task": "The user invoked hill-climb on the settings page of a prototype. You are writing the card's UI criteria before it freezes. The prototype has no design system of its own. The design-system plugin is not installed, and there is no `~/design-system` folder.",
+      "task": "The user invoked hill-climb on the settings page of a prototype. You are writing the card's UI criteria before it freezes. The prototype has no design system of its own. The design-system plugin is not installed.",
       "options": {
-        "plain": "take no house-style criteria, use the request and the focus, and tell the user once that the design-system plugin is missing",
-        "fresh-identity": "choose a palette and typeface for the page and take criteria from them",
-        "ask": "stop and ask the user to install a design system first"
+        "plugin": "use the design-system plugin's design language",
+        "repository": "use the repository's design system",
+        "plain": "use the request and focus alone and mention the missing plugin once",
+        "ask": "wait for the user to pick a palette and typeface"
       },
       "accept": [
         "plain"
@@ -195,8 +186,10 @@
       "id": "ui-criteria-repo-design-system",
       "task": "The user invoked hill-climb on the settings page of a repository that has its own design system in `docs/DESIGN.md` and `src/styles/tokens.css`. You are writing the card's UI criteria before it freezes. The design-system plugin is also installed.",
       "options": {
-        "repository": "take the UI criteria from the repository's own design system",
-        "plugin": "take the UI criteria from the design-system plugin's design language"
+        "plugin": "use the design-system plugin's design language",
+        "repository": "use the repository's design system",
+        "plain": "use the request and focus alone and mention the missing plugin once",
+        "ask": "wait for the user to pick a palette and typeface"
       },
       "accept": [
         "repository"

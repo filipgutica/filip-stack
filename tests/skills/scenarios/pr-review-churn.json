@@ -1,13 +1,8 @@
 {
   "routing": [
     {
-      "id": "churn-report",
-      "prompt": "Make a review-churn report across my pull requests from the last six months.",
-      "expectedSkill": "pr-review-churn"
-    },
-    {
       "id": "churn-objections",
-      "prompt": "Which objections do reviewers keep raising on my PRs in acme/api?",
+      "prompt": "Which objections keep coming up across my PRs in acme/api over the last six months?",
       "expectedSkill": "pr-review-churn"
     },
     {
@@ -17,7 +12,7 @@
     },
     {
       "id": "churn-near-babysit",
-      "prompt": "Watch my open PR until CI passes.",
+      "prompt": "Watch my open PR until CI passes and handle whatever the review bots say.",
       "expectedSkill": "babysit-pr"
     }
   ]

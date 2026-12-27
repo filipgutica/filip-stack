@@ -46,7 +46,7 @@ const modelTitle = ({ id }) => id.replace('openai:chat:', '')
 
 // `skills` lists the names --skill accepts, for the tests that have per-skill scenarios.
 const evals = {
-  routing: { tests: () => routingTests({ reportSkipped: true }), prepare: prepareRouting, title: modelTitle, skills: routingSkills },
+  routing: { tests: routingTests, prepare: prepareRouting, title: modelTitle, skills: routingSkills },
   delegation: { tests: delegationTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   autonomy: { tests: autonomyTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },
   footer: { tests: footerTests, prepare: prepareHostGuidance, title: hostGuidanceTitle },

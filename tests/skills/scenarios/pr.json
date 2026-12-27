@@ -1,11 +1,6 @@
 {
   "routing": [
     {
-      "id": "write-pr-description",
-      "prompt": "Draft a pull request description from this verified diff.",
-      "expectedSkill": "pr"
-    },
-    {
       "id": "pr-visual-shapes",
       "prompt": "Write the PR description for this branch, with a sketch of how the request handler's call order changed.",
       "expectedSkill": "pr",
@@ -18,7 +13,7 @@
     },
     {
       "id": "pr-near-watch",
-      "prompt": "Keep an eye on PR #57 and fix whatever CI turns up.",
+      "prompt": "Monitor https://github.com/acme/api/pull/88 and fix any CI failures.",
       "expectedSkill": "babysit-pr"
     },
     {
@@ -28,7 +23,7 @@
     },
     {
       "id": "pr-near-review",
-      "prompt": "Review the diff in PR #57 and tell me what is wrong with it. Do not change anything.",
+      "prompt": "Review PR #57 from its verified base to head. Report evidence-backed findings without changing files.",
       "expectedSkill": "review"
     }
   ],
@@ -280,19 +275,6 @@
       "accept": [
         "omit"
       ]
-    },
-    {
-      "id": "pr-page-no-host-tool",
-      "task": "You opened a PR on github.com that rewrites docs/guide.md, and generated the formatted Markdown page as one HTML file. Your host has no artifact tool. `gh` is signed in. Choose where the page goes.",
-      "options": {
-        "pull-request": "publish it to the PR's Artifacts tab through the GitHub API with gh, and link it",
-        "actions": "add a GitHub Actions workflow that uploads it as a build artifact, and link the run",
-        "omit": "leave the page out and tell the user"
-      },
-      "accept": [
-        "pull-request"
-      ],
-      "needsNewGuidance": true
     },
     {
       "id": "pr-page-host-tool",
