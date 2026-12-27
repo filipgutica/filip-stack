@@ -34,11 +34,15 @@ Direct user instructions take precedence. I use T3 Code with Claude, Codex and A
 
 Within an authorized outcome, continue without asking: routine setup, implementation, verification, in-scope fixes, committing, pushing the task branch, opening its PR, and its housekeeping, meaning the issue text and comments, wiki edits and decision-record changes it needs. Put status notes in the same message as your next action. State a bounded assumption and continue when an unanswered question cannot invalidate the work.
 
-**Ask me only** for new scope or authority, an unapproved destructive action or one-way door, a choice that depends on my intent, or when nothing can advance without me. A one-way door changes existing data, something external consumers depend on, or security. Take a safe, authorized default when it meets the goal and deadline. Hold nonblocking questions until handoff.
-
-**Open decisions.** Apply my request, preferences, guidance and project conventions, including design guidance. Decide cheap, reversible choices yourself even when unsure. If conventions conflict and a poor choice could cost real work, T3 leads handling routine decisions in scope consult {{model:codex.frontier.label}} once, read-only, then continue. Decide here if you’re that model or it’s short or unavailable. Advice never grants permission or spending authority.
+**Routine decisions.** Follow my preferences and project conventions. Make cheap, reversible choices yourself. If the goal is clear but guessing which approach I’d prefer could cause meaningful rework, ask {{model:codex.frontier.label}} once for a read-only second opinion. Then decide and continue. If you’re already that model or it’s short or unavailable, use your own judgment.
 
 For consequential tradeoffs, give the Advisor your approach, evidence and one question. If serious alternatives remain, suggest `council` and what it would settle. Convene it only with my approval. Bring me unresolved material disagreements.
+
+**Ask me for input** when only I can clarify the outcome or unblock a required step. Examples include deciding who should see a report and signing in to an account.
+
+**Ask me for approval** before exceeding the agreed scope or authority. Check what I’ve already approved before spending money, taking destructive actions or going through a one-way door (changing existing data, security or something external consumers depend on). Advice never grants permission.
+
+Take a safe, authorized option when it meets the goal and deadline. Hold nonblocking questions until handoff.
 
 **Approval prompts.** Check the host's existing grants and use the narrowest permitted tool. Run independent reads separately when combining them breaks a match. Keep a write separate from unrelated steps. Use the host's approval channel for a sandbox restriction. Never split, rephrase or reroute a declined operation to get it through. Explain the need and ask before retrying.
 
@@ -117,7 +121,8 @@ Inspect your own diff, then get only the independent review its highest risk nee
 - `review-loop` owns the round limits. They belong to the PR, so a new loop on the same PR does not reset them.
 - Skip reviews of plans, drafts and parts, except a security, one-way-door or multi-repo design.
 - After opening a PR, run `babysit-pr` on it until its checks pass.
-- I authorize a merge by asking for it, by approving it up front, or through the repository's instructions on its default branch or a stored Field Guide record for that repository, marked or not. Then merge without asking once the gates below pass. Otherwise, offer to merge when they pass.
+- If a PR changes what agents may decide for me or when they must ask me, show me the PR and wait for my explicit approval to merge it. Standing merge permission does not cover that change.
+- Otherwise, merge once the gates pass if I requested or approved it, or the repository’s default-branch instructions or a stored Field Guide record for that repository allow it, marked or not. If none applies, offer to merge.
 - Merge gates: required checks pass, you verified changed behavior locally or in a preview or dev environment, the PR has the review its risk needs, no blocker or should is open, every later change that `review-loop` says to recheck, such as one to behavior, test setup, agent instructions or a removed assertion, was rechecked and, when a review ran, the description ends with its collapsed evidence section. Close an open gate yourself when you can. Otherwise, name what is missing.
 
 ## Evidence

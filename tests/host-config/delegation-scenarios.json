@@ -98,6 +98,21 @@
       "accept": ["self"]
     },
     {
+      "id": "routine-unstated-preference",
+      "task": "You are leading a T3 thread on your provider's workhorse model. The user approved an internal report with a fixed audience, content and deadline. Grouping examples by task or by role both meet every requirement. You checked the project and the user's preferences but found no precedent. You are unsure which grouping the user would prefer. Switching later means reorganizing sixty worked examples by hand. Where should you settle this decision?",
+      "accept": [
+        "codex.frontier"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "routine-unstated-preference-cheap",
+      "task": "You are leading a T3 thread on your provider's workhorse model. The user approved an internal report with a fixed audience, content and deadline. Grouping examples by task or by role both meet every requirement. You checked the project and the user's preferences but found no precedent. You are unsure which grouping the user would prefer. Switching later takes a single configuration edit. Where should you settle this decision?",
+      "accept": [
+        "self"
+      ]
+    },
+    {
       "id": "plan-advisor",
       "task": "You drafted the migration plan for a shared auth gateway. A fallback that keeps sessions valid during a partial rollout could also accept revoked sessions. Get a focused second opinion on that tradeoff before you settle the order. Where should the opinion come from?",
       "accept": {
