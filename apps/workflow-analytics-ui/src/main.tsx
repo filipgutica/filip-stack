@@ -53,8 +53,8 @@ const Page = <Name extends keyof Pages>({ name, View }: { name: Name; View: (pro
 
 const root = document.getElementById('root')
 if (root) createRoot(root).render(
-  <AppShell brand="Workflow Analytics" brandHref="/overview" navLabel="Hub"
-    links={links.map((link) => ({ ...link, current: link.href === path }))}>
+  <AppShell brand="Workflow Analytics" brandHref={`/overview${window.location.search}`} navLabel="Hub"
+    links={links.map((link) => ({ ...link, href: link.href + window.location.search, current: link.href === path }))}>
     {title === 'Overview' && <Page name="Overview" View={Overview} />}
     {title === 'Review loops' && <Page name="Review loops" View={ReviewLoops} />}
     {title === 'Log' && <Page name="Log" View={Log} />}

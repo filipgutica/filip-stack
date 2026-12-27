@@ -16,7 +16,7 @@ import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { ledgerDays, maxIngestBytes, serializeEnvelope } from './dream-wire-schema.mjs'
 import { checkDevRequest, checkServedRequest, defaultTailscaleSocket, machineLabel, prepareSocket, receivedHeaders, Refusal, refuse, requirePrivateDirectory, single, tailscaleWhois } from './hub-gate.mjs'
 
-const hubDataVersion = 1
+const hubDataVersion = 2
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
 const jsonMediaTypes = new Set(['application/json', 'application/json;charset=utf-8'])
 const fail = (message) => { throw new Error(message) }
@@ -164,10 +164,10 @@ const sendAsset = ({ response, headers, asset }) => {
 }
 
 // `names` maps machine labels to the display names the hub config gives; pages fall back to the label.
-const sendDocument = ({ response, ui, db, path, names }) => {
+const sendDocument = ({ response, ui, db, path, size, names }) => {
   const compatible = ui?.manifest.dataVersion === hubDataVersion
   const text = compatible
-    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, nav: { fieldGuide: hasFieldGuide(db) }, names, ...hubPages[path](db) } })
+    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, nav: { fieldGuide: hasFieldGuide(db) }, names, ...hubPages[path](db, size) } })
     : '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page unavailable</title><p>This page is unavailable.</p></html>'
   response.writeHead(compatible ? 200 : 503, {
     ...pageHeaders,
@@ -185,7 +185,11 @@ const servePage = ({ request, response, headers, ui, db, origin, config }) => {
     return true
   }
   const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
-  if (!asset && !pagePaths.has(request.url)) return false
+  // Only the page routes accept these exact presets. Keep the original URL for access checks.
+  const [path, query] = request.url.split('?')
+  if (!asset && !pagePaths.has(path)) return false
+  const size = query === undefined ? undefined : Number(query.slice(5))
+  if (query !== undefined && (asset || ![7, 14, 28, 90, 180].includes(size) || request.url !== `${path}?days=${size}`)) return false
   const access = checkPageRead({ request, headers, origin, directoryPort: config?.directoryPort })
   if (access === 'confirm') {
     response.writeHead(403, {
@@ -196,7 +200,7 @@ const servePage = ({ request, response, headers, ui, db, origin, config }) => {
       'content-length': Buffer.byteLength(confirmationPage),
     }).end(confirmationPage)
   } else if (asset) sendAsset({ response, headers, asset })
-  else sendDocument({ response, ui, db, path: request.url, names: config?.labels ?? {} })
+  else sendDocument({ response, ui, db, path, size, names: config?.labels ?? {} })
   return true
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syntheticUi } from './client-fixture.mjs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -110,23 +110,6 @@ const startTestHub = async (t, options) => {
   return hub
 }
 
-const syntheticUi = (root) => {
-  const uiDirectory = join(root, 'ui')
-  mkdirSync(join(uiDirectory, 'assets'), { recursive: true })
-  const shell = '<!doctype html><html lang="en"><!-- hub-page-data --></html>'
-  const asset = 'console.log("synthetic")\n'
-  writeFileSync(join(uiDirectory, 'index.html'), shell)
-  writeFileSync(join(uiDirectory, 'assets', 'app.js'), asset)
-  writeFileSync(join(uiDirectory, 'manifest.json'), JSON.stringify({
-    dataVersion: 1, sourceTree: 'a'.repeat(40),
-    files: {
-      'index.html': { contentType: 'text/html; charset=utf-8', sha256: createHash('sha256').update(shell).digest('hex') },
-      'assets/app.js': { contentType: 'text/javascript; charset=utf-8', sha256: createHash('sha256').update(asset).digest('hex') },
-    },
-  }))
-  return uiDirectory
-}
-
 const directoryNavHeaders = (referer) => ({
   'sec-fetch-site': 'same-site',
   'sec-fetch-mode': 'navigate',
@@ -232,6 +215,13 @@ test('only an authenticated directory click can open Overview across ports', asy
     assert.equal((await get(path)).status, 403, path)
   }
   assert.equal((await get('/overview?from=directory')).status, 404)
+  assert.equal((await get('/overview?days=7')).status, 403)
+  const local = { 'sec-fetch-site': 'same-origin' }
+  assert.equal((await get('/overview?days=7', local)).status, 200)
+  for (const suffix of ['?days=0', '?days=181', '?days=7&days=28', '?days=7?x', '?days=07']) {
+    assert.equal((await get('/overview' + suffix, local)).status, 404)
+  }
+  assert.equal((await get('/assets/app.js?days=7', local)).status, 404)
   assert.equal((await push(config, envelope, nav)).status, 403)
   assert.equal((await send({ socketPath: config.socket, method: 'POST', path: '/overview', extra: nav })).status, 405)
   assert.equal((await send({ socketPath: config.socket, path: '/overview', extra: nav, body: {} })).status, 400)

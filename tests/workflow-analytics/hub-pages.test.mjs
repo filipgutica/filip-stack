@@ -64,16 +64,16 @@ test('Overview counts new tokens without cache reads, charges later follow-ups a
   // A Field Guide date with no core rows still gets an entry, and old dates fall outside the window.
   storeFieldGuide({ db, machine: 'machine-b', text: JSON.stringify({ date: second, day: guide, sync: null }) })
   store('machine-a', dateBefore({ date: today, days: 40 }), [session({ date: dateBefore({ date: today, days: 40 }), id: '3', sessionKind: 'interactive', model: 'claude-haiku-5-5', input: 5, cacheRead: 5, cacheWrite: 5 })])
-  const { days, tokens, reviews, weekStart } = hubPages['/overview'](db)
+  const { days, tokens, reviews, period } = hubPages['/overview'](db)
   assert.deepEqual(days, [
-    { machine: 'machine-a', date: first, newTokens: 560, subAgentTokens: 450, prRounds: 2, prs: 1, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3 },
-    { machine: 'machine-a', date: second, newTokens: 0, subAgentTokens: 0, prRounds: 1, prs: 1, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1 },
+    { machine: 'machine-a', date: first, newTokens: 560, subAgentTokens: 450, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3 },
+    { machine: 'machine-a', date: second, newTokens: 0, subAgentTokens: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1 },
     { machine: 'machine-b', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
   ])
   assert.deepEqual(tokens, { cacheRead: 1500, models: [{ model: 'claude-sonnet-5-5', newTokens: 450 }, { model: 'claude-opus-5-5', newTokens: 110 }] })
   // Three rounds over two dates on one PR: 3 rounds per PR, not 2 and 1.
-  assert.deepEqual(reviews, { window: { prRounds: 3, prs: 1 }, week: { prRounds: 3, prs: 1 } })
-  assert.equal(weekStart, dateBefore({ date: today, days: 6 }))
+  assert.deepEqual(reviews, { prRounds: 3, prs: 1 })
+  assert.equal(period.start, dateBefore({ date: today, days: 28 }))
 })
 
 test('Review loops groups new findings by kind and round, with the sixth round on in one bucket', (t) => {
@@ -82,7 +82,7 @@ test('Review loops groups new findings by kind and round, with the sixth round o
   store('machine-a', old, [1, 2, 3].map((number) => round({ date: old, round: number, blocker: number === 1 ? 3 : 0 })))
   store('machine-a', first, [6, 7].map((number) => round({ date: first, round: number, blocker: 1 })))
   store('machine-b', first, [round({ date: first, round: 1, reviewKind: 'review-panel', blocker: 1 })])
-  assert.deepEqual(hubPages['/review-loops'](db).kinds, [
+  assert.deepEqual(hubPages['/review-loops'](db, 180).kinds, [
     { kind: 'review-loop', runs: 1, rounds: [
       { round: '1', rounds: 1, blocker: 3, should: 1 }, { round: '2', rounds: 1, blocker: 0, should: 1 },
       { round: '3', rounds: 1, blocker: 0, should: 1 }, { round: '6+', rounds: 2, blocker: 2, should: 2 },
@@ -136,7 +136,7 @@ test('directoryPort must be a distinct HTTPS port', (t) => {
   assert.match(configCheck(t, { host: 'hub.example.ts.net:8443', directoryPort: 8443 }), /directoryPort/u)
 })
 
-test('Overview gives the Field Guide question every retained Field Guide row, while its days keep the four-week window', (t) => {
+test('Overview limits Field Guide to the selected range, including older dates when expanded', (t) => {
   t.mock.method(Date, 'now', () => now)
   const { db } = hubDb(t)
   const old = dateBefore({ date: today, days: 40 })
@@ -147,7 +147,8 @@ test('Overview gives the Field Guide question every retained Field Guide row, wh
   storeFieldGuide({ db, machine: 'machine-a', text: JSON.stringify({ date: first, day: null, sync: { at: new Date(now).toISOString(), revision: 1, current: true, projects: false } }) })
   const { days, fieldGuide } = hubPages['/overview'](db)
   assert.deepEqual(days.map(({ machine, date }) => [machine, date]), [['machine-a', second]])
-  assert.deepEqual(fieldGuide, [
+  assert.deepEqual(fieldGuide.map(({ date }) => date), [second])
+  assert.deepEqual(hubPages['/overview'](db, 180).fieldGuide, [
     { machine: 'machine-b', date: old, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
     { machine: 'machine-a', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
   ])
@@ -172,7 +173,7 @@ test('a new push and a Field Guide sync cannot fill a missing collection date', 
   assert.equal(overview.machines[1].lastDay, first)
   assert.deepEqual(overview.collection.at(-4).missing, [])
   const page = hubPages['/field-guide'](db)
-  assert.equal(page.daily.length, 28)
+  assert.equal(page.daily.length, 14)
   assert.deepEqual(page.daily.at(-2), {
     date: second, missing: ['machine-b'], reported: 1, eligible: 20, scored: 16, captures: 0, misses: 0,
   })
@@ -190,4 +191,32 @@ test('daily Field Guide counts add machines, replace retries and exclude today',
   const page = hubPages['/field-guide'](db)
   assert.deepEqual(page.daily.at(-2), { date: second, missing: [], reported: 2, eligible: 40, scored: 32, captures: 4, misses: 12 })
   assert.equal(page.machines[0].lastDay, second)
+})
+
+test('page ranges share closed activity dates, actual freshness and private session counts', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db, store } = hubDb(t)
+  const ago = (days) => dateBefore({ date: today, days })
+  for (const offset of [8, 7, 1, 0]) {
+    const date = ago(offset)
+    const entry = session({ date, id: '1', sessionKind: 'interactive', model: 'claude-opus-5-5', input: 1, cacheRead: 0, cacheWrite: 0 })
+    store('a', date, [{ ...entry, typedPrompts: offset }, round({ date, round: 1 })])
+    storeFieldGuide({ db, machine: 'a', text: JSON.stringify({ date, day: guide, sync: null }) })
+    db.prepare('INSERT INTO hub_reports VALUES (?, ?, ?)').run(ago(offset - 1), date, new Date(now).toISOString())
+  }
+  const data = Object.fromEntries(Object.entries(hubPages).map(([path, read]) => [path, read(db, 7)]))
+  for (const page of Object.values(data)) {
+    assert.equal(page.period.start, ago(7))
+    assert.equal(page.period.end, ago(1))
+    assert.equal(page.period.asOf, new Date(now).toISOString())
+    assert.doesNotMatch(JSON.stringify(page), /k:[0-9a-f]{64}/u)
+  }
+  assert.deepEqual(data['/overview'].days.map(({ date }) => date), [ago(7), ago(1)])
+  assert.equal(data['/overview'].tokens.models[0].newTokens, 22)
+  assert.equal(data['/review-loops'].kinds[0].rounds[0].rounds, 2)
+  assert.equal(data['/log'].activity.length, 4)
+  assert.equal(data['/log'].nights.length, 2)
+  assert.deepEqual(data['/reports'].reports.map(({ date }) => date), [ago(1), ago(7)])
+  assert.equal(data['/field-guide'].weeks.reduce((sum, row) => sum + row.captures, 0), guide.captures * 2)
+  assert.equal(hubPages['/log'](db, 14).activity.length, 6)
 })
