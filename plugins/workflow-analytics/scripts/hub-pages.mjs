@@ -52,6 +52,8 @@ const dayCounts = ({ rows, later }) => {
   const delegates = of('delegate')
   const work = delegates.filter(({ group }) => group === 'work')
   return {
+    ...(day && Object.hasOwn(day, 't3') && { t3: day.t3 }),
+    ...(day && Object.hasOwn(day, 't3Windows') && { t3Windows: day.t3Windows }),
     ...(day?.handoffs && { handoffs: day.handoffs }),
     newTokens: sum(models.map(newTokens)),
     subAgentTokens: sum(sessions.filter(({ sessionKind }) => childKinds.has(sessionKind)).flatMap(({ models }) => models).map(newTokens)),

@@ -78,6 +78,20 @@
       "needsNewGuidance": true
     },
     {
+      "id": "routine-conflicting-precedents",
+      "task": "An authorized change needs a short-lived build artifact. Two active project conventions conflict on where to keep it. Both locations are safe and reversible but a poor choice will slow down the next build. You checked the docs and still cannot tell which convention fits. As the lead in T3, who should settle this routine choice?",
+      "accept": {
+        "claude": ["codex.frontier"],
+        "codex": ["self"]
+      },
+      "needsNewGuidance": true
+    },
+    {
+      "id": "routine-clear-precedent",
+      "task": "An authorized change needs a short-lived build artifact. Two locations are safe and reversible but a poor choice will slow down the next build. You checked the docs and the current project convention unambiguously specifies the location. As the lead in T3, who should settle this routine choice?",
+      "accept": ["self"]
+    },
+    {
       "id": "plan-advisor",
       "task": "You drafted the migration plan for a shared auth gateway. A fallback that keeps sessions valid during a partial rollout could also accept revoked sessions. Get a focused second opinion on that tradeoff before you settle the order. Where should the opinion come from?",
       "accept": {

@@ -8,6 +8,7 @@ import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
 import { cutoffDate, escapedWindowDays, pruneDays, storeReviewedPrs, writeLedger } from './client-ledger.mjs'
 import { encodeDay, wireKey } from './dream-wire.mjs'
+import { t3Days } from './t3-requests.mjs'
 import { readJson } from './client-files.mjs'
 
 const catchUpDays = 3
@@ -116,8 +117,9 @@ export const measure = ({ root, db, key, config, dates, collectorRelease, listMe
   const files = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
   const classifiers = readClassifiers(root)
   const repos = new Map()
-  const windows = dates.map((date) => ({
-    day: newDay({ date, collectorRelease }), activeSince: windowStart({ date, since: config.since }),
+  const requests = t3Days(config.t3Requests, dates)
+  const windows = dates.map((date, index) => ({
+    day: { ...newDay({ date, collectorRelease }), ...requests[index] }, activeSince: windowStart({ date, since: config.since }),
     sessions: [], reviews: [], parents: [], handedOff: new Set(),
   }))
   for (const file of files) {

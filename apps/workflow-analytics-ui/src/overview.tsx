@@ -6,7 +6,15 @@ import type { ReactNode } from 'react'
 import { HubTable, PageHeader, Question, Timestamp, compact, machineName, showDate, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
 
+const reasons = { evals: 'Evals', reviews: 'Review passes', access: 'Access', delivery: 'Delivery', other: 'Other' }
+const decisions = { accepted: 'Allowed', declined: 'Declined' }
+type Counts = Record<keyof typeof reasons | keyof typeof decisions, number>
+const topics = Object.keys(reasons) as (keyof typeof reasons)[]
+const columns = [...topics, 'accepted', 'declined'] as const
+
 type Day = {
+  t3?: Counts | null
+  t3Windows?: Counts | null
   machine: string
   date: string
   handoffs?: { sessions: number; prompts: number; onePrompt: number }
@@ -86,6 +94,61 @@ const MachineChart = ({ title, days, dates, labels, names, value, unit, format =
 
 type Context = Pick<OverviewData, 'days' | 'fieldGuide' | 'tokens' | 'reviews' | 'period'> & {
   chart: { days: Day[]; dates: string[]; labels: string[]; names: Names }
+}
+
+const requestSources = (days: Day[], names: Names) => {
+  const core = days.filter(day => day.newTokens !== undefined)
+  const sources = core.slice().reverse().flatMap(({ date, machine, t3, t3Windows }) => {
+    const label = machineName(names, machine)
+    return [
+      ...(t3 === undefined ? [] : [{ date, label, counts: t3 }]),
+      ...(t3Windows === undefined ? [] : [{ date, label: label + ' · Windows', counts: t3Windows }]),
+    ]
+  })
+  const missing = core.filter(day => day.t3 === undefined && day.t3Windows === undefined).length
+  return { sources, missing }
+}
+
+const quantity = (n: number, unit: string) => `${whole.format(n)} ${unit}${n === 1 ? '' : 's'}`
+
+const Requests = ({ days, chart, period }: Context) => {
+  const { sources, missing } = requestSources(days, chart.names)
+  if (!sources.length) return null
+  const observed = new Set<string>()
+  const active = new Set<string>()
+  const totals: Counts = { evals: 0, reviews: 0, access: 0, delivery: 0, other: 0, accepted: 0, declined: 0 }
+  for (const { date, counts } of sources) {
+    if (!counts) continue
+    observed.add(date)
+    if (columns.some(key => counts[key])) active.add(date)
+    for (const key of columns) totals[key] += counts[key]
+  }
+  const cards = topics.reduce((sum, key) => sum + totals[key], 0)
+  const permissions = totals.accepted + totals.declined
+  const unavailable = sources.filter(row => !row.counts).length
+  return <Question title="How often did T3 ask for input?"
+    answer={observed.size ? <><strong>{quantity(cards, 'answered card')}</strong> and <strong>{quantity(permissions, 'permission decision')}</strong> on {active.size} of {quantity(observed.size, 'measured day')}.</>
+      : 'T3 records were unavailable. No measured days.'}
+    how="Counts resolved requests across projects, including archived threads, on the local day of the reply. A card can bundle questions. Its first matching topic wins, in order of evals, review passes, access and delivery. Topics are estimates from question wording. Permission decisions include session approvals and declines. T3 doesn’t identify who responded or whether work stopped. Chat follow-ups, automatic checks outside T3 and cancelled requests are excluded.">
+    {observed.size > 0 && <ul aria-label="Estimated topics of answered cards" className="analytics-models">
+      {topics.slice().sort((a, b) => totals[b] - totals[a]).map(key =>
+        <li key={key}><span>{reasons[key]}</span><strong>{whole.format(totals[key])}</strong></li>)}
+    </ul>}
+    <div>
+      {observed.size > 0 && <p>{totals.accepted} allowed · {totals.declined} declined</p>}
+      <p className="ui-meta">{observed.size} of {period.size} days have at least one reading. {quantity(sources.length - unavailable, 'source reading')} · {unavailable} unavailable · {quantity(missing, 'machine report')} without T3.</p>
+      <details className="analytics-how">
+        <summary>Daily requests</summary>
+        <HubTable title="T3 requests by source" columns={['Day', 'Source', ...Object.values(reasons), ...Object.values(decisions)]}>
+          {sources.map(({ date, label, counts }, index) => <TableRow key={index}>
+            <TableCell>{showDate(date)}</TableCell><TableCell>{label}</TableCell>
+            {counts ? columns.map(key => <TableCell key={key}>{counts[key]}</TableCell>)
+              : <TableCell colSpan={columns.length}>Unavailable</TableCell>}
+          </TableRow>)}
+        </HubTable>
+      </details>
+    </div>
+  </Question>
 }
 
 const Handoffs = ({ days, chart }: Context) => {
@@ -193,7 +256,7 @@ const GuidanceQuestion = ({ days, chart }: Context) => total(days, 'preventable'
     format={(value) => whole.format(value)} />
 </Question>
 
-const questions = [Handoffs, FirstTimeQuestion, ReviewQuestion, FieldGuideQuestion, TokensQuestion, GuidanceQuestion]
+const questions = [Requests, Handoffs, FirstTimeQuestion, ReviewQuestion, FieldGuideQuestion, TokensQuestion, GuidanceQuestion]
 
 const CollectionHeader = ({ names, machines, collection, period, hasCore }:
   Pick<OverviewData, 'names' | 'machines' | 'collection' | 'period'> & { hasCore: boolean }) => {

@@ -24,6 +24,8 @@ const handoffs = (value) => {
   return sessions === onePrompt ? prompts === sessions : prompts >= sessions * 2 - onePrompt
 }
 
+export const validT3Counts = countsOf('evals', 'reviews', 'access', 'delivery', 'other', 'accepted', 'declined')
+
 const host = oneOf('claude', 'codex')
 const source = oneOf('personal', 'work')
 export const pick = (fields, names) => Object.fromEntries(names.map((name) => [name, fields[name]]))
@@ -82,6 +84,9 @@ const serializeRow = (value) => {
   const kind = row?.kind
   let fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
   // Saved days without this field must still validate when the outbox retries them.
+  for (const source of ['t3', 't3Windows']) {
+    if (kind === 'day' && Object.hasOwn(row, source)) fields = { ...fields, [source]: nullable(validT3Counts) }
+  }
   if (kind === 'day' && Object.hasOwn(row, 'handoffs')) fields = { ...fields, handoffs }
   if (kind === 'review-round' && row.reviewKind === 'review-loop' && Object.hasOwn(row, 'outcomes')) {
     fields = { ...fields, outcomes: nullable((value) => exact(value, outcomeFields)) }
