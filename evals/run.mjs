@@ -10,7 +10,9 @@ import { readFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { dailyCallBudget, reserveCalls } from './budget.mjs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { parse as parseYaml } from 'yaml'
+import { dailyCallBudget, readUsage, reserveCalls } from './budget.mjs'
 import { formatTables, gate } from './gate.mjs'
 import { delegationRulesTests } from './delegation-rules.mjs'
 import { footerTests } from './footer.mjs'
@@ -65,7 +67,7 @@ const evals = {
 }
 
 const name = process.argv[2]
-const usage = `Usage: pnpm eval:${name ?? '<name>'} [--base <ref|none> | --no-base] [--skill <name>] [--attempts <n>] [--model <id>]... [--api-key-file <path>] [--dry-run] [--over-budget]`
+const usage = `Usage: pnpm eval:${name ?? '<name>'} [--base <ref|none> | --no-base] [--skill <name>] [--attempts <n>] [--model <id>]... [--api-key-file <path>] [--dry-run] [--required] [--wait] [--approved-proxy]`
 const definition = evals[name]
 if (!definition) throw new Error(`Unknown eval ${JSON.stringify(name)}; expected one of ${Object.keys(evals).join(', ')}`)
 const { values: options } = parseArgs({
@@ -77,7 +79,9 @@ const { values: options } = parseArgs({
     'api-key-file': { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
     'no-base': { type: 'boolean', default: false },
-    'over-budget': { type: 'boolean', default: false },
+    required: { type: 'boolean', default: false },
+    wait: { type: 'boolean', default: false },
+    'approved-proxy': { type: 'boolean', default: false },
     skill: { type: 'string' },
   },
 })
@@ -91,6 +95,7 @@ const noBase = options['no-base'] || Boolean(options.skill)
 
 const config = join(evalsDir, `${name}.yaml`)
 // The prompt functions and test generators read these, in this process and in promptfoo's.
+process.env.EVAL_HOSTS = ''
 process.env.EVAL_BASE_REF = options.base
 process.env.EVAL_NO_BASE = noBase ? '1' : ''
 process.env.EVAL_SKILL = options.skill ?? ''
@@ -117,20 +122,36 @@ const tests = definition.tests()
 definition.prepare({ tests, noBase })
 
 // --model narrows the providers in evals/providers.yaml; a model must be listed there.
-const providers = readFileSync(join(evalsDir, 'providers.yaml'), 'utf8').match(/^- id: openai:chat:\S+$/gmu).map((line) => line.slice('- id: openai:chat:'.length))
-const unknown = options.model.filter((model) => !providers.includes(model))
+const providers = parseYaml(readFileSync(join(evalsDir, 'providers.yaml'), 'utf8'))
+  .map(({ id, label }) => ({ model: id.replace(/^openai:chat:/u, ''), host: label }))
+const selected = new Set(options.model)
+const unknown = [...selected].filter((model) => !providers.some((p) => p.model === model))
 if (unknown.length > 0) throw new Error(`Add ${unknown.join(', ')} to evals/providers.yaml to evaluate it\n${usage}`)
-const models = options.model.length > 0 ? options.model : providers
 
 const versions = noBase ? 1 : 2
+const plan = providers.filter(({ model }) => !selected.size || selected.has(model)).map(({ model, host }) => {
+  const count = tests.filter((test) => !test.providers || test.providers.includes(host)).length
+  return { model, host, calls: count * attempts * versions }
+}).filter((p) => p.calls)
+const models = plan.map((p) => p.model)
+const calls = plan.reduce((total, item) => total + item.calls, 0)
 console.log(`${noBase ? 'No base' : `Base: ${options.base}`}; tests: ${tests.length}; attempts: ${attempts}; models: ${models.join(', ')}`)
-const callsPerModel = tests.length * attempts * versions
-console.log(`Model calls: up to ${callsPerModel} per model`)
-if (tests.length === 0) {
+console.log(`Planned calls: ${plan.map((p) => `${p.model}: ${p.calls}`).join(', ')}; total: ${calls}`)
+if (calls === 0) {
+  if (tests.length) throw new Error('No selected provider matches the tests.')
   console.log('No tests selected; nothing to run.')
   process.exit(0)
 }
 if (options['dry-run']) process.exit(0)
+
+// The subscription proxy is the only automatic route. Never switch providers
+// or buy additional capacity in response to a quota decision.
+const localProxy = 'http://127.0.0.1:8317/v1'
+const endpoint = env.CLIPROXY_BASE_URL ?? localProxy
+if (![localProxy, 'http://localhost:8317/v1'].includes(endpoint) && !options['approved-proxy']) {
+  throw new Error('Ask before using a custom proxy. Use --approved-proxy only with explicit approval for that route and any charges.')
+}
+env.CLIPROXY_BASE_URL = endpoint
 
 // The key lives in a file rather than a shell environment, so agent logs and shell snapshots
 // never capture it.
@@ -139,14 +160,19 @@ const keyFile = options['api-key-file'] ?? (!env.CLIPROXY_API_KEY && existsSync(
 if (keyFile) env.CLIPROXY_API_KEY = (await readFile(keyFile, 'utf8')).trim()
 if (!env.CLIPROXY_API_KEY) throw new Error(`Put one of the CLIProxyAPI client api-keys in ${defaultKeyFile}, or pass --api-key-file`)
 
-const calls = callsPerModel * models.length
-const budget = reserveCalls({ calls, overBudget: options['over-budget'] })
-if (!budget.allowed) {
-  console.error(`This run needs up to ${calls} model calls, and ${budget.used} of the ${dailyCallBudget} allowed in 24 hours are used. Narrow it with --model, --skill or --attempts, wait, or ask the user to approve --over-budget.`)
-  process.exit(1)
+for (;;) {
+  const budget = reserveCalls({ suite: name, plan, usage: readUsage(), required: options.required })
+  if (budget.allowed) {
+    console.log(`Reserved ${calls} planned calls. Rolling 24 hours: ${budget.used}/${dailyCallBudget}.`)
+    break
+  }
+  console.error(`Deferred ${name}: ${budget.reasons.join('; ')}. No model calls. Continue independent work.`)
+  if (!options.wait) process.exit(75)
+  console.error('Rechecking subscription capacity in 15 minutes.')
+  await delay(15 * 60_000)
 }
-console.log(`Call budget: ${budget.used} of ${dailyCallBudget} used in the last 24 hours, including this run`)
 
+env.EVAL_HOSTS = plan.map((p) => p.host).join(',')
 const outputDir = mkdtempSync(join(tmpdir(), `eval-${name}-`))
 const output = join(outputDir, 'results.json')
 const status = run([
@@ -162,6 +188,9 @@ if (status !== 0) process.exit(status ?? 1)
 // The export repeats what promptfoo saved in its results store, so remove it once read.
 const { evalId, results } = JSON.parse(await readFile(output, 'utf8'))
 rmSync(outputDir, { recursive: true })
+if (results.results.length !== calls) {
+  throw new Error(`Expected ${calls} results, got ${results.results.length}. Check host filters and rerun the missing coverage.`)
+}
 const { tables, regressions } = gate({ results: results.results, attempts, noBase })
 console.log(`\n${formatTables({ tables, attempts, title: definition.title })}`)
 console.log(`\nSaved as promptfoo eval ${evalId}. Open it with: pnpm eval:view`)

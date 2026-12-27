@@ -70,7 +70,7 @@ columns: the probe shows length and shape, not whether the reply is right.
 | `providers.yaml` | One main-thread model per host (Opus 5.6 and Astra 6.3), through the local CLIProxyAPI. The label (`claude` or `codex`) names the host whose guidance a prompt renders. |
 | `host-guidance.mjs`, `routing.mjs`, `rules.mjs` | Prompt functions, test generators, and scoring. `rules.mjs` builds every rules test: `rulesEval` for a fixed set of files, and the skill-rules tests |
 | `workflow-rules.mjs`, `coding-standards.mjs`, `hill-climb.mjs`, `retrieval.mjs`, `handoff.mjs`, `delegation-rules.mjs`, `host-rules.mjs` | Rules tests that `rulesEval` builds |
-| `budget.mjs` | Caps planned model calls in any 24 hours, with a ledger in `~/.cache/filip-stack` |
+| `budget.mjs` | Checks subscription capacity and reserves calls in `~/.cache/filip-stack` |
 | `skill-scenarios.mjs` | Reads `tests/skills/scenarios/<skill>.json` and the `--no-base` and `--skill` options |
 | `reply.mjs` | Parses the span from the first `{` to the last `}` in a reply as JSON. Invalid JSON is a failed answer, not an error. |
 | `run.mjs` | The `pnpm eval:<name>` entry point: options, validation, the promptfoo run, reading its JSON export, printing the tables, and the exit code |
@@ -93,8 +93,8 @@ flowchart LR
 2. It runs `promptfoo validate` on the config, and checks that the base ref exists unless the run has no base.
 3. It generates the tests and renders the versions they use, so a read error fails before any model call.
    - In a comparison, routing selects only the tests a change can affect (see below). With none selected, the run exits 0.
-4. It prints the call count. `--dry-run` stops here. Validation uses a temporary Promptfoo directory for dry runs so a read-only home works and saved results stay untouched.
-5. It runs `promptfoo eval` with `--repeat <attempts>`, `--no-cache`, and `--max-concurrency 4`. Without a base, it adds `--filter-prompts '^working tree$'`. For each test, prompt, and provider:
+4. It counts only matching tests per model. `--dry-run` stops here. Validation uses a temporary Promptfoo directory for dry runs so a read-only home works and saved results stay untouched.
+5. After [checking capacity](#subscription-capacity), it sets `EVAL_HOSTS` to exclude tests for unselected providers and runs `promptfoo eval` with `--repeat <attempts>`, `--no-cache`, and `--max-concurrency 4`. Without a base, it adds `--filter-prompts '^working tree$'`. For each test, prompt, and provider:
    - The prompt function returns the system and user messages for its version.
    - The provider sends only `model` and `messages`.
    - The assertion classifies the reply into a choice and passes when the scenario accepts it. Its reason is the choice.
@@ -148,12 +148,50 @@ promptfoo scores each answer alone. Comparing two prompts takes a step after the
 
 `--base none` compares the working tree with no guidance at all, for every eval except routing. A `needsNewGuidance` scenario that both models pass without guidance does not show that the rule works. Remove it, or make it harder, unless it guards a safety boundary. A control is expected to pass both ways.
 
+## Subscription capacity
+
+Run the dry run first. It lists planned calls per model without reading account
+usage or reserving capacity. Count matching cases × attempts × prompt versions.
+For example, `pnpm eval:delegation-rules --dry-run` counts 21 Claude and 27
+Codex cases, or 126 and 162 calls at three attempts against two versions.
+
+The runner checks [model usage](../host-config/agents/scripts/model-usage.mjs)
+before dispatch. All selected providers must fit. It never substitutes another
+model or drops a required check.
+
+| Condition | Action |
+| --- | --- |
+| Fresh readings with enough capacity | Proceed through the subscription proxy, including runs above 2,500 calls. |
+| A relevant window is short or projected to run out | Defer optional runs. Use `--required` only for checks the change needs, up to 3,000 planned calls per pressured provider in 24 hours. |
+| Any relevant window is at least 90% used, has reset without a fresh reading, or usage is missing, invalid or over six hours old | Defer even required work. Check the usage reader if the signal stays unavailable. |
+| The combined rolling 24-hour total would exceed 12,000 | Defer. There is no override. A single run larger than this must be split. |
+| A different proxy or additional charges are needed | Ask the user first. Only pass `--approved-proxy` for an explicitly approved custom route and cost. It cannot override capacity checks. |
+
+A deferred run exits 75 without calling a model. Continue independent work.
+For automatic resumption, run the same command with `--wait` in a background
+terminal in a stable checkout. It checks again every 15 minutes. Stop and
+replan if inputs change. A deferral never counts as a pass.
+
+The standard route is the local CLIProxyAPI subscription endpoint on
+`127.0.0.1` or `localhost` at port 8317 under `/v1`. Configure the proxy
+for subscription accounts only, with paid fallback disabled. The reader must
+track those accounts. The runner cannot verify the proxy's internal routing
+or predict the token cost of a batch. The reserve is checked at admission.
+
+Inspect `~/.cache/filip-stack/eval-call-budget.jsonl` locally. Each reservation
+records the suite, priority, provider, model, measured window percentages
+and planned calls. Deferrals append a refund with the same ID and reasons.
+Existing records count toward the global ceiling. Interrupted runs retain
+their reservations for 24 hours. Totals are per user on this machine.
+Planned calls exclude provider retries and do not measure spend.
+The three standalone probes above use promptfoo directly and still need approval.
+
 ## Environment
 
 | Variable | Use |
 | --- | --- |
 | `CLIPROXY_API_KEY` | Key for the CLIProxyAPI. Prefer the file: without this variable the runner reads `~/.config/secrets/cliproxy-client-key`, and `--api-key-file` names another file. |
-| `CLIPROXY_BASE_URL` | Overrides the default `http://127.0.0.1:8317/v1`. The stub test uses it. |
+| `CLIPROXY_BASE_URL` | Overrides the default `http://127.0.0.1:8317/v1`. Custom routes require approval. |
 | `EVAL_BASE_REF` | The base ref, `origin/main` when unset. `run.mjs` sets it from `--base`; set it yourself to compare another ref in a direct run. |
 | `EVAL_NO_BASE`, `EVAL_SKILL` | Set by `run.mjs` from `--no-base` and `--skill`, so promptfoo's test generators select the same tests. |
 | `PROMPTFOO_CONFIG_DIR` | promptfoo's home and results store. The tests point it at a temporary directory. |
