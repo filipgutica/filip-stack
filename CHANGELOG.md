@@ -1,3 +1,10 @@
+## [6.113.1](https://github.com/filipgutica/filip-stack/compare/v6.113.0...v6.113.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **workflow-analytics:** count a review once across Claude forks ([#492](https://github.com/filipgutica/filip-stack/issues/492)) ([b1c2147](https://github.com/filipgutica/filip-stack/commit/b1c21470f79d29fbd0bde188aba20e5cd767e3c8))
+
 # [6.113.0](https://github.com/filipgutica/filip-stack/compare/v6.112.1...v6.113.0) (2026-12-27)
 
 
