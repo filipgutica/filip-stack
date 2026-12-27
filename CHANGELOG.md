@@ -1,3 +1,10 @@
+# [6.113.0](https://github.com/filipgutica/filip-stack/compare/v6.112.1...v6.113.0) (2026-12-27)
+
+
+### Features
+
+* **workflow-analytics:** show report freshness and prompts to first handoff ([#491](https://github.com/filipgutica/filip-stack/issues/491)) ([31cebdc](https://github.com/filipgutica/filip-stack/commit/31cebdc54a1d603ab7c0eb36c2a88e08dc1e5c97))
+
 ## [6.112.1](https://github.com/filipgutica/filip-stack/compare/v6.112.0...v6.112.1) (2026-12-26)
 
 
