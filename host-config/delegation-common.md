@@ -17,7 +17,8 @@
 
 - Run `node {{HOME}}/.agents/scripts/model-usage.mjs` before the first delegation, and again after a quota error. Skip it for visual work, browser and native apps, and {{model:antigravity.specialist.label}}.
 - When the target's provider is short, use the other family's model at the same tier, at the table's effort or the closest match. When both are short, use {{model:antigravity.specialist.label}} high for workhorse tasks. For other tiers or unknown usage, keep the target.
-- For the Advisor or a delegated plan, use the other family’s frontier at high effort. Claude leads ask Codex. Others ask Claude. If short or unavailable, decide or plan here and flag the missing opinion.
+- Only the main thread may ask about routine preferences. Ask {{model:codex.frontier.label}} only when the autonomy guidance calls for it. If you’re already that model or it’s short or unavailable, decide directly.
+- For consequential tradeoffs (Advisor) or a delegated plan, use the other family’s frontier at high effort. Claude leads ask Codex. Others ask Claude. If short or unavailable, decide or plan here and flag the missing opinion.
 - If {{model:antigravity.specialist.label}} wrote any part of a change or reviewed it first, skip the second security review and say so.
 - Outside T3, or when a target is unavailable, use the native fallback, then the host default child or this thread. Report fallbacks, lost cross-family independence and, once, a short lead provider.
 - In T3, target {{model:codex.fast.label}} with `serviceTier: priority` (fast mode) and other Codex models with `serviceTier: default`.

@@ -620,9 +620,13 @@ Host config gives every machine the same global guidance, agent profiles, and
 output styles. The `filip-stack` CLI applies it from a local checkout of this
 repository.
 
-T3 leads decide cheap, reversible choices themselves. When project conventions
-conflict and choosing poorly has a concrete cost, they consult Astra once.
-Astra leads decide directly. Approval and spending limits still apply.
+Agents make routine decisions using your preferences and project conventions.
+If the goal is clear but guessing your preferred approach risks substantial
+rework, only the main thread asks Astra for advice, once. If Astra already
+runs the main thread, it decides directly. Delegates return questions to
+the main thread. You settle unclear goals and grant any missing authority.
+Changes to what agents can decide for you or when they must ask need
+your explicit approval on the PR before merge.
 
 ### Set up a machine
 
