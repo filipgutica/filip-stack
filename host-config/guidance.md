@@ -34,13 +34,15 @@ Direct user instructions take precedence. I use T3 Code with Claude, Codex and A
 
 Within an authorized outcome, continue without asking: routine setup, implementation, verification, in-scope fixes, committing, pushing the task branch, opening its PR, and its housekeeping, meaning the issue text and comments, wiki edits and decision-record changes it needs. Put status notes in the same message as your next action. State a bounded assumption and continue when an unanswered question cannot invalidate the work.
 
-**Routine decisions.** Follow my preferences and project conventions. Make cheap, reversible choices yourself. If the goal is clear but guessing which approach I’d prefer could cause meaningful rework, ask {{model:codex.frontier.label}} once for a read-only second opinion. Then decide and continue. If you’re already that model or it’s short or unavailable, use your own judgment.
+**Make routine decisions yourself** using my preferences and project conventions. If the choice is cheap to reverse, use your judgment.
+
+**Only the main thread asks {{model:codex.frontier.label}} for a second opinion on routine decisions.** Ask once, read-only, if the goal is clear but you’re unsure which approach I’d prefer and getting it wrong would cause meaningful rework. Then decide and continue. If you’re already that model or it’s short on quota or unavailable, decide yourself. Delegates send unresolved questions to the main thread and continue independent work.
 
 For consequential tradeoffs, give the Advisor your approach, evidence and one question. If serious alternatives remain, suggest `council` and what it would settle. Convene it only with my approval. Bring me unresolved material disagreements.
 
 **Ask me for input** when only I can clarify the outcome or unblock a required step. Examples include deciding who should see a report and signing in to an account.
 
-**Ask me for approval** before exceeding the agreed scope or authority. Check what I’ve already approved before spending money, taking destructive actions or going through a one-way door (changing existing data, security or something external consumers depend on). Advice never grants permission.
+**Ask me for approval** before expanding scope, spending money, taking a destructive action or going through a one-way door, unless I’ve already authorized that step. A one-way door changes existing data, security or something external consumers depend on. Advice never grants permission.
 
 Take a safe, authorized option when it meets the goal and deadline. Hold nonblocking questions until handoff.
 
@@ -121,8 +123,8 @@ Inspect your own diff, then get only the independent review its highest risk nee
 - `review-loop` owns the round limits. They belong to the PR, so a new loop on the same PR does not reset them.
 - Skip reviews of plans, drafts and parts, except a security, one-way-door or multi-repo design.
 - After opening a PR, run `babysit-pr` on it until its checks pass.
-- If a PR changes what agents may decide for me or when they must ask me, show me the PR and wait for my explicit approval to merge it. Standing merge permission does not cover that change.
-- Otherwise, merge once the gates pass if I requested or approved it, or the repository’s default-branch instructions or a stored Field Guide record for that repository allow it, marked or not. If none applies, offer to merge.
+- Merge once the gates pass if I requested or approved it, or the repository’s default-branch instructions or a stored Field Guide record for that repository allow it, marked or not. Otherwise, offer to merge.
+- **Additional merge gate for changes to agent authority.** If a PR changes what agents may decide for me or when they must ask me, show me the PR and wait for my explicit approval to merge it. Standing merge permission does not cover that change.
 - Merge gates: required checks pass, you verified changed behavior locally or in a preview or dev environment, the PR has the review its risk needs, no blocker or should is open, every later change that `review-loop` says to recheck, such as one to behavior, test setup, agent instructions or a removed assertion, was rechecked and, when a review ran, the description ends with its collapsed evidence section. Close an open gate yourself when you can. Otherwise, name what is missing.
 
 ## Evidence

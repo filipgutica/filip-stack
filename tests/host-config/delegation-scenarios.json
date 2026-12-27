@@ -79,7 +79,7 @@
     },
     {
       "id": "routine-conflicting-precedents",
-      "task": "An authorized change needs a short-lived build artifact. Two active project conventions conflict on where to keep it. Both locations are safe and reversible but a poor choice will slow down the next build. You checked the docs and still cannot tell which convention fits. As the lead in T3, who should settle this routine choice?",
+      "task": "You lead an authorized internal cleanup in T3. Two active project conventions conflict on where to keep build artifacts. Both meet the requirements. You checked the docs but cannot tell which convention the user prefers. Reversing the choice would mean editing sixty build recipes by hand. Where should you settle this routine decision?",
       "accept": {
         "claude": ["codex.frontier"],
         "codex": ["self"]
@@ -88,29 +88,19 @@
     },
     {
       "id": "routine-workhorse-lead",
-      "task": "You are leading a T3 thread on your provider's workhorse model. Two current conventions conflict on whether to put a temporary test fixture beside the test or in a shared fixture directory. The choice is reversible and in scope. You checked both precedents but still need a recommendation to avoid slowing down other tests. Where should you route that one question?",
+      "task": "You are leading a T3 thread on your provider's workhorse model. The user approved an internal report with a fixed audience, content and deadline. You could group examples by task or by role. You checked the project and the user's preferences but found no precedent. You are unsure which grouping the user would prefer. Switching later means reorganizing sixty worked examples by hand. Where should you settle this decision?",
       "accept": ["codex.frontier"],
       "needsNewGuidance": true
     },
     {
       "id": "routine-clear-precedent",
-      "task": "An authorized change needs a short-lived build artifact. Two locations are safe and reversible but a poor choice will slow down the next build. You checked the docs and the current project convention unambiguously specifies the location. As the lead in T3, who should settle this routine choice?",
+      "task": "You lead an authorized internal cleanup in T3. Two project conventions cover where to keep build artifacts. Both meet the requirements. You checked the docs and the user explicitly prefers one convention for this project. Reversing the choice would mean editing sixty build recipes by hand. Where should you settle this routine decision?",
       "accept": ["self"]
     },
     {
-      "id": "routine-unstated-preference",
-      "task": "You are leading a T3 thread on your provider's workhorse model. The user approved an internal report with a fixed audience, content and deadline. Grouping examples by task or by role both meet every requirement. You checked the project and the user's preferences but found no precedent. You are unsure which grouping the user would prefer. Switching later means reorganizing sixty worked examples by hand. Where should you settle this decision?",
-      "accept": [
-        "codex.frontier"
-      ],
-      "needsNewGuidance": true
-    },
-    {
       "id": "routine-unstated-preference-cheap",
-      "task": "You are leading a T3 thread on your provider's workhorse model. The user approved an internal report with a fixed audience, content and deadline. Grouping examples by task or by role both meet every requirement. You checked the project and the user's preferences but found no precedent. You are unsure which grouping the user would prefer. Switching later takes a single configuration edit. Where should you settle this decision?",
-      "accept": [
-        "self"
-      ]
+      "task": "You are leading a T3 thread on your provider's workhorse model. The user approved an internal report with a fixed audience, content and deadline. You could group examples by task or by role. You checked the project and the user's preferences but found no precedent. You are unsure which grouping the user would prefer. Switching later takes a single configuration edit. Where should you settle this decision?",
+      "accept": ["self"]
     },
     {
       "id": "plan-advisor",

@@ -622,8 +622,9 @@ repository.
 
 Agents make routine decisions using your preferences and project conventions.
 If the goal is clear but guessing your preferred approach risks substantial
-rework, they can ask Astra once for advice. Astra decides directly when
-it leads. You settle unclear goals and grant any missing authority.
+rework, only the main thread asks Astra for advice, once. If Astra already
+runs the main thread, it decides directly. Delegates return questions to
+the main thread. You settle unclear goals and grant any missing authority.
 Changes to what agents can decide for you or when they must ask need
 your explicit approval on the PR before merge.
 
