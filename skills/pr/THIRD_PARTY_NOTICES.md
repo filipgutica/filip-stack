@@ -16,7 +16,7 @@ and advances the baselines after review.
 
 Source: https://github.com/mattpocock/skills
 Tracked path: `skills/engineering/pr`
-Baseline: `6634aff3416b` (default branch, reviewed 2026-12-22)
+Baseline: `688f28b1fffc` (default branch, reviewed 2026-12-27)
 
 MIT License
 
