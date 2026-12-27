@@ -329,7 +329,7 @@ assertion to `evals/host-guidance.mjs` (or a new module), add
 
 ```sh
 pnpm eval:delegation --dry-run   # free: validates config, renders both versions, counts calls
-pnpm eval:delegation             # paid: compares with origin/main through local CLIProxyAPI
+pnpm eval:delegation --required  # for a required gate, via the subscription proxy
 pnpm eval:view                   # opens saved results in the promptfoo viewer
 ```
 
@@ -338,9 +338,9 @@ Flags: `--base <ref>` (default `origin/main`), `--attempts <n>` (default `3`),
 CLIProxyAPI key comes from `--api-key-file` first, then `CLIPROXY_API_KEY`, then
 `~/.config/secrets/cliproxy-client-key`. The runner retries a provider's 5xx answer
 up to four times with exponential backoff starting at 60 seconds; set
-`PROMPTFOO_REQUEST_BACKOFF_MS` to change it. The runner refuses a run that
-would pass 2,500 planned model calls in 24 hours; `--over-budget` overrides that and needs
-the user's approval. `eval:routing`
+`PROMPTFOO_REQUEST_BACKOFF_MS` to change it. See [subscription capacity](evals/README.md#subscription-capacity)
+for provider limits, deferred runs (exit 75), and the local audit log.
+`eval:routing`
 runs only affected steps and exits `0` when nothing routable changed.
 
 After promptfoo finishes, the gate in `evals/run.mjs` fails on any regression

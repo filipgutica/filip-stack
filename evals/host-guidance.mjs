@@ -66,7 +66,10 @@ export const headDelegation = withDelegation('head')
 // Accepted choices sit in metadata, because promptfoo expands array vars into
 // separate tests. `accept` is one list, or a list per host. `host` limits a scenario to one host.
 export const scenariosIn = (file) => JSON.parse(readFileSync(join(repoRoot, file), 'utf8')).scenarios
+// Promptfoo validates test provider references after applying --filter-providers.
+// Exclude other hosts before that validation, leaving the full suite intact for dry runs.
 export const scenarioTests = ({ scenarios, role, question }) => scenarios
+  .filter(({ host }) => !host || !process.env.EVAL_HOSTS || process.env.EVAL_HOSTS.split(',').includes(host))
   .map(({ id, accept, host, needsNewGuidance = false, replay, ...scenario }) => ({
     description: id,
     ...(host && { providers: [host] }),
@@ -76,6 +79,7 @@ export const scenarioTests = ({ scenarios, role, question }) => scenarios
       accept,
       expects: Array.isArray(accept) ? accept.join(', ') : Object.fromEntries(Object.entries(accept).map(([host, list]) => [host, list.join(', ')])),
       needsNewGuidance,
+      ...(scenario.options && { options: Object.keys(scenario.options) }),
       replay,
     },
   }))

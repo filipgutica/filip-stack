@@ -53,10 +53,9 @@ const question = ({ task, options }) => [
 // `vars.files` is a newline-separated string: promptfoo expands an array var into
 // separate tests. `metadata.options` holds the keys the assertion classifies against.
 const ruleTests = ({ scenarios, role, files }) => scenarioTests({ scenarios, role, question })
-  .map((test, index) => ({
+  .map((test) => ({
     ...test,
     vars: { ...test.vars, files: files.join('\n') },
-    metadata: { ...test.metadata, options: Object.keys(scenarios[index].options) },
   }))
 
 // Models sometimes echo the option's description, so match on the key prefix. The
