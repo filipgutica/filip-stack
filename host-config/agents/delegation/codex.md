@@ -10,7 +10,6 @@ Run Codex main threads on {{model:codex.frontier.label}} high.
 | Browser and native apps | `{{model:codex.workhorse.id}}` medium | `computer_use` |
 | Routine review | `{{model:claude.workhorse.id}}` medium | `reviewer` |
 | Critique, or independent high-risk tests | `{{model:claude.workhorse.id}}` high | `critic`, or a separate worker for tests |
-| Advice, or a plan I asked you to delegate | `{{model:claude.frontier.id}}` high | None: decide here |
 | Synthesis over 200K tokens, or a second security review | `antigravity` / `{{model:antigravity.specialist.id}}`, `thought_level: high` | `explorer`, or report the missing review |
 
 - Execute with native Codex agents, except {{model:codex.fast.label}}. Assume Codex wrote user or unattributed work.

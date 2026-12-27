@@ -46,6 +46,15 @@ const recordPolicyViolations = () => {
 
 const key = (char) => `k:${char.repeat(64)}`
 
+const requestsAt = (offset) => {
+  const t3Windows = { evals: 0, reviews: 0, access: 0, delivery: 0, other: 0, accepted: 0, declined: 0 }
+  if (offset === 8) return { t3Windows }
+  return {
+    t3: offset === 1 ? { evals: 3, reviews: 1, access: 0, delivery: 0, other: 2, accepted: 4, declined: 1 } : null,
+    t3Windows,
+  }
+}
+
 const seedAnalytics = async (url) => {
   for (const offset of [8, 3, 1]) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
@@ -58,6 +67,7 @@ const seedAnalytics = async (url) => {
       { kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts: offset + 4, eligiblePrompts: offset + 2,
         scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
         collectorRelease: '6.64.0',
+        ...requestsAt(offset),
         ...(offset === 8 ? {} : { handoffs: offset === 1 ? { sessions: 2, prompts: 4, onePrompt: 1 } : { sessions: 1, prompts: 5, onePrompt: 0 } }) },
       { kind: 'session', date, host: 'claude', session: key('a'), sessionKind: 'interactive', source: 'work',
         typedPrompts: offset + 2, turns: 2, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
@@ -221,6 +231,16 @@ const pageChecks = {
     for (const question of overviewQuestions) await page.getByRole('heading', { name: question, level: 2, exact: true }).waitFor()
     await page.locator('.recharts-line-curve:visible').first().waitFor({ timeout: 5000 })
     assert.equal(await page.getByText('Do this:', { exact: true }).count(), 0)
+    const requests = page.getByRole('region', { name: 'How often did T3 ask for input?' })
+    assert.match(await requests.innerText(), /6 answered cards and 5 permission decisions on 1 of 3 measured days/u)
+    assert.match(await requests.innerText(), /1 unavailable · 1 machine report without T3/u)
+    await requests.getByText('Daily requests').press('Enter')
+    const rows = requests.locator('tbody tr')
+    assert.deepEqual(await rows.first().locator('td').allTextContents(), ['Dec 8', 'dev', '3', '1', '0', '0', '2', '4', '1'])
+    assert.equal(await rows.count(), 5)
+    assert.match(await rows.nth(1).innerText(), /Windows/u)
+    assert.match(await rows.nth(2).innerText(), /Unavailable/u)
+    await requests.getByText('Daily requests').press('Enter')
     assert.match(await page.locator('main').innerText(), /3.0 prompts on average across 3 sessions/u)
     await page.getByText('Daily handoffs').press('Enter')
     const handoffs = page.getByRole('region', { name: 'First ready handoffs' }).getByRole('table')

@@ -19,11 +19,13 @@ import { treeHash } from './runner-install.mjs'
 import { wireKey } from './dream-wire.mjs'
 import { requirePrivateDirectory } from './hub-gate.mjs'
 import { pushDays, rejectedDates, stageOutbox } from './dream-ingest.mjs'
+import { modes as t3Modes, requestHistory } from './t3-requests.mjs'
 import { expandHome } from './dream-reader.mjs'
 import { ledgerDays, serializeEnvelope, wireDate } from './dream-wire-schema.mjs'
 
-const usage = 'Usage: workflow-analytics.mjs <setup | hourly | collect | outbox | push | print | status | import-field-guide | backfill | parity> [--root <dir>]'
+const usage = 'Usage: workflow-analytics.mjs <setup | hourly | collect | outbox | push | print | status | import-field-guide | backfill | t3-requests | parity> [--root <dir>]'
 const flags = {
+  't3-requests': { type: 'string' }, save: { type: 'boolean' },
   root: { type: 'string' }, date: { type: 'string' }, 'retry-rejected': { type: 'boolean' }, night: { type: 'string' }, 'if-due': { type: 'boolean' },
   hub: { type: 'string' }, push: { type: 'boolean' }, source: { type: 'string', multiple: true },
   since: { type: 'string' }, dev: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'no-enable': { type: 'boolean' },
@@ -31,7 +33,8 @@ const flags = {
   'guide-root': { type: 'string' }, 'field-guide': { type: 'string' }, from: { type: 'string' }, to: { type: 'string' },
 }
 const options = {
-  setup: ['hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev', 'remove', 'rollback', 'resume', 'sources-from-field-guide'],
+  't3-requests': ['from', 'to', 'save'],
+  setup: ['t3-requests', 'hub', 'push', 'source', 'since', 'dry-run', 'no-enable', 'dev', 'remove', 'rollback', 'resume', 'sources-from-field-guide'],
   hourly: [], collect: ['night', 'if-due'], print: ['night'], push: ['dev', 'retry-rejected', 'date'], outbox: ['dev'], status: ['dev'],
   'import-field-guide': ['guide-root'], backfill: ['dev'], parity: ['from', 'to', 'field-guide'],
 }
@@ -50,6 +53,7 @@ const readConfig = (root) => {
   if (!Array.isArray(config.sources) || config.sources.length === 0 || config.sources.some((source) =>
     typeof source?.root !== 'string' || !isAbsolute(source.root) || typeof source.work !== 'boolean'
   ) || (config.since !== null && config.since !== undefined && !wireDate(config.since))
+    || (config.t3Requests !== undefined && !t3Modes.includes(config.t3Requests))
     || (config.fieldGuide !== undefined && (typeof config.fieldGuide !== 'string' || !isAbsolute(config.fieldGuide)))
     || (config.integrations !== undefined && !exact(config.integrations, { fieldGuide: (path) => typeof path === 'string' && isAbsolute(path) }))) {
     throw new Error('invalid collector config.json')
@@ -93,6 +97,12 @@ const setupSources = ({ values, previous }) => {
   return { sources: imported.sources, since: imported.since, fieldGuide, integrations: existsSync(exported) ? { fieldGuide: exported } : undefined }
 }
 
+const requestOption = (value, previous) => {
+  const t3Requests = value ?? previous?.t3Requests ?? 'off'
+  if (!t3Modes.includes(t3Requests)) throw new Error('--t3-requests must be off, local or local-and-windows')
+  return t3Requests === 'off' ? {} : { t3Requests }
+}
+
 const setup = async ({ root, values }) => {
   const modes = setupModes.filter((mode) => values[mode])
   if (modes.length > 1) throw new Error('use at most one of --remove, --rollback, and --resume')
@@ -104,12 +114,13 @@ const setup = async ({ root, values }) => {
   // A transition an earlier run recorded is finished on its own; this run's arguments wait for a rerun.
   const recorded = await setupTimer({ root, config: null, hub: null, dryRun, enable, dev: values.dev, mode: 'finish' })
   if (recorded) return recorded
-  const { sources, since: carried, fieldGuide, integrations } = setupSources({ values, previous: readConfig(root) })
+  const previous = readConfig(root)
+  const { sources, since: carried, fieldGuide, integrations } = setupSources({ values, previous })
   const since = values.since ?? (carried === undefined ? localDate(Date.now()) : carried)
   if (!sources?.length) throw new Error('setup requires at least one --source <dir>[:work]')
   if (since !== null && !wireDate(since)) throw new Error('--since must be YYYY-MM-DD')
   const hub = setupHub({ root, values })
-  const config = { sources, since, ...(fieldGuide ? { fieldGuide } : {}), ...(integrations ? { integrations } : {}) }
+  const config = { sources, since, ...requestOption(values['t3-requests'], previous), ...(fieldGuide ? { fieldGuide } : {}), ...(integrations ? { integrations } : {}) }
   return { ...await setupTimer({ root, config, hub, dryRun, enable, dev: values.dev, mode }), hub, ...config }
 }
 
@@ -211,6 +222,9 @@ const fieldGuideLaneFor = ({ db, root, origin, config, retryRejected }) => {
 }
 
 const commands = {
+  't3-requests': ({ root, db, values }) => requestHistory({
+    db, config: configuredSources(root), dates: datesBetween(values), save: values.save,
+  }),
   status: ({ db, root, values }) => {
     const hub = readHub({ root, dev: values.dev })
     const receipt = readJson(join(root, 'setup.json'))

@@ -217,6 +217,40 @@ pages and limits weekly downloads. **Page updated** is the time the hub
 calculated the page and its suggestions. Reload for a new snapshot. The latest
 report date tells you how recent the data is. It can differ by machine.
 
+**How often did T3 ask for input?** on Overview counts answered question cards
+and permission decisions across all projects, including archived threads.
+One reply to a bundle counts once. A local wording match assigns the first
+applicable topic in this order — evals, review passes, access, delivery,
+other. An eval mention does not establish a spending request. Allowed includes
+approval for the session. Declines count, cancellations do not. The records
+cannot establish who answered, why the work paused or how often you checked
+the app. Ordinary chat and permissions handled outside T3 are excluded.
+
+Upgrade the hub first. This optional source is independent of transcript
+roots. It reads the local T3 request and question records in
+`~/.t3/userdata/statev2.sqlite` read-only. Only seven daily counters per
+source leave the machine. No question, command, answer or identifier is
+added to the report. Dates follow the client's calendar at resolution time.
+
+1. Inspect setup with `node plugins/workflow-analytics/scripts/workflow-analytics.mjs setup --t3-requests local --dry-run`.
+   Run it again without `--dry-run` to include future reports. To stop
+   collection use `--t3-requests off`. Omitting the flag keeps the setting.
+2. On WSL with a second native T3 installation, `local-and-windows` also
+   runs the same reader under Windows Node installed in Program Files.
+   Each system opens its own store. Both use the WSL calendar.
+3. Preview a completed range since enrollment, then optionally add missing
+   counts to existing native reports. For example, from the repository root:
+
+   ```sh
+   node plugins/workflow-analytics/scripts/workflow-analytics.mjs t3-requests --from 2026-12-01 --to 2026-12-07
+   ```
+
+   Repeat with `--save` to fill gaps. The next enabled push sends updated
+   reports. Imported dates and existing readings stay unchanged. A missing,
+   locked or incompatible database is unavailable. Check **Daily requests**
+   and retry the range after recovery. Days before the earliest retained
+   thread have no reading. T3 can prune history, so past counts may be low.
+
 **Overview** counts typed prompts through each interactive session’s first
 reply ending in `Ready to close: Yes`. The mean divides the total prompts
 by the sessions that reached that point during the period. It includes the
@@ -508,6 +542,10 @@ finishes it. `status`
 shows the hold, the previous release, and the release of the last
 collection. The hub `setup` takes the same flags.
 
+Once the ledger contains T3 counts, rolling back to a client that predates
+them pauses all core uploads. The reports stay in the ledger. Run
+`setup --resume` and upgrade the client to send them again.
+
 `setup --remove` on a client removes its timer, runners, config, and receipt,
 and keeps `ledger.db` and `wire.key`. On the hub, `setup --remove --config
 hub.json` keeps the database and backups. When the route is confirmed to be
@@ -581,6 +619,10 @@ codex plugin add guardrails@filip-stack        # Codex, then restart Codex
 Host config gives every machine the same global guidance, agent profiles, and
 output styles. The `filip-stack` CLI applies it from a local checkout of this
 repository.
+
+T3 leads decide cheap, reversible choices themselves. When project conventions
+conflict and choosing poorly has a concrete cost, they consult Astra once.
+Astra leads decide directly. Approval and spending limits still apply.
 
 ### Set up a machine
 

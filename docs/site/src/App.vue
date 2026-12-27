@@ -102,6 +102,7 @@ const contents = skill && content
           <h1 id="title">Workflow Analytics</h1>
           <p class="lede">View counts of coding sessions, reviews, and delegates in a separate hub.</p>
           <p>Choose 7, 14, 28, 90 or 180 days on any page. Page updated shows when the hub calculated this view. Check the latest report date and open Collection gaps to see what’s missing.</p>
+          <p>On Overview, open Daily requests to see answered T3 question cards by topic and permission decisions by machine. Topics are estimates. The records cannot show who answered or whether work stopped. <a :href="`${repository}#workflow-analytics`">Enable counts across projects</a>.</p>
           <p>Overview counts typed prompts up to the first Ready to close: Yes reply in each measured session. It cannot tell whether you closed the thread or why you followed up. It cannot measure guidance cost or assign tokens to a PR or task.</p>
           <p>On Review loops, compare loop and panel findings by round. The table shows how many review attempts have a recorded decision. Separate critic and council counts, budget hits and arbiter calls are unknown.</p>
           <p>Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
