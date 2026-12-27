@@ -542,6 +542,10 @@ finishes it. `status`
 shows the hold, the previous release, and the release of the last
 collection. The hub `setup` takes the same flags.
 
+Once the ledger contains T3 counts, rolling back to a client that predates
+them pauses all core uploads. The reports stay in the ledger. Run
+`setup --resume` and upgrade the client to send them again.
+
 `setup --remove` on a client removes its timer, runners, config, and receipt,
 and keeps `ledger.db` and `wire.key`. On the hub, `setup --remove --config
 hub.json` keeps the database and backups. When the route is confirmed to be
