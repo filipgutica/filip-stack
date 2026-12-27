@@ -36,7 +36,7 @@ Reuse the working pipeline. For new 3D work, prefer [Baku](https://github.com/an
 - **Procedural scenes.** Use instancing and shaders for repeated objects or changing fields. Give moving parts real pivots. Anchor brushwork to surfaces and check for shimmer.
 - **Graphic and interface sequences.** [HyperFrames](https://github.com/heygen-com/hyperframes) can animate type, graphics and real interface states in HTML and CSS. Layer them over a 3D render to edit copy or timing independently. Show cause and effect. Allow reading time at delivery size.
 
-Use paintings for design, backgrounds or textures. Limit depth projection to small moves within the painted view. Build missing surfaces for turns, contact and reveals. Never stretch or morph a flat painting to simulate action.
+Use paintings for design, backgrounds or textures. Limit depth projection to small moves within the painted view. Build missing surfaces for turns, contact and reveals. Never stretch or morph a flat painting to fake movement (**rubber stretch**). When code moves painted layers, read [Painted cut-outs](references/painted-cutouts.md) before ordering art, animating or reviewing.
 
 Step through contact and occlusion against the original shapes before regenerating or debugging a model. If a pose drifts, fix the source or staging, or cut on a clean pose. Avoid filtering or interpolating mismatched drawings.
 

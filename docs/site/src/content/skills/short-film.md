@@ -27,6 +27,10 @@ during narration. A few changes to its icing smile can carry its own lines.
 For an illustrated human close-up, supply a clean voice take. The agent can
 time lip sync by hand or start with an optional local NVIDIA Audio2Face model.
 
+For a storybook film made from paintings, the agent asks the painter for
+separate arms, bodies and places. A waving arm then turns at the shoulder like
+a paper puppet, and nobody's hand or face stretches to fake the movement.
+
 You can tie an action to a particular word or sound. If a character turns
 two frames after the second bell, a new recording moves that turn while
 her earlier glance stays put. For 3D scenes, the agent can check measurements
