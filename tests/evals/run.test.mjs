@@ -198,3 +198,17 @@ test('a single model with no base reserves only the selected host even if repeat
   assert.match(output, /Reserved 27 planned calls/u)
   assert.match(output, /Total: base -, working tree \d+\/27/u)
 })
+
+test('approval cannot select an empty proxy or forward the default key outside loopback', async (t) => {
+  const home = homeWithKey('local-only')
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  for (const endpoint of ['', 'http://custom.invalid/v1', 'https://custom.invalid/v1']) {
+    const args = ['routing', '--skill', 'council', '--approved-proxy']
+    const env = { HOME: home, CLIPROXY_BASE_URL: endpoint, CLIPROXY_API_KEY: '' }
+    // Even a regressed route cannot dispatch through this depleted stub account.
+    const { output, status } = await runEval({ args, env, approved: false, percentage: 99 })
+    assert.notEqual(status, 0)
+    assert.match(output, endpoint.startsWith('https:') ? /explicit proxy key/u : /Invalid proxy URL/u)
+    assert.doesNotMatch(output, /local-only/u)
+  }
+})

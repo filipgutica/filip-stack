@@ -90,6 +90,19 @@ if (!Number.isInteger(attempts) || attempts < 1) throw new Error(`--attempts mus
 
 if (options.skill && !definition.skills) throw new Error(`--skill applies to ${Object.keys(evals).filter((key) => evals[key].skills).join(' and ')}\n${usage}`)
 if (options.skill && !definition.skills().has(options.skill)) throw new Error(`No ${name} scenarios for skill ${JSON.stringify(options.skill)}`)
+// A waiting runner must reload scenarios, provider filters and the base on
+// every attempt. Only a pre-dispatch deferral (75) can repeat.
+if (options.wait) {
+  const args = process.argv.slice(1).filter((arg) => arg !== '--wait')
+  for (;;) {
+    const result = spawnSync(process.execPath, args, { stdio: 'inherit' })
+    if (result.error) throw result.error
+    if (result.status !== 75) process.exit(result.status ?? 1)
+    console.error('Rechecking subscription capacity in 15 minutes.')
+    await delay(15 * 60_000)
+  }
+}
+
 // One skill's scenarios are its unit tests: they run without a base.
 const noBase = options['no-base'] || Boolean(options.skill)
 
@@ -148,29 +161,29 @@ if (options['dry-run']) process.exit(0)
 // or buy additional capacity in response to a quota decision.
 const localProxy = 'http://127.0.0.1:8317/v1'
 const endpoint = env.CLIPROXY_BASE_URL ?? localProxy
+const url = URL.canParse(endpoint) && new URL(endpoint)
+if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('Invalid proxy URL')
+const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+if (!loopback && url.protocol !== 'https:') throw new Error('Invalid proxy URL: remote endpoints require HTTPS')
 if (![localProxy, 'http://localhost:8317/v1'].includes(endpoint) && !options['approved-proxy']) {
   throw new Error('Ask before using a custom proxy. Use --approved-proxy only with explicit approval for that route and any charges.')
 }
-env.CLIPROXY_BASE_URL = endpoint
+if (!loopback && !options['api-key-file'] && !env.CLIPROXY_API_KEY) throw new Error('Remote endpoints require an explicit proxy key')
+env.CLIPROXY_BASE_URL = url.href
 
 // The key lives in a file rather than a shell environment, so agent logs and shell snapshots
 // never capture it.
 const defaultKeyFile = join(homedir(), '.config', 'secrets', 'cliproxy-client-key')
-const keyFile = options['api-key-file'] ?? (!env.CLIPROXY_API_KEY && existsSync(defaultKeyFile) ? defaultKeyFile : undefined)
+const keyFile = options['api-key-file'] ?? (loopback && !env.CLIPROXY_API_KEY && existsSync(defaultKeyFile) ? defaultKeyFile : undefined)
 if (keyFile) env.CLIPROXY_API_KEY = (await readFile(keyFile, 'utf8')).trim()
 if (!env.CLIPROXY_API_KEY) throw new Error(`Put one of the CLIProxyAPI client api-keys in ${defaultKeyFile}, or pass --api-key-file`)
 
-for (;;) {
-  const budget = reserveCalls({ suite: name, plan, usage: readUsage(), required: options.required })
-  if (budget.allowed) {
-    console.log(`Reserved ${calls} planned calls. Rolling 24 hours: ${budget.used}/${dailyCallBudget}.`)
-    break
-  }
+const budget = reserveCalls({ suite: name, plan, usage: readUsage(), required: options.required })
+if (!budget.allowed) {
   console.error(`Deferred ${name}: ${budget.reasons.join('; ')}. No model calls. Continue independent work.`)
-  if (!options.wait) process.exit(75)
-  console.error('Rechecking subscription capacity in 15 minutes.')
-  await delay(15 * 60_000)
+  process.exit(75)
 }
+console.log(`Reserved ${calls} planned calls. Rolling 24 hours: ${budget.used}/${dailyCallBudget}.`)
 
 env.EVAL_HOSTS = plan.map((p) => p.host).join(',')
 const outputDir = mkdtempSync(join(tmpdir(), `eval-${name}-`))
@@ -182,14 +195,14 @@ const status = run([
   ...noBase ? ['--filter-prompts', '^working tree$'] : [],
   '--description', noBase ? `${name}: working tree${options.skill ? `, ${options.skill}` : ''}` : `${name}: ${options.base} vs working tree`,
 ], { PROMPTFOO_FAILED_TEST_EXIT_CODE: '0' })
-if (status !== 0) process.exit(status ?? 1)
+if (status !== 0) process.exit(1)
 
 // promptfoo fails a run when any output fails; base failures are expected, so the gate decides.
 // The export repeats what promptfoo saved in its results store, so remove it once read.
 const { evalId, results } = JSON.parse(await readFile(output, 'utf8'))
 rmSync(outputDir, { recursive: true })
 if (results.results.length !== calls) {
-  throw new Error(`Expected ${calls} results, got ${results.results.length}. Check host filters and rerun the missing coverage.`)
+  throw new Error(`Expected ${calls} results, got ${results.results.length}. Inspect ${evalId} with pnpm eval:view and check host filters.`)
 }
 const { tables, regressions } = gate({ results: results.results, attempts, noBase })
 console.log(`\n${formatTables({ tables, attempts, title: definition.title })}`)

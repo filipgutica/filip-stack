@@ -162,19 +162,24 @@ model or drops a required check.
 | Condition | Action |
 | --- | --- |
 | Fresh readings with enough capacity | Proceed through the subscription proxy, including runs above 2,500 calls. |
-| A relevant window is short or projected to run out | Defer optional runs. Use `--required` only for checks the change needs, up to 3,000 planned calls per pressured provider in 24 hours. |
+| The usage reader flags a relevant window as short | Defer optional runs. Use `--required` only for checks the change needs, up to 3,000 planned calls per provider under pressure in 24 hours. Healthy runs count only against the global ceiling. |
 | Any relevant window is at least 90% used, has reset without a fresh reading, or usage is missing, invalid or over six hours old | Defer even required work. Check the usage reader if the signal stays unavailable. |
 | The combined rolling 24-hour total would exceed 12,000 | Defer. There is no override. A single run larger than this must be split. |
 | A different proxy or additional charges are needed | Ask the user first. Only pass `--approved-proxy` for an explicitly approved custom route and cost. It cannot override capacity checks. |
 
+The reader flags a projected shortage at least ten percentage points ahead
+of pace. A fresh window can lack a reset date (for example before first use).
+When present, the reset timestamp must be valid and in the future.
+
 A deferred run exits 75 without calling a model. Continue independent work.
 For automatic resumption, run the same command with `--wait` in a background
-terminal in a stable checkout. It checks again every 15 minutes. Stop and
+terminal in a stable checkout. It reloads the inputs and checks capacity every 15 minutes. Stop and
 replan if inputs change. A deferral never counts as a pass.
 
 The standard route is the local CLIProxyAPI subscription endpoint on
 `127.0.0.1` or `localhost` at port 8317 under `/v1`. Configure the proxy
-for subscription accounts only, with paid fallback disabled. The reader must
+for subscription accounts only, with paid fallback disabled. Remote proxies
+require HTTPS and an explicit key via `--api-key-file` or `CLIPROXY_API_KEY`. The reader must
 track those accounts. The runner cannot verify the proxy's internal routing
 or predict the token cost of a batch. The reserve is checked at admission.
 

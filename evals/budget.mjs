@@ -30,19 +30,28 @@ const usageWindow = ({ usedPercent, resetsAt, status, willLastToReset }) => ({
 
 // The reader also reports model-specific limits, such as a Claude Fable window
 // that should not block an Opus run.
+const matchesModel = (model, name) => {
+  const tokens = (s) => s.toLowerCase().split(/[^a-z0-9]+/u).filter(Boolean)
+  const parts = tokens(model)
+  const scope = tokens(name).filter((word) => !['claude', 'gpt', 'only'].includes(word))
+  return scope.length > 0 && scope.every((word) => parts.includes(word))
+}
+
+const validWindow = ({ usedPercent, resetsAt, status }, now) =>
+  Number.isFinite(usedPercent) && usedPercent >= 0 && (resetsAt == null || Date.parse(resetsAt) > now) && ['ok', 'short'].includes(status)
+
 const allowance = (model, reading, now) => {
   const age = now - Date.parse(reading?.fetchedAt)
   if (!(age >= 0 && age <= day / 4) || !Array.isArray(reading?.windows) || !reading.windows.length) return { state: 'unknown' }
   const scoped = Object.entries(reading.models ?? {})
-    .filter(([name]) => model.toLowerCase().split('-').includes(name.split(' ')[0].toLowerCase()))
+    .filter(([name]) => matchesModel(model, name))
     .map(([, window]) => window)
-  const windows = [...reading.windows, ...scoped].map(usageWindow)
-  const valid = windows.every(({ usedPercent, resetsAt, status }) =>
-    Number.isFinite(usedPercent) && usedPercent >= 0 && Date.parse(resetsAt) > now && ['ok', 'short'].includes(status))
+  const windows = [...reading.windows, ...scoped].map((w) => usageWindow(w ?? {}))
+  const valid = windows.every((w) => validWindow(w, now))
   if (!valid || !['ok', 'short'].includes(reading.status)) return { state: 'unknown' }
   const held = windows.some((w) => w.usedPercent >= 90)
-  const short = windows.some((w) => w.status === 'short' || w.willLastToReset === false)
-  const pressured = short || reading.status === 'short'
+  // The reader discounts small differences from the expected pace.
+  const pressured = reading.status === 'short' || windows.some((w) => w.status === 'short')
   const state = held ? 'reserve' : pressured ? 'pressure' : 'healthy'
   return { state, fetchedAt: reading.fetchedAt, windows }
 }
@@ -51,20 +60,32 @@ const reasonFor = ({ state }, required, used) => {
   if (state === 'unknown') return 'missing, stale or invalid allowance'
   if (state === 'reserve') return 'last 10% reserved for normal work'
   if (state === 'pressure' && !required) return 'projected shortage, defer optional work'
-  if (state === 'pressure' && used > pressureBudget) return 'required work exceeds the pressure limit'
+  if (state === 'pressure' && !(used <= pressureBudget)) return 'required work exceeds the pressure limit'
   return null
 }
 
 // Legacy rows count against the global ceiling. They carry no host breakdown.
+const ledgerEntry = (line) => {
+  const entry = JSON.parse(line)
+  if (!Number.isSafeInteger(entry?.at) || !Number.isSafeInteger(entry.calls)) throw new Error('Invalid eval ledger entry')
+  if (entry.providers) {
+    const total = entry.providers.reduce((n, p) => n + p.calls, 0)
+    if (!entry.providers.every((p) => Number.isSafeInteger(p.calls)) || total !== entry.calls) throw new Error('Invalid eval ledger provider totals')
+  }
+  return entry
+}
+
 const throughReservation = (ledger, now, id) => {
   let used = 0
   const byHost = new Map()
   for (const line of readFileSync(ledger, 'utf8').split('\n')) {
     if (!line) continue
-    const entry = JSON.parse(line)
+    const entry = ledgerEntry(line)
     if (entry.at <= now - day) continue
     used += entry.calls
-    for (const p of entry.providers ?? []) byHost.set(p.host, (byHost.get(p.host) ?? 0) + p.calls)
+    for (const p of entry.providers ?? []) {
+      if (p.state === 'pressure') byHost.set(p.host, (byHost.get(p.host) ?? 0) + p.calls)
+    }
     if (entry.id === id) return { used, byHost }
   }
   throw new Error('Could not verify the eval reservation.')
@@ -89,13 +110,13 @@ export const reserveCalls = ({
   append({ suite, calls, required, providers })
   const { used, byHost } = throughReservation(ledger, now, id)
   const reasons = []
-  if (used > dailyCallBudget) reasons.push('rolling 24-hour safety ceiling')
+  if (!(used <= dailyCallBudget)) reasons.push('rolling 24-hour safety ceiling')
   for (const p of providers) {
     const reason = reasonFor(p, required, byHost.get(p.host))
     if (reason) reasons.push(`${p.host}: ${reason}`)
   }
   if (reasons.length) {
-    append({ calls: -calls, providers: providers.map(({ host, calls }) => ({ host, calls: -calls })), reasons })
+    append({ calls: -calls, providers: providers.map(({ host, calls, state }) => ({ host, state, calls: -calls })), reasons })
     return { allowed: false, used: used - calls, reasons }
   }
   return { allowed: true, used }
