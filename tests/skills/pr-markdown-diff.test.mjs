@@ -111,3 +111,35 @@ test('the command compares a branch with its merge base', (t) => {
   assert.match(page, /b\.md<span>New file/u)
   assert.doesNotMatch(page, /c\.md/u)
 })
+
+test('pairs edits with their source lines, keeps the heading and escapes Markdown in the comparison', () => {
+  const page = renderPage([
+    { path: 'guide.md', before: '# Guide\n\nRun the old check.', after: '# Guide\n\n\nRun the new check.\n\n<script>alert(1)</script>' },
+    { path: 'empty.md', before: '', after: 'Two words.' },
+  ], { title: 'Changes' }, () => '<p>Sanitized</p>')
+  assert.match(page, /<h3>Guide<\/h3>/u)
+  assert.match(page, /L3<\/span>.*Run the <del>old<\/del> check\./u)
+  assert.match(page, /L4<\/span>.*Run the <ins>new<\/ins> check\./u)
+  assert.match(page, /&#60;script&#62;/u)
+  assert.doesNotMatch(page, /<script|Infinity|NaN|fonts.googleapis/u)
+  assert.match(page, /6 → 9 words/u)
+})
+
+test('groups rewrites without crossing unchanged text, with visible code and no active markup', () => {
+  const page = renderPage([{
+    path: 'guide.md', before: 'Old.\n\nStill.\n\nEnd.', after: '**First.**\n\nUse `<img>`.\n\nStill.\n\nLast.',
+  }], { title: 'Changes' }, () => '<p>Inline</p>')
+  assert.equal(page.match(/class="pair"/gu).length, 2)
+  assert.match(page, /Old\..*<strong>First\.<\/strong>.*<code>&#60;img&#62;<\/code>/u)
+  assert.doesNotMatch(page, /<img>/u)
+})
+
+test('marks only edited source lines and keeps the previous section when adding a heading', () => {
+  const page = renderPage([{
+    path: 'commands.md', before: '~~~\nold <cmd>\n~~~\n\n## Setup\n\nStart.',
+    after: '~~~\nnew <cmd>\n~~~\n\n## Setup\n\nStart.\n\nThen restart.  \n**`foo`**\n\n## Usage',
+  }], { title: 'Changes' }, () => '<p>Inline</p>')
+  assert.match(page, /<pre>~~~\n<del>old &#60;cmd&#62;<\/del>\n~~~/u)
+  assert.match(page, /<pre>~~~\n<ins>new &#60;cmd&#62;<\/ins>\n~~~/u)
+  assert.match(page, /<h3>Setup<\/h3>.*Then restart\.<br><strong><code>foo<\/code><\/strong>/u)
+})

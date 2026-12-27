@@ -31,7 +31,10 @@ before(async () => {
   page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
   page.setDefaultTimeout(5000)
 })
-beforeEach(() => page.setContent(renderPage([{ path: 'README.md', before: 'a', after: 'b' }], { title: 'Changes', url: 'https://github.com/o/r/pull/1' }, () => html + untouched + blocks + ownFold)))
+beforeEach(async () => {
+  await page.setContent(renderPage([{ path: 'README.md', before: 'a', after: 'b' }], { title: 'Changes', url: 'https://github.com/o/r/pull/1' }, () => html + untouched + blocks + ownFold))
+  await page.getByRole('radio', { name: 'Inline' }).check()
+})
 after(() => browser?.close())
 
 const visible = () => page.locator('table').first().locator('tr:visible').evaluateAll((rows) => rows.map((item) => item.cells[0].textContent.trim()))
@@ -71,12 +74,37 @@ test('an unchanged table keeps its rows', async () => {
 
 test('a file link jumps in the page, and a link to another site opens a new tab', async () => {
   const targets = await page.locator('a').evaluateAll((links) => links.map((link) => [link.getAttribute('href'), link.target]))
-  assert.deepEqual(targets, [['https://github.com/o/r/pull/1', '_blank'], ['#file-1', '']])
+  assert.deepEqual(targets, [['https://github.com/o/r/pull/1', '_blank'], ['#files', ''], ['#file-1', '']])
 })
 
 test('names in a table never break inside a word at phone width', async () => {
   await showAll().check()
+  assert.equal(await page.locator('.scroll').first().evaluate((table) => table.tabIndex), 0)
   const lines = await page.locator('td code').evaluateAll((names) => names.map((name) => [name.textContent, name.getClientRects().length]))
   for (const [name, count] of lines) assert.ok(count <= name.split('-').length, `${name} takes ${count} lines`)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page itself does not scroll sideways')
+})
+
+test('compare works without scripts and preserves the inline view at both widths', async () => {
+  const files = ['host-config/guidance.md', 'skills/test/SKILL.md'].map((path) => ({
+    path, before: 'Use the old name.', after: 'Use the new name.',
+  }))
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 750 })
+    await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' })
+    await page.setContent(renderPage(files, { title: 'Changes' }, (markdown) => '<p>' + markdown + '</p>'))
+    const pair = page.locator('.pair').first()
+    assert.ok(await pair.isVisible())
+    const [old, next] = await Promise.all(['del', 'ins'].map((selector) => pair.locator(selector).boundingBox()))
+    assert.ok(width === 320 ? old.y < next.y : old.x < next.x && old.y === next.y)
+    const compare = page.getByRole('radio', { name: 'Compare' })
+    await page.keyboard.press('Tab')
+    assert.ok(await compare.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el.parentElement).outlineStyle === 'solid'))
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await pair.isVisible(), false)
+    assert.equal(await page.locator('.doc').first().innerText(), 'Use the old new name.')
+    await page.keyboard.press('ArrowLeft')
+    assert.ok(await pair.isVisible())
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }
 })

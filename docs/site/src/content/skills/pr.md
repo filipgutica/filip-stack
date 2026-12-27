@@ -34,8 +34,14 @@ three sections, and five more parts appear when they help:
 | Evidence, before and after | It shows something CI and the verify steps do not |
 | Merge risk | A revert cannot undo the change, or it can break things elsewhere |
 
-The Markdown page folds what did not change, including unchanged table rows.
-Select a fold to open it, or select **Show full files** to see everything.
+On the Markdown page, pick a file to compare the edited passages side by
+side or one above the other on a phone. Line numbers point to the start of
+each passage. Word counts include Markdown syntax and count each span between
+spaces or line breaks once.
+
+Choose **Inline** to read the formatted text, including table edits, in
+context. Open an unchanged section or select **Show full files** to expand
+all folds. New and deleted files appear in full.
 
 Pages go in the pull request's **Artifacts** tab, so they work from any agent
 that can use the GitHub CLI. GitHub is still previewing that tab. To see it,

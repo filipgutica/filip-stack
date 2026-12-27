@@ -3,9 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>{{title}}</title>
-<meta name="claude:search" content="Formatted view of the Markdown changes in a pull request. Added text is green, removed text is red and struck through, and unchanged parts are folded. A rich diff or tracked-changes view.">
+<meta name="claude:search" content="Formatted view of the Markdown changes in a pull request. Added text is green, removed text is red in the comparison and struck through inline, and unchanged parts are folded. A rich diff or tracked-changes view.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono&display=swap">
 <style>
 /* Values from the design system's Graphite Indigo theme. */
 :root {
@@ -20,22 +19,69 @@
 :root[data-theme="dark"] { color-scheme: dark }
 * { box-sizing: border-box; min-width: 0 }
 html { scroll-padding-top: 5rem }
-body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.6 var(--ui); overflow-x: clip }
-main { max-width: 60rem; margin: auto; padding: 2rem max(1rem, 4vw) 4rem }
+body { margin: 0; background: var(--raised); color: var(--text); font: 1rem/1.58 var(--ui); overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+main { max-width: 94rem; margin: auto; padding: 2rem clamp(1rem, 3vw, 3rem) 5rem }
 a { color: var(--link); text-underline-offset: .2em }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px }
-h1 { margin: 0 0 .5rem; font-size: clamp(1.5rem, 4vw, 2.125rem); font-weight: 600; line-height: 1.25; letter-spacing: -.03em; text-wrap: balance }
+:focus-visible, .modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px }
+h1 { margin: 0 0 .5rem; font-size: clamp(1.55rem, 3.1vw, 2.3rem); line-height: 1.2; letter-spacing: -.04em; text-wrap: balance }
 .lede { margin: 0; color: var(--muted) }
-.bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 1rem; align-items: center; justify-content: space-between; margin: 1.5rem 0; padding: .5rem 0; background: var(--bg); border-bottom: 1px solid var(--line); font-size: .875rem }
+.bar { position: sticky; top: 0; z-index: 1; display: flex; gap: .5rem; align-items: center; justify-content: space-between; margin: 1.25rem 0; padding: .5rem 0; background: var(--raised); border-block: 1px solid var(--line); font-size: .875rem }
 label { display: inline-flex; gap: .5rem; align-items: center; min-height: 2.75rem; cursor: pointer }
 label input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent) }
-.files { margin: 0 0 2.5rem; padding: 0; list-style: none }
-.files a { overflow-wrap: anywhere }
-.files li { padding: .25rem 0; font: .84375rem/1.5 var(--mono) }
+.modes { display: flex; padding: 2px; background: var(--surface); border-radius: 8px }
+.modes input { position: absolute; opacity: 0 }
+.modes label { min-height: 2.125rem; padding: 0 .8rem; color: var(--muted); border-radius: 6px }
+.modes label:has(:checked) { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px #0002 }
+.modes label:hover { color: var(--text) }
+main:has(#compare:checked) :is(.doc:has(+ .comparison), .unfold), main:has(#inline:checked) .comparison { display: none }
+.layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem }
+nav { position: sticky; top: 5rem; align-self: start; max-height: calc(100vh - 6rem); overflow: auto; padding: .25rem }
+.nav-title, .files a, .caption { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem }
+.nav-title, .files b, .caption span, .absent, .context, article > h2 small { color: var(--muted); font: .8125rem/1.5 var(--ui) }
+.nav-title { padding: 0 .625rem .25rem; font-weight: 600 }
+.files { margin: 0; padding: 0; list-style: none }
+.files a { word-break: break-word; position: relative; padding: .625rem .625rem 1rem; font: .8125rem/1.5 var(--mono); color: inherit; text-decoration: none; border-radius: 8px }
+.files a:hover, .files a:focus-visible { background: var(--surface) }
+.files a::after, .files i { content: ""; height: 3px; border-radius: 3px; position: absolute; inset: auto 0 .4rem; background: var(--line) }
+.files i { background: var(--accent); z-index: 1 }
+.files b { flex: none }
 article { margin-bottom: 3rem }
-article > h2 { margin: 0 0 .75rem; font: 500 .9375rem/1.5 var(--mono); overflow-wrap: anywhere }
+article > h2 { margin: 0 0 .75rem; font: 600 1.125rem/1.5 var(--mono); letter-spacing: -.025em }
+article > h2 a { color: inherit; text-decoration-color: var(--line) }
+article > h2 a:hover { text-decoration-color: currentColor }
 article > h2 span { margin-inline-start: .5rem; color: var(--muted); font: .8125rem var(--ui) }
-.doc { padding: 1.5rem clamp(1rem, 4vw, 2.5rem); border-radius: 12px; background: var(--raised); box-shadow: 0 0 0 1px var(--line) }
+article > h2 small { float: right; margin: .3rem 0 .25rem .75rem; letter-spacing: 0 }
+.comparison h3 { margin: 1.5rem 0 .4rem; font-size: 1rem }
+.pair { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line) }
+.side { padding: .8rem 1.125rem 1.25rem .25rem }
+.pair > :last-child { padding-inline: 1.125rem .25rem; border-left: 1px solid var(--line) }
+.caption { font-size: .8125rem; font-weight: 600; margin-bottom: .4rem }
+.caption:not(:first-child) { margin-top: 1rem }
+.del .caption { color: light-dark(#a12620, #ffaca6) }
+.ins .caption { color: light-dark(#135839, #98e5ba) }
+.context { margin-bottom: .35rem }
+.side pre { margin: 0; font: .84375rem/1.6 var(--mono); white-space: pre-wrap }
+.side del { text-decoration: none }
+.doc { max-width: 76ch }
+@media (max-width: 64rem) {
+  .layout { display: block }
+  nav { position: static; max-height: none; margin-bottom: 1.5rem }
+  .modes label { min-height: 2.5rem }
+}
+@media (max-width: 44rem) {
+  main { padding-top: 1.25rem }
+  html { scroll-padding-top: 7rem }
+  .bar { flex-wrap: wrap; gap: 0 .5rem }
+  article > h2 small { float: none; display: block; margin: 0 0 .25rem }
+  .pair { grid-template-columns: 1fr }
+  .pair > :last-child { border-left: none; padding-inline: 0 }
+  .side { padding: .75rem 0 }
+  .side:has(.absent) { display: none }
+}
+@media (forced-colors: active) {
+  .modes label:has(:checked) { outline: 1px solid Highlight; outline-offset: -2px }
+  .side del { text-decoration: line-through }
+}
 .doc > *, .doc :is(details, .fold) > * { max-width: 68ch }
 .doc > .fold { max-width: none }
 .doc > :first-child { margin-top: 0 }
@@ -44,7 +90,7 @@ article > h2 span { margin-inline-start: .5rem; color: var(--muted); font: .8125
 .doc h1 { font-size: 1.5rem }
 .doc h2 { font-size: 1.25rem }
 .doc li { margin: .375rem 0 }
-.doc code { padding: .1em .3em; border-radius: 4px; background: var(--surface); font: .875em var(--mono); overflow-wrap: anywhere }
+.doc code, .comparison code { padding: .1em .3em; border-radius: 4px; background: var(--surface); font: .875em var(--mono); overflow-wrap: anywhere }
 .doc pre { padding: 1rem; overflow-x: auto; border-radius: 8px; background: var(--surface); font: .84375rem/1.65 var(--mono) }
 .doc .scroll { max-width: 100%; overflow-x: auto }
 .doc table { border-collapse: collapse; font-size: .875rem }
@@ -73,9 +119,14 @@ sub { vertical-align: baseline; color: var(--muted); font-size: .8125rem }
 <main>
 <h1>{{title}}</h1>
 <p class="lede">{{lede}}</p>
-<div class="bar"><span><ins>Added</ins> <del>Removed</del></span>{{unfold}}</div>
+<div class="bar">{{modes}}{{unfold}}<a href="#files">Files ↑</a></div>
+<div class="layout">
+<nav id="files" aria-label="Changed files">
+<div class="nav-title">Files <span>Word change</span></div>
 <ul class="files">{{files}}</ul>
-{{articles}}
+</nav>
+<div>{{articles}}</div>
+</div>
 </main>
 </body>
 </html>

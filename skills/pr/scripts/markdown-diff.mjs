@@ -44,14 +44,15 @@ const parseBlocks = (markdown) => {
   let parents = []
   const push = (kind, source, prefix = '') => {
     const parent = parents.at(-1)
-    const block = { kind, source, prefix, parent, base: parent?.contentIndent ?? 0, key: [kind, samePrefix(prefix), source].join('\0') }
+    const block = { line: start + 1, kind, source, prefix, parent, base: parent?.contentIndent ?? 0, key: [kind, samePrefix(prefix), source].join('\0') }
     blocks.push(block)
     return block
   }
+  let start = 0
   let index = lines[0] === '---' && lines.indexOf('---', 1) > 0 ? lines.indexOf('---', 1) + 1 : 0
   if (index > 0) push('raw', lines.slice(0, index).join('\n'))
   while (index < lines.length) {
-    const start = index
+    start = index
     const line = lines[start]
     if (line.trim() === '') {
       index += 1
@@ -166,13 +167,12 @@ const escapeTags = (text) => outsideCode(text, (part) => part.replace(/<(?=!--|\
 
 const mark = (tag, text) => (text.trim() === '' ? text : text.replace(/^(\s*)(.*?)(\s*)$/su, `$1<${tag}>$2</${tag}>$3`))
 
-const diffWords = (before, after) => {
+const wordRuns = (before, after, emit) => {
   const steps = align(tokenize(before), tokenize(after), same)
-  let output = ''
   let removed = ''
   let added = ''
   const flush = () => {
-    output += mark('del', removed) + (removed.trim() && added.trim() && !/\s$/u.test(removed) ? ' ' : '') + mark('ins', added)
+    if (removed || added) emit(removed, added)
     removed = ''
     added = ''
   }
@@ -185,7 +185,7 @@ const diffWords = (before, after) => {
     const joinsChanges = (removed || added) && end < steps.length && run.filter((token) => token.trim() !== '').length <= 2
     if (run.length > 0 && !joinsChanges) {
       flush()
-      output += run.join('')
+      emit(run.join(''), run.join(''))
     } else {
       removed += run.join('')
       added += run.join('')
@@ -197,7 +197,24 @@ const diffWords = (before, after) => {
     index = end
   }
   flush()
+}
+
+const diffWords = (before, after) => {
+  let output = ''
+  wordRuns(before, after, (removed, added) => {
+    output += removed === added ? removed : mark('del', removed) + (removed.trim() && added.trim() && !/\s$/u.test(removed) ? ' ' : '') + mark('ins', added)
+  })
   return output
+}
+
+const splitWords = (before, after) => {
+  let left = ''
+  let right = ''
+  wordRuns(before, after, (old, next) => {
+    left += old === next ? prose(old) : mark('del', prose(old))
+    right += old === next ? prose(next) : mark('ins', prose(next))
+  })
+  return [left, right]
 }
 
 const cells = (row) => row.trim().replace(/^\||\|$/gu, '').split(/(?<!\\)\|/u).map((cell) => cell.trim())
@@ -262,7 +279,7 @@ const alignBlocks = (before, after) => align(before, after, (left, right) => {
 })
 
 /** The whole document as Markdown with its changes marked, or '' when no text or structure changed. */
-export const diffMarkdown = (before, after, { path = '', blobUrl } = {}) => {
+export const diffMarkdown = (before, after, { path = '', blobUrl, changes } = {}) => {
   const [oldBlocks, newBlocks] = [parseBlocks(before), parseBlocks(after)]
   const inside = (blocks, parent) => blocks.filter((block) => block.parent === parent)
   let output = ''
@@ -271,6 +288,7 @@ export const diffMarkdown = (before, after, { path = '', blobUrl } = {}) => {
   const show = (step) => {
     const block = step.after ?? step.before
     const change = step.before?.key === step.after?.key ? '' : formatChange(step)
+    changes?.push({ ...step, changed: change !== '' })
     if (change !== '') changed = true
     if (change === undefined) {
       const lines = (side) => side && `${side.prefix}${side.source}`
@@ -360,7 +378,7 @@ const foldUnchanged = (html, isDiff) => {
   }
   for (const element of elements) {
     if (element.tag === 'table') {
-      insert(element.start, 2, '<div class="scroll">')
+      insert(element.start, 2, '<div class="scroll" tabindex="0">')
       insert(element.end, -2, '</div>')
     }
     // A change inside the document's own closed section must be visible.
@@ -389,21 +407,90 @@ const foldUnchanged = (html, isDiff) => {
   return output + html.slice(from)
 }
 
+const countWords = (text = '') => text.match(/\S+/gu)?.length ?? 0
+const number = (n) => n.toLocaleString('en-US')
+const delta = (n) => n > 0 ? '+' + number(n) : number(n)
+const totals = (from, to) => `${number(from)} → ${number(to)} words`
+
+// Escape source first. Only restore the breaks inserted by joinLines outside code.
+const inlineCode = (text) => text.replace(/`([^`]+)`|&#60;br&#62;/gu, (_, code) => code ? `<code>${code}</code>` : '<br>')
+const prose = (text) => escapeHtml(text).replace(/`([^`]+)`|\*\*([^*]+)\*\*|&#60;br&#62;/gu,
+  (part, _, bold) => bold ? `<strong>${inlineCode(bold)}</strong>` : inlineCode(part))
+
+const splitLines = (before, after) => {
+  const steps = align(before.split('\n'), after.split('\n'), same)
+  const side = (key, tag) => steps.filter((step) => step[key] !== undefined).map((step) => {
+    const line = escapeHtml(step[key])
+    return step.before === step.after ? line : `<${tag}>${line}</${tag}>`
+  }).join('\n')
+  return [side('before', 'del'), side('after', 'ins')]
+}
+
+const passage = (item, label, text) => {
+  const parents = []
+  for (let parent = item.parent; parent; parent = parent.parent) parents.unshift(prose(parent.source))
+  const context = parents.length ? `<div class="context">${parents.join(' › ')}</div>` : ''
+  const body = item.kind === 'text' ? escapeHtml(item.prefix) + (text ?? prose(item.source)) : `<pre>${text ?? escapeHtml(item.source)}</pre>`
+  return `<div class="caption">${label}<span>L${item.line}</span></div>${context}${body}`
+}
+
+// Keep adjacent removals and insertions in one row even when the passages
+// were rewritten too heavily for a word match. Never pair across unchanged text.
+const comparison = (changes) => {
+  let heading
+  let html = ''
+  let left = ''
+  let right = ''
+  const flush = () => {
+    if (!left && !right) return
+    if (heading) html += `<h3>${prose(heading)}</h3>`
+    heading = undefined
+    html += `<div class="pair"><div class="side del">${left || '<span class="absent">Added</span>'}</div><div class="side ins">${right || '<span class="absent">Removed</span>'}</div></div>\n`
+    left = ''
+    right = ''
+  }
+  for (const { before, after, changed } of changes) {
+    const block = after ?? before
+    if (!changed || (before && after) || (heading && block.prefix.startsWith('#'))) flush()
+    if (block.prefix.startsWith('#')) heading = changed ? undefined : block.source
+    if (!changed) continue
+    const split = block.kind === 'text' ? splitWords : splitLines
+    const words = before && after ? split(before.source, after.source) : []
+    if (before) left += passage(before, '− Before', words[0])
+    if (after) right += passage(after, '+ After', words[1])
+    if (before && after) flush()
+  }
+  flush()
+  return html
+}
+
 export const renderPage = (files, { title, url }, render = renderHtml) => {
   const sections = files.map(({ path, before, after, blobUrl }) => {
-    if (after === undefined) return { path, note: 'Deleted', html: foldUnchanged(nameImages(render(diffMarkdown(before, '', { path, blobUrl })), blobUrl), true) }
-    const markdown = before === undefined ? after.replace(/^---\n[\s\S]*?\n---\n/u, '') : diffMarkdown(before, after, { path, blobUrl })
-    return markdown && { path, note: before === undefined ? 'New file' : '', html: foldUnchanged(nameImages(render(markdown), blobUrl), before !== undefined), link: blobUrl && `${blobUrl}/${path}` }
+    const changes = []
+    const markdown = before === undefined ? after.replace(/^---\n[\s\S]*?\n---\n/u, '') : diffMarkdown(before, after ?? '', { path, blobUrl, changes })
+    if (!markdown) return undefined
+    const html = foldUnchanged(nameImages(render(markdown), blobUrl), before !== undefined)
+    const note = after === undefined ? 'Deleted' : before === undefined ? 'New file' : ''
+    return {
+      path, note, html, link: after !== undefined && blobUrl && `${blobUrl}/${path}`,
+      from: countWords(before), to: countWords(after), pairs: note ? '' : comparison(changes),
+    }
   }).filter(Boolean)
   if (sections.length === 0) return ''
+  const sum = (field) => sections.reduce((total, section) => total + section[field], 0)
+  const largest = Math.max(1, ...sections.map(({ from, to }) => Math.abs(to - from)))
   const values = {
     title: escapeHtml(title),
-    lede: `${sections.length} Markdown file${sections.length === 1 ? '' : 's'} changed.${url ? ` <a href="${escapeHtml(url)}">Open the pull request</a>` : ''}`,
-    unfold: sections.some(({ html }) => html.includes('class="fold"')) ? '<label><input type="checkbox" id="unfold">Show full files</label>' : '',
-    files: sections.map(({ path }, index) => `<li><a href="#file-${index + 1}">${escapeHtml(path)}</a></li>`).join(''),
-    articles: sections.map(({ path, note, html, link }, index) => {
+    lede: `${sections.length} Markdown file${sections.length === 1 ? '' : 's'} · ${totals(sum('from'), sum('to'))}${url ? ` · <a href="${escapeHtml(url)}">Open the pull request</a>` : ''}`,
+    modes: sections.some(({ pairs }) => pairs) ? `<div class="modes" role="radiogroup" aria-label="View">
+      <label><input type="radio" name="view" id="compare" checked>Compare</label>
+      <label><input type="radio" name="view" id="inline">Inline</label>
+    </div>` : '',
+    unfold: sections.some(({ html }) => html.includes('class="fold"')) ? '<label class="unfold"><input type="checkbox" id="unfold">Show full files</label>' : '',
+    files: sections.map(({ path, from, to }, index) => `<li><a href="#file-${index + 1}"><span>${escapeHtml(path)}</span><b>${delta(to - from)}</b><i style="width:${100 * Math.abs(to - from) / largest}%"></i></a></li>`).join(''),
+    articles: sections.map(({ path, from, to, note, html, link, pairs }, index) => {
       const name = link ? `<a href="${escapeHtml(link)}">${escapeHtml(path)}</a>` : escapeHtml(path)
-      return `<article id="file-${index + 1}"><h2>${name}${note && `<span>${note}</span>`}</h2><div class="doc">${html}</div></article>`
+      return `<article id="file-${index + 1}" tabindex="-1"><h2><small>${totals(from, to)}</small>${name}${note && `<span>${note}</span>`}</h2><div class="doc">${html}</div>${pairs && `<div class="comparison">${pairs}</div>`}</article>`
     }).join('\n'),
   }
   // GitHub shows the page in a sandboxed frame, where another site would replace the page with an error.
