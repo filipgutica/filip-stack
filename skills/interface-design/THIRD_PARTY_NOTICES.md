@@ -217,7 +217,7 @@ Author: Anthropic
 
 Source: https://github.com/Leonxlnx/taste-skill
 Tracked path: `skills/taste-skill`
-Baseline: `bada7b70eb0c` (default branch, reviewed 2026-12-24)
+Baseline: `033b4aa63209` (default branch, reviewed 2026-12-27)
 
 MIT License
 
