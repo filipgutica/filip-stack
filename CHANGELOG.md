@@ -1,3 +1,11 @@
+# [6.116.0](https://github.com/filipgutica/filip-stack/compare/v6.115.0...v6.116.0) (2026-12-27)
+
+
+### Features
+
+* **pr:** compare Markdown edits side by side in PR artifacts ([#500](https://github.com/filipgutica/filip-stack/issues/500)) ([8ea8af9](https://github.com/filipgutica/filip-stack/commit/8ea8af937c429010093ef7aabe145b7fae51953d))
+* **short-film:** keep painted cut-outs stiff ([#501](https://github.com/filipgutica/filip-stack/issues/501)) ([d7daa70](https://github.com/filipgutica/filip-stack/commit/d7daa70571827090db21daa24579f8643bf3dc59))
+
 # [6.115.0](https://github.com/filipgutica/filip-stack/compare/v6.114.0...v6.115.0) (2026-12-27)
 
 
