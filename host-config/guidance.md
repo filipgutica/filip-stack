@@ -133,7 +133,7 @@ Inspect your own diff, then get only the independent review its highest risk nee
 - Distinguish facts from inference. Report unmet or unverified requirements as incomplete, with any substitute evidence, the blocker and its fix.
 - Make claims reproducible: exact command, commit, and expected and actual results. For fixes, report the failing then passing run. Verify delegated findings before acting on or repeating them.
 - Keep bulk media on disk and pass paths, timecodes and measurements, because compaction can copy embedded media repeatedly. Include only the crop or excerpt a judgment needs.
-- For people reading a PR, ticket, issue or Slack message, give numbered steps with paste-ready commands or UI paths. For an API, add an annotated request and response capture beside the copyable request. Between agents, text and `file:line` references are enough.
+- For people reading a PR, ticket, issue or Slack message, give numbered steps with paste-ready commands or UI paths. For an API, add an annotated request and response capture beside the copyable request. Between agents, send the steps and actual result as text, with `file:line` references where useful.
 - Remove secrets and personal data from all evidence. Mask image pixels directly, because overlays are insufficient.
 - Check only whether the approved token file exists in `~/.config/secrets`. If missing, follow the 1Password disclosure rule and cache the token with owner-only permissions. Pass the file or set the token only for the consuming command. Keep secrets out of output, arguments and shell exports because logs and snapshots persist.
 - Use interactive zsh (`zsh -i -c`) only to recover nonsecret settings. If present there, run the command through it.
