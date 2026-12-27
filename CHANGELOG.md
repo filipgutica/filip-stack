@@ -1,3 +1,10 @@
+# [6.115.0](https://github.com/filipgutica/filip-stack/compare/v6.114.0...v6.115.0) (2026-12-27)
+
+
+### Features
+
+* **evals:** check subscription capacity and count only matching cases ([#497](https://github.com/filipgutica/filip-stack/issues/497)) ([db2504b](https://github.com/filipgutica/filip-stack/commit/db2504b3d9d5f93713f808bca3582215cdc5632d))
+
 # [6.114.0](https://github.com/filipgutica/filip-stack/compare/v6.113.1...v6.114.0) (2026-12-27)
 
 
