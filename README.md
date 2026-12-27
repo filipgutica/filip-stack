@@ -243,7 +243,10 @@ The hub cannot attribute tokens to a PR or task, or measure the cost of
 individual guidance entries.
 
 On **Review loops**, the charts estimate new findings from reviewer text
-within the selected dates. The hub distinguishes loops from panels.
+within the selected dates. When Claude marks a review call as copied into a
+fork, later rounds can still refer to its findings. Only the original session
+counts that call. Previously saved days keep their counts until collected again.
+The hub distinguishes loops from panels.
 It cannot identify critics separately or split councils from other panels.
 
 A loop hits its budget if it uses all allowed rounds without approval

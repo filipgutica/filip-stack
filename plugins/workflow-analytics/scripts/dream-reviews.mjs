@@ -211,13 +211,15 @@ export const reviewRows = ({ session, classifiers }) => {
   const calls = groupRuns({ calls: reviewCalls({ session, classifiers }), sessionId: session.id })
   collectOutcomes(calls, session.events)
   const seenByRun = new Map()
-  return calls.map((call) => {
+  return calls.flatMap((call) => {
     const text = callResults({ session, call })
     const findings = findingsIn(text)
     const seen = seenByRun.get(call.run) ?? new Set()
     const fresh = findings.filter(({ key, severity }) => severity !== 'nit' && !seen.has(key))
     findings.forEach(({ key }) => seen.add(key))
     seenByRun.set(call.run, seen)
+    // A fork inherits earlier rounds and findings as context. Only the original owns the call.
+    if (call.event.copied) return []
     const preventable = Object.fromEntries(classifiers.preventable.map(([key]) => [key, 0]))
     for (const { text: line } of fresh) {
       const theme = classifiers.preventable.find(([, pattern]) => pattern.test(line))?.[0]

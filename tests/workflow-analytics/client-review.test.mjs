@@ -182,6 +182,27 @@ test('the hourly run fills missing days and leaves a saved native day as it was'
   assert.equal(db.prepare('SELECT body FROM days WHERE date = ?').get(ago(1)).body, saved)
 })
 
+test('a fork keeps the original review as context without counting it as another round', async (t) => {
+  const { machine, setup, cli } = scratch(t)
+  await setup()
+  const at = `${date}T12:00:00Z`
+  const review = (round) => {
+    const title = `review-loop round ${round}/2 example/app#42`
+    const call = claude.tool({ name: 'mcp__t3-code__delegate_task', input: { role: 'review', title }, at })
+    return [call, claude.result({ toolUseId: call.message.content[0].id, text: 'Blocker: Missing check', at })]
+  }
+  const cwd = machine.personal
+  const rows = [claude.user({ text: 'Review this', at }), ...review(1)]
+  writeClaudeSession({ machine, id: 'parent', cwd, rows })
+  writeClaudeSession({ machine, id: 'fork', cwd, rows: [
+    ...rows.map(row => ({ ...row, forkedFrom: { sessionId: 'parent' } })), ...review(2),
+  ] })
+  await cli('collect', '--night', night)
+  const day = await cli('print', '--night', night)
+  const rounds = day.rows.filter(row => row.kind === 'review-round')
+  assert.deepEqual(rounds.map(row => [row.round, row.findings.blocker, row.newFindings.blocker]).sort(), [[1, 1, 1], [2, 1, 0]])
+})
+
 test('a date reads the same transcripts alone, in a batch, and after an older transcript grows', async (t) => {
   const { machine, root, setup, cli } = scratch(t)
   const day = ago(1)

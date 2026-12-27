@@ -89,7 +89,10 @@ const claudeBlockRows = ({ row, block }) => {
   const base = { id: row.uuid, at: row.timestamp }
   if (block.type === 'text' && row.type === 'assistant') return [{ ...base, kind: 'assistant', text: block.text }]
   // Any tool block, including kinds this reader does not know, such as `mcp_tool_use`.
-  if (/tool_use$/u.test(String(block.type))) return [{ ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id }]
+  if (/tool_use$/u.test(String(block.type))) return [{
+    ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id,
+    ...(row.forkedFrom ? { copied: true } : {}),
+  }]
   if (block.type === 'tool_result') return [{ ...base, kind: 'result', toolUseId: block.tool_use_id, text: textOf(block.content) }]
   // Other blocks in a user row, such as text or an image, come from the host or a paste. A text
   // block keeps its raw text, which only the child-thread check reads.
