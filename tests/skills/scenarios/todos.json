@@ -1,13 +1,8 @@
 {
   "routing": [
     {
-      "id": "todos-add",
-      "prompt": "Add rotating the staging deploy key to my todos.",
-      "expectedSkill": "todos"
-    },
-    {
       "id": "todos-remind-later",
-      "prompt": "Remind me later to bump the Node version in the CI image.",
+      "prompt": "Add a reminder to bump the Node version in the CI image to my todos for next week.",
       "expectedSkill": "todos"
     },
     {

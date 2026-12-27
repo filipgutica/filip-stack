@@ -2,7 +2,7 @@
 // the model its host's rendered global guidance and the Field Guide skill, which
 // hold the retrieval and citation rules under test. The raw core.md is not used:
 // its {{include:...}} placeholders break promptfoo's template rendering.
-import { renderGuidance, scenariosIn } from './host-guidance.mjs'
+import { renderGuidance } from './host-guidance.mjs'
 import { rulesEval } from './rules.mjs'
 
 const scenarioFile = 'tests/host-config/retrieval-scenarios.json'
@@ -26,11 +26,4 @@ export const prepareRetrieval = ({ tests, noBase }) => {
 }
 export const baseRetrieval = withHostGuidance('base', fieldGuide.base)
 export const headRetrieval = withHostGuidance('head', fieldGuide.head)
-export const retrievalTests = () => {
-  const hookContexts = new Map(scenariosIn(scenarioFile).map(({ id, hookContext }) => [id, hookContext ?? '']))
-  return fieldGuide.tests().map((test) => ({
-    ...test,
-    vars: { ...test.vars, hookContext: hookContexts.get(test.metadata.scenario) },
-  }))
-}
-export const { score: scoreRetrieval } = fieldGuide
+export const { tests: retrievalTests, score: scoreRetrieval } = fieldGuide

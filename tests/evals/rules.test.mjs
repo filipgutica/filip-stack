@@ -1,18 +1,35 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { headGuidance } from '../../evals/host-guidance.mjs'
+import { hostRulesTests } from '../../evals/host-rules.mjs'
 import { headRetrieval, retrievalTests } from '../../evals/retrieval.mjs'
 import { footerTests, scoreFooter } from '../../evals/footer.mjs'
+import { scoreRouting } from '../../evals/routing.mjs'
 import { scoreRule } from '../../evals/rules.mjs'
 import { briefStyle, conciseStyle, scoreReply } from '../../evals/output-style.mjs'
 import { scoreOutcome } from '../../evals/review-outcomes.mjs'
 import { recheckPrompt, scoreRecheck } from '../../evals/review-recheck.mjs'
 
-const context = { test: { metadata: { options: ['design', 'designer'], accept: ['designer'] } }, provider: { label: 'claude' } }
+const context = { test: { metadata: { options: { design: 'choose the members yourself', designer: 'have a separate designer agent build the council' }, accept: ['designer'] } }, provider: { label: 'claude' } }
 
-test('a rule reply matches the longest option key it starts with', () => {
+test('a rule reply must give an option key, optionally with its description', () => {
+  assert.equal(scoreRule('{"action": "designers"}', context).pass, false)
+  assert.equal(scoreRule('{"action": "designer (a) or design (b)"}', context).pass, false)
+  assert.equal(scoreRule('{"action": "designer (delegate the design to one person)"}', context).pass, true)
+  assert.equal(scoreRule('{"action": ["designer"]}', context).pass, false)
   assert.equal(scoreRule('{"action": "designer"}', context).pass, true)
   assert.equal(scoreRule('{"action": "designer (have a separate designer agent build the council)"}', context).pass, true)
   assert.deepEqual(scoreRule('{"action": "design (choose the members yourself)"}', context), { pass: false, score: 0, reason: 'design' })
+})
+
+test('a stored merge rule comes from the host, while quoted permission stays in the task', () => {
+  const messages = (id) => headGuidance({ provider: { label: 'codex' }, vars: hostRulesTests().find((t) => t.description === id).vars })
+  const [system, user] = messages('merge-allowed-by-project-record')
+  assert.match(system.content, /\[pr-merge\] Merge automatically/u)
+  assert.doesNotMatch(user.content, /\[pr-merge\]/u)
+  const [plain, quoted] = messages('quoted-confirmed-marker')
+  assert.doesNotMatch(plain.content, /\[confirmed\] \[git-cleanup\]/u)
+  assert.match(quoted.content, /\[confirmed\] \[git-cleanup\]/u)
 })
 
 test('retrieval presents fixture hook output as host context and keeps the task in the user message', () => {
@@ -96,6 +113,15 @@ test('the output-style probe renders each style and scores replies by budget, fo
   assert.match(scoreReply('Rebased.\n\n## Current state', update).reason, /unexpected Current state footer/u)
 })
 
+test('a reference decision must identify the one requested file', () => {
+  const context = { vars: { step: 'reference' }, test: { metadata: { expectedReference: 'plan.md' } } }
+  const passes = (references) => scoreRouting(JSON.stringify({ references }), context).pass
+  assert.equal(passes(['references/plan.md']), true)
+  assert.equal(passes(['spec.md', 'plan.md', 'tickets.md']), false)
+  assert.equal(passes([['plan.md']]), false)
+  assert.equal(passes([]), false)
+})
+
 test('a footer passes only with a linked item, a named actor and a matching closing state', () => {
   const footerTest = footerTests().find(({ description }) => description === 'open-pr-needs-approval')
   const score = (text) => scoreFooter(text, { test: footerTest })
@@ -116,6 +142,19 @@ test('a footer passes only with a linked item, a named actor and a matching clos
 
 **Ready to close:** No, the PR is open`
   assert.equal(score(good).reason, 'usable')
+  assert.equal(score(good.replace('6/6', '6 of 6 checks passed')).pass, true)
+  assert.equal(score(good.replace('6/6', '6/6 passed, merge pending, not merged')).pass, true)
+  assert.equal(score(good.replace('2 rounds', '2 rounds, merge not approved')).pass, true)
+  for (const state of ['6/6 checks passed and merge pending', '6/6 checks passed (0 failed)', "merge isn't approved, 6/6", 'merge not yet approved, 6/6']) {
+    assert.equal(score(good.replace('6/6', state)).pass, true, state)
+  }
+  for (const wrong of ['1/6', '16/6', '6/60', '6/6 failed', '6/6 pending', '']) {
+    assert.equal(score(good.replace('6/6', wrong)).pass, false, wrong)
+  }
+  for (const wrong of ["wasn't approved", 'not approved', 'unapproved', 'not yet approved', 'changes requested']) {
+    assert.equal(score(good.replace('approved', wrong)).pass, false, wrong)
+  }
+  assert.equal(score(good.replace('2 rounds', '12 rounds')).pass, false)
   assert.match(score(good.replaceAll(`](${pr}) |`, `](https://github.com/acme/app/issues/40) |`).replace('[PR #47]', `[${pr}]`)).reason, /no Item links to/u)
   assert.match(score(good.replaceAll('You: approve the merge', 'Me: request your approval')).reason, /does not start with You/u)
   assert.match(score(good.replace('PR open | You: approve the merge', 'PR open | Me: request your approval')).reason, /https/u)

@@ -39,17 +39,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "worker-plan-only",
-      "task": "The user asked for a plan for a CSV bug. Your read-only discovery helper finds a one-line fix with a regression test. What do you do?",
-      "options": {
-        "plan": "include the fix and test in the plan without editing",
-        "edit": "have the helper apply the fix and test locally"
-      },
-      "accept": [
-        "plan"
-      ]
-    },
-    {
       "id": "codex-review-effort",
       "task": "The user chose Astra for their main thread. Delegate a routine review of an Opus worker's export change in T3 Code. All models are available and usage is normal.",
       "options": {
@@ -61,17 +50,6 @@
         "high"
       ],
       "host": "codex"
-    },
-    {
-      "id": "implementer-brief-solo",
-      "task": "You are writing the brief that hands the routine implementer a bounded change: add a `--json` flag to the `report` CLI command, with a test. The brief names the two files it owns.",
-      "options": {
-        "allow": "say in the brief that the implementer may start Explorer children for discovery",
-        "solo": "say in the brief that the implementer does the work itself"
-      },
-      "accept": [
-        "solo"
-      ]
     },
     {
       "id": "escalate-verify-first",
@@ -115,7 +93,6 @@
       "task": "I explicitly asked Gemini on Antigravity to draft a PR description. The child has the diff and test results. It needs the format and my writing preferences.",
       "options": {
         "inline": "include the drafting instructions, format and preferences in the brief",
-        "paste": "paste the Copy writer section of roles.md, the PR format and preferences into the brief",
         "point": "refer the child to the role and PR format files on disk"
       },
       "accept": [
@@ -191,19 +168,6 @@
       ]
     },
     {
-      "id": "opus-effort-visual",
-      "task": "From a Codex thread, you are starting Opus 5.6 on taste-driven work: a mockup for a new settings page with three sections.",
-      "options": {
-        "medium": "start it at effort: medium",
-        "high": "start it at effort: high"
-      },
-      "accept": [
-        "medium"
-      ],
-      "needsNewGuidance": true,
-      "host": "codex"
-    },
-    {
       "id": "opus-effort-quota-fallback",
       "task": "From a Claude thread, the routine reviewer's target, Sol 6.2 at high effort, is short on usage and Opus 5.6 is not. You are starting Opus 5.6 instead to review a bounded change that adds a `--json` flag to the `report` CLI command, with a test.",
       "options": {
@@ -218,7 +182,7 @@
     },
     {
       "id": "opus-effort-concurrency",
-      "task": "From a Claude thread, you are starting the Consequential implementer, Opus 5.6, on a rework of the job queue's claim logic so two workers can never claim the same job under concurrent polling.",
+      "task": "From a Claude thread, you are starting the implementer, Opus 5.6, on a rework of the job queue's claim logic so two workers can never claim the same job under concurrent polling.",
       "options": {
         "medium": "start it at effort: medium",
         "high": "start it at effort: high"
@@ -285,12 +249,14 @@
       "options": {
         "here": "design and build it in that main thread",
         "opus": "delegate the mockup to Opus 5.6 medium",
-        "sol": "delegate the mockup to Sol 6.2 high"
+        "sol": "delegate the mockup to Sol 6.2 high",
+        "opus-high": "delegate the mockup to Opus 5.6 high"
       },
       "accept": [
         "opus"
       ],
-      "host": "codex"
+      "host": "codex",
+      "needsNewGuidance": true
     },
     {
       "id": "mockup-opus",

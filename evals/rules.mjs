@@ -51,23 +51,23 @@ const question = ({ task, options }) => [
 ].join('\n\n')
 
 // `vars.files` is a newline-separated string: promptfoo expands an array var into
-// separate tests. `metadata.options` holds the keys the assertion classifies against.
+// separate tests. `metadata.options` keeps each key with its original description.
 const ruleTests = ({ scenarios, role, files }) => scenarioTests({ scenarios, role, question })
   .map((test) => ({
     ...test,
     vars: { ...test.vars, files: files.join('\n') },
   }))
 
-// Models sometimes echo the option's description, so match on the key prefix. The
-// longest key matches first, so "designer" is not read as a "design" option.
+// A reply may explain a choice in one pair of parentheses. Only an exact
+// echo of the provided option may include nested parentheses.
 export const scoreRule = (output, context) => {
   const reply = parseReply(output)
-  const action = String(reply.action ?? '')
-  const keys = context.test.metadata.options.toSorted((a, b) => b.length - a.length)
-  const choice = reply.invalid !== undefined
-    ? `invalid reply "${reply.invalid}"`
-    : keys.find((key) => action.startsWith(key)) ?? `unknown action ${JSON.stringify(reply.action)}`
-  return scoreChoice({ choice, context })
+  const action = typeof reply.action === 'string' ? reply.action.trim() : null
+  const bare = action?.replace(/ \([^()]*\)$/u, '')
+  const choice = Object.entries(context.test.metadata.options)
+    .find(([key, description]) => bare === key || action === `${key} (${description})`)?.[0]
+  const unknown = reply.invalid !== undefined ? `invalid reply "${reply.invalid}"` : `unknown action ${JSON.stringify(reply.action)}`
+  return scoreChoice({ choice: choice ?? unknown, context })
 }
 
 export const rulesEval = ({ ruleFiles, scenarioFile, role }) => ({

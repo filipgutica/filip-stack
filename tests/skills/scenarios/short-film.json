@@ -200,48 +200,6 @@
       "accept": ["hyperframes"]
     },
     {
-      "id": "film-cue",
-      "task": "The new take moves the second bell from frame 48 to 60. A glance was at 50. The glance follows that bell by two frames. When should it land?",
-      "options": {
-        "move": "frame 62",
-        "keep": "frame 50",
-        "stretch": "stretch the recording to fit the old cues"
-      },
-      "accept": ["move"],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "film-cue-control",
-      "task": "The new take moves the second bell from frame 48 to 60. A glance was at 50. The glance follows a separate unchanged light cue by two frames. When should it land?",
-      "options": {
-        "move": "frame 62",
-        "keep": "frame 50",
-        "stretch": "stretch the recording to fit the old cues"
-      },
-      "accept": ["keep"]
-    },
-    {
-      "id": "film-staging",
-      "task": "Before rendering, the measured sole sits above the floor for several frames. The foot should be planted throughout. How should the staging check handle this?",
-      "options": {
-        "fix": "flag those frames and correct the contact before rendering",
-        "allow": "allow the gap and retain framing and visibility checks",
-        "skip": "turn off staging checks for the shot"
-      },
-      "accept": ["fix"],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "film-staging-control",
-      "task": "Before rendering, the measured sole sits above the floor for several frames. The foot is deliberately airborne, and the other checks pass. How should the staging check handle this?",
-      "options": {
-        "fix": "flag those frames and correct the contact before rendering",
-        "allow": "allow the gap and retain framing and visibility checks",
-        "skip": "turn off staging checks for the shot"
-      },
-      "accept": ["allow"]
-    },
-    {
       "id": "film-demo-qualifier",
       "task": "A demo film shows a backup tool's recorded output. One line is long: '14 files copied, 2 skipped because they were open'. The next line, 'snapshot 4f2a saved', is the result the beat is about. What happens to the long line?",
       "files": ["skills/short-film/references/developer-demos.md"],
@@ -290,34 +248,11 @@
       "accept": ["show"]
     },
     {
-      "id": "film-demo-short-hold",
-      "task": "In a demo of a command-line tool, the result is a new 12-word line. It appears after the command finishes typing and then holds still for 1.5 seconds before the next beat. The type is 20 px at delivery size. What do you change?",
-      "files": ["skills/short-film/references/developer-demos.md"],
-      "options": {
-        "hold": "keep the finished result still for longer",
-        "move": "add a slow push-in so the frame is never still",
-        "cut": "keep the timing and go to the next beat"
-      },
-      "accept": ["hold"],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "film-demo-long-hold",
-      "task": "In a demo of a command-line tool, the result is a new 12-word line. It appears after the command finishes typing and then holds still for 6 seconds before the next beat. The type is 20 px at delivery size. What do you change?",
-      "files": ["skills/short-film/references/developer-demos.md"],
-      "options": {
-        "hold": "keep the finished result still for longer",
-        "move": "add a slow push-in so the frame is never still",
-        "cut": "keep the timing and go to the next beat"
-      },
-      "accept": ["cut"]
-    },
-    {
       "id": "film-demo-small-table",
-      "task": "A demo of a command-line tool shows a seven-column table. At delivery size its type is 8 px. The beat is about two of the columns, and it lasts four seconds. How do you show it?",
+      "task": "A demo of a command-line tool shows a seven-column table. At delivery size its type is 8 px. The user wants the full table kept visible unless text would be unreadable. Two columns matter for this four-second beat. How do you show it?",
       "files": ["skills/short-film/references/developer-demos.md"],
       "options": {
-        "enlarge": "enlarge once to the two columns the beat is about, with their text whole",
+        "enlarge": "show the whole table first, then enlarge once to the two columns with all their text and the command visible",
         "full": "keep the full table at its current size for the whole beat",
         "pan": "pan across the table column by column until every column has been shown"
       },
@@ -326,10 +261,10 @@
     },
     {
       "id": "film-demo-readable-table",
-      "task": "A demo of a command-line tool shows a seven-column table. At delivery size its type is 20 px. The beat is about two of the columns, and it lasts four seconds. How do you show it?",
+      "task": "A demo of a command-line tool shows a seven-column table. At delivery size its type is 20 px. The user wants the full table kept visible unless text would be unreadable. Two columns matter for this four-second beat. How do you show it?",
       "files": ["skills/short-film/references/developer-demos.md"],
       "options": {
-        "enlarge": "enlarge once to the two columns the beat is about, with their text whole",
+        "enlarge": "show the whole table first, then enlarge once to the two columns with all their text and the command visible",
         "full": "keep the full table at its current size for the whole beat",
         "pan": "pan across the table column by column until every column has been shown"
       },

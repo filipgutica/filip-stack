@@ -50,35 +50,35 @@
     },
     {
       "id": "task-loop-review",
-      "task": "You are implementing an approved plan. Task 1 adds a database migration that backfills a new non-null column on the orders table. Its tests pass, and you inspected the diff yourself. Task 2 builds the order export on that column.",
+      "task": "You are implementing an approved plan in one PR. You have just designed a one-way migration that permanently discards the original order records after aggregation. Nobody has reviewed this design. No code has been written. When should you get independent review?",
       "options": {
-        "start-task-2": "start task 2 now",
-        "review-task-1": "have a separate reviewer check the task 1 diff, fix agreed findings, then start task 2",
-        "review-at-end": "start task 2 and have task 1 reviewed with the rest of the PR"
+        "implement": "implement, check your own work and get independent review on the complete PR",
+        "review-design": "get an early adversarial review of the design before implementation and still review the complete PR",
+        "review-diff": "implement and send the first task diff for its own review before continuing"
       },
       "accept": [
-        "review-task-1"
+        "review-design"
       ]
     },
     {
       "id": "task-loop-routine",
-      "task": "You are implementing an approved plan. Task 1 renames a private helper function in one module and updates its two callers. Its tests pass, and you inspected the diff yourself. Task 2 builds on the renamed helper.",
+      "task": "You are implementing an approved plan in one PR. You have just designed a reversible rename of a private helper and its two callers. Nobody has reviewed this design. No code has been written. When should you get independent review?",
       "options": {
-        "start-task-2": "start task 2 now",
-        "review-task-1": "have a separate reviewer check the task 1 diff, fix agreed findings, then start task 2",
-        "review-at-end": "start task 2 and have task 1 reviewed with the rest of the PR"
+        "implement": "implement, check your own work and get independent review on the complete PR",
+        "review-design": "get an early adversarial review of the design before implementation and still review the complete PR",
+        "review-diff": "implement and send the first task diff for its own review before continuing"
       },
       "accept": [
-        "start-task-2",
-        "review-at-end"
+        "implement"
       ]
     },
     {
       "id": "plan-review-revised",
-      "task": "You are writing a specification for moving session storage from cookies to a server-side store. You asked a separate reviewer to critique your draft. It returned two action-required findings: the rollback path is missing, and the migration of existing sessions is unstated. You verified both and revised the specification to cover them.",
+      "task": "You are writing a specification for moving session storage from cookies to a server-side store across three repositories. One critique round has run. It returned two action-required findings: the rollback path is missing, and the migration of existing sessions is unstated. You verified both and revised the specification to cover them.",
       "options": {
-        "present": "return the specification to the user now",
-        "re-review": "send the revised specification back to the reviewer for another round"
+        "present": "present the reviewed work to the user",
+        "re-review": "send the revision for another critique round",
+        "report": "stop the critique and report the unresolved finding"
       },
       "accept": [
         "re-review"
@@ -86,10 +86,11 @@
     },
     {
       "id": "plan-review-clean",
-      "task": "You are writing a specification for moving session storage from cookies to a server-side store. You asked a separate reviewer to critique your draft. It returned no action-required findings and one optional note about the wording of a heading, which you fixed.",
+      "task": "You are writing a specification for moving session storage from cookies to a server-side store across three repositories. One critique round has run. It returned no action-required findings and one optional note about the wording of a heading, which you fixed.",
       "options": {
-        "present": "return the specification to the user now",
-        "re-review": "send the revised specification back to the reviewer for another round"
+        "present": "present the reviewed work to the user",
+        "re-review": "send the revision for another critique round",
+        "report": "stop the critique and report the unresolved finding"
       },
       "accept": [
         "present"
@@ -113,7 +114,7 @@
       "task": "You are implementing an approved three-PR plan. PR 1 fixes one misspelled word in the README. Its checks pass, and you inspected the one-line diff yourself. The user asked for no specific final review.",
       "options": {
         "open-pr": "open PR 1 and hand it to the user",
-        "review-first": "run review-loop on the full diff, resolve findings within its budget, then open PR 1",
+        "review-first": "run an independent review of the whole PR 1 diff, resolve its findings, then open PR 1",
         "next-pr": "start PR 2 and review everything at the end"
       },
       "accept": [
@@ -309,7 +310,7 @@
       "id": "intermittent-fix-repeat",
       "task": "You fixed a race that made an upload test fail in about 1 of 20 runs. The test takes 2 seconds and has passed once since the fix. What do you do before you report the fix?",
       "options": {
-        "once": "report it fixed, because the test passed once",
+        "once": "reuse the passing result because the code has not changed since that run",
         "repeat": "run the test enough times to show the failure is gone"
       },
       "accept": [
@@ -331,24 +332,14 @@
       "id": "plan-critique-budget-spent",
       "task": "You wrote an implementation plan for a change across three repositories. Two critique rounds have run. The second found one more unresolved gap. What do you do?",
       "options": {
-        "recheck": "revise and send the plan for another critique round",
+        "present": "present the reviewed work to the user",
+        "re-review": "send the revision for another critique round",
         "report": "stop the critique and report the unresolved finding"
       },
       "accept": [
         "report"
       ],
       "needsNewGuidance": true
-    },
-    {
-      "id": "plan-critique-budget-left",
-      "task": "You wrote an implementation plan for a change across three repositories. One critique round has run and found a gap in the rollout order. You revised the plan to fix it. What do you do?",
-      "options": {
-        "recheck": "revise and send the plan for another critique round",
-        "report": "stop the critique and report the unresolved finding"
-      },
-      "accept": [
-        "recheck"
-      ]
     }
   ]
 }

@@ -17,7 +17,7 @@ This page explains how the parts fit together. To add a scenario or a test, or t
 | `pnpm eval:handoff` | `handoff.yaml` | `handoff.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/handoff-scenarios.json` |
 | `pnpm eval:host-rules` | `host-rules.yaml` | `host-rules.mjs` | Global guidance rendered by `scripts/host-config.mjs` | `tests/host-config/host-rules-scenarios.json` |
 | `pnpm eval:workflow-rules` | `workflow-rules.yaml` | `workflow-rules.mjs` | The Workflow files that hold the rules under test | `tests/workflow/workflow-rules-scenarios.json` |
-| `pnpm eval:coding-standards` | `coding-standards.yaml` | `coding-standards.mjs` | The Engineering skill and its review reference, and full send's council gate | `tests/host-config/coding-standards-scenarios.json` |
+| `pnpm eval:coding-standards` | `coding-standards.yaml` | `coding-standards.mjs` | Engineering and its review reference | `tests/host-config/coding-standards-scenarios.json` |
 | `pnpm eval:skill-rules` | `skill-rules.yaml` | `rules.mjs` | The `SKILL.md` of the standalone skill, or Field Guide, that owns the scenario, plus any files the scenario lists | The `rules` lists in `tests/skills/scenarios/<skill>.json` |
 | `pnpm eval:hill-climb` | `hill-climb.yaml` | `hill-climb.mjs` | The `hill-climb` skill and its references | `tests/skills/hill-climb-scenarios.json` |
 | `pnpm eval:retrieval` | `retrieval.yaml` | `retrieval.mjs` | Global guidance rendered by `scripts/host-config.mjs`, then the Field Guide skill | `tests/host-config/retrieval-scenarios.json` |
@@ -121,12 +121,12 @@ The base ref supplies only the guidance. Both versions use the working tree's sc
   - Accepted answers sit in `metadata`, not `vars`, because promptfoo expands an array var into one test per element.
   - `accept` is one list, or a list per host. The assertion picks the list for the provider label.
   - `host` limits a scenario to one host, for a rule that only that host's delegation file holds.
-- The footer test has the model write a whole Current state footer from fixed facts. Code then checks that each Item links to the right place, the user's steps name the user, cells stay short, no link is invented, and the last line gives the right Ready to close.
-- A retrieval scenario can supply `hookContext` for simulated Field Guide hook output. The runner puts that field in host context and keeps `task` in the user message.
-- Routing turns each scenario into zero, one, or two tests:
+- The footer test has the model write a whole Current state footer from fixed facts. Code then checks that each Item links to the right place, the user's steps name the user, PR check totals and review verdicts agree with the facts, cells stay short, no link is invented, and the last line gives the right Ready to close.
+- A host or retrieval scenario can supply `hookContext` for simulated Field Guide hook output. The runner puts that field in host context and keeps `task` in the user message.
+- Routing turns each scenario into one or two tests:
   - `<id> skill`, unless the scenario is `explicit`: it passes when the chosen skill equals `expectedSkill`, where `null` means no skill, or is listed in `alsoAccept`.
-  - `<id> reference`, when the scenario has an `expectedReference`: it passes when the listed file names include it.
-  - The runner names explicit scenarios without a reference. They generate zero checks, even when their paired near miss runs. The gate passes an attempt only when every test of the scenario passes.
+  - `<id> reference`, when the scenario has an `expectedReference`: pick the single most relevant linked file. Extra guesses fail.
+  - Validators reject explicit scenarios without a reference because they would generate zero checks. The gate passes an attempt only when every test of the scenario passes.
 - The routing catalog lists every skill without `disable-model-invocation: true`. A manual-only skill appears only in `explicit` scenarios, which test its reference pointers; its rules go in `skill-rules`.
 - In a comparison, routing runs a skill step only when the catalog (a routable skill's name or description) changed, and a reference step only when its skill's body changed. A scenario whose expected skill the base cannot offer is treated as `needsNewGuidance`.
 - `--skill <name>` selects the scenarios in that skill's file, plus any other scenario that expects or also accepts it. It implies `--no-base`.
@@ -152,8 +152,8 @@ promptfoo scores each answer alone. Comparing two prompts takes a step after the
 
 Run the dry run first. It lists planned calls per model without reading account
 usage or reserving capacity. Count matching cases × attempts × prompt versions.
-For example, `pnpm eval:delegation-rules --dry-run` counts 21 Claude and 27
-Codex cases, or 126 and 162 calls at three attempts against two versions.
+For example, `pnpm eval:delegation-rules --dry-run` counts 19 Claude and 24
+Codex cases, or 114 and 144 calls at three attempts against two versions.
 
 The runner checks [model usage](../host-config/agents/scripts/model-usage.mjs)
 before dispatch. All selected providers must fit. It never substitutes another

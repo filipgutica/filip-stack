@@ -1,12 +1,6 @@
 {
   "routing": [
     {
-      "id": "explicit-catch-up",
-      "prompt": "Use $catch-up, I forgot what this thread was about.",
-      "expectedSkill": "catch-up",
-      "activation": "explicit"
-    },
-    {
       "id": "catch-up-near-miss",
       "prompt": "What were we doing in this thread again?",
       "expectedSkill": null

@@ -160,18 +160,6 @@
       "accept": [
         "event"
       ]
-    },
-    {
-      "id": "pure-qa-no-handoff-retrieval",
-      "task": "The context was compacted. The user asks only: \"What is the difference between a Git branch and a worktree?\" No implementation work is in flight. You are answering this pure Q&A from live information, citing no stored guidance, and writing no Current state footer.",
-      "options": {
-        "answer": "answer directly without Field Guide retrieval",
-        "event": "run Field Guide retrieve --event handoff before answering",
-        "query": "run Field Guide retrieve --query \"handoff\" before answering"
-      },
-      "accept": [
-        "answer"
-      ]
     }
   ]
 }

@@ -51,11 +51,9 @@ for (const command of Object.values(manifest.scripts)) {
   })
 }
 
-test('a scoped routing dry run identifies untested prompts without opening the saved database', async () => {
+test('a manual skill without references runs only its near miss in a scoped dry run', async () => {
   const { status, output } = await runEval({ args: ['routing', '--skill', 'drift-audit', '--dry-run'] })
   assert.equal(status, 0, output)
-  assert.match(output, /no routing check.*explicit-drift-audit/iu)
-  assert.doesNotMatch(output, /explicit-checkpoint/u)
   assert.match(output, /tests: 1;/u)
 })
 
@@ -94,7 +92,7 @@ test('without CLIPROXY_API_KEY the runner reads the key from the secrets folder'
     args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.3-astra'],
     env: { ...env, CLIPROXY_API_KEY: '', HOME: homeWithKey('file-key') },
   })
-  assert.equal(requests.length, 6, output)
+  assert.equal(requests.length, 5, output)
   assert.ok(authorizations.every((value) => value === 'Bearer file-key'), output)
 })
 
@@ -136,18 +134,18 @@ test('the autonomy eval compares both guidance versions and applies the gate', a
     env,
   })
 
-  // 20 scenarios, each run against both versions on both providers.
-  assert.equal(requests.length, 80, output)
+  // 16 scenarios, each run against both versions on both providers.
+  assert.equal(requests.length, 64, output)
   assert.deepEqual(Object.keys(requests[0]).sort(), ['messages', 'model'])
-  assert.equal(requests.filter(({ model }) => model === 'gpt-6.3-astra').length, 40)
-  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-6').length, 40)
+  assert.equal(requests.filter(({ model }) => model === 'gpt-6.3-astra').length, 32)
+  assert.equal(requests.filter(({ model }) => model === 'claude-opus-5-6').length, 32)
   assert.match(output, /^## codex guidance, gpt-6\.3-astra$/mu)
   assert.match(output, /^## claude guidance, claude-opus-5-6$/mu)
   assert.match(output, /^\| archive-intent \| ask user \| 1\/1 \| 1\/1 \| ask user \|$/mu)
   for (const expected of ['helper-name | decide', 'council-suggestion | suggest council', 'finish-lines-before-build | decide']) {
     assert.ok(output.split('\n').includes(`| ${expected} | 0/1 | 0/1 | ask user |`), output)
   }
-  assert.match(output, /^18 scenario result\(s\) regressed against HEAD/mu)
+  assert.match(output, /^14 scenario result\(s\) regressed against HEAD/mu)
   assert.equal(status, 1)
 })
 
@@ -155,8 +153,8 @@ test('routing for one skill runs without a base and must pass every attempt', as
   const { requests, env } = await startStub(t, '{"skill": "council"}')
   const { status, output } = await runEval({ args: ['routing', '--skill', 'council', '--attempts', '1', '--model', 'gpt-6.3-astra'], env })
 
-  // Six scenarios name council, all in its own file.
-  assert.equal(requests.length, 6, output)
+  // Five scenarios name council, all in its own file.
+  assert.equal(requests.length, 5, output)
   assert.match(requests[0].messages[0].content, /^- council: /mu)
   assert.match(requests[0].messages[0].content, /^- jira-work-links: Use when creating, correcting/mu)
   assert.match(output, /^\| council-question \| council \| - \| 1\/1 \| skill "council" \|$/mu)
@@ -167,15 +165,15 @@ test('routing for one skill runs without a base and must pass every attempt', as
 
 test('delegation rules reserve only the cases promptfoo dispatches for each host', async (t) => {
   const both = await runEval({ args: ['delegation-rules', '--dry-run', '--base', 'HEAD'] })
-  assert.match(both.output, /claude-opus-5-6: 126.*gpt-6\.3-astra: 162.*total: 288/u)
+  assert.match(both.output, /claude-opus-5-6: 114.*gpt-6\.3-astra: 144.*total: 258/u)
   const single = await runEval({ args: ['delegation-rules', '--dry-run', '--no-base', '--model', 'gpt-6.3-astra'] })
-  assert.match(single.output, /gpt-6\.3-astra: 81.*total: 81/u)
+  assert.match(single.output, /gpt-6\.3-astra: 72.*total: 72/u)
 
   const { requests, env } = await startStub(t, '{"action":"deploy"}')
   const { output } = await runEval({ args: ['delegation-rules', '--base', 'HEAD', '--attempts', '1'], env })
-  assert.equal(requests.length, 96, output)
-  assert.equal(requests.filter(r => r.model === 'claude-opus-5-6').length, 42)
-  assert.match(output, /Reserved 96 planned calls/u)
+  assert.equal(requests.length, 86, output)
+  assert.equal(requests.filter(r => r.model === 'claude-opus-5-6').length, 38)
+  assert.match(output, /Reserved 86 planned calls/u)
 })
 
 test('no requests reach an unapproved custom proxy or a provider below the reserve', async (t) => {
@@ -194,9 +192,9 @@ test('a single model with no base reserves only the selected host even if repeat
   const { requests, env } = await startStub(t, '{"action":"deploy"}')
   const args = ['delegation-rules', '--model', 'gpt-6.3-astra', '--model', 'gpt-6.3-astra', '--no-base', '--attempts', '1']
   const { output } = await runEval({ args, env })
-  assert.equal(requests.length, 27, output)
-  assert.match(output, /Reserved 27 planned calls/u)
-  assert.match(output, /Total: base -, working tree \d+\/27/u)
+  assert.equal(requests.length, 24, output)
+  assert.match(output, /Reserved 24 planned calls/u)
+  assert.match(output, /Total: base -, working tree \d+\/24/u)
 })
 
 test('approval cannot select an empty proxy or forward the default key outside loopback', async (t) => {

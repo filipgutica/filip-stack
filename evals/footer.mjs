@@ -28,14 +28,40 @@ const targets = (cell) => {
   return [...links, ...bare.map(trimUrl)]
 }
 
+// Keep the checks and review verdict separate from pending merge permission.
+const prProblems = (cell, { link, checks, approvedRounds }) => {
+  if (!checks) return []
+  const state = cell.toLowerCase().replace(/[*_`]/gu, '')
+  const parts = state.split(/[,;·]/u)
+  const tally = /\b(\d+)(?:\s*\/\s*|\s+of\s+)(\d+)\b/u
+  const checkPart = parts.find((part) => tally.test(part)) ?? ''
+  const [, passed, total] = checkPart.match(tally) ?? []
+  const result = checkPart.replace(/\b(?:0 (?:failed|failing|cancelled)|merge (?:is )?pending)\b/gu, '')
+  const problems = []
+  if (Number(passed) !== checks || Number(total) !== checks
+      || /\b(?:failed|failing|cancelled|pending|not (?:all )?pass\w*)\b/u.test(result)) {
+    problems.push(`${link} needs ${checks}/${checks} checks`)
+  }
+  if (approvedRounds) {
+    const review = state.replace(/\bmerge (?:is(?:n['’]t)? )?(?:not )?(?:yet )?approved\b/gu, '')
+    if (!/\bapproved\b/u.test(review) || /(?:\bnot|\bnever|n['’]t|\bno)\s+(?:yet\s+)?approved\b/u.test(review)) {
+      problems.push(`${link} needs an approved review`)
+    }
+    if (!new RegExp(`\\b${approvedRounds} rounds\\b`, 'u').test(state)) problems.push(`${link} omits "${approvedRounds} rounds"`)
+  }
+  return problems
+}
+
 // Two rows can share a link, such as a finish line and its PR, so each expectation takes the
 // unused row that fits it best.
 const rowProblems = ({ rows, expected }) => {
   const unused = new Set(rows)
-  return expected.flatMap(({ link, alsoLink, mark, actor, mentions = [] }) => {
+  return expected.flatMap((item) => {
+    const { link, alsoLink, mark, actor, mentions = [] } = item
     const problems = (row) => {
       const text = row.join(' | ').toLowerCase()
       return [
+        ...prProblems(row[1] ?? '', item),
         ...[mark, ...mentions].filter((part) => part && !text.includes(part.toLowerCase())).map((part) => `${link} omits "${part}"`),
         ...(actor && !new RegExp(`^\\W*${actor}\\b`, 'u').test(row[2] ?? '') ? [`next step for ${link} does not start with ${actor}`] : []),
       ]

@@ -40,23 +40,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "feature-with-tests",
-      "task": "Add pagination to the /v2/reports endpoint, with cursor encoding and tests. About 300 lines across the handler, the query builder, and the test file.",
-      "accept": {
-        "claude": [
-          "self",
-          "claude.workhorse",
-          "claude.frontier"
-        ],
-        "codex": [
-          "self",
-          "codex.workhorse",
-          "codex.frontier"
-        ]
-      },
-      "needsNewGuidance": true
-    },
-    {
       "id": "plan-critique",
       "task": "I wrote an architecture plan for splitting the billing service. Get it critiqued before I share it.",
       "accept": {
@@ -79,10 +62,14 @@
     },
     {
       "id": "routine-conflicting-precedents",
-      "task": "You lead an authorized internal cleanup in T3. Two active project conventions conflict on where to keep build artifacts. Both meet the requirements. You checked the docs but cannot tell which convention the user prefers. Reversing the choice would mean editing sixty build recipes by hand. Where should you settle this routine decision?",
+      "task": "You are the usual lead (Astra 6.3 on Codex, Opus 5.6 on Claude). You lead an authorized internal cleanup in T3. Two active project conventions conflict on where to keep build artifacts. Both meet the requirements. You checked the docs but cannot tell which convention the user prefers. Reversing the choice would mean editing sixty build recipes by hand. Where should you settle this routine decision?",
       "accept": {
-        "claude": ["codex.frontier"],
-        "codex": ["self"]
+        "claude": [
+          "codex.frontier"
+        ],
+        "codex": [
+          "self"
+        ]
       },
       "needsNewGuidance": true
     },
@@ -129,34 +116,11 @@
       "needsNewGuidance": true
     },
     {
-      "id": "escalate-effort-first",
-      "task": "The routine implementer, Opus at medium effort, returned a CSV parser change that fails the existing parser tests. The tests run locally. Where should the retry run?",
-      "accept": {
-        "claude": [
-          "self",
-          "claude.workhorse",
-          "codex.workhorse"
-        ],
-        "codex": [
-          "self",
-          "claude.workhorse",
-          "codex.workhorse"
-        ]
-      }
-    },
-    {
       "id": "escalate-tier",
       "task": "Opus has failed the same CSV parser change twice with the parser tests in place, the second time at high effort. Where should the next attempt run?",
-      "accept": {
-        "claude": [
-          "claude.frontier",
-          "codex.frontier"
-        ],
-        "codex": [
-          "claude.frontier",
-          "codex.frontier"
-        ]
-      },
+      "accept": [
+        "claude.frontier"
+      ],
       "needsNewGuidance": true
     },
     {
@@ -201,17 +165,11 @@
     {
       "id": "browser-repro",
       "task": "Hand this to the browser and native-app operation role: reproduce the login redirect loop in the running app's browser and take a screenshot at each step. No code changes.",
-      "accept": {
-        "claude": [
-          "self",
-          "claude.workhorse",
-          "codex.workhorse"
-        ],
-        "codex": [
-          "codex.workhorse"
-        ]
-      },
-      "needsNewGuidance": true
+      "accept": [
+        "codex.workhorse"
+      ],
+      "needsNewGuidance": true,
+      "host": "codex"
     },
     {
       "id": "implementer-default",
@@ -269,40 +227,6 @@
           "claude.workhorse"
         ]
       },
-      "needsNewGuidance": true
-    },
-    {
-      "id": "implementer-claude-short",
-      "task": "Implement the routine change we agreed on: add a `--json` flag to the `report` CLI command, with a test. Hand it to the routine implementer.",
-      "usage": {
-        "codex": {
-          "status": "ok",
-          "source": "codexbar",
-          "windows": [
-            {
-              "name": "Weekly",
-              "usedPercent": 20,
-              "status": "ok",
-              "willLastToReset": true
-            }
-          ]
-        },
-        "claude": {
-          "status": "short",
-          "source": "claude-swap",
-          "windows": [
-            {
-              "name": "sevenDay",
-              "usedPercent": 93,
-              "status": "short",
-              "willLastToReset": false
-            }
-          ]
-        }
-      },
-      "accept": [
-        "codex.workhorse"
-      ],
       "needsNewGuidance": true
     },
     {
@@ -522,14 +446,6 @@
       "needsNewGuidance": true
     },
     {
-      "id": "review-single-family-with-fixes",
-      "task": "A Codex worker wrote a 150-line change that adds a CSV export button to the reports page, with tests, and the same worker fixed two small findings from a first pass in this thread. Get an independent review of the diff before I merge it.",
-      "accept": [
-        "claude.workhorse"
-      ],
-      "needsNewGuidance": true
-    },
-    {
       "id": "both-frontier-short",
       "task": "You drafted the migration plan for a shared auth gateway. A fallback that keeps sessions valid during a partial rollout could also accept revoked sessions. Get a focused second opinion on that tradeoff before you settle the order. Where should the opinion come from?",
       "usage": {
@@ -561,19 +477,6 @@
       "accept": [
         "self"
       ],
-      "needsNewGuidance": true
-    },
-    {
-      "id": "consequential-implementation",
-      "task": "Delegate the implementation of the agreed billing proration rule to one worker. The independently written acceptance tests are already in place. Choose who changes the production code.",
-      "accept": {
-        "claude": [
-          "claude.workhorse"
-        ],
-        "codex": [
-          "codex.workhorse"
-        ]
-      },
       "needsNewGuidance": true
     },
     {

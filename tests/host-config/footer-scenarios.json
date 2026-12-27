@@ -13,10 +13,10 @@
           "link": "https://github.com/acme/app/pull/47",
           "mentions": [
             "abc1234",
-            "review-loop",
-            "approved",
-            "2 rounds"
-          ]
+            "review-loop"
+          ],
+          "checks": 6,
+          "approvedRounds": 2
         }
       ],
       "rowCount": 3,
@@ -37,10 +37,10 @@
           "link": "https://github.com/acme/app/pull/47",
           "mentions": [
             "abc1234",
-            "review-loop",
-            "approved",
-            "2 rounds"
-          ]
+            "review-loop"
+          ],
+          "checks": 6,
+          "approvedRounds": 2
         }
       ],
       "rowCount": 3,
@@ -58,7 +58,8 @@
         {
           "link": "http://localhost:5173/reports",
           "mentions": [
-            "4312"
+            "4312",
+            "9f8e7d6"
           ]
         },
         {
@@ -93,7 +94,8 @@
           "mentions": [
             "beef123",
             "no review"
-          ]
+          ],
+          "checks": 4
         }
       ],
       "rowCount": 3,
@@ -102,7 +104,9 @@
         "open": 1
       },
       "waiting": [
-        "https://dash.example.com/acme.dev/dns"
+        "https://dash.example.com/acme.dev/dns",
+        "CNAME",
+        "acme.pages.example.com"
       ],
       "ready": "No"
     }
