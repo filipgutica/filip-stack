@@ -1,3 +1,10 @@
+# [6.114.0](https://github.com/filipgutica/filip-stack/compare/v6.113.1...v6.114.0) (2026-12-27)
+
+
+### Features
+
+* **analytics:** count T3 requests and route routine decisions to Astra ([#494](https://github.com/filipgutica/filip-stack/issues/494)) ([e0357bf](https://github.com/filipgutica/filip-stack/commit/e0357bfa5f6635544b67778f6ff2e8403f20eb62)), closes [filipgutica/filip-stack#493](https://github.com/filipgutica/filip-stack/issues/493)
+
 ## [6.113.1](https://github.com/filipgutica/filip-stack/compare/v6.113.0...v6.113.1) (2026-12-27)
 
 
