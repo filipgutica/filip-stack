@@ -57,7 +57,8 @@ const seedAnalytics = async (url) => {
     const body = serializeEnvelope({ date, rows: [
       { kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts: offset + 4, eligiblePrompts: offset + 2,
         scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
-        collectorRelease: '6.64.0' },
+        collectorRelease: '6.64.0',
+        ...(offset === 8 ? {} : { handoffs: offset === 1 ? { sessions: 2, prompts: 4, onePrompt: 1 } : { sessions: 1, prompts: 5, onePrompt: 0 } }) },
       { kind: 'session', date, host: 'claude', session: key('a'), sessionKind: 'interactive', source: 'work',
         typedPrompts: offset + 2, turns: 2, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
         wallMinutes: 4, transcriptRows: 5, models: [{ model: 'claude-sonnet-5-5', input: 120000, output: 30000, cacheRead: 100000, cacheWrite: 0 }] },
@@ -77,7 +78,7 @@ const seedAnalytics = async (url) => {
 // A second machine with one day of rows, so each Overview chart draws two lines. The dev hub labels
 // every push `dev`, so it is written to the database.
 const seedOneWeekMachine = (stateDir) => {
-  const date = localDate(Date.now())
+  const date = dateBefore({ date: localDate(Date.now()), days: 1 })
   const db = new DatabaseSync(join(stateDir, 'hub.db'))
   try {
     storeIngest({ db, machine: 'solo', now: Date.now(), text: serializeEnvelope({ date, rows: [
@@ -109,25 +110,25 @@ const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelec
 // The fixed clock puts the plotted days on both sides of the baseline's end.
 const checkCorrectionsChart = async (page) => {
   const chart = page.locator('figure').filter({ has: page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }) })
-  const dates = [...fieldGuideOffsets, soloFieldGuideOffset].sort((a, b) => b - a).filter((offset) => offset !== 42).map((days) => dateBefore({ date: localDate(Date.now()), days }))
+  const dates = Array.from({ length: 41 }, (_, index) => dateBefore({ date: localDate(Date.now()), days: 41 - index }))
   assert.ok(dates.some((date) => date < '2026-12-02') && dates.some((date) => date >= '2026-12-02'), `the fixed clock no longer spans the baseline: ${dates}`)
   const days = await page.evaluate((list) => list.map((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))), dates)
   assert.deepEqual(await chart.locator('table tbody tr th').allTextContents(), dates.map((date, index) => (date < '2026-12-02' ? `${days[index]} (baseline)` : days[index])))
   await page.getByText(/Days before Dec 2, 2026 are the baseline/u).waitFor({ state: 'attached' })
   // Each point counts its machine's last seven dates, so days 41 and 40 add the quiet days before
-  // them and day 1 adds day 6. Day 39, sent only by the second machine, still plots the first
-  // machine's window. Day 6 stays out: its seven days reach day 8, but a baseline day never counts
-  // after it.
+  // them and day 1 adds day 6. Day 39 only plots the second machine which reported it.
+  // Day 6 stays out because the rolling rate cannot mix baseline and later days.
   const plotted = await chart.locator('table tbody tr').evaluateAll((rows) => rows.map((row) =>
     [...row.querySelectorAll('td')].map(({ textContent }) => textContent).filter((text) => text !== '\u2013').sort()))
-  assert.deepEqual(plotted, [['27.3'], ['21.7'], ['16.7', '21.7'], ['16.7'], [], ['20.0']])
+  const expected = new Map([[41, ['27.3']], [40, ['21.7']], [39, ['16.7']], [8, ['16.7']], [1, ['20.0']]])
+  assert.deepEqual(plotted, dates.map((_, index) => expected.get(41 - index) ?? []))
   // The key line under the chart names the rolling rate and the baseline, as it names a chart's other states.
   assert.match(await chart.locator('.ui-chart-note').textContent(), /^Each point is a 7-day rolling rate\. Baseline: days before Dec 2, 2026, /u)
 }
 
 const overviewQuestions = [
-  'Where do my tokens go?', 'Is review costing too much?', 'Do sub-agents get it right the first time?',
-  'Is Field Guide working?', 'How often do reviews flag guidance topics?', 'What should I change this week?',
+  'Where do my tokens go?', 'How much review work was recorded?', 'How often did delegated work avoid follow-up?',
+  'How often did I correct the agent?', 'How often do reviews flag guidance topics?', 'How many prompts until the first ready handoff?',
 ]
 
 // The machines table fits the viewport, and each Last push time stays on one line.
@@ -181,8 +182,8 @@ const seedSoloFieldGuide = (stateDir) => {
 const checkOldFieldGuideOnly = async ({ browser, url }) => {
   const page = await browser.newPage()
   try {
-    await page.goto(`${url}/overview`)
-    await page.getByRole('heading', { name: 'Is Field Guide working?', level: 2 }).waitFor({ timeout: 5000 })
+    await page.goto(`${url}/overview?days=90`)
+    await page.getByRole('heading', { name: 'How often did I correct the agent?', level: 2 }).waitFor({ timeout: 5000 })
     await page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }).waitFor()
     assert.equal(await page.getByRole('heading', { name: 'Where do my tokens go?', level: 2 }).count(), 0)
   } finally {
@@ -208,15 +209,30 @@ const pages = { Overview: '/overview', 'Review loops': '/review-loops', Log: '/l
 const selectors = { Log: 'Show', Reports: 'Week' }
 
 // What each page must show, after the checks every page shares. `selector` is the page's filter.
+const selectPeriod = async (page, days) => {
+  const link = page.getByRole('link', { name: days + ' days', exact: true })
+  await Promise.all([page.waitForURL(`**?days=${days}`), link.press('Enter')])
+  await page.locator('.analytics-period [aria-current]').waitFor()
+  assert.equal(await link.getAttribute('aria-current'), 'page')
+}
+
 const pageChecks = {
   Overview: async ({ page }) => {
     for (const question of overviewQuestions) await page.getByRole('heading', { name: question, level: 2, exact: true }).waitFor()
-    await page.locator('.recharts-line-curve').first().waitFor({ timeout: 5000 })
-    assert.equal(await page.getByText('Do this:', { exact: true }).count(), 5)
+    await page.locator('.recharts-line-curve:visible').first().waitFor({ timeout: 5000 })
+    assert.equal(await page.getByText('Do this:', { exact: true }).count(), 0)
+    assert.match(await page.locator('main').innerText(), /3.0 prompts on average across 3 sessions/u)
+    await page.getByText('Daily handoffs').press('Enter')
+    const handoffs = page.getByRole('region', { name: 'First ready handoffs' }).getByRole('table')
+    assert.deepEqual(await handoffs.locator('tbody tr').first().locator('td').allTextContents(), ['Dec 8', 'dev', '2', '4', '1'])
+    await page.getByText('Daily handoffs').press('Enter')
     await page.getByText(/^Cache reads are left out/u).waitFor()
     await page.getByRole('list', { name: 'Top models by new tokens' }).getByText('claude-sonnet-5-5').waitFor()
     await page.getByRole('heading', { name: 'Corrections per 100 scored prompts', level: 3 }).waitFor()
+    await selectPeriod(page, 90)
     await checkCorrectionsChart(page)
+    await selectPeriod(page, 28)
+    await page.getByRole('heading', { name: 'Where do my tokens go?' }).waitFor()
     assert.deepEqual(await repeatedTickLabels(page), [])
     // Positive control: a chart over several days names its first and last day.
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
@@ -285,14 +301,18 @@ const pageChecks = {
     assert.match(await page.locator('aside').innerText(), /Stale counts on 1 of 2 machines/u)
     assert.deepEqual(await page.locator('#daily > section tbody tr').nth(1).locator('td').allTextContents(), ['Dec 7', 'Missing', '—', '—', '—', '—'])
     await page.getByText('No complete days to plot in this period.').waitFor()
+    const definition = page.getByText('What do scoring, captures and misses mean?')
+    await definition.press('Enter')
+    assert.ok(await page.getByText(/does not grade your writing/u).isVisible())
+    await definition.press('Enter')
     assert.deepEqual(await page.locator('#daily > section tbody tr').first().locator('td').allTextContents(), ['Dec 8', 'Partial · missing solo', '14', '12', '1', '2'])
     assert.equal(await page.getByText(/vs prior/u).count(), 0)
-    const longer = page.getByRole('button', { name: '14 days' })
+    const longer = page.getByRole('link', { name: '14 days', exact: true })
     await longer.focus()
-    await page.keyboard.press('Enter')
-    assert.equal(await longer.getAttribute('aria-pressed'), 'true')
+    await Promise.all([page.waitForURL('**/field-guide?days=14'), page.keyboard.press('Enter')])
+    assert.equal(await longer.getAttribute('aria-current'), 'page')
     assert.equal(await page.locator('#daily > section tbody tr').count(), 14)
-    await page.getByRole('button', { name: '7 days' }).press('Enter')
+    await selectPeriod(page, 7)
     await page.getByRole('link', { name: 'See daily counts' }).press('Enter')
     assert.equal(await page.evaluate(() => document.activeElement.id), 'daily')
     assert.equal(await page.locator('#daily > section tbody tr').count(), 7)
@@ -323,6 +343,13 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
       if (selector) {
         await selector.focus()
         assert.equal(await selector.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+      }
+      const periods = page.getByRole('navigation', { name: 'Date range' })
+      assert.equal(await periods.getByRole('link').count(), 5)
+      for (const days of [14, name === 'Field Guide' ? 7 : 28]) {
+        await selectPeriod(page, days)
+        assert.equal(await page.getByRole('link', { name: 'Overview', exact: true }).getAttribute('href'), '/overview?days=' + days)
+        assert.match(await page.locator('main').innerText(), /Page updated/u)
       }
       await pageChecks[name]({ page, selector })
       await page.evaluate(() => document.fonts.ready.then(() => undefined))
@@ -375,11 +402,11 @@ const checkComparison = async ({ browser, url, stateDir }) => {
       await page.locator('#daily summary').press('Enter')
       assert.deepEqual(await page.locator('#daily details tbody tr td:nth-child(4)').allTextContents(), Array(7).fill('16'))
       await page.locator('#daily summary').press('Enter')
-      await page.getByRole('button', { name: '7 days' }).focus()
+      await page.getByRole('link', { name: '7 days', exact: true }).focus()
       assert.deepEqual(await page.locator('#daily > section tbody tr').nth(2).locator('td').allTextContents(), ['Dec 6', 'Complete', '0', '0', '0', '0'])
       await page.evaluate(() => document.fonts.ready.then(() => undefined))
       if (capture) await page.screenshot({ path: join(capture, `comparison-${colorScheme}.png`), fullPage: true })
-      await page.getByRole('button', { name: '14 days' }).press('Enter')
+      await selectPeriod(page, 14)
       assert.equal(await page.getByText(/vs prior/u).count(), 0)
       assert.equal(await tile.locator('.ui-stat-value').textContent(), '256')
     } finally {

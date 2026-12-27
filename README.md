@@ -211,9 +211,30 @@ An installed hub includes the compiled UI. Run
 `node <plugin>/scripts/workflow-analytics-hub.mjs serve --dev` and open
 `/overview` at the loopback URL it prints.
 
-**Overview** shows token use by model and the share spent on sub-agents.
+Choose **7**, **14**, **28**, **90** or **180 days** on any page. The hub uses
+closed activity dates through yesterday. A selected range follows you between
+pages and limits weekly downloads. **Page updated** is the time the hub
+calculated the page and its suggestions. Reload for a new snapshot. The latest
+report date tells you how recent the data is. It can differ by machine.
+
+**Overview** counts typed prompts through each interactive session’s first
+reply ending in `Ready to close: Yes`. The mean divides the total prompts
+by the sessions that reached that point during the period. It includes the
+opening request and earlier prompts even across midnight. Sessions whose
+first typed prompt predates the client’s start date are excluded, as are
+marked Codex forks where copied history has no reliable boundary. The first reply
+marks the agent’s handoff. It cannot confirm thread closure or distinguish
+a useful clarification from rework or added scope. The client sends only
+three new daily counts (sessions, prompts and one-prompt sessions). Older
+reports remain unmeasured. Upgrade the hub before collectors.
+
+**Daily handoffs** shows the counts behind the mean. Delegate follow-ups are
+a separate measure. No follow-up does not establish successful completion.
+Reviewer launches and other launches are counts, without a link between them.
+Token share describes usage, without telling you whether to change models.
+
 Open **Collection gaps** to see which machines lack daily reports in the
-four-week view, from each machine’s first report through yesterday on the hub.
+selected range after each machine’s first report.
 Yesterday can appear missing on Overview and Field Guide until the nightly runs finish.
 A new push might have delivered an old report. Check `lastCollect` with
 `node "$client" status` on the machine with the gap. A missing row alone
@@ -222,7 +243,7 @@ The hub cannot attribute tokens to a PR or task, or measure the cost of
 individual guidance entries.
 
 On **Review loops**, the charts estimate new findings from reviewer text
-across all retained days. The hub distinguishes loops from panels.
+within the selected dates. The hub distinguishes loops from panels.
 It cannot identify critics separately or split councils from other panels.
 
 A loop hits its budget if it uses all allowed rounds without approval
@@ -321,6 +342,10 @@ node "$client" setup --hub https://hub.example.ts.net --source "$PWD" --since "$
 node "$client" print --night "$(date +%F)"
 ```
 
+The collector reads Claude project transcripts and active Codex sessions.
+It does not scan Codex’s separate archive. Sessions outside the selected
+sources can still contribute to daily totals and exclusions.
+
 Setup installs an hourly user timer. Collection starts on the setup date
 unless you give `--since YYYY-MM-DD`. Each hourly run collects the days of the
 last four that are still missing, each once it has been over for 30 minutes,
@@ -401,12 +426,16 @@ acknowledgement followed by an export that reverted to earlier counts.
 
 The hub keeps the rows in their own table and shows a Field Guide page, linked
 from the navigation only while a machine has sent rows inside the 180-day
-window. Choose **7 days** or **14 days** to see scored prompts, captures and
+window. Choose a range to see checked prompts, captures and
 misses through yesterday by the hub clock. Open a tile for its daily counts.
+Scoring means checking eligible prompts for corrections to the agent. Its
+coverage percentage tells you how many were checked. The 180-day view uses
+the entire retention window, so there is no earlier period to compare.
 A missing day has no counts, a partial day has counts from only some machines,
 and zero is a measured value. Totals include partial reports. Trend lines skip
 partial and missing days. Changes compare equal periods only when every machine
 with a retained Field Guide report supplied counts every day in both periods.
+Days before a machine’s first report count as missing on this page.
 A new, retired or sync-only machine can therefore hide comparisons for as
 long as its reports remain in the 180-day window.
 

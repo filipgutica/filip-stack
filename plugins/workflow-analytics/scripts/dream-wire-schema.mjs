@@ -14,6 +14,16 @@ const oneOf = (...values) => (value) => values.includes(value)
 const nullable = (validate) => (value) => value === null || validate(value)
 const countsOf = (...keys) => (value) => exact(value, Object.fromEntries(keys.map((key) => [key, count])))
 
+// A handoff can include prompts from earlier days. Each multi-prompt session contributes
+// at least two; with no such sessions the total must match the one-prompt count exactly.
+const handoffCounts = countsOf('sessions', 'prompts', 'onePrompt')
+const handoffs = (value) => {
+  if (!handoffCounts(value)) return false
+  const { sessions, prompts, onePrompt } = value
+  if (onePrompt > sessions || prompts > 2_147_483_647) return false
+  return sessions === onePrompt ? prompts === sessions : prompts >= sessions * 2 - onePrompt
+}
+
 const host = oneOf('claude', 'codex')
 const source = oneOf('personal', 'work')
 export const pick = (fields, names) => Object.fromEntries(names.map((name) => [name, fields[name]]))
@@ -72,6 +82,7 @@ const serializeRow = (value) => {
   const kind = row?.kind
   let fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
   // Saved days without this field must still validate when the outbox retries them.
+  if (kind === 'day' && Object.hasOwn(row, 'handoffs')) fields = { ...fields, handoffs }
   if (kind === 'review-round' && row.reviewKind === 'review-loop' && Object.hasOwn(row, 'outcomes')) {
     fields = { ...fields, outcomes: nullable((value) => exact(value, outcomeFields)) }
   }

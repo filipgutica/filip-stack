@@ -293,7 +293,12 @@ const codexMessageEvents = ({ payload, base }) => {
   const untyped = payload.role === 'user' && ((texts.length > 1 && texts.some((value) => userSource(value) !== 'typed')) || hostOpening(texts))
   const pasted = parts.some((part) => typeof part?.text !== 'string')
   const text = texts.join('\n')
-  const marks = { ...(pasted ? { pasted: true } : {}), ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}), ...(untyped ? { untyped: true } : {}) }
+  const marks = {
+    ...(payload.phase === 'commentary' ? { commentary: true } : {}),
+    ...(pasted ? { pasted: true } : {}),
+    ...(payload.role === 'user' && texts.length > 1 ? { parts: texts } : {}),
+    ...(untyped ? { untyped: true } : {}),
+  }
   return text || pasted ? [{ ...base, kind: payload.role, text, ...marks }] : []
 }
 
@@ -355,6 +360,7 @@ const codexSession = ({ rows, unread, path }) => {
     ...spanOf(rows),
     transcriptRows: rows.length,
     models: codexUsage(rows),
+    forked: Boolean(meta.forked_from_id),
     turns: rows.filter(({ type, payload }) => type === 'event_msg' && payload?.type === 'task_started').length,
   }
   const started = Date.parse(meta.timestamp)
@@ -766,8 +772,31 @@ const sessionTools = (events) => {
   })
 }
 
+// The final line of the reply, excluding blockquotes, fenced examples and progress updates.
+const readyFooter = (event) => {
+  if (event.kind !== 'assistant' || event.commentary || typeof event.text !== 'string') return false
+  const text = event.text.trimEnd()
+  const line = text.slice(text.lastIndexOf('\n') + 1).replaceAll('**', '')
+  return /^Ready to close:[ \t]+Yes\.?$/iu.test(line)
+}
+
+const hostNotice = /^(?:Delegated task finished\. Read the result with task_status |Background command completed \(exit \d+\): )/u
+
+const firstHandoff = (events) => {
+  let prompts = 0
+  let firstAt
+  for (const event of events) {
+    if (isTypedPrompt(event) && !hostNotice.test(event.text.trimStart())) {
+      if (!prompts) firstAt = event.at
+      prompts++
+    }
+    if (readyFooter(event)) return prompts ? { prompts, firstAt } : null
+  }
+  return null
+}
+
 const factsOf = ({ session, kind, prompts }) => {
-  const { copiedRows, ...facts } = session.facts
+  const { copiedRows, forked, ...facts } = session.facts
   // A fork still has its original opener for classification and delegate churn. The new usage,
   // typed prompts and tools belong to the session that starts after the copied rows.
   const owned = copiedRows?.size ? { ...session, events: session.events.filter(({ id }) => !copiedRows.has(id)) } : session
@@ -777,6 +806,8 @@ const factsOf = ({ session, kind, prompts }) => {
     ...facts,
     wallMinutes: Number.isFinite(facts.started) ? Math.round((facts.ended - facts.started) / 60000) : 0,
     kind: ownedKind,
+    // A Codex fork has no reliable boundary between inherited prompts and its own.
+    handoff: ownedKind === 'interactive' && !forked ? firstHandoff(owned.events) : null,
     typedPrompts: ownedKind === 'subagent' ? 0 : ownedPrompts.length,
     tools: sessionTools(owned.events),
   }
@@ -866,6 +897,7 @@ const dayFacts = ({ after, before }) => ({
   transcriptRows: since(after.transcriptRows, before?.transcriptRows),
   turns: since(after.turns, before?.turns),
   typedPrompts: since(after.typedPrompts, before?.typedPrompts),
+  handoff: before?.handoff ? null : after.handoff,
   wallMinutes: since(after.wallMinutes, before?.wallMinutes),
   tools: toolsSince({ after: after.tools, before: before?.tools ?? [] }),
   models: usageSince({ after: after.models, before: before?.models ?? [] }),

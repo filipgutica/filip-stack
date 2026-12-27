@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -85,4 +86,21 @@ export const scratchWithFieldGuide = async (t) => {
   session({ machine, text: 'Check the workflow. review-loop round 1.' })
   session({ machine, text: 'Implement the workflow change.', role: 'implementation' })
   return client
+}
+
+export const syntheticUi = (root) => {
+  const uiDirectory = join(root, 'ui')
+  mkdirSync(join(uiDirectory, 'assets'), { recursive: true })
+  const shell = '<!doctype html><html lang="en"><!-- hub-page-data --></html>'
+  const asset = 'console.log("synthetic")\n'
+  writeFileSync(join(uiDirectory, 'index.html'), shell)
+  writeFileSync(join(uiDirectory, 'assets', 'app.js'), asset)
+  writeFileSync(join(uiDirectory, 'manifest.json'), JSON.stringify({
+    dataVersion: 2, sourceTree: 'a'.repeat(40),
+    files: {
+      'index.html': { contentType: 'text/html; charset=utf-8', sha256: createHash('sha256').update(shell).digest('hex') },
+      'assets/app.js': { contentType: 'text/javascript; charset=utf-8', sha256: createHash('sha256').update(asset).digest('hex') },
+    },
+  }))
+  return uiDirectory
 }

@@ -1,15 +1,15 @@
-import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
+import type { Period } from './page-parts'
 import { StackedBarChart } from '@filipgutica/ui-react/components/stacked-bar-chart'
 import { StatusLine } from '@filipgutica/ui-react/components/status-line'
 import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
-import { HubTable, Question, whole } from './page-parts'
+import { PageHeader, HubTable, Question, whole } from './page-parts'
 
 const labels = { accepted: 'Accepted', regression: 'Regressions', rejected: 'Rejected', duplicate: 'Duplicates', unrelated: 'Unrelated' }
 type Outcome = keyof typeof labels
 type Outcomes = Record<Outcome, number> & { tracked: number; recorded: number }
 type Round = { round: string; rounds: number; blocker: number; should: number; outcomes?: Outcomes }
 type Kind = { kind: 'review-loop' | 'review-panel'; runs: number; rounds: Round[] }
-export type ReviewLoopsData = { kinds: Kind[] }
+export type ReviewLoopsData = { period: Period; kinds: Kind[] }
 
 const titles = { 'review-loop': 'Review loops', 'review-panel': 'Review panels' }
 const Decisions = ({ rounds }: { rounds: Round[] }) => {
@@ -44,8 +44,8 @@ const KindSection = ({ kind, runs, rounds }: Kind) => {
         {blockers ? <>Rounds 1 and 2 found <strong>{share(sum(early, 'blocker'), blockers)}</strong> of {whole.format(blockers)} new blocker{blockers === 1 ? '' : 's'} across {whole.format(runs)} run{runs === 1 ? '' : 's'}.</> : 'No new blockers detected.'}
         {loop && <span> {whole.format(tracked)} of {whole.format(attempts)} attempt{attempts === 1 ? '' : 's'} tracked for decisions.</span>}
       </>}
-      todo={loop ? 'Check later rounds for regressions.' : 'Compare findings with the final decision.'}
-      how={`The chart estimates new blockers and should-fix findings from replies across all retained days. Round 6+ groups later passes.${loop ? ' Stored rounds omit the agreed limit and arbiter history. Separate critic counts are unknown. Recorded counts lead summaries for titled attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions caused by earlier fixes. A dash means no summary.' : ' This group includes councils. Separate council counts are unknown.'}`}>
+      todo={attempts > sum(early, 'rounds') ? 'Fewer reviews reach later rounds. Compare the number of attempts before drawing conclusions.' : undefined}
+      how={`The chart estimates new blockers and should-fix findings from replies within these dates. Round 6+ groups later passes.${loop ? ' Stored rounds omit the agreed limit and arbiter history. Separate critic counts are unknown. Recorded counts lead summaries for titled attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions caused by earlier fixes. A dash means no summary.' : ' This group includes councils. Separate council counts are unknown.'}`}>
       {loop && <Decisions rounds={rounds} />}
       <StackedBarChart headingLevel={3} title="New findings per round" categoryLabel="Round" unit="Findings"
         data={rounds.map(({ round, blocker, should }) => ({ label: `Round ${round}`, blocker, should }))}
@@ -55,11 +55,11 @@ const KindSection = ({ kind, runs, rounds }: Kind) => {
   )
 }
 
-export const ReviewLoops = ({ data: { kinds } }: { data: ReviewLoopsData }) => <>
-  <SectionHeader level={1} title="Review loops">
+export const ReviewLoops = ({ data: { kinds, period } }: { data: ReviewLoopsData }) => <>
+  <PageHeader title="Review loops" period={period}>
     <StatusLine tone={kinds.length ? 'info' : 'warning'}>
-      {kinds.length ? 'Budget hits and arbiter calls are unknown.' : 'No review rounds yet.'}
+      {kinds.length ? 'Budget hits and arbiter calls are unknown.' : 'No recorded rounds in this period.'}
     </StatusLine>
-  </SectionHeader>
+  </PageHeader>
   {kinds.map((kind) => <KindSection key={kind.kind} {...kind} />)}
 </>

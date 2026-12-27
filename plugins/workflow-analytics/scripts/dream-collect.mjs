@@ -27,6 +27,7 @@ const onDate = (date) => ({ at }) => typeof at === 'string' && localDate(at) ===
 
 const newDay = ({ date, collectorRelease }) => ({
   kind: 'day', date, collectorRelease, interactiveSessions: 0, eligibleSessions: 0,
+  handoffs: { sessions: 0, prompts: 0, onePrompt: 0 },
   typedPrompts: 0, eligiblePrompts: 0, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
 })
 
@@ -58,6 +59,18 @@ const windowStart = ({ date, since }) => {
   return since && since > oldest ? since : oldest
 }
 
+// Multiple files can hold the same rollout. Only the counters leave the collector.
+const countHandoff = ({ day, handedOff }, { facts: { handoff }, host, hash }, since) => {
+  // Truncating an earlier session at enrollment would understate its prompt count.
+  if (!handoff || !Number.isFinite(Date.parse(handoff.firstAt)) || (since && localDate(handoff.firstAt) < since)) return
+  const id = `${host} ${hash}`
+  if (handedOff.has(id)) return
+  handedOff.add(id)
+  day.handoffs.sessions++
+  day.handoffs.prompts += handoff.prompts
+  if (handoff.prompts === 1) day.handoffs.onePrompt++
+}
+
 // Reduce each transcript to ledger rows and the events needed to link delegates across forks.
 // Only the current file needs its parsed rows and cached date cuts.
 const addSession = ({ reading, session, config, classifiers, repos }) => {
@@ -66,6 +79,7 @@ const addSession = ({ reading, session, config, classifiers, repos }) => {
   const [cwd] = session.cwds
   const source = cwd && realSourceFor({ path: cwd, sources: config.sources })
   if (!source) return
+  countHandoff(reading, session, config.since)
   if (session.facts.transcriptRows > 0) {
     sessions.push(sessionRow({
       session, date: day.date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
@@ -104,7 +118,7 @@ export const measure = ({ root, db, key, config, dates, collectorRelease, listMe
   const repos = new Map()
   const windows = dates.map((date) => ({
     day: newDay({ date, collectorRelease }), activeSince: windowStart({ date, since: config.since }),
-    sessions: [], reviews: [], parents: [],
+    sessions: [], reviews: [], parents: [], handedOff: new Set(),
   }))
   for (const file of files) {
     const transcript = openTranscript(file)

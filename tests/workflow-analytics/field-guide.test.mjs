@@ -18,7 +18,7 @@ import { serializeEnvelope } from '../../plugins/workflow-analytics/scripts/drea
 import { fieldGuideBodies, serializeFieldGuideDay } from '../../plugins/workflow-analytics/scripts/field-guide-wire.mjs'
 import { analyticsPages, analyticsSchema, dropMachine, hasFieldGuide, storeFieldGuide, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
 import { runCli } from '../field-guide/nightly-fixture.mjs'
-import { listenLocal, plugin, scratch } from './client-fixture.mjs'
+import { listenLocal, plugin, scratch, syntheticUi } from './client-fixture.mjs'
 import { writeLegacyGuide } from './legacy-fixture.mjs'
 import privateStrings from './private-strings.json' with { type: 'json' }
 
@@ -39,7 +39,11 @@ const previous = (t) => {
 }
 
 const devHub = async (t, pluginDir = fileURLToPath(plugin)) => {
-  const child = spawn(process.execPath, [join(pluginDir, 'scripts/workflow-analytics-hub.mjs'), 'serve', '--dev'], { stdio: ['ignore', 'pipe', 'inherit'] })
+  // The installed shell isn't rebuilt until release. Test the new page contract with its matching shell.
+  const root = mkdtempSync(join(tmpdir(), 'wa-shell-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const ui = pluginDir === fileURLToPath(plugin) ? ['--ui-dir', syntheticUi(root)] : []
+  const child = spawn(process.execPath, [join(pluginDir, 'scripts/workflow-analytics-hub.mjs'), 'serve', '--dev', ...ui], { stdio: ['ignore', 'pipe', 'inherit'] })
   const lines = createInterface({ input: child.stdout })
   const [line] = await once(lines, 'line')
   lines.close()

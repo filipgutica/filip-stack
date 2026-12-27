@@ -188,17 +188,17 @@ const logCounts = (row) => {
 const logKinds = new Set(['session', 'review-round', 'delegate'])
 
 // Project only the counts rendered in the log.
-const activity = (db) => db.prepare(`
+const activity = (db, start, end) => db.prepare(`
   WITH ranked AS (
     SELECT date, machine, value, json_extract(value, '$.kind') AS kind, json_each.key AS position,
       row_number() OVER (PARTITION BY machine, json_extract(value, '$.kind') ORDER BY date DESC, json_each.key DESC) AS rank
     FROM ingest_ledger, json_each(rows)
-    WHERE kind IN ('session', 'review-round', 'delegate')
+    WHERE date BETWEEN ? AND ? AND kind IN ('session', 'review-round', 'delegate')
   )
   SELECT date, machine, kind, value FROM ranked
   WHERE rank <= 100
   ORDER BY date DESC, machine, position DESC
-`).all().map(({ value, ...row }) => ({ ...row, counts: logCounts(JSON.parse(value)) }))
+`).all(start, end).map(({ value, ...row }) => ({ ...row, counts: logCounts(JSON.parse(value)) }))
 
 const tally = (rows, keyOf) => Object.entries(Object.groupBy(rows, keyOf)).map(([key, group]) => `${key} ${group.length}`)
 const sumCounts = (objects) => objects.reduce((sum, value) => Object.fromEntries(Object.entries(value).map(([key, n]) => [key, (sum[key] ?? 0) + n])), {})
@@ -233,8 +233,8 @@ export const parityLines = (days) => [...weekLines(days), ...days.flatMap(({ dat
   ].map((line) => `${date} ${line}`)
 })].sort()
 
-const reports = ({ db, limit }) => {
-  const nights = db.prepare('SELECT * FROM hub_reports ORDER BY night DESC LIMIT ?').all(limit)
+const reports = ({ db, limit, start = '0000-00-00', end = '9999-12-31' }) => {
+  const nights = db.prepare('SELECT * FROM hub_reports WHERE activity_date BETWEEN ? AND ? ORDER BY night DESC LIMIT ?').all(start, end, limit)
   const days = db.prepare('SELECT * FROM ingest_metrics WHERE date = ? ORDER BY machine')
   return nights.map(({ night, activity_date: date, published_at: publishedAt }) => ({
     night, date, week: isoWeek(date), publishedAt,
@@ -245,14 +245,14 @@ const reports = ({ db, limit }) => {
   }))
 }
 
-const log = (db) => ({
-  activity: activity(db),
-  nights: reports({ db, limit: 7 }).map(({ night, machines }) => ({ night, machines: machines.length })),
+const log = (db, { start, end }) => ({
+  activity: activity(db, start, end),
+  nights: reports({ db, start, end, limit: ledgerDays }).map(({ night, machines }) => ({ night, machines: machines.length })),
   exclusions: db.prepare(`
     SELECT machine, sum(json_extract(metrics, '$.excluded.opening')) AS opening,
       sum(json_extract(metrics, '$.excluded.outside-sources')) AS outsideSources
-    FROM ingest_metrics WHERE date >= ? AND date < ? GROUP BY machine ORDER BY machine
-  `).all(dateBefore({ date: localDate(Date.now()), days: 7 }), localDate(Date.now())),
+    FROM ingest_metrics WHERE date BETWEEN ? AND ? GROUP BY machine ORDER BY machine
+  `).all(start, end),
 })
 
 /** Whether any machine sent Field Guide rows inside the retention window; the navigation follows it. */
@@ -261,7 +261,7 @@ export const hasFieldGuide = (db) => Boolean(db.prepare('SELECT 1 FROM integrati
 
 // Each machine's last reported sync, with whether its revision is the highest any machine
 // reported, and captures and misses by week across machines.
-const fieldGuide = (db) => {
+const fieldGuide = (db, period) => {
   const rows = db.prepare('SELECT machine, date, body FROM integration_field_guide WHERE date >= ? ORDER BY machine, date')
     .all(dateBefore({ date: localDate(Date.now()), days: ledgerDays })).map(({ machine, date, body }) => ({ machine, date, ...JSON.parse(body) }))
   const syncs = new Map()
@@ -270,8 +270,8 @@ const fieldGuide = (db) => {
     if (sync && (!syncs.get(machine) || sync.at > syncs.get(machine).at)) syncs.set(machine, sync)
   }
   const highest = Math.max(-1, ...[...syncs.values()].map((sync) => sync?.revision ?? -1))
-  const start = dateBefore({ date: weekStart(localDate(Date.now())), days: 49 })
-  const weeks = Map.groupBy(rows.filter(({ day, date }) => day && date >= start), ({ date }) => isoWeek(date))
+  const start = period?.start ?? dateBefore({ date: weekStart(localDate(Date.now())), days: 49 })
+  const weeks = Map.groupBy(rows.filter(({ day, date }) => day && date >= start && (!period || date <= period.end)), ({ date }) => isoWeek(date))
   return {
     machines: [...syncs].map(([label, sync]) => ({ label, syncAt: sync?.at ?? null, revision: sync?.revision ?? null, highest: sync?.revision === highest })),
     weeks: [...weeks].sort(([a], [b]) => a.localeCompare(b)).map(([week, days]) => ({
@@ -283,6 +283,6 @@ const fieldGuide = (db) => {
 export const analyticsPages = {
   '/overview': overview,
   '/log': log,
-  '/reports': (db) => ({ reports: reports({ db, limit: ledgerDays }) }),
+  '/reports': (db, period) => ({ reports: reports({ db, ...period, limit: ledgerDays }) }),
   '/field-guide': fieldGuide,
 }

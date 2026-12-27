@@ -2,8 +2,8 @@ import { useId, useState } from 'react'
 import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
 import { StatusLine } from '@filipgutica/ui-react/components/status-line'
 import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
-import { HubTable, Timestamp, machineName, whole } from './page-parts'
-import type { Names } from './page-parts'
+import { PageHeader, HubTable, Timestamp, machineName, whole } from './page-parts'
+import type { Names, Period } from './page-parts'
 import './analytics.css'
 
 type Excluded = { opening: number; 'outside-sources': number }
@@ -15,6 +15,7 @@ type Activity = {
 }
 export type LogData = {
   names: Names
+  period: Period
   activity: Activity[]
   nights: { night: string; machines: number }[]
   exclusions: { machine: string; opening: number; outsideSources: number }[]
@@ -31,7 +32,7 @@ type ReportMachine = {
   followUps: number
 }
 type Report = { date: string; week: string; night: string; publishedAt: string; machines: ReportMachine[] }
-export type ReportData = { names: Names; reports: Report[] }
+export type ReportData = { period: Period; names: Names; reports: Report[] }
 
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 const showDay = (date: string) => day.format(new Date(`${date}T12:00:00Z`))
@@ -70,9 +71,9 @@ export const Log = ({ data }: { data: LogData }) => {
   const [kind, setKind] = useState('all')
   const rows = data.activity.filter((row) => kind === 'all' || kind === row.kind)
   return <>
-    <SectionHeader level={1} title="Log">
-      <StatusLine tone="info">Recent activity from the machines that pushed counts.</StatusLine>
-    </SectionHeader>
+    <PageHeader title="Log" period={data.period}>
+      <StatusLine tone="info">Up to 100 recent entries per machine and activity type.</StatusLine>
+    </PageHeader>
     <div className="analytics-filters">
       <Filter label="Show" value={kind} change={setKind} choices={[['all', 'All activity'], ...Object.entries(kinds)]} />
     </div>
@@ -85,13 +86,13 @@ export const Log = ({ data }: { data: LogData }) => {
         <TableCell wrap>{activityDetail(row)}<span className="ui-meta analytics-counts-only">Counts only</span></TableCell>
       </TableRow>)}
     </HubTable>
-    <HubTable title="Nightly runs" empty={data.nights.length ? undefined : 'No morning report has been published.'}
+    <HubTable title="Nightly runs" empty={data.nights.length ? undefined : 'No morning reports for these activity dates.'}
       columns={['Night', numeric('Machines reporting')]}>
       {data.nights.map(({ night, machines }) => <TableRow key={night}>
         <TableCell><time dateTime={night}>{showDay(night)}</time></TableCell><TableCell numeric>{machines}</TableCell>
       </TableRow>)}
     </HubTable>
-    <HubTable title="Excluded sessions in the last seven days" empty={data.exclusions.length ? undefined : 'No session counts received.'}
+    <HubTable title="Excluded sessions in this period" empty={data.exclusions.length ? undefined : 'No session counts received.'}
       columns={['Machine', numeric('Outside sources'), numeric('Opening only')]}>
       {data.exclusions.map(({ machine, outsideSources, opening }) => <TableRow key={machine}>
         <TableCell>{machineName(data.names, machine)}</TableCell><TableCell numeric>{outsideSources}</TableCell><TableCell numeric>{opening}</TableCell>
@@ -139,7 +140,7 @@ const ReportEntry = ({ report, names }: { report: Report; names: Names }) => (
   </article>
 )
 
-export const Reports = ({ data: { names, reports } }: { data: ReportData }) => {
+export const Reports = ({ data: { names, reports, period } }: { data: ReportData }) => {
   const weeks = [...new Set(reports.map(({ week }) => week))]
   const [week, setWeek] = useState(weeks[0] ?? '')
   const [copy, setCopy] = useState('')
@@ -153,9 +154,9 @@ export const Reports = ({ data: { names, reports } }: { data: ReportData }) => {
     }
   }
   return <>
-    <SectionHeader level={1} title="Reports">
-      <StatusLine tone="info">{reports.length ? 'One morning report for all machines.' : 'No morning reports yet.'}</StatusLine>
-    </SectionHeader>
+    <PageHeader title="Reports" period={period}>
+      <StatusLine tone="info">{reports.length ? 'Weeks and downloads include only the selected activity dates.' : 'No reports for these activity dates.'}</StatusLine>
+    </PageHeader>
     {weeks.length > 0 && <>
       <div className="analytics-filters">
         <Filter label="Week" value={week} change={(value) => { setWeek(value); setCopy('') }}
