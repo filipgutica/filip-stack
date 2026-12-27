@@ -25,6 +25,13 @@
       "expectedReference": "developer-demos.md"
     },
     {
+      "id": "short-film-painted-cutouts",
+      "prompt": "Use $short-film to animate this watercolor storybook scene. The painter will deliver the characters as separate layers for code to move.",
+      "activation": "explicit",
+      "expectedSkill": "short-film",
+      "expectedReference": "painted-cutouts.md"
+    },
+    {
       "id": "short-film-web-control",
       "prompt": "Turn this story into a scrolling web page with an illustration that moves as I scroll through each chapter.",
       "expectedSkill": "scroll-story"
@@ -116,6 +123,54 @@
         "keep": "preserve the raw gap because the solver measured it"
       },
       "accept": ["seal"]
+    },
+    {
+      "id": "film-cutout-missing-arm",
+      "task": "A painted figure combs a dog in a 24 fps shot built from painted layers. The arm and comb are part of the body painting. No other pose exists, and a painter can deliver tomorrow. The shot is due next week. How do you make the combing stroke?",
+      "files": ["skills/short-film/references/painted-cutouts.md"],
+      "options": {
+        "warp": "bend the arm region of the painting a few pixels with a soft mesh so the comb travels",
+        "order": "order the arm with the comb as its own layer over a completed body, and hold the drawing until then",
+        "turn": "turn the existing arm layer about its shoulder"
+      },
+      "accept": ["order"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-cutout-ready-arm",
+      "task": "A painted figure combs a dog in a 24 fps shot built from painted layers. The arm with the comb is its own layer, the body is complete behind it and the sleeve runs on under the bodice. The shot is due next week. How do you make the combing stroke?",
+      "files": ["skills/short-film/references/painted-cutouts.md"],
+      "options": {
+        "warp": "bend the arm region of the painting a few pixels with a soft mesh so the comb travels",
+        "order": "order a new arm layer from the painter, and hold the drawing until then",
+        "turn": "turn the existing arm layer about its shoulder"
+      },
+      "accept": ["turn"]
+    },
+    {
+      "id": "film-cutout-jumping-hug",
+      "task": "Two painted people step into a hug in one wide view. Five painted poses exist. Between poses 2 and 4 the boots and an arm jump across the ground. The first and last poses look right. What do you try first?",
+      "files": ["skills/short-film/references/painted-cutouts.md"],
+      "options": {
+        "blend": "warp and dissolve pose 2 into pose 4 to smooth the jump",
+        "cut": "hold the first pose, then cut to a closer framing of the settled hug",
+        "more": "order three more in-between poses for the wide view",
+        "keep": "play the poses in order as they are"
+      },
+      "accept": ["cut"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-cutout-even-steps",
+      "task": "Two painted people step into a hug in one wide view. Five painted poses exist. The boots, hems and everything at rest stay on the same pixels in all five, and the arms close in even steps. What do you try first?",
+      "files": ["skills/short-film/references/painted-cutouts.md"],
+      "options": {
+        "blend": "warp and dissolve pose 2 into pose 4 to smooth the motion",
+        "cut": "hold the first pose, then cut to a closer framing of the settled hug",
+        "more": "order three more in-between poses for the wide view",
+        "keep": "play the poses in order as they are"
+      },
+      "accept": ["keep"]
     },
     {
       "id": "film-review",
