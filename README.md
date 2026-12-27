@@ -620,9 +620,9 @@ Host config gives every machine the same global guidance, agent profiles, and
 output styles. The `filip-stack` CLI applies it from a local checkout of this
 repository.
 
-In T3, leads settle routine choices from project conventions. When
-precedents conflict on a reversible choice, the lead can consult Astra once
-within the agreed scope. Approval and spending limits still apply.
+T3 leads decide cheap, reversible choices themselves. When project conventions
+conflict and choosing poorly has a concrete cost, they consult Astra once.
+Astra leads decide directly. Approval and spending limits still apply.
 
 ### Set up a machine
 

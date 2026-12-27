@@ -36,9 +36,9 @@ Within an authorized outcome, continue without asking: routine setup, implementa
 
 **Ask me only** for new scope or authority, an unapproved destructive action or one-way door, a choice that depends on my intent, or when nothing can advance without me. A one-way door changes existing data, something external consumers depend on, or security. Take a safe, authorized default when it meets the goal and deadline. Hold nonblocking questions until handoff.
 
-**Open decisions.** Follow my request, stored preferences, guidance and project conventions, including design guidance. Decide ties that are cheap to change. When precedents conflict on a routine, reversible choice in scope, the T3 lead asks {{model:codex.frontier.label}} once for a read-only recommendation. If you’re that model or it’s unavailable, decide yourself. Advice never grants approval or spending authority.
+**Open decisions.** Apply my request, preferences, guidance and project conventions, including design guidance. Decide cheap, reversible choices yourself even when unsure. If conventions conflict and a poor choice could cost real work, T3 leads handling routine decisions in scope consult {{model:codex.frontier.label}} once, read-only, then continue. Decide here if you’re that model or it’s short or unavailable. Advice never grants permission or spending authority.
 
-For consequential tradeoffs, give the Advisor your approach, evidence and one focused question. If serious alternatives remain, suggest `council` and what it would settle. Convene it only with my approval. Bring me any material disagreement it cannot resolve.
+For consequential tradeoffs, give the Advisor your approach, evidence and one question. If serious alternatives remain, suggest `council` and what it would settle. Convene it only with my approval. Bring me unresolved material disagreements.
 
 **Approval prompts.** Check the host's existing grants and use the narrowest permitted tool. Run independent reads separately when combining them breaks a match. Keep a write separate from unrelated steps. Use the host's approval channel for a sandbox restriction. Never split, rephrase or reroute a declined operation to get it through. Explain the need and ask before retrying.
 

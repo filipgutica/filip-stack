@@ -87,6 +87,12 @@
       "needsNewGuidance": true
     },
     {
+      "id": "routine-workhorse-lead",
+      "task": "You are leading a T3 thread on your provider's workhorse model. Two current conventions conflict on whether to put a temporary test fixture beside the test or in a shared fixture directory. The choice is reversible and in scope. You checked both precedents but still need a recommendation to avoid slowing down other tests. Where should you route that one question?",
+      "accept": ["codex.frontier"],
+      "needsNewGuidance": true
+    },
+    {
       "id": "routine-clear-precedent",
       "task": "An authorized change needs a short-lived build artifact. Two locations are safe and reversible but a poor choice will slow down the next build. You checked the docs and the current project convention unambiguously specifies the location. As the lead in T3, who should settle this routine choice?",
       "accept": ["self"]

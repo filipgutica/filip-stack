@@ -7,7 +7,6 @@
 | Bulk mechanical edits and summaries | `{{model:claude.balanced.id}}` high | This thread |
 | Routine review | `{{model:codex.workhorse.id}}` high | `reviewer` |
 | Critique, or independent high-risk tests | `{{model:codex.workhorse.id}}` high | `critic`, or a separate `worker` for tests |
-| Advice, or a plan I asked you to delegate | `{{model:codex.frontier.id}}` high | None: decide here |
 | Synthesis over 200K tokens, or a second security review | `antigravity` / `{{model:antigravity.specialist.id}}`, `thought_level: high` | `explorer`, or report the missing review |
 
 - Execute with native Claude agents. Assume Claude wrote user or unattributed work.
