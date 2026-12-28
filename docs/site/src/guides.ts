@@ -1,5 +1,5 @@
-import type { Component } from "vue";
-import CoverFigure from "./components/lesson/CoverFigure.vue";
+import type { ComponentType } from "react";
+import CoverFigure from "./components/lesson/CoverFigure";
 
 export interface Guide {
   title: string;
@@ -9,7 +9,7 @@ export interface Guide {
   readingMinutes: number;
   summary: string;
   /** The guide's opening figure, shown in its static final state. */
-  art: Component;
+  art: ComponentType;
 }
 
 export const guidesHref = "/filip-stack/guides/";

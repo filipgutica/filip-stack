@@ -168,7 +168,7 @@ changes.
 
 ```sh
 pnpm --dir docs/site install --frozen-lockfile
-pnpm --dir docs/site check                                         # Astro and vue-tsc check
+pnpm --dir docs/site check                                         # Astro and TypeScript check
 pnpm --dir docs/site build                                         # build and validate catalog
 pnpm --dir docs/site exec playwright install --with-deps chromium  # once per fresh checkout
 pnpm --dir docs/site test:e2e                                      # Playwright tests

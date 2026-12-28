@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
 import {
   guideRoutes,
+  hydrated,
   openPageType,
   pageTypes,
   routes,
@@ -17,6 +18,22 @@ import {
   settleScroll,
 } from "./guide";
 
+// The project menu asks react-ui's site for the family list on every load. An empty answer keeps the built-in menu, so the tests run offline.
+const test = base.extend<{ projectList: void }>({
+  projectList: [
+    async ({ context }, use) => {
+      await context.route("https://filipgutica.github.io/react-ui/projects.json", (route) =>
+        route.fulfill({
+          headers: { "access-control-allow-origin": "*" },
+          json: [],
+        }),
+      );
+      await use();
+    },
+    { auto: true },
+  ],
+});
+
 test("the lesson's figures and links work after hydration", async ({
   page,
 }) => {
@@ -27,8 +44,7 @@ test("the lesson's figures and links work after hydration", async ({
     }),
   ).toHaveAttribute("href", "/filip-stack/skills/agent-ready-environments/");
   await openGuideFromOverview(page);
-  // Appearance controls only exist once the shared shell has hydrated.
-  await expect(page.getByRole("group", { name: "Color theme" })).toBeVisible();
+  await hydrated(page);
 
   const channels = page.locator(".channels > li");
   await expect(channels).toHaveCount(4);
@@ -213,7 +229,7 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   // Enter on it brings back the address, the scroll position, and focus.
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(lesson);
-  await expect(page.getByRole("group", { name: "Color theme" })).toBeVisible();
+  await hydrated(page);
   const storyLink = page.locator('.story a[href="#who-does-what"]').first();
   await storyLink.scrollIntoViewIfNeeded();
   await settleScroll(page);
@@ -260,7 +276,7 @@ test("the lesson's Back button returns from in-page jumps", async ({ page }) => 
   // Phone: the page gains room at its end, so the footer clears the button.
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(lesson);
-  await expect(page.getByRole("group", { name: "Color theme" })).toBeAttached();
+  await hydrated(page);
   await storyLink.scrollIntoViewIfNeeded();
   await storyLink.click();
   await expect(back).toBeVisible();
@@ -390,16 +406,19 @@ test("copies install commands and command-table rows after hydration", async ({
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/filip-stack/");
+  await hydrated(page);
   await page
     .locator("#install")
     .getByRole("button", { name: "Copy code" })
     .click();
+  await expect(page.locator("#install").getByRole("status")).toHaveText("Code copied.");
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(
       "claude plugin marketplace add filipgutica/filip-stack\nclaude plugin install workflow@filip-stack",
     );
   await page.goto("/filip-stack/cli/");
+  await hydrated(page);
   await page
     .getByRole("button", {
       name: "Copy filip-stack field-guide-sync",
@@ -409,6 +428,9 @@ test("copies install commands and command-table rows after hydration", async ({
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe("filip-stack field-guide-sync");
+  await expect(
+    page.getByRole("status").filter({ hasText: "filip-stack field-guide-sync copied." }),
+  ).toHaveCount(1);
   for (const [skill, command] of [
     [
       "full-send",
@@ -424,6 +446,7 @@ test("copies install commands and command-table rows after hydration", async ({
     ],
   ]) {
     await page.goto(`/filip-stack/skills/${skill}/`);
+    await hydrated(page);
     await page.getByRole("button", { name: "Copy code", exact: true }).click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
@@ -450,24 +473,66 @@ test("wide code scrolls inside a region keyboard readers can scroll", async ({
 test("the shared appearance picker persists dark across routes and resets to system", async ({
   page,
 }) => {
+  // System sets no attribute and the stylesheet follows the device, so check the
+  // appearance that the page draws as well as the attribute.
+  const expectTheme = async (choice: "dark" | "system", scheme: "light" | "dark") => {
+    const html = page.locator("html");
+    if (choice === "system") await expect(html).not.toHaveAttribute("data-theme");
+    else await expect(html).toHaveAttribute("data-theme", choice);
+    await expect(html).toHaveCSS("color-scheme", scheme);
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      scheme === "dark" ? "rgb(13, 16, 18)" : "rgb(244, 245, 246)",
+    );
+  };
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/filip-stack/");
+  await hydrated(page);
+  await expectTheme("system", "light");
   await page
     .getByRole("group", { name: "Color theme" })
     .getByRole("button", { name: "Dark theme" })
     .click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expectTheme("dark", "dark");
   await page
     .getByRole("navigation", { name: "Documentation", exact: true })
     .getByRole("link", { name: "Field Guide", exact: true })
     .click();
-  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(page).toHaveURL("/filip-stack/field-guide/");
+  await hydrated(page);
+  await expectTheme("dark", "dark");
   await page
     .getByRole("group", { name: "Color theme" })
     .getByRole("button", { name: "System theme" })
     .click();
-  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await expectTheme("system", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expectTheme("system", "dark");
 });
+
+for (const { path, hash } of [
+  { path: "cli/", hash: "commands" },
+  { path: "agent-ready-environments/", hash: "maintenance" },
+])
+  test(`the skip link on ${path} scrolls from #${hash} back to the start of the content`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await page.goto(`/filip-stack/${path}#${hash}`);
+    await hydrated(page);
+    await expect(page.locator(`#${hash}`)).toBeInViewport();
+    await settleScroll(page);
+    const top = () => page.locator("main").evaluate((main) => main.getBoundingClientRect().top);
+    expect(await top(), "The page opens below the start").toBeLessThan(-300);
+    await page.getByRole("link", { name: "Skip to content" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#main$/);
+    await settleScroll(page);
+    // Main starts just under the header, so the browser puts it at its scroll padding, or shows the top of the page.
+    const wanted = await page.locator("main").evaluate((main) => {
+      const padding = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      return Math.min(main.getBoundingClientRect().top + scrollY, padding);
+    });
+    expect(Math.abs((await top()) - wanted)).toBeLessThan(2);
+  });
 
 test("on a phone, Previous and Next share one row", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -488,11 +553,23 @@ test("the phone drawer supports escape, focus return, and cross-page navigation"
     exact: true,
   });
   const drawer = page.getByRole("dialog", { name: "Documentation" });
+  await hydrated(page);
   await trigger.click();
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("navigation").first()).toHaveAccessibleName("On this page");
+  // The title, and the heading of the page list under the contents.
+  await expect(drawer.getByText("Documentation", { exact: true }).filter({ visible: true })).toHaveCount(2);
   await expect(drawer.getByRole("navigation", { name: "Documentation", exact: true }).getByRole("link"))
     .toHaveCount(sidebarRoutes.length);
+  // Tab stays in the drawer, or leaves the page for the browser's own controls.
+  for (let index = 0; index < 8; index++) {
+    await page.keyboard.press(index < 4 ? "Shift+Tab" : "Tab");
+    expect(
+      await drawer.evaluate(
+        (element) => element.contains(document.activeElement) || !document.hasFocus(),
+      ),
+    ).toBe(true);
+  }
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -501,6 +578,7 @@ test("the phone drawer supports escape, focus return, and cross-page navigation"
   await expect(page).toHaveURL("/filip-stack/skills/engineering/");
   await expect(drawer).toBeHidden();
   await expect(page.locator("main h1")).toHaveText("engineering");
+  await hydrated(page);
   await page
     .getByRole("button", { name: "Documentation: engineering", exact: true })
     .click();
@@ -524,6 +602,7 @@ test("the phone drawer supports escape, focus return, and cross-page navigation"
   ).toBe(true);
   // A guide is not a sidebar row, so its trigger names only the rail.
   await page.goto("/filip-stack/agent-ready-environments/");
+  await hydrated(page);
   await page.getByRole("button", { name: "Documentation", exact: true }).click();
   await drawer.getByRole("navigation", { name: "On this page", exact: true })
     .getByRole("link", { name: "Who does what", exact: true }).click();
@@ -546,6 +625,8 @@ for (const theme of themes)
         });
         await page.emulateMedia({ colorScheme: theme });
         await openPageType({ page, entry, width });
+        // A server and client mismatch is an error only once React has run.
+        await hydrated(page);
         await expect(
           page.getByRole("group", { name: "Color theme" }),
         ).toBeVisible();

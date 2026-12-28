@@ -19,7 +19,14 @@
     "tests/field-guide/field-guide-lifecycle.test.mjs:107-113|tests/field-guide/field-guide-lifecycle.test.mjs:90-97",
     "tests/field-guide/field-guide-lifecycle.test.mjs:115-122|tests/field-guide/field-guide-lifecycle.test.mjs:138-145",
     "plugins/field-guide/skills/field-guide/scripts/field-guide.mjs:576-579|plugins/field-guide/skills/field-guide/scripts/field-guide.mjs:872-876",
-    "tests/field-guide/field-guide-lifecycle.test.mjs:203-206|tests/field-guide/field-guide-lifecycle.test.mjs:72-85"
+    "tests/field-guide/field-guide-lifecycle.test.mjs:203-206|tests/field-guide/field-guide-lifecycle.test.mjs:72-85",
+    "docs/site/src/components/pages/DesignSystemPage.tsx:179-198|docs/site/src/components/pages/FieldGuidePage.tsx:190-214",
+    "docs/site/src/components/pages/CliPage.tsx:104-118|docs/site/src/components/pages/FieldGuidePage.tsx:51-65",
+    "docs/site/src/components/pages/AgentReadyEnvironmentsPage.tsx:1005-1023|docs/site/src/components/pages/AgentReadyEnvironmentsPage.tsx:1321-1332",
+    "docs/site/src/components/pages/AgentReadyEnvironmentsPage.tsx:1009-1028|docs/site/src/components/pages/AgentReadyEnvironmentsPage.tsx:508-523",
+    "docs/site/src/components/pages/AgentReadyEnvironmentsPage.tsx:756-780|docs/site/src/components/pages/AgentReadyEnvironmentsPage.tsx:836-867",
+    "docs/site/src/components/pages/CliPage.tsx:99-111|docs/site/src/components/pages/OverviewPage.tsx:91-104",
+    "docs/site/src/components/pages/DesignSystemPage.tsx:109-121|docs/site/src/components/pages/FieldGuidePage.tsx:54-66"
   ],
   "clone_fingerprints": [
     "dup:4bdc18bb:2",
@@ -41,6 +48,13 @@
     "dup:eaa36340:2",
     "dup:0df68b71:2",
     "dup:9257aa49:2",
-    "dup:a8fa6804:2"
+    "dup:a8fa6804:2",
+    "dup:c43521e1:2",
+    "dup:88705e95:2",
+    "dup:4fd45a05:2",
+    "dup:4de95563:2",
+    "dup:ff145dc7:2",
+    "dup:18fcb8d3:2",
+    "dup:f83c2312:2"
   ]
 }
