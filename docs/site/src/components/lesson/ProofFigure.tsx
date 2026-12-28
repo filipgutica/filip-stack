@@ -30,8 +30,8 @@ export default function ProofFigure() {
           The proof
         </text>
         <rect className="panel" x="224" y="30" width="200" height="176" rx="8" />
-        {rows.map((row, index) => (
-          <g key={row.label} style={{ "--n": index }}>
+        {rows.map((row) => (
+          <g key={row.label}>
             <text className="row" x="236" y={row.y}>
               {row.label}
             </text>

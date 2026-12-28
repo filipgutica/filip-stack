@@ -18,19 +18,14 @@ import {
   settleScroll,
 } from "./guide";
 
-// The project menu asks react-ui's site for the family list on every load. Answer it here, so the tests run offline.
+// The project menu asks react-ui's site for the family list on every load. An empty answer keeps the built-in menu, so the tests run offline.
 const test = base.extend<{ projectList: void }>({
   projectList: [
     async ({ context }, use) => {
       await context.route("https://filipgutica.github.io/react-ui/projects.json", (route) =>
         route.fulfill({
           headers: { "access-control-allow-origin": "*" },
-          json: [["filip-stack", "Filip Stack"], ["ui", "UI"]].map(([id, label]) => ({
-            id,
-            label,
-            href: `https://filipgutica.github.io/${id}/`,
-            repository: `https://github.com/filipgutica/${id}`,
-          })),
+          json: [],
         }),
       );
       await use();

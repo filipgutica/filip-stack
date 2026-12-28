@@ -7,14 +7,13 @@ import { lessonPillars, principles } from "./pillars";
 // shows, under each job, the tiles of the pillars that principle relies on, so
 // a principle with tiles in several columns spans jobs. The grid is drawn for
 // the eye; a list under it says the same for screen readers. Motion lays the
-// job columns, then fills each principle's row; the base styles are the final
-// state.
+// job columns; the base styles are the final state.
 const jobs = (["Tell", "Check", "Bound"] as const).map((job, index) => ({
   job,
   pillars: lessonPillars.filter((pillar) => pillar.job === job),
   style: { "--i": index },
 }));
-const rows = principles.map((principle, index) => {
+const rows = principles.map((principle) => {
   const uses = principle.pillars as readonly number[];
   const cells = jobs.map(({ job, pillars }) => ({
     job,
@@ -22,7 +21,6 @@ const rows = principles.map((principle, index) => {
   }));
   return {
     name: principle.name,
-    style: { "--i": index },
     cells,
     // Said in full for screen readers, which skip the drawn grid.
     sentence: `${principle.name} relies on ${uses
@@ -52,11 +50,11 @@ export default function FitFigure() {
         ))}
         {rows.map((row) => (
           <Fragment key={row.name}>
-            <span className="fit__name" style={row.style}>
+            <span className="fit__name">
               <span className="fit__principle">{row.name}</span>
             </span>
             {row.cells.map((cell) => (
-              <span key={cell.job} className="fit__cell" style={row.style}>
+              <span key={cell.job} className="fit__cell">
                 <span className="fit__cell-job">{cell.numbers.length ? cell.job : ""}</span>
                 {cell.numbers.map((number) => (
                   <span key={number} className="fit__tile">
