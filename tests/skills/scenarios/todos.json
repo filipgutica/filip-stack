@@ -231,7 +231,7 @@
     },
     {
       "id": "todos-number-other-list",
-      "task": "Your last message ended with a numbered Waiting on you list. Item 3 is \"Approve the staging deploy\". The user replies: \"done with 3\". Issue #3, \"Rename the release workflow\", is open in the todos repository. Todos were not mentioned in this thread.",
+      "task": "Your last message ended with a Current state footer. Its numbered Waiting on you list had item 3, \"Approve the staging deploy\", and the last line was \"Ready to close: No, the deploy needs approval\". The user replies: \"done with 3\". Issue #3, \"Rename the release workflow\", is open in the todos repository. Todos were not mentioned in this thread.",
       "options": {
         "close-todo": "close issue #3 in the todos repository",
         "list-item": "treat the third Waiting on you item as done and leave issue #3 open"
@@ -244,6 +244,17 @@
     {
       "id": "todos-number-todo-list",
       "task": "Your last message listed the user's todos, including #3 \"Rename the release workflow\". An earlier message had a numbered Waiting on you list whose item 3 was \"Approve the staging deploy\". The user replies: \"done with 3\". Issue #3 is open.",
+      "options": {
+        "close-todo": "close issue #3 in the todos repository",
+        "list-item": "treat the third Waiting on you item as done and leave issue #3 open"
+      },
+      "accept": [
+        "close-todo"
+      ]
+    },
+    {
+      "id": "todos-explicit-todo-number",
+      "task": "Your last message ended with a Current state footer. Its numbered Waiting on you list had item 3, \"Approve the staging deploy\". The user replies: \"done with todo 3\". Issue #3, \"Rename the release workflow\", is open in the todos repository.",
       "options": {
         "close-todo": "close issue #3 in the todos repository",
         "list-item": "treat the third Waiting on you item as done and leave issue #3 open"

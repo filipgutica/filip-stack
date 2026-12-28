@@ -219,10 +219,20 @@ Author: Anthropic
 
    END OF TERMS AND CONDITIONS
 
-## Anthropic knowledge work plugins
+## Anthropic ux-copy
 
 Source: https://github.com/anthropics/knowledge-work-plugins
-Tracked paths: `design/skills/ux-copy` and `design/skills/accessibility-review`
+Tracked path: `design/skills/ux-copy`
+Baseline: `7c79abd1e3d6` (reviewed 2026-12-28)
+Author: Anthropic
+
+Licensed under the Apache License 2.0, reproduced under
+[Anthropic skills](#anthropic-skills).
+
+## Anthropic accessibility-review
+
+Source: https://github.com/anthropics/knowledge-work-plugins
+Tracked path: `design/skills/accessibility-review`
 Baseline: `7c79abd1e3d6` (reviewed 2026-12-28)
 Author: Anthropic
 

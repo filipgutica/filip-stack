@@ -34,7 +34,7 @@ Read every source and test file in scope from first line to last. Record path, r
 
 Give each candidate an ID, exact inclusive ranges, evidence, the smallest change and a check that would expose a regression.
 
-Send **every** candidate, including bugs and late discoveries, to a different agent charged with defending what exists or disproving the evidence. Record the reviewer, the strongest defense, its evidence and a verdict per ID. Exclude defended, unresolved and independently unchecked candidates from savings. If a required capability is unavailable, name the gap and mark that part incomplete.
+Send **every** candidate, including bugs and late discoveries, to a different agent charged with defending what exists or disproving the evidence. Record the reviewer, the strongest defense, its evidence and a verdict per ID. Exclude defended, unresolved and independently unchecked candidates from confirmed findings and savings. If a required capability is unavailable, name the gap and mark that part incomplete.
 
 ## Count and report
 

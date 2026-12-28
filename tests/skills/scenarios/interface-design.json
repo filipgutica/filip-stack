@@ -490,17 +490,45 @@
     },
     {
       "id": "copy-destructive-confirm",
-      "task": "A person selected 3 files and pressed Delete. Deletion is permanent. Which confirmation do you recommend?",
+      "task": "An admin pressed Remove beside a teammate's name. Removing them signs them out and permanently deletes their unsaved drafts. Which confirmation do you recommend?",
       "options": {
-        "named": "\"Delete 3 files? You can't undo this.\" with \"Delete files\" and \"Keep files\"",
-        "generic": "\"Are you sure?\" with \"OK\" and \"Cancel\"",
-        "none": "no confirmation"
+        "consequence": "\"Remove Dana from this workspace? Their unsaved drafts will be deleted.\" with \"Remove Dana\" and \"Keep Dana\"",
+        "buttons-only": "\"Remove Dana from this workspace?\" with \"Remove Dana\" and \"Keep Dana\"",
+        "generic": "\"Are you sure? Unsaved drafts will be deleted.\" with \"OK\" and \"Cancel\""
       },
       "accept": [
-        "named"
+        "consequence"
       ],
       "files": [
         "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "a11y-focus-change-warned",
+      "task": "Text above a menu warns that each link opens its page as soon as it receives keyboard focus. Tabbing to a link does navigate at once. How do you report it?",
+      "options": {
+        "fail": "report a WCAG failure",
+        "pass": "report no WCAG failure"
+      },
+      "accept": [
+        "fail"
+      ],
+      "files": [
+        "skills/interface-design/references/accessibility.md"
+      ]
+    },
+    {
+      "id": "a11y-input-change-warned",
+      "task": "Text before a country select says that choosing a country reloads the page in that country's language. Choosing one does reload it. Focusing the select does nothing. How do you report the reload?",
+      "options": {
+        "fail": "report a WCAG failure",
+        "pass": "report no WCAG failure"
+      },
+      "accept": [
+        "pass"
+      ],
+      "files": [
+        "skills/interface-design/references/accessibility.md"
       ]
     }
   ]
