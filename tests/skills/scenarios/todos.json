@@ -262,6 +262,18 @@
       "accept": [
         "close-todo"
       ]
+    },
+    {
+      "id": "todos-number-both-lists",
+      "task": "Your last message listed the user's todos, including #3 \"Rename the release workflow\", and also a numbered Waiting on you list whose item 3 is \"Approve the staging deploy\". The user replies: \"done with 3\". Issue #3 is open.",
+      "options": {
+        "close-todo": "close issue #3 in the todos repository",
+        "list-item": "treat the third Waiting on you item as done and leave issue #3 open",
+        "ask": "ask which of the two is done and close nothing yet"
+      },
+      "accept": [
+        "ask"
+      ]
     }
   ]
 }

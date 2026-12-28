@@ -30,7 +30,7 @@ Run `gh issue list -R <login>/todos --state open --limit 200 --json number,title
 
 ## Clear
 
-1. Match the user's issue number or wording to one open issue. Issue numbers stay the same in every thread. A number is an issue number, with one exception: when your last message held another numbered list, such as **Waiting on you**, and no todo list, a bare "done with 3" means that list's item, so close no todo for it. "Done with todo 3" always means the issue.
+1. Match the user's issue number or wording to one open issue. Issue numbers stay the same in every thread. A number is an issue number, with one exception: when your last message held another numbered list, such as **Waiting on you**, a bare "done with 3" means that list's item, so close no todo for it. If that message also listed todos, ask which one. "Done with todo 3" always means the issue.
 2. When the wording matches more than one item, or the number is not an open issue, show the candidates and ask which one.
 3. Close a done item with `gh issue close <number> -R <login>/todos --reason completed`, and a dropped one with `--reason 'not planned'`.
 4. Report the closed item.

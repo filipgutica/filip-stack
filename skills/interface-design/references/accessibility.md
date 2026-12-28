@@ -16,10 +16,11 @@ element that decides it. A "no" is a finding.
 4. Does the content reflow at 320 CSS pixels wide without sideways
    scrolling, apart from content that needs two dimensions, and work with
    text at 200%? (WCAG 1.4.10, 1.4.4)
-5. Can people pause, stop, or hide content that starts by itself beside other
-   content and moves, blinks, or scrolls for more than five seconds, or that
-   updates by itself? Can they pause, stop, or mute audio that plays by itself
-   for more than three seconds? (WCAG 2.2.2, 1.4.2)
+5. Does content that moves or updates by itself, or audio that plays by
+   itself, meet its criterion? Read the durations, accepted controls, and
+   exceptions there before you decide.
+   ([WCAG 2.2.2](https://www.w3.org/TR/WCAG22/#pause-stop-hide),
+   [1.4.2](https://www.w3.org/TR/WCAG22/#audio-control))
 
 ## Operate
 
@@ -33,10 +34,9 @@ element that decides it. A "no" is a finding.
 9. Is each pointer target at least 24 by 24 CSS pixels, or does it pass the
    24px circle spacing test, apart from the documented exceptions?
    (WCAG 2.5.8)
-10. Can people turn off each time limit, set it to at least ten times its
-    default, or extend it at least ten times with a simple action after a
-    warning that gives them 20 seconds? Limits that are essential, real-time,
-    or longer than 20 hours are exempt. (WCAG 2.2.1)
+10. Does each time limit meet one of the options or exceptions in
+    [WCAG 2.2.1](https://www.w3.org/TR/WCAG22/#timing-adjustable)? Read them
+    before you decide; a single chance to extend is not enough.
 
 ## Understand with assistive technology
 
@@ -44,8 +44,9 @@ element that decides it. A "no" is a finding.
     name contain its visible label? (WCAG 4.1.2, 2.5.3)
 12. Are headings, lists, tables, and landmarks marked up as what they look
     like? (WCAG 1.3.1)
-13. Does each field have a visible label or instruction that says what to
-    enter, tied to the field in code? (WCAG 3.3.2, 1.3.1)
+13. Can people see what to enter in each field, from a label or instruction
+    for the field or its group, and does the code expose the same
+    relationship? (WCAG 3.3.2, 1.3.1)
 14. Can assistive technology present each status message, such as "Saved",
     "Loading", or "5 results", without moving focus? Content that a person
     opens, such as an accordion panel, is not a status message. (WCAG 4.1.3)
