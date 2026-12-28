@@ -52,10 +52,6 @@
     // This gate owns JavaScript/TypeScript; the site build resolves CSS and Vite queries.
     "**/*.css",
   ],
-  "ignoreUnresolvedImports": [
-    "@filipgutica/ui/theme.css?raw",
-    "@filipgutica/ui/themes/graphite-indigo.css?raw",
-  ],
   "rules": {
     "unused-dev-dependencies": "error",
   },

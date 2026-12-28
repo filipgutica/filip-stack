@@ -19,7 +19,7 @@ for (const width of widths)
       await expect(page.getByRole("button", { name: /^Copy / })).toHaveCount(
         0,
       );
-      if (width <= 800) await page.locator(".fg-site-rail__summary").click();
+      if (width <= 800) await page.locator(".fg-site-rail > details > summary").click();
       const nav = page.getByRole("navigation", {
         name: "Documentation",
         exact: true,

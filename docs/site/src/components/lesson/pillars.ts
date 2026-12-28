@@ -31,7 +31,7 @@ export const principlesOf = (pillar: number) =>
 
 /**
  * Throws unless the skill ships every reference the lesson links. Call it from
- * Astro's getStaticPaths: a throw while Vue renders the page is only logged.
+ * Astro's getStaticPaths, so a missing one stops the build before any page renders.
  */
 export const assertLessonReferences = (references: readonly string[]) => {
   const missing = [...lessonPillars.map(({ file }) => file), maintenanceFile]

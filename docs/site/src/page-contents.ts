@@ -1,6 +1,6 @@
-import type { UiSiteNavGroup } from "@filipgutica/ui/site";
+import type { SiteNavGroup } from "@filipgutica/react-ui/site";
 
-export const pageContents: Partial<Record<string, readonly UiSiteNavGroup[]>> = {
+export const pageContents: Partial<Record<string, readonly SiteNavGroup[]>> = {
   "/filip-stack/": [
     {
       items: [

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, type Ref } from "vue";
+import { useLayoutEffect, type RefObject } from "react";
 
 /**
  * Runs the lesson's scroll story inside `root`:
@@ -13,18 +13,17 @@ import { onBeforeUnmount, onMounted, type Ref } from "vue";
  * - Printing removes `motion`, so a printed page shows every final state.
  */
 export const useScrollStory = (
-  root: Ref<HTMLElement | undefined>,
-  progress: Ref<HTMLElement | undefined>,
+  root: RefObject<HTMLElement | null>,
+  progress: RefObject<HTMLElement | null>,
 ) => {
-  const cleanups: (() => void)[] = [];
-  const listen = (type: string, handler: () => void) => {
-    addEventListener(type, handler, { passive: true });
-    cleanups.push(() => removeEventListener(type, handler));
-  };
-
-  onMounted(() => {
-    const story = root.value;
+  useLayoutEffect(() => {
+    const story = root.current;
     if (!story) return;
+    const cleanups: (() => void)[] = [];
+    const listen = (type: string, handler: () => void) => {
+      addEventListener(type, handler, { passive: true });
+      cleanups.push(() => removeEventListener(type, handler));
+    };
     story.classList.add("ready");
 
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -101,7 +100,7 @@ export const useScrollStory = (
     };
     const syncProgress = () => {
       const scrollable = document.documentElement.scrollHeight - innerHeight;
-      progress.value?.style.setProperty("transform", `scaleX(${scrollable > 0 ? scrollY / scrollable : 1})`);
+      progress.current?.style.setProperty("transform", `scaleX(${scrollable > 0 ? scrollY / scrollable : 1})`);
     };
     let queued = false;
     const queue = () => {
@@ -117,7 +116,6 @@ export const useScrollStory = (
     listen("resize", queue);
     syncPin();
     syncProgress();
-  });
-
-  onBeforeUnmount(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
+    return () => cleanups.forEach((cleanup) => cleanup());
+  }, []);
 };

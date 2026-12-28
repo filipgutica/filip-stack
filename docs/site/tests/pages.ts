@@ -33,6 +33,10 @@ export const sidebarRoutes = routes.filter((route) => !guideRoutes.includes(rout
 export const widths = [320, 390, 768, 801, 1280];
 export const themes = ["light", "dark"] as const;
 
+/** Waits until React runs the page: Astro then removes the attribute. The theme picker and buttons are in the server's HTML, so seeing them proves nothing. */
+export const hydrated = (page: Page) =>
+  expect(page.locator("astro-island")).not.toHaveAttribute("ssr");
+
 /** Opens one page type at a viewport width and waits for its heading. */
 export const openPageType = async ({
   page,

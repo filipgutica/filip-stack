@@ -1,10 +1,5 @@
 {
   "finding_counts": {
-    "docs/site/src/components/pages/OverviewPage.vue": {
-      "complexity_critical": {
-        "count": 1
-      }
-    },
     "plugins/field-guide/skills/field-guide/scripts/field-guide-analytics.mjs": {
       "complexity_high": {
         "count": 1
@@ -23,11 +18,6 @@
     }
   },
   "identity_finding_counts": {
-    "docs/site/src/components/pages/OverviewPage.vue\u0000<template>": {
-      "complexity_critical": {
-        "count": 1
-      }
-    },
     "plugins/field-guide/skills/field-guide/scripts/field-guide-analytics.mjs\u0000validateEvent": {
       "complexity_high": {
         "count": 1
