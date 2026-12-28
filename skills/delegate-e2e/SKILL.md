@@ -14,9 +14,8 @@ of the work, integration and communication with the user.
 - Honor the named task, including a whole issue. When invited to choose, pick
   a substantial independent outcome with its own acceptance check and no
   competing writes. If nothing fits, say why and keep the work here.
-- Use the requested model. With Astra leading and no model specified, prefer
-  Opus 5.6. Otherwise follow the host's routing rules. Verify availability
-  and permissions before launch. Report a missing requested model instead
+- Use the requested model. Otherwise follow the host's routing rules. Verify
+  availability and permissions before launch. Report a missing requested model instead
   of silently substituting.
 - Default to a background delegate. In T3 Code use `delegate_task` and the
   repository's checkout rules. Start a separate top-level thread only when
@@ -33,8 +32,7 @@ merge, deploy or expand scope.
 Have the owner implement, test, update affected docs, arrange independent
 review, resolve findings and deliver the authorized result. Apply the same
 repository gates and review budget. Explicitly allow bounded helpers and
-advice where supported and permitted, such as Sonnet for mechanical work
-or Haiku for discovery. Keep accountability with the owner. Reserve any
+advice where supported and permitted. Keep accountability with the owner. Reserve any
 host-restricted steps for the lead.
 
 ## Follow through

@@ -21,6 +21,8 @@ with the screens and user task:
 
 > Review the checkout flow in `src/checkout/` and rank what to fix.
 
+> Is this dialog accessible? What should its delete button say?
+
 For measured improvement rounds, pair it with [hill-climb](../hill-climb/).
 
 Browser checks need the app running and `playwright` or `@playwright/test` in
@@ -47,6 +49,13 @@ labels, colored left bars, or a badge on every row unless they serve the
 content, brief, or design system. It also looks for stacked dialogs, layouts
 that jump while loading, and rows where only a small link is clickable. Taste
 calls stay separate.
+
+**Accessibility.** The agent checks contrast, keyboard use, focus order, control
+names, text alternatives, and announcements. It reports screen reader behavior
+as not tested unless it ran one.
+
+**Copy.** It recommends one wording for a button, error, empty state, tooltip,
+or confirmation, and says why.
 
 **Check.** Two bundled scripts inspect a running UI:
 

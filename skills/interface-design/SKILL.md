@@ -1,6 +1,6 @@
 ---
 name: interface-design
-description: Design, build, review, or check user interfaces and flows, covering hierarchy, interaction, states, interface copy, and accessibility. Uses UX laws, public standards, and the design system. Use when shaping or reshaping a UI or UX direction, critiquing a screen or flow, or checking a running UI before it ships.
+description: Design, build, review, or check user interfaces and flows, covering hierarchy, interaction, states, interface copy, and accessibility. Uses UX laws, public standards, and the design system. Use when shaping or reshaping a UI or UX direction, critiquing a screen or flow, auditing accessibility, wording a button, error, empty state or confirmation, or checking a running UI before it ships.
 ---
 
 # Interface Design
@@ -32,6 +32,10 @@ states, interface copy, and accessibility.
 - **Review.** Read [references/standards.md](references/standards.md) and
   answer each question that applies to the screens in scope. Read
   `laws.md` when a finding needs a law to explain it.
+- **Accessibility.** For an audit, or the accessibility part of a review, read
+  [references/accessibility.md](references/accessibility.md).
+- **Copy.** To write or review interface text, read the interface copy section
+  of [references/craft.md](references/craft.md#interface-copy).
 - **Check.** Run the repository's own accessibility, lint, and visual checks
   on the running UI. Then run this skill's scripts as
   [references/checks.md](references/checks.md) describes, at the widths and

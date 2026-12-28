@@ -15,6 +15,12 @@ The advice in `references/craft.md` to study real apps draws on Taste's peer
 study. The local adaptation leaves out Taste's scripts, hook, kits, section
 quotas, and art direction.
 
+The confirmation, tooltip, onboarding, and translation advice in
+`references/craft.md`, and the scope of `references/accessibility.md`, draw on
+Anthropic's `ux-copy` and `accessibility-review` skills. The local adaptation
+uses WCAG 2.2 AA thresholds instead of 2.1, and leaves out their report
+templates, tone table, and connector steps.
+
 The rules on dialogs, list rows, late content, skeletons, left bars, badges,
 and real apps, with their examples, paraphrase the video
 [How to unslop your UI, part 1](https://x.com/gkurttech/status/2136014514784989589)
@@ -212,6 +218,16 @@ Author: Anthropic
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
+
+## Anthropic knowledge work plugins
+
+Source: https://github.com/anthropics/knowledge-work-plugins
+Tracked paths: `design/skills/ux-copy` and `design/skills/accessibility-review`
+Baseline: `7c79abd1e3d6` (reviewed 2026-12-28)
+Author: Anthropic
+
+Licensed under the Apache License 2.0, reproduced under
+[Anthropic skills](#anthropic-skills).
 
 ## Taste
 

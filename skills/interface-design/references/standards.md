@@ -103,28 +103,15 @@ user impact.
 
 ### Accessibility
 
-14. Do text and the visual information needed to identify each control and
-    its state meet the WCAG contrast thresholds in both themes, apart from
-    the documented exceptions? (WCAG 1.4.3, 1.4.11)
-15. Is keyboard focus visible on every interactive element and never hidden?
-    (WCAG 2.4.7, 2.4.11)
-16. Is each pointer target at least 24 by 24 CSS pixels, or does it pass the
-    24px circle spacing test, apart from the documented exceptions?
-    (WCAG 2.5.8)
-17. Does the content reflow at 320 CSS pixels wide without sideways
-    scrolling, apart from content that needs two dimensions, and work with
-    text at 200%? (WCAG 1.4.10, 1.4.4)
-18. Is every state or series told apart by more than color? (WCAG 1.4.1)
-19. Does motion stop or reduce when reduced motion is on? (Apple labels,
-    WCAG 2.3.3)
+Answer the questions in [accessibility.md](accessibility.md).
 
 ### Charts
 
-20. Does the most important comparison use position or length on a shared,
+14. Does the most important comparison use position or length on a shared,
     zero-based axis where bars are used? (Cleveland and McGill)
-21. Does the chart use one y-axis, a readable number of parts, and a palette
+15. Does the chart use one y-axis, a readable number of parts, and a palette
     that does not depend on hue alone? (Chartability shortlist, Draco)
-22. Are units, the legend, and the labels next to the data they describe?
+16. Are units, the legend, and the labels next to the data they describe?
     (Chartability)
-23. Could a reader look up a value, compare two values, and name the trend
+17. Could a reader look up a value, compare two values, and name the trend
     from the chart alone? (VLAT)

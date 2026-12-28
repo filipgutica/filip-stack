@@ -4,8 +4,7 @@ related: [pr-review-churn, test-audit]
 
 ## What it does
 
-Give the skill a repository, a new project, or your agent instructions, skills,
-and review gates. The agent checks eight **pillars**: code structure, static
+Give the skill a repository or a new project. The agent checks eight **pillars**: code structure, static
 checks, tests, documentation, review, a runnable environment, agent limits, and
 evaluated guidance. It scores each pillar on verified evidence and ranks the
 fixes. You get a score table, prioritized fixes, and a list of unverified
@@ -19,9 +18,10 @@ Install the skill, then ask for an audit or setup:
 
 > Audit this repository for agent readiness. Read-only, please.
 
-Use it when starting a project, auditing a repository, or reviewing
-instructions, skills, and review gates. Run it again after a model release to
-see what guidance still helps.
+Use it when starting a project or auditing a repository, including its
+documentation and review gates. To check the wording of instruction files and
+skills against the labs' current advice, use
+[guidance-audit](../guidance-audit/).
 
 Required checks, branch rules, and review history need code-host API access,
 such as `gh api`. Without it, they stay unverified.

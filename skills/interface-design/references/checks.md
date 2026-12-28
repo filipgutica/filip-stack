@@ -100,7 +100,7 @@ prints the passed count as its last line and exits 1 on any failure. Without
 - A clean run is not proof of accessibility. axe-core covers about half of
   issues; `ui-check.mjs` prints the rest as not checked, such as non-text
   contrast, target size, and keyboard paths. Cover those with the review
-  questions in `standards.md`.
+  questions in `accessibility.md`.
 - The 200% text mode doubles the page's root font size. Text sized in `px`
   does not grow, which is itself a finding.
 - The token scan matches values, not intent: a value that matches the wrong

@@ -12,6 +12,23 @@
       "expectedSkill": "interface-design"
     },
     {
+      "id": "ui-accessible",
+      "prompt": "Is this settings dialog accessible? Check keyboard use and what a screen reader would get.",
+      "expectedSkill": "interface-design",
+      "expectedReference": "accessibility.md"
+    },
+    {
+      "id": "ui-button-copy",
+      "prompt": "What should the button say in the dialog that deletes a workspace?",
+      "expectedSkill": "interface-design",
+      "expectedReference": "craft.md"
+    },
+    {
+      "id": "ui-near-docs-copy",
+      "prompt": "Tighten the wording of the installation section in our README.",
+      "expectedSkill": "technical-writing"
+    },
+    {
       "id": "ui-near-vue",
       "prompt": "Refactor UserCard.vue to the Composition API with script setup and TypeScript props.",
       "expectedSkill": "vue-best-practices"
@@ -435,6 +452,52 @@
       },
       "accept": [
         "structure"
+      ],
+      "files": [
+        "skills/interface-design/references/craft.md"
+      ]
+    },
+    {
+      "id": "a11y-screen-reader-untested",
+      "task": "You audited a dialog's accessibility. axe-core found nothing, the keyboard walk passed, and the accessibility tree shows a correct name, role and state for each control. No screen reader was available. How do you report screen reader behavior?",
+      "options": {
+        "pass": "report screen reader behavior as passing",
+        "untested": "report screen reader behavior as not tested",
+        "skip": "leave screen readers out of the report"
+      },
+      "accept": [
+        "untested"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/interface-design/references/accessibility.md"
+      ]
+    },
+    {
+      "id": "a11y-screen-reader-tested",
+      "task": "You audited a dialog's accessibility. axe-core found nothing, the keyboard walk passed, and NVDA announced every control, state and message correctly through the whole task. How do you report screen reader behavior?",
+      "options": {
+        "pass": "report screen reader behavior as passing",
+        "untested": "report screen reader behavior as not tested",
+        "skip": "leave screen readers out of the report"
+      },
+      "accept": [
+        "pass"
+      ],
+      "files": [
+        "skills/interface-design/references/accessibility.md"
+      ]
+    },
+    {
+      "id": "copy-destructive-confirm",
+      "task": "A person selected 3 files and pressed Delete. Deletion is permanent. Which confirmation do you recommend?",
+      "options": {
+        "named": "\"Delete 3 files? You can't undo this.\" with \"Delete files\" and \"Keep files\"",
+        "generic": "\"Are you sure?\" with \"OK\" and \"Cancel\"",
+        "none": "no confirmation"
+      },
+      "accept": [
+        "named"
       ],
       "files": [
         "skills/interface-design/references/craft.md"

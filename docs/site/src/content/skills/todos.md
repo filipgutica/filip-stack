@@ -18,7 +18,8 @@ Use this skill for open items you owe across threads and machines. Sign in to
 - "Add rotating the deploy key to my todos" or "remind me later to..." adds an
   item.
 - "What's on my todos?" lists open items oldest first with their issue numbers.
-- "Done with 3" or "cleared the DB thing" closes an item.
+- "Done with todo 3" or "cleared the DB thing" closes an item. A bare "done
+  with 3" after another numbered list refers to that list, not your todos.
 
 When you defer something casually, the agent offers once to add it. At a
 handoff, it offers once to move deferred **Waiting on you** items into todos.

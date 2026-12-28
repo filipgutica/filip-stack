@@ -105,13 +105,12 @@ Install only the standalone skills you need with the
 
 | Skill | Use |
 | --- | --- |
-| `agent-ready-environments` | Audits or sets up a repository or its agent guidance so agents can check their own work. |
+| `agent-ready-environments` | Audits or sets up a repository so agents can check their own work. |
 | `babysit-pr` | Watches a PR through CI and automated review and fixes verified problems within its scope. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
 | `catch-up` | Recommends whether to continue or drop the work when you return to a thread, in four lines. |
 | `checkpoint` | Records current work, evidence, and next actions for a pause or handoff. |
 | `council` | Asks several models separately to answer a question, review a plan, or gate a PR. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
-| `de-slop-audit` | Finds unnecessary code and ineffective tests across a repository and estimates how many lines you could safely remove. |
-| `de-slop-ui` | Finds redundant controls, copy and steps across a product and shows what people could safely skip. |
+| `de-slop` | Finds unnecessary code and tests in a repository, or redundant controls, copy and steps in a product, and estimates what you could safely remove. |
 | `delegate-e2e` | Gives another agent ownership of a task through delivery while you keep working in the current thread. |
 | `drift-audit` | Checks whether a project still serves the people it was built for and which decisions are worth revisiting. |
 | `full-send` | Takes a change or PR through review and CI, then merges it or returns a verdict. Needs `review-loop`, `babysit-pr`, and `council`. Adapted from [tstack](https://github.com/t3dotgg/tstack). |
@@ -120,7 +119,7 @@ Install only the standalone skills you need with the
 | `guidance-audit` | Checks agent instructions, skills, and proposed rules against the current OpenAI and Anthropic guides for the models that run them. |
 | `hill-climb` | Improves a working change, or climbs toward a named goal, in small rounds, and keeps an edit only when it wins under the chosen rule: blind judges, a score, or both. Needs `council`. |
 | `home-repo` | Sets up a home repo where agent sessions start for work that spans several repos. |
-| `interface-design` | Designs, builds, reviews, or checks interfaces for task completion and accessibility. Adapted from [frontend-design](https://github.com/anthropics/skills) and [Taste](https://github.com/Leonxlnx/taste-skill). |
+| `interface-design` | Designs, builds, reviews, or checks interfaces, their wording, and their accessibility. Adapted from [frontend-design](https://github.com/anthropics/skills) and [Taste](https://github.com/Leonxlnx/taste-skill). |
 | `jira-work-links` | Creates or checks Jira relationships and verifies the PRs and commits behind an issue. |
 | `pr` | Writes a pull request description a reviewer can check quickly. Adapted from [Matt Pocock's skills](https://github.com/mattpocock/skills). |
 | `pr-review-churn` | Finds review objections that recur across your GitHub PRs and proposes guidance to prevent them. |
