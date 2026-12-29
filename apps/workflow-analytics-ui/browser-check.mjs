@@ -114,6 +114,14 @@ const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelec
   return [...places].filter(([, at]) => at.size > 1).map(([text]) => `${figure.querySelector('h2, h3')?.textContent}: ${text}`)
 }))
 
+// Landmarks that share a role and a name, so a screen reader lists the same place twice. The tables in
+// closed notes count too.
+const repeatedLandmarks = async (page) => {
+  await page.evaluate(() => { for (const note of document.querySelectorAll('details')) note.open = true })
+  const { violations } = await new AxeBuilder({ page }).withRules(['landmark-unique']).analyze()
+  return violations.flatMap(({ nodes }) => nodes.map(({ target, any }) => [target, any.map(({ data }) => data?.accessibleText)]))
+}
+
 // The corrections chart has its own window: it starts at its first plotted day, even one older
 // than the Overview's four weeks, and names each day before the target themes were frozen as the
 // baseline.
@@ -133,7 +141,7 @@ const checkCorrectionsChart = async (page) => {
   const expected = new Map([[41, ['27.3']], [40, ['21.7']], [39, ['16.7']], [8, ['16.7']], [1, ['20.0']]])
   assert.deepEqual(plotted, dates.map((_, index) => expected.get(41 - index) ?? []))
   // The key line under the chart names the rolling rate and the baseline, as it names a chart's other states.
-  assert.match(await chart.locator('.ui-chart-note').textContent(), /^Each point is a 7-day rolling rate\. Baseline: days before Dec 2, 2026, /u)
+  assert.match(await chart.locator('.fg-chart__note').textContent(), /^Each point is a 7-day rolling rate\. Baseline: days before Dec 2, 2026, /u)
 }
 
 const overviewQuestions = [
@@ -236,7 +244,7 @@ const pageChecks = {
     assert.match(await requests.innerText(), /1 unavailable · 1 machine report without T3/u)
     await requests.getByText('Daily requests').press('Enter')
     const rows = requests.locator('tbody tr')
-    assert.deepEqual(await rows.first().locator('td').allTextContents(), ['Dec 8', 'dev', '3', '1', '0', '0', '2', '4', '1'])
+    assert.deepEqual(await rows.first().locator('th, td').allTextContents(), ['Dec 8', 'dev', '3', '1', '0', '0', '2', '4', '1'])
     assert.equal(await rows.count(), 5)
     assert.match(await rows.nth(1).innerText(), /Windows/u)
     assert.match(await rows.nth(2).innerText(), /Unavailable/u)
@@ -244,7 +252,7 @@ const pageChecks = {
     assert.match(await page.locator('main').innerText(), /3.0 prompts on average across 3 sessions/u)
     await page.getByText('Daily handoffs').press('Enter')
     const handoffs = page.getByRole('region', { name: 'First ready handoffs' }).getByRole('table')
-    assert.deepEqual(await handoffs.locator('tbody tr').first().locator('td').allTextContents(), ['Dec 8', 'dev', '2', '4', '1'])
+    assert.deepEqual(await handoffs.locator('tbody tr').first().locator('th, td').allTextContents(), ['Dec 8', 'dev', '2', '4', '1'])
     await page.getByText('Daily handoffs').press('Enter')
     await page.getByText(/^Cache reads are left out/u).waitFor()
     await page.getByRole('list', { name: 'Top models by new tokens' }).getByText('claude-sonnet-5-5').waitFor()
@@ -281,9 +289,9 @@ const pageChecks = {
     assert.equal(await page.getByText('2 of 3 attempts tracked for decisions.', { exact: true }).count(), 1)
     const outcomes = page.getByRole('region', { name: 'Review decisions by round' }).getByRole('table')
     const cells = (label) => outcomes.getByRole('row').filter({ hasText: label }).getByRole('cell').allTextContents()
-    assert.deepEqual(await cells('Recorded'), ['Recorded', '0 of 1', '1 of 1'])
-    assert.deepEqual(await cells('Regressions'), ['Regressions', '—', '1'])
-    assert.deepEqual(await cells('Accepted'), ['Accepted', '—', '0'])
+    assert.deepEqual(await cells('Recorded'), ['0 of 1', '1 of 1'])
+    assert.deepEqual(await cells('Regressions'), ['—', '1'])
+    assert.deepEqual(await cells('Accepted'), ['—', '0'])
     assert.equal(await page.getByText(/Stop after round 2/u).count(), 0)
     const method = page.locator('details.analytics-how summary').first()
     await method.focus()
@@ -319,23 +327,23 @@ const pageChecks = {
   'Field Guide': async ({ page }) => {
     await page.getByRole('cell', { name: '42', exact: true }).waitFor()
     assert.match(await page.locator('aside').innerText(), /Stale counts on 1 of 2 machines/u)
-    assert.deepEqual(await page.locator('#daily > section tbody tr').nth(1).locator('td').allTextContents(), ['Dec 7', 'Missing', '—', '—', '—', '—'])
+    assert.deepEqual(await page.locator('#daily > .analytics-table tbody tr').nth(1).locator('th, td').allTextContents(), ['Dec 7', 'Missing', '—', '—', '—', '—'])
     await page.getByText('No complete days to plot in this period.').waitFor()
     const definition = page.getByText('What do scoring, captures and misses mean?')
     await definition.press('Enter')
     assert.ok(await page.getByText(/does not grade your writing/u).isVisible())
     await definition.press('Enter')
-    assert.deepEqual(await page.locator('#daily > section tbody tr').first().locator('td').allTextContents(), ['Dec 8', 'Partial · missing solo', '14', '12', '1', '2'])
+    assert.deepEqual(await page.locator('#daily > .analytics-table tbody tr').first().locator('th, td').allTextContents(), ['Dec 8', 'Partial · missing solo', '14', '12', '1', '2'])
     assert.equal(await page.getByText(/vs prior/u).count(), 0)
     const longer = page.getByRole('link', { name: '14 days', exact: true })
     await longer.focus()
     await Promise.all([page.waitForURL('**/field-guide?days=14'), page.keyboard.press('Enter')])
     assert.equal(await longer.getAttribute('aria-current'), 'page')
-    assert.equal(await page.locator('#daily > section tbody tr').count(), 14)
+    assert.equal(await page.locator('#daily > .analytics-table tbody tr').count(), 14)
     await selectPeriod(page, 7)
     await page.getByRole('link', { name: 'See daily counts' }).press('Enter')
     assert.equal(await page.evaluate(() => document.activeElement.id), 'daily')
-    assert.equal(await page.locator('#daily > section tbody tr').count(), 7)
+    assert.equal(await page.locator('#daily > .analytics-table tbody tr').count(), 7)
     await page.getByRole('region', { name: 'Captures and misses by week' }).getByRole('table').waitFor()
   },
 }
@@ -377,6 +385,7 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
       if (capture) await page.screenshot({ path: join(capture, `${path.slice(1)}-${width}-${scheme}.png`), fullPage: true })
       const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
       assert.deepEqual(axe.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [], name)
+      assert.deepEqual(await repeatedLandmarks(page), [], name)
       assert.deepEqual(await page.evaluate(() => window.policyViolations), [], name)
     }
     assert.deepEqual(errors, [])
@@ -416,19 +425,19 @@ const checkComparison = async ({ browser, url, stateDir }) => {
       await page.goto(`${url}/field-guide`)
       await page.getByText('+32 vs prior 7 days', { exact: true }).waitFor({ timeout: 5000 })
       const tile = page.getByRole('link', { name: /Scored prompts/u })
-      assert.equal(await tile.locator('.ui-stat-value').textContent(), '144')
+      assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '144')
       await tile.press('Enter')
       assert.equal(await page.evaluate(() => document.activeElement.id), 'daily')
       await page.locator('#daily summary').press('Enter')
       assert.deepEqual(await page.locator('#daily details tbody tr td:nth-child(4)').allTextContents(), Array(7).fill('16'))
       await page.locator('#daily summary').press('Enter')
       await page.getByRole('link', { name: '7 days', exact: true }).focus()
-      assert.deepEqual(await page.locator('#daily > section tbody tr').nth(2).locator('td').allTextContents(), ['Dec 6', 'Complete', '0', '0', '0', '0'])
+      assert.deepEqual(await page.locator('#daily > .analytics-table tbody tr').nth(2).locator('th, td').allTextContents(), ['Dec 6', 'Complete', '0', '0', '0', '0'])
       await page.evaluate(() => document.fonts.ready.then(() => undefined))
       if (capture) await page.screenshot({ path: join(capture, `comparison-${colorScheme}.png`), fullPage: true })
       await selectPeriod(page, 14)
       assert.equal(await page.getByText(/vs prior/u).count(), 0)
-      assert.equal(await tile.locator('.ui-stat-value').textContent(), '256')
+      assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '256')
     } finally {
       await page.close()
     }

@@ -1,3 +1,42 @@
+.analytics-main {
+  display: grid;
+  gap: var(--space-12);
+  max-width: var(--page-wide);
+  padding: var(--space-8) var(--space-6) var(--space-16);
+  margin: 0 auto;
+}
+
+.analytics-main > * {
+  min-width: 0;
+}
+
+.analytics-main:focus {
+  outline: none;
+}
+
+.analytics-meta {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.analytics-table time {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .analytics-main {
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-4) var(--space-12);
+  }
+
+  /* Headers wrap, so a table of counts fits a phone. */
+  .analytics-table thead th {
+    vertical-align: bottom;
+    white-space: normal;
+  }
+}
+
 .analytics-filters {
   display: flex;
   flex-wrap: wrap;
@@ -170,9 +209,7 @@
   outline-offset: var(--focus-offset);
 }
 
-.analytics-coverage,
-#daily [data-wrap] {
-  white-space: normal;
+.analytics-coverage {
   overflow-wrap: anywhere;
 }
 

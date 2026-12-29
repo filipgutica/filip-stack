@@ -1,5 +1,4 @@
-import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
-import { Table, TableBody, TableHead, TableHeader, TableRow } from '@filipgutica/ui-react/components/table'
+import { SectionHeader, Table } from '@filipgutica/react-ui'
 import type { ReactNode } from 'react'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
@@ -65,22 +64,22 @@ export const HubTable = ({ title, empty, columns, children }: {
   columns: Array<string | { label: string; numeric: true }>
   children: ReactNode
 }) => {
-  const id = title.toLowerCase().replaceAll(' ', '-')
   return (
-    <section className="memory-section" aria-labelledby={id}>
-      <SectionHeader id={id} title={title} />
-      {empty ? <p className="ui-meta">{empty}</p> : (
+    // The table's own region carries the name, so this group has none.
+    <div className="analytics-table">
+      <SectionHeader title={title} />
+      {empty ? <p className="analytics-meta">{empty}</p> : (
         <Table label={title}>
-          <TableHeader>
-            <TableRow>
+          <thead>
+            <tr>
               {columns.map((column) => typeof column === 'string'
-                ? <TableHead key={column}>{column}</TableHead>
-                : <TableHead key={column.label} numeric>{column.label}</TableHead>)}
-            </TableRow>
-          </TableHeader>
-          <TableBody>{children}</TableBody>
+                ? <th key={column} scope="col">{column}</th>
+                : <th key={column.label} scope="col" data-numeric>{column.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>{children}</tbody>
         </Table>
       )}
-    </section>
+    </div>
   )
 }

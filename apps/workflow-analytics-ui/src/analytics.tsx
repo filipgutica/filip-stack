@@ -1,7 +1,5 @@
 import { useId, useState } from 'react'
-import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
-import { StatusLine } from '@filipgutica/ui-react/components/status-line'
-import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
+import { SectionHeader, StatusLine } from '@filipgutica/react-ui'
 import { PageHeader, HubTable, Timestamp, machineName, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
 import './analytics.css'
@@ -79,24 +77,24 @@ export const Log = ({ data }: { data: LogData }) => {
     </div>
     <HubTable title="Recent activity" empty={rows.length ? undefined : 'No activity for this selection.'}
       columns={['When', 'Machine', 'Kind', 'Detail']}>
-      {rows.map((row, index) => <TableRow key={index}>
-        <TableCell><time dateTime={row.date}>{showDay(row.date)}</time></TableCell>
-        <TableCell>{machineName(data.names, row.machine)}</TableCell>
-        <TableCell>{kinds[row.kind]}</TableCell>
-        <TableCell wrap>{activityDetail(row)}<span className="ui-meta analytics-counts-only">Counts only</span></TableCell>
-      </TableRow>)}
+      {rows.map((row, index) => <tr key={index}>
+        <th scope="row"><time dateTime={row.date}>{showDay(row.date)}</time></th>
+        <td>{machineName(data.names, row.machine)}</td>
+        <td>{kinds[row.kind]}</td>
+        <td>{activityDetail(row)}<span className="analytics-meta analytics-counts-only">Counts only</span></td>
+      </tr>)}
     </HubTable>
     <HubTable title="Nightly runs" empty={data.nights.length ? undefined : 'No morning reports for these activity dates.'}
       columns={['Night', numeric('Machines reporting')]}>
-      {data.nights.map(({ night, machines }) => <TableRow key={night}>
-        <TableCell><time dateTime={night}>{showDay(night)}</time></TableCell><TableCell numeric>{machines}</TableCell>
-      </TableRow>)}
+      {data.nights.map(({ night, machines }) => <tr key={night}>
+        <th scope="row"><time dateTime={night}>{showDay(night)}</time></th><td data-numeric>{machines}</td>
+      </tr>)}
     </HubTable>
     <HubTable title="Excluded sessions in this period" empty={data.exclusions.length ? undefined : 'No session counts received.'}
       columns={['Machine', numeric('Outside sources'), numeric('Opening only')]}>
-      {data.exclusions.map(({ machine, outsideSources, opening }) => <TableRow key={machine}>
-        <TableCell>{machineName(data.names, machine)}</TableCell><TableCell numeric>{outsideSources}</TableCell><TableCell numeric>{opening}</TableCell>
-      </TableRow>)}
+      {data.exclusions.map(({ machine, outsideSources, opening }) => <tr key={machine}>
+        <th scope="row">{machineName(data.names, machine)}</th><td data-numeric>{outsideSources}</td><td data-numeric>{opening}</td>
+      </tr>)}
     </HubTable>
   </>
 }
@@ -126,10 +124,10 @@ const downloadReports = (reports: Report[], week: string) => {
 }
 
 const ReportEntry = ({ report, names }: { report: Report; names: Names }) => (
-  <article className="memory-section" aria-labelledby={`report-${report.night}`}>
+  <article aria-labelledby={`report-${report.night}`}>
     <SectionHeader id={`report-${report.night}`} title={showDay(report.night)}
       meta={<>Activity on {showDay(report.date)} · Published <Timestamp at={report.publishedAt} /></>} />
-    {report.machines.length === 0 ? <p className="ui-meta">No machines sent counts for this report.</p> : (
+    {report.machines.length === 0 ? <p className="analytics-meta">No machines sent counts for this report.</p> : (
       <ul className="analytics-report-list">
         {report.machines.map((row) => <li key={row.machine}>
           <strong>{machineName(names, row.machine)}</strong>
@@ -164,7 +162,7 @@ export const Reports = ({ data: { names, reports, period } }: { data: ReportData
         <button className="analytics-control" type="button" onClick={copyReport}>Copy report text</button>
         <button className="analytics-control" type="button" onClick={() => downloadReports(visible, week)}>Download JSON</button>
       </div>
-      {copy && <p className="ui-meta" role="status">{copy}</p>}
+      {copy && <p className="analytics-meta" role="status">{copy}</p>}
       <div className="analytics-reports">{visible.map((report) => <ReportEntry key={report.night} report={report} names={names} />)}</div>
     </>}
   </>

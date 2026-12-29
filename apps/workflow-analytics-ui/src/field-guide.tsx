@@ -1,9 +1,5 @@
-import { LineChart } from '@filipgutica/ui-react/components/line-chart'
-import { Sparkline } from '@filipgutica/ui-react/components/sparkline'
-import { StatGrid, StatTile } from '@filipgutica/ui-react/components/stat-tile'
-import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
-import { StatusLine } from '@filipgutica/ui-react/components/status-line'
-import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
+import { SectionHeader, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { LineChart } from '@filipgutica/react-ui/charts'
 import { HubTable, PageHeader, Timestamp, machineName, showDate, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
 
@@ -36,16 +32,16 @@ const range = (days: Day[]) => `${showDate(days[0].date)}–${showDate(days.at(-
 
 const Evidence = ({ title, days, names }: { title: string; days: Day[]; names: Names }) => (
   <HubTable title={title} columns={['Day', 'Coverage', numeric('Eligible'), numeric('Scored'), numeric('Captures'), numeric('Misses')]}>
-    {days.slice().reverse().map((day) => <TableRow key={day.date}>
-      <TableCell><time dateTime={day.date}>{showDate(day.date)}</time></TableCell>
-      <TableCell wrap>{!day.reported ? 'Missing' : complete(day) ? 'Complete' : <>
+    {days.slice().reverse().map((day) => <tr key={day.date}>
+      <th scope="row"><time dateTime={day.date}>{showDate(day.date)}</time></th>
+      <td>{!day.reported ? 'Missing' : complete(day) ? 'Complete' : <>
         <span>Partial</span> · missing {day.missing.map((label) => machineName(names, label)).join(', ')}
-      </>}</TableCell>
-      <TableCell numeric>{count(day.eligible)}</TableCell>
-      <TableCell numeric>{count(day.scored)}</TableCell>
-      <TableCell numeric>{count(day.captures)}</TableCell>
-      <TableCell numeric>{count(day.misses)}</TableCell>
-    </TableRow>)}
+      </>}</td>
+      <td data-numeric>{count(day.eligible)}</td>
+      <td data-numeric>{count(day.scored)}</td>
+      <td data-numeric>{count(day.captures)}</td>
+      <td data-numeric>{count(day.misses)}</td>
+    </tr>)}
   </HubTable>
 )
 
@@ -90,18 +86,17 @@ const Dashboard = ({ daily, machines, names, period }: FieldGuideData) => {
         <span role="status">{full === size ? `All ${size} days reported by every machine.`
           : `${missing.length} missing · ${partial.length} partial · ${full} complete days. Totals include partial days. Trends skip them.`}</span>
       </StatusLine>
-      <span className="ui-meta">{!prior.length ? 'No earlier period retained.' : compare ? `Compared with ${range(prior)}.` : 'Comparison needs two complete periods.'}</span>
+      <span className="analytics-meta">{!prior.length ? 'No earlier period retained.' : compare ? `Compared with ${range(prior)}.` : 'Comparison needs two complete periods.'}</span>
     </PageHeader>
-    {measured.length > 0 && <StatGrid>
+    {measured.length > 0 && <StatTiles>
       {metrics.map(([key, label]) => {
         const total = measured.reduce((sum, day) => sum + day[key]!, 0)
         const change = compare ? total - prior.reduce((sum, day) => sum + day[key]!, 0) : null
         return <StatTile key={key} label={label} value={count(total)} href="#daily"
-          context={change === null ? undefined : `${change === 0 ? 'No change' : signed.format(change)} vs prior ${size} days`}>
-          {full > 0 && <Sparkline label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} />}
-        </StatTile>
+          context={change === null ? undefined : `${change === 0 ? 'No change' : signed.format(change)} vs prior ${size} days`}
+          trend={full > 0 && <Sparkline label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} />} />
       })}
-    </StatGrid>}
+    </StatTiles>}
     <p className="analytics-answer"><strong>{measured.length ? scoringSummary(scored, eligible) : 'No counts received.'}</strong> Field Guide looks for corrections you made to the agent. The percentage measures how many eligible prompts it checked overnight.</p>
     <details className="analytics-how">
       <summary>What do scoring, captures and misses mean?</summary>
@@ -122,7 +117,7 @@ const Dashboard = ({ daily, machines, names, period }: FieldGuideData) => {
         <summary>Previous {size} days · {range(prior)}</summary>
         <Evidence title="Previous period" days={prior} names={names} />
       </details>}
-      <p className="ui-meta">A dash means no counts. Coverage includes sync-only machines. Days before a machine’s first report also count as missing here. Misses combine all three weekly categories.</p>
+      <p className="analytics-meta">A dash means no counts. Coverage includes sync-only machines. Days before a machine’s first report also count as missing here. Misses combine all three weekly categories.</p>
     </div>
   </>
 }
@@ -136,24 +131,24 @@ export const FieldGuide = ({ data }: { data: FieldGuideData }) => {
     <Dashboard {...data} />
     <div id="sources" tabIndex={-1}>
       <HubTable title="Machines" columns={['Machine', 'Last counts', 'Last sync', numeric('Revision'), 'Highest']}>
-        {machines.map(({ label, lastDay, syncAt, revision, highest }) => <TableRow key={label}>
-          <TableCell>{machineName(names, label)}</TableCell>
-          <TableCell>{lastDay ? showDate(lastDay) : 'No counts'}</TableCell>
-          <TableCell>{syncAt ? <Timestamp at={syncAt} /> : '—'}</TableCell>
-          <TableCell numeric>{revision ?? '—'}</TableCell>
-          <TableCell>{revision === null ? '—' : highest ? 'Yes' : 'No'}</TableCell>
-        </TableRow>)}
+        {machines.map(({ label, lastDay, syncAt, revision, highest }) => <tr key={label}>
+          <th scope="row">{machineName(names, label)}</th>
+          <td>{lastDay ? showDate(lastDay) : 'No counts'}</td>
+          <td>{syncAt ? <Timestamp at={syncAt} /> : '—'}</td>
+          <td data-numeric>{revision ?? '—'}</td>
+          <td>{revision === null ? '—' : highest ? 'Yes' : 'No'}</td>
+        </tr>)}
       </HubTable>
     </div>
     <HubTable title="Captures and misses by week" empty={weeks.length ? undefined : 'No nightly counts for these dates.'}
       columns={['Week', numeric('Captures'), numeric('Missed, shown'), numeric('Missed, not shown'), numeric('Missed, unknown')]}>
-      {weeks.map(({ week, captures, shown, notShown, unknown }) => <TableRow key={week}>
-        <TableCell>{week.slice(5)}</TableCell>
-        <TableCell numeric>{captures}</TableCell>
-        <TableCell numeric>{shown}</TableCell>
-        <TableCell numeric>{notShown}</TableCell>
-        <TableCell numeric>{unknown}</TableCell>
-      </TableRow>)}
+      {weeks.map(({ week, captures, shown, notShown, unknown }) => <tr key={week}>
+        <th scope="row">{week.slice(5)}</th>
+        <td data-numeric>{captures}</td>
+        <td data-numeric>{shown}</td>
+        <td data-numeric>{notShown}</td>
+        <td data-numeric>{unknown}</td>
+      </tr>)}
     </HubTable>
   </>
 }
