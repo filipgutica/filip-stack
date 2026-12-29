@@ -52,6 +52,8 @@
     // This gate owns JavaScript/TypeScript; the site build resolves CSS and Vite queries.
     "**/*.css",
   ],
+  // The hub installs recharts for @filipgutica/react-ui/charts, which names it as a peer.
+  "ignoreDependencies": ["recharts"],
   "rules": {
     "unused-dev-dependencies": "error",
   },

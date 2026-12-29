@@ -1,9 +1,8 @@
 import '@filipgutica/design-system/fonts.css'
 import '@filipgutica/design-system/tokens.css'
-import '@filipgutica/ui-react/styles.css'
-import { AppShell } from '@filipgutica/ui-react/components/app-shell'
-import { SectionHeader } from '@filipgutica/ui-react/components/section-header'
-import { StatusLine } from '@filipgutica/ui-react/components/status-line'
+import '@filipgutica/react-ui/styles.css'
+import '@filipgutica/react-ui/charts.css'
+import { AppHeader, SectionHeader, StatusLine } from '@filipgutica/react-ui'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { dataVersion } from '../app-data.json'
@@ -53,12 +52,15 @@ const Page = <Name extends keyof Pages>({ name, View }: { name: Name; View: (pro
 
 const root = document.getElementById('root')
 if (root) createRoot(root).render(
-  <AppShell brand="Workflow Analytics" brandHref={`/overview${window.location.search}`} navLabel="Hub"
-    links={links.map((link) => ({ ...link, href: link.href + window.location.search, current: link.href === path }))}>
-    {title === 'Overview' && <Page name="Overview" View={Overview} />}
-    {title === 'Review loops' && <Page name="Review loops" View={ReviewLoops} />}
-    {title === 'Log' && <Page name="Log" View={Log} />}
-    {title === 'Reports' && <Page name="Reports" View={Reports} />}
-    {title === 'Field Guide' && <Page name="Field Guide" View={FieldGuide} />}
-  </AppShell>,
+  <>
+    <AppHeader brand="Workflow Analytics" brandHref={`/overview${window.location.search}`} navLabel="Hub"
+      links={links.map((link) => ({ ...link, href: link.href + window.location.search, current: link.href === path }))} />
+    <main id="main" tabIndex={-1} className="analytics-main">
+      {title === 'Overview' && <Page name="Overview" View={Overview} />}
+      {title === 'Review loops' && <Page name="Review loops" View={ReviewLoops} />}
+      {title === 'Log' && <Page name="Log" View={Log} />}
+      {title === 'Reports' && <Page name="Reports" View={Reports} />}
+      {title === 'Field Guide' && <Page name="Field Guide" View={FieldGuide} />}
+    </main>
+  </>,
 )

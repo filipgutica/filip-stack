@@ -1,7 +1,6 @@
 import type { Period } from './page-parts'
-import { StackedBarChart } from '@filipgutica/ui-react/components/stacked-bar-chart'
-import { StatusLine } from '@filipgutica/ui-react/components/status-line'
-import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
+import { StatusLine } from '@filipgutica/react-ui'
+import { StackedBarChart } from '@filipgutica/react-ui/charts'
 import { PageHeader, HubTable, Question, whole } from './page-parts'
 
 const labels = { accepted: 'Accepted', regression: 'Regressions', rejected: 'Rejected', duplicate: 'Duplicates', unrelated: 'Unrelated' }
@@ -17,14 +16,14 @@ const Decisions = ({ rounds }: { rounds: Round[] }) => {
   return (
     <HubTable title="Review decisions by round" empty={tracked.length ? undefined : 'No tracked review rounds yet.'}
       columns={['Outcome', ...tracked.map(({ round }) => ({ label: `Round ${round}`, numeric: true as const }))]}>
-      <TableRow>
-        <TableCell>Recorded</TableCell>
-        {tracked.map(({ round, recorded, tracked: count }) => <TableCell key={round} numeric>{whole.format(recorded)} of {whole.format(count)}</TableCell>)}
-      </TableRow>
-      {(Object.keys(labels) as Outcome[]).map((key) => <TableRow key={key}>
-        <TableCell>{labels[key]}</TableCell>
-        {tracked.map((row) => <TableCell key={row.round} numeric>{row.recorded ? whole.format(row[key]) : '—'}</TableCell>)}
-      </TableRow>)}
+      <tr>
+        <th scope="row">Recorded</th>
+        {tracked.map(({ round, recorded, tracked: count }) => <td key={round} data-numeric>{whole.format(recorded)} of {whole.format(count)}</td>)}
+      </tr>
+      {(Object.keys(labels) as Outcome[]).map((key) => <tr key={key}>
+        <th scope="row">{labels[key]}</th>
+        {tracked.map((row) => <td key={row.round} data-numeric>{row.recorded ? whole.format(row[key]) : '—'}</td>)}
+      </tr>)}
     </HubTable>
   )
 }
@@ -47,7 +46,7 @@ const KindSection = ({ kind, runs, rounds }: Kind) => {
       todo={attempts > sum(early, 'rounds') ? 'Fewer reviews reach later rounds. Compare the number of attempts before drawing conclusions.' : undefined}
       how={`The chart estimates new blockers and should-fix findings from replies within these dates. Round 6+ groups later passes.${loop ? ' Stored rounds omit the agreed limit and arbiter history. Separate critic counts are unknown. Recorded counts lead summaries for titled attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions caused by earlier fixes. A dash means no summary.' : ' This group includes councils. Separate council counts are unknown.'}`}>
       {loop && <Decisions rounds={rounds} />}
-      <StackedBarChart headingLevel={3} title="New findings per round" categoryLabel="Round" unit="Findings"
+      <StackedBarChart headingLevel={3} title={`New findings per ${loop ? 'loop' : 'panel'} round`} categoryLabel="Round" unit="Findings"
         data={rounds.map(({ round, blocker, should }) => ({ label: `Round ${round}`, blocker, should }))}
         series={[{ key: 'blocker', label: 'Blockers' }, { key: 'should', label: 'Should-fix' }]}
         note={`Rounds run: ${rounds.map(({ round, rounds: count }) => `${whole.format(count)} at round ${round}`).join(', ')}.`} />

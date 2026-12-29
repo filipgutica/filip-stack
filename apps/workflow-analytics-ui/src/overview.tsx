@@ -1,7 +1,6 @@
-import { LineChart } from '@filipgutica/ui-react/components/line-chart'
-import type { ChartRow } from '@filipgutica/ui-react/components/line-chart'
-import { StatusLine } from '@filipgutica/ui-react/components/status-line'
-import { TableCell, TableRow } from '@filipgutica/ui-react/components/table'
+import { StatusLine } from '@filipgutica/react-ui'
+import { LineChart } from '@filipgutica/react-ui/charts'
+import type { ChartRow } from '@filipgutica/react-ui/charts'
 import type { ReactNode } from 'react'
 import { HubTable, PageHeader, Question, Timestamp, compact, machineName, showDate, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
@@ -136,15 +135,15 @@ const Requests = ({ days, chart, period }: Context) => {
     </ul>}
     <div>
       {observed.size > 0 && <p>{totals.accepted} allowed · {totals.declined} declined</p>}
-      <p className="ui-meta">{observed.size} of {period.size} days have at least one reading. {quantity(sources.length - unavailable, 'source reading')} · {unavailable} unavailable · {quantity(missing, 'machine report')} without T3.</p>
+      <p className="analytics-meta">{observed.size} of {period.size} days have at least one reading. {quantity(sources.length - unavailable, 'source reading')} · {unavailable} unavailable · {quantity(missing, 'machine report')} without T3.</p>
       <details className="analytics-how">
         <summary>Daily requests</summary>
         <HubTable title="T3 requests by source" columns={['Day', 'Source', ...Object.values(reasons), ...Object.values(decisions)]}>
-          {sources.map(({ date, label, counts }, index) => <TableRow key={index}>
-            <TableCell>{showDate(date)}</TableCell><TableCell>{label}</TableCell>
-            {counts ? columns.map(key => <TableCell key={key}>{counts[key]}</TableCell>)
-              : <TableCell colSpan={columns.length}>Unavailable</TableCell>}
-          </TableRow>)}
+          {sources.map(({ date, label, counts }, index) => <tr key={index}>
+            <th scope="row">{showDate(date)}</th><td>{label}</td>
+            {counts ? columns.map(key => <td key={key}>{counts[key]}</td>)
+              : <td colSpan={columns.length}>Unavailable</td>}
+          </tr>)}
         </HubTable>
       </details>
     </div>
@@ -162,14 +161,14 @@ const Handoffs = ({ days, chart }: Context) => {
       : measured.length ? 'No ready handoffs recorded in the measured days.' : 'Waiting for reports from collectors that measure ready handoffs.'}
     how="Each interactive session counts once, on the day of the first Ready to close: Yes reply. Prompts include the opening request, clarifications, corrections and added scope. Sessions without that reply, sessions started before collection and Codex forks with inherited history are excluded. A ready reply means the agent offered a handoff. You may have continued the thread.">
     <div>
-      <p className="ui-meta">Measured in {measured.length} of {core.length} received machine reports. Older collectors left this unmeasured.</p>
+      <p className="analytics-meta">Measured in {measured.length} of {core.length} received machine reports. Older collectors left this unmeasured.</p>
       {measured.length > 0 && <details className="analytics-how">
         <summary>Daily handoffs</summary>
         <HubTable title="First ready handoffs" columns={['Day', 'Machine', 'Sessions', 'Prompts', 'After one prompt']}>
-          {measured.slice().reverse().map(({ machine, date, handoffs }) => <TableRow key={machine + date}>
-            <TableCell>{showDate(date)}</TableCell><TableCell>{machineName(chart.names, machine)}</TableCell>
-            <TableCell>{handoffs!.sessions}</TableCell><TableCell>{handoffs!.prompts}</TableCell><TableCell>{handoffs!.onePrompt}</TableCell>
-          </TableRow>)}
+          {measured.slice().reverse().map(({ machine, date, handoffs }) => <tr key={machine + date}>
+            <th scope="row">{showDate(date)}</th><td>{machineName(chart.names, machine)}</td>
+            <td>{handoffs!.sessions}</td><td>{handoffs!.prompts}</td><td>{handoffs!.onePrompt}</td>
+          </tr>)}
         </HubTable>
       </details>}
     </div>
@@ -186,7 +185,7 @@ const TokensQuestion = ({ days, chart, tokens }: Context) => {
     <MachineChart {...chart} title="Share spent by sub-agents" unit="Percent of new tokens" value={daily.subAgentShare}
       format={(value) => `${Math.round(value)}%`} note="A day with no new tokens or no report has no share to plot." />
     <div className="analytics-chart-group">
-      <p className="ui-meta">Cache reads are left out: {compact.format(tokens.cacheRead)} more tokens that re-read context the model already has, billed at a fraction of the price.</p>
+      <p className="analytics-meta">Cache reads are left out: {compact.format(tokens.cacheRead)} more tokens that re-read context the model already has, billed at a fraction of the price.</p>
       {tokens.models.length > 0 && <ul aria-label="Top models by new tokens" className="analytics-models">
         {tokens.models.slice(0, 4).map(({ model, newTokens }) => <li key={model}><span>{model}</span><strong>{compact.format(newTokens)}</strong></li>)}
       </ul>}
@@ -202,7 +201,7 @@ const ReviewQuestion = ({ days, reviews, period }: Context) => {
       : 'No review rounds named a PR in this period.'}
     todo={reviews.prRounds > 0 ? <a className="analytics-link" href={`/review-loops?days=${period.size}`}>See what later rounds found</a> : undefined}
     how="A round is one reviewer pass that named a PR. A PR reviewed on several days counts once per machine. Launches are separate counts. Work includes implementation, research, design, testing and other non-review roles.">
-    <p className="ui-meta">Sub-agent launches · {reviewers} for review, {workers} for other work. Reviewers aren’t matched to individual work tasks.</p>
+    <p className="analytics-meta">Sub-agent launches · {reviewers} for review, {workers} for other work. Reviewers aren’t matched to individual work tasks.</p>
   </Question>
 }
 
@@ -270,7 +269,7 @@ const CollectionHeader = ({ names, machines, collection, period, hasCore }:
         ? `Missing reports on ${gaps.length} of ${period.size} days · Stale machines ${stale.length} · Totals use reported days.`
         : hasCore ? 'No collection gaps after each machine’s first report.' : 'No collection reports for these dates.'}
     </StatusLine>
-    {pushedAt && <span className="ui-meta">Latest upload <Timestamp at={pushedAt} /> · May include older dates</span>}
+    {pushedAt && <span className="analytics-meta">Latest upload <Timestamp at={pushedAt} /> · May include older dates</span>}
     {gaps.length > 0 && <details className="analytics-how analytics-coverage">
       <summary>Collection gaps</summary>
       <p>Checking from each machine’s first report through yesterday. A push can resend an older day. Check <code>lastCollect</code> in the client’s <code>status</code> output.</p>
@@ -293,11 +292,11 @@ export const Overview = ({ data: { names, machines, collection, days, fieldGuide
       .map((Section, index) => <Section key={index} {...context} />)}
     <HubTable title="Machines" empty={machines.length ? undefined : 'Machines appear after they push nightly counts.'}
       columns={['Machine', 'Last counts · release', 'Last push']}>
-      {machines.map(({ label, lastDay, pushedAt, collectorRelease }) => <TableRow key={label}>
-        <TableCell>{machineName(names, label)}</TableCell>
-        <TableCell>{lastDay ? showDate(lastDay) : 'No counts'} · {collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</TableCell>
-        <TableCell><Timestamp at={pushedAt} /></TableCell>
-      </TableRow>)}
+      {machines.map(({ label, lastDay, pushedAt, collectorRelease }) => <tr key={label}>
+        <th scope="row">{machineName(names, label)}</th>
+        <td>{lastDay ? showDate(lastDay) : 'No counts'} · {collectorRelease === 'unknown' ? 'Unknown' : collectorRelease}</td>
+        <td><Timestamp at={pushedAt} /></td>
+      </tr>)}
     </HubTable>
   </>
 }
