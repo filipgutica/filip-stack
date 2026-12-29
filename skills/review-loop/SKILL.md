@@ -51,7 +51,7 @@ After those edits, run covering checks, or reuse passing results from this exact
 
 ## 2. Start the reviewer
 
-Honor the user's reviewer, version and effort choices. Otherwise use the latest Opus for Astra or Sol leads and the latest Sol for other leads. Run Sol at high effort. Run Opus at medium for routine changes and at high for security, concurrency, data integrity, public contracts, architecture, cross-cutting plans, broad or ambiguous scope and hard-to-reverse changes. Keep that reviewer model throughout. Report unavailability as a blocker. Never silently substitute.
+Honor the user's reviewer, version and effort choices. Otherwise use the latest Opus for changes written by an OpenAI model and the latest Sol for changes written by an Anthropic model. If neither rule selects a reviewer, use Opus for Astra or Sol leads and Sol for other leads. Run Sol at high effort. Run Opus at medium for routine changes and at high for security, concurrency, data integrity, public contracts, architecture, cross-cutting plans, broad or ambiguous scope and hard-to-reverse changes. Keep that reviewer model throughout. Report unavailability as a blocker. Never silently substitute.
 
 In T3 resolve provider, model and effort with `orchestrator_capabilities`. Never hardcode IDs. Record only exposed settings. Each round use `delegate_task` (`role: "review"`, `mode: "async"`) with a fresh `clientRequestId`. Save `taskId`. Treat `childThreadId` as storage only. Never review through `t3_thread_send`, `create_threads` or `t3_thread_launch`.
 
@@ -92,8 +92,9 @@ exists or for read-only work, keep it in the thread alone.
 
 Rerun checks if the tree or environment changed, then `git diff --shortstat <base>`. If review grew the diff, cut first. Never agree just to finish.
 
-After each completed round, include one plain line in your own update.
-Copy the exact title and replace the counts, including zeros:
+After every completed review round on every host, including Claude, put the
+outcome on its own plain-text line in your update, even when all counts are zero.
+Copy the exact round title and preserve the field order and punctuation below:
 
 `review-loop round 2/2 owner/repo#12 | accepted 1, rejected 0, duplicate 0, unrelated 1, regression 0`
 

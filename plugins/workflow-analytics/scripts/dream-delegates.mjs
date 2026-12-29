@@ -2,6 +2,7 @@
 // started, the follow-up messages it sent that child, and the cancels. A child transcript is not
 // needed, so remote and Antigravity children count too. Rows hold counts, enums, and hashes only.
 import { agentHandback } from './dream-reader.mjs'
+import { resultField } from './review-results.mjs'
 import { handbackIds } from './dream-reviews.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { sha256Hex } from './dream-text.mjs'
@@ -9,9 +10,6 @@ import { argumentsOf, t3, unwrapToolCall } from './dream-tool-calls.mjs'
 
 const nativeTools = new Set(['Agent', 'Task'])
 
-// A field of the delegate_task result. Claude gives JSON text; Codex may wrap it in a string, so
-// the quotes may be escaped.
-const resultField = ({ text, field }) => text.match(new RegExp(`\\\\?"${field}\\\\?"\\s*:\\s*\\\\?"([^"\\\\]+)`, 'u'))?.[1] ?? null
 const remoteThreadOf = (text) => text.match(/\\?"remoteChild\\?"\s*:\s*\{[^}]*?\\?"threadId\\?"\s*:\s*\\?"([^"\\]+)/u)?.[1] ?? null
 
 const providerOf = (value) => String(value ?? '').toLowerCase().match(/^(claude|codex|antigravity)/u)?.[1] ?? 'other'

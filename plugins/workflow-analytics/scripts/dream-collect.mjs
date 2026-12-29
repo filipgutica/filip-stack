@@ -3,7 +3,7 @@ import { dateBefore, datesBetween, isoWeek, localDate } from './dream-calendar.m
 import { delegateRows, delegateSession, readDelegates } from './dream-delegates.mjs'
 import { escapedBugs } from './dream-escaped.mjs'
 import { childKinds, openTranscript, originOf, readSession, realSourceFor, transcriptFiles } from './dream-reader.mjs'
-import { reviewRows } from './dream-reviews.mjs'
+import { completeReviews, reviewRows } from './dream-reviews.mjs'
 import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
 import { cutoffDate, escapedWindowDays, pruneDays, storeReviewedPrs, writeLedger } from './client-ledger.mjs'
@@ -48,8 +48,13 @@ const countSession = (counts, session) => {
   }
 }
 
-const reviewWithRepo = ({ row, repo }) => row.pr?.startsWith('#') && repo.startsWith('github.com/')
-  ? { ...row, pr: `${repo.slice('github.com/'.length)}${row.pr}` } : row
+// Keep the same row object so a later Claude continuation can complete it.
+const qualifyReview = (row, cwd, repos) => {
+  if (!row.pr?.startsWith('#')) return
+  if (!repos.has(cwd)) repos.set(cwd, originOf({ repoRoot: cwd }))
+  const repo = repos.get(cwd)
+  if (repo.startsWith('github.com/')) row.pr = repo.slice('github.com/'.length) + row.pr
+}
 
 const parentKinds = new Set(['interactive', 'agent-launched', 'scheduled'])
 
@@ -86,12 +91,14 @@ const addSession = ({ reading, session, config, classifiers, repos }) => {
       session, date: day.date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
     }))
   }
-  if (!parentKinds.has(session.kind)) return
-  parents.push(delegateSession(session, source))
-  for (const row of reviewRows({ session, classifiers })) {
+  // A delegated implementer can itself launch a review. Keep delegate
+  // workload counts on the original parents, but collect these rounds too.
+  if (parentKinds.has(session.kind)) parents.push(delegateSession(session, source))
+  else if (session.kind !== 'delegate') return
+  for (const row of reviewRows({ session, classifiers, continuations: reading.continuations })) {
     if (row.date !== day.date) continue
-    if (row.pr?.startsWith('#') && !repos.has(cwd)) repos.set(cwd, originOf({ repoRoot: cwd }))
-    reviews.push(reviewWithRepo({ row, repo: repos.get(cwd) }))
+    qualifyReview(row, cwd, repos)
+    reviews.push(row)
   }
 }
 
@@ -120,7 +127,7 @@ export const measure = ({ root, db, key, config, dates, collectorRelease, listMe
   const requests = t3Days(config.t3Requests, dates)
   const windows = dates.map((date, index) => ({
     day: { ...newDay({ date, collectorRelease }), ...requests[index] }, activeSince: windowStart({ date, since: config.since }),
-    sessions: [], reviews: [], parents: [], handedOff: new Set(),
+    sessions: [], reviews: [], continuations: new Map(), parents: [], handedOff: new Set(),
   }))
   for (const file of files) {
     const transcript = openTranscript(file)
@@ -129,7 +136,8 @@ export const measure = ({ root, db, key, config, dates, collectorRelease, listMe
       if (session) addSession({ reading, session, config, classifiers, repos })
     }
   }
-  const readings = windows.map(({ day, sessions, reviews, parents }) => {
+  const readings = windows.map(({ day, sessions, reviews, continuations, parents }) => {
+    completeReviews(continuations)
     const { date } = day
     const facts = [
       ...sessions, ...reviews,

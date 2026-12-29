@@ -297,8 +297,16 @@ attempts, including timeouts and retries. A timeout followed by a successful
 retry shows 1 of 2. A dash means no decision summary, while zero means the
 lead reported none in that category.
 
-The collector matches the lead's summary to the exact review title in the
-same session before local midnight. Only the five counts (0–99 each) or
+A delegated implementer who launches a titled review also counts as a lead
+for that review. Receiving a review brief alone never starts a round.
+The collector matches the lead's summary to the exact review title before
+local midnight. A Claude fork with the same launch can supply a missing
+decision or verdict on the original round. Conflicting copies stay unknown.
+T3 can deliver reviewer findings inline or in a task status result. The
+collector matches the child thread and task suffix for inline reports,
+or the task ID for status reads. A Codex code call that combines several
+tools cannot reliably attribute its output to one reviewer, so it is skipped.
+A reviewer's approval alone never supplies the lead's decision counts. Only the five counts (0–99 each) or
 `null` for a missing summary go into the new field. Untagged rounds and
 older records stay out of the table. Upgrade hubs before collectors.
 Older hubs reject days with the new field. After upgrading, retry those

@@ -27,8 +27,10 @@ Say "review loop" and describe the change's purpose:
 
 ## How it works
 
-The loop defaults to Opus when Astra or Sol leads the work, and Sol at high
-effort for other leads. Opus runs at medium effort for routine changes and at
+Opus reviews changes written by an OpenAI model, and Sol reviews changes
+written by an Anthropic model. If the implementer doesn't determine the
+reviewer, the loop uses Opus for Astra or Sol leads and Sol for other leads.
+Sol runs at high effort. Opus runs at medium effort for routine changes and at
 high for risky ones, such as security, concurrency or public contracts. You
 can name a different reviewer or effort.
 One read-only reviewer grades each finding:
@@ -47,8 +49,9 @@ One read-only reviewer grades each finding:
    edit and proves each fix, committing a test only when it clears the
    repository's testing bar. It answers disputes with evidence, and declines
    nits, bare requests for tests, and out-of-scope items.
-   Each completed round includes a count of accepted bugs, regressions
-   from earlier fixes, rejected findings, duplicates and unrelated reports.
+   After each completed round, your agent reports accepted bugs, regressions
+   from earlier fixes, rejected findings, duplicates and unrelated reports
+   on one line, including zero counts.
    Checking the status of an existing finding does not count it again.
 3. **Recheck once.** A fix that changes behavior, test setup or agent
    instructions gets one recheck, and so does a disputed blocker or should. It
@@ -58,11 +61,17 @@ One read-only reviewer grades each finding:
    ask for more rounds.
 4. **Settle with one arbiter.** When a dispute or an unreviewed fix is left after
    the recheck, your agent first makes the smallest fix or cut, then asks one
-   **arbiter** for a final verdict. Astra arbitrates at high effort by default,
-   or Fable if Astra led or reviewed. You can name another, for example
+   **arbiter** for a final verdict on the open items and regressions from the
+   fixes. Astra is the default after a Sol review, and Fable after an Opus
+   review. Other reviewers keep Astra as the default. The arbiter runs at high
+   effort. If the default model already led or reviewed, the other model takes
+   its place. If both took part, your agent asks you to name an independent
+   model. You can also name one up front, for example
    `review loop with Neon as arbiter`.
-5. **Stop.** Without the arbiter's approval, your agent lists what is open and
-   recommends shipping, simplifying or dropping the change.
+5. **Close the loop.** The arbiter's approval closes review on that revision,
+   and your agent continues through the PR's remaining merge gates. If the
+   arbiter declines or is unavailable, your agent brings the open items to
+   you with a recommendation.
 
 The limits keep a loop from growing the change:
 

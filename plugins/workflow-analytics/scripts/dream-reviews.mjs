@@ -1,7 +1,8 @@
 import { agentHandback, eventIdFor } from './dream-reader.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { sha256Hex } from './dream-text.mjs'
-import { unwrapToolCall } from './dream-tool-calls.mjs'
+import { t3, unwrapToolCall } from './dream-tool-calls.mjs'
+import { t3ReviewResult } from './review-results.mjs'
 import { outcomeKeys } from './dream-wire-schema.mjs'
 
 const briefFields = ['prompt', 'task', 'message', 'title', 'description']
@@ -61,7 +62,8 @@ const findingsIn = (text) => {
 }
 
 const verdictOf = (text) => {
-  const match = text.match(/\bVERDICT:\s*\**\s*(APPROVE|REQUEST[_ ]CHANGES|CHANGES|BLOCK)/iu)
+  const match = text.match(/\bVERDICT(?:\*\*)?:\s*\**\s*(APPROVE|REQUEST[_ ]CHANGES|CHANGES|BLOCK)\b/iu)
+    ?? text.trimStart().match(/^\**(APPROVE|CHANGES|REQUEST[_ ]CHANGES|BLOCK)\**[. \t]*(?:\r?\n|$)/u)
   return match ? (match[1].toUpperCase() === 'APPROVE' ? 'approve' : 'changes') : null
 }
 
@@ -89,6 +91,7 @@ const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event,
   const { input } = call
   const title = String(input?.title ?? text.split('\n')[0])
   const tracked = loopTitle.test(title)
+  if (session.kind === 'delegate' && !tracked) return []
   // An explicit loop title wins over a reference to council in the subject or brief.
   if (!tracked && councilHelper.test(String(input?.title ?? ''))) return []
   const kind = classifiers.review.find(([key, pattern]) => pattern.test(text)
@@ -168,6 +171,10 @@ const callResults = ({ session, call }) => {
   if (!toolUseId) return ''
   const later = session.events.slice(call.index + 1)
   const own = later.filter((event) => event.kind === 'result' && event.toolUseId === toolUseId).map(({ text }) => text)
+  if (unwrapToolCall(call.event).name === t3('delegate_task')) {
+    const summary = t3ReviewResult(own.join('\n'), later, verdictOf)
+    if (summary) return summary
+  }
   // A short id could appear in any result by chance, so only a long one is matched inside it.
   const names = (id) => id === toolUseId || (id.length >= 8 && own.some((text) => text.includes(id)))
   const handbacks = later.filter((event) => event.kind === 'user' && (event.parts ?? [event.text]).some((part) => agentHandback.test(part.trim())) && handbackIds(event.text).some(names))
@@ -207,7 +214,7 @@ const severityCounts = (findings) => ({
  * not appear in an earlier round of the same run. Rows hold counts, kinds, and the pull request;
  * no brief or finding text.
  */
-export const reviewRows = ({ session, classifiers }) => {
+export const reviewRows = ({ session, classifiers, continuations }) => {
   const calls = groupRuns({ calls: reviewCalls({ session, classifiers }), sessionId: session.id })
   collectOutcomes(calls, session.events)
   const seenByRun = new Map()
@@ -218,14 +225,13 @@ export const reviewRows = ({ session, classifiers }) => {
     const fresh = findings.filter(({ key, severity }) => severity !== 'nit' && !seen.has(key))
     findings.forEach(({ key }) => seen.add(key))
     seenByRun.set(call.run, seen)
-    // A fork inherits earlier rounds and findings as context. Only the original owns the call.
-    if (call.event.copied) return []
+
     const preventable = Object.fromEntries(classifiers.preventable.map(([key]) => [key, 0]))
     for (const { text: line } of fresh) {
       const theme = classifiers.preventable.find(([, pattern]) => pattern.test(line))?.[0]
       if (theme) preventable[theme] += 1
     }
-    return {
+    const row = {
       id: eventIdFor({ host: session.host, sessionId: session.id, rowId: call.event.toolUseId ?? call.event.id, kind: 'review' }),
       kind: 'review-round',
       date: localDate(call.event.at ?? session.facts.started),
@@ -241,5 +247,32 @@ export const reviewRows = ({ session, classifiers }) => {
       verdict: verdictOf(text),
       ...(call.outcomeTitle ? { outcomes: call.outcomes } : {}),
     }
+    // A fork may finish a pending launch. It never owns another round.
+    if (session.host === 'claude' && call.event.toolUseId && continuations) {
+      const key = JSON.stringify([session.cwds[0], row.date, call.event.toolUseId, call.outcomeTitle])
+      if (!continuations.has(key)) continuations.set(key, [])
+      continuations.get(key).push({ row, copied: call.event.copied })
+    }
+    return call.event.copied ? [] : [row]
   })
+}
+
+// Only fill missing evidence on the original call. Two forks can disagree,
+// and the order in which the filesystem returned them cannot break the tie.
+const agreed = values => new Set(values.map(value => JSON.stringify(value))).size === 1 ? values[0] : null
+
+export const completeReviews = (continuations) => {
+  for (const entries of continuations.values()) {
+    if (entries.length < 2) continue
+    const owners = entries.filter(entry => !entry.copied)
+    if (owners.length !== 1) continue
+    const original = owners[0].row
+    const copies = entries.filter(entry => entry.copied).map(entry => entry.row)
+    if (original.outcomes === null) original.outcomes = agreed(copies.map(row => row.outcomes).filter(Boolean))
+    if (!original.verdict) {
+      const result = agreed(copies.filter(row => row.verdict).map(({ verdict, findings, newFindings, preventable }) =>
+        ({ verdict, findings, newFindings, preventable })))
+      if (result) Object.assign(original, result)
+    }
+  }
 }
