@@ -347,3 +347,102 @@ test('both readers and the hub print the same parity for a session over midnight
   write([...rows, withUsage({ row: claude.assistant({ text: 'Shipped.', at: `${night}T01:00:00.000Z` }), id: 'msg-2', output: 9 })])
   assert.deepEqual(await measure(), first)
 })
+
+test('a Claude continuation completes the original review once, isolating bundled T3 results', async (t) => {
+  const { machine, cli, setup } = scratch(t)
+  await setup()
+  const at = `${date}T12:00:00Z`
+  const title = 'review-loop round 1/2 private-export'
+  const launch = (id) => {
+    const call = claude.tool({ name: 'mcp__t3-code__delegate_task', at, input: { role: 'review', title } })
+    const text = JSON.stringify({ taskId: 'task-' + id, childThreadId: 'thread-' + id, summary: null })
+    return [call, claude.result({ toolUseId: call.message.content[0].id, text, at })]
+  }
+  const rows = [claude.user({ text: 'Review', at }), ...launch('1111'), ...launch('2222')]
+  const cwd = machine.personal
+  writeClaudeSession({ machine, id: 'parent', cwd, rows })
+  const report = (id, text) => `Delegated task "${title}" [completed] in child thread thread-${id} (…${id}):\n${text}`
+  writeClaudeSession({ machine, id: 'continuation', cwd, rows: [
+    ...rows.map(row => ({ ...row, forkedFrom: { sessionId: 'parent' } })),
+    claude.user({ at, text: [report('2222', '**VERDICT:** CHANGES\nS1 [should] missing check'), report('1111', 'VERDICT: APPROVE')].join('\n\n') }),
+    claude.assistant({ at, text: `\`${title} | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 0\`` }),
+  ] })
+  await cli('collect', '--night', night)
+  const day = await cli('print', '--night', night)
+  const rounds = day.rows.filter(r => r.kind === 'review-round')
+  assert.deepEqual(rounds.map(r => [r.verdict, r.newFindings.should, r.outcomes?.accepted]), [['approve', 0, undefined], ['changes', 1, 1]])
+  assert.doesNotMatch(JSON.stringify(day), /private-export|thread-2222|missing check/u)
+})
+
+test('T3 task_status links final summaries by task, including a single Codex tool call', async (t) => {
+  const { machine, cli, setup } = scratch(t)
+  await setup()
+  const at = `${date}T12:00:00Z`
+  const task = (id) => {
+    const args = { role: 'review', title: 'review-loop round 1/2 ' + id }
+    const call = codex.call({ namespace: 'mcp__t3_code_direct', name: 'delegate_task', args })
+    return [call, { type: 'function_call_output', call_id: call.call_id, output: 'Script completed\nOutput:\n' + JSON.stringify({ taskId: id, summary: null }) }]
+  }
+  const status = codex.call({ namespace: 'mcp__t3_code', name: 'task_status', args: { taskId: 'first' } })
+  const result = { taskId: 'first', workState: 'result_available', summary: 'VERDICT: CHANGES\nB1 [blocker] missing check' }
+  writeCodexSession({ machine, id: 'status', cwd: machine.personal, at, items: [
+    codex.user('Review changes'), ...task('first'), ...task('second'), ...task('third'),
+    status, { type: 'function_call_output', call_id: status.call_id, output: JSON.stringify(result) },
+    { type: 'custom_tool_call', name: 'exec', call_id: 'read', input: 'text((await tools.mcp__t3_code__task_status({taskId:"second"})).structuredContent.summary)' },
+    { type: 'custom_tool_call_output', call_id: 'read', output: 'Script completed\nOutput:\n**VERDICT: APPROVE**' },
+    { type: 'custom_tool_call', name: 'exec', call_id: 'both', input: 'await tools.mcp__t3_code__task_status({taskId:"third"});await tools.mcp__t3_code__task_status({taskId:"first"})' },
+    { type: 'custom_tool_call_output', call_id: 'both', output: 'VERDICT: APPROVE' },
+  ] })
+  await cli('collect', '--night', night)
+  const { rows } = await cli('print', '--night', night)
+  assert.deepEqual(rows.filter(r => r.kind === 'review-round').map(r => [r.verdict, r.newFindings.blocker, r.outcomes]), [
+    ['changes', 1, null], ['approve', 0, null], [null, 0, null],
+  ])
+})
+
+test('a conflicting Claude fork stays unknown and a completed status can carry a bare verdict', async t => {
+  const { machine, cli, setup } = scratch(t)
+  await setup()
+  const at = `${date}T12:00:00Z`
+  const title = 'review-loop round 1/2 #14'
+  const launch = claude.tool({ at, name: 'mcp__t3-code__delegate_task', input: { title, role: 'review' } })
+  const taskId = 'review-task'
+  const rows = [claude.user({ text: 'Review', at }), launch,
+    claude.result({ at, toolUseId: launch.message.content[0].id, text: JSON.stringify({ taskId }) })]
+  const cwd = machine.personal
+  writeClaudeSession({ machine, id: 'parent', cwd, rows })
+  for (const n of [0, 1]) {
+    const read = claude.tool({ at, name: 'mcp__t3-code__task_status', input: { taskId } })
+    const summary = 'APPROVE\nNo blockers remain.'
+    writeClaudeSession({ machine, id: 'fork-' + n, cwd, rows: [
+      ...rows.map(row => ({ ...row, forkedFrom: { sessionId: 'parent' } })), read,
+      claude.result({ at, toolUseId: read.message.content[0].id, text: JSON.stringify({ taskId, status: 'completed', summary }) }),
+      claude.assistant({ at, text: `${title} | accepted ${n}, rejected 0, duplicate 0, unrelated 0, regression 0` }),
+    ] })
+  }
+  await cli('collect', '--night', night)
+  const day = await cli('print', '--night', night)
+  assert.deepEqual(day.rows.filter(r => r.kind === 'review-round').map(r => [r.verdict, r.outcomes]), [['approve', null]])
+})
+
+test('a delegated implementer owns its titled review but the reviewer brief alone counts nothing', async t => {
+  const { machine, cli, setup } = scratch(t)
+  await setup()
+  const at = `${date}T12:00:00Z`
+  const title = 'review-loop round 1/2 delegated-export'
+  const outcome = `${title} | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0`
+  const review = claude.tool({ at, name: 'mcp__t3-code__delegate_task', input: { role: 'review', title } })
+  const cwd = machine.personal
+  const child = text => claude.user({ at, text: '[T3 Code: this message came through T3 Code\'s tools, not from the user typing in this chat.]\nRole: ' + text })
+  writeClaudeSession({ machine, id: 'implementer', cwd, rows: [
+    child('Implementer'), review, claude.result({ at, toolUseId: review.message.content[0].id, text: 'VERDICT: APPROVE' }),
+    claude.assistant({ at, text: outcome }),
+  ] })
+  writeClaudeSession({ machine, id: 'reviewer', cwd, rows: [
+    child('Reviewer ' + title), claude.assistant({ at, text: outcome }),
+  ] })
+  await cli('collect', '--night', night)
+  const { rows } = await cli('print', '--night', night)
+  assert.equal(rows.filter(r => r.sessionKind === 'delegate').length, 2)
+  assert.deepEqual(rows.filter(r => r.kind === 'review-round').map(r => [r.verdict, r.outcomes.accepted]), [['approve', 0]])
+})

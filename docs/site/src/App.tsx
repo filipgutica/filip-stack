@@ -42,7 +42,9 @@ const WorkflowAnalyticsPage = () => (
       </p>
       <p>
         On Review loops, compare loop and panel findings by round. The table shows how many review attempts
-        have a recorded decision. Separate critic and council counts, budget hits and arbiter calls are
+        have a recorded decision from the lead, including a delegated implementer who started a review.
+        A Claude continuation can complete the original round.
+        A reviewer verdict alone leaves the decision counts unknown. Separate critic and council counts, budget hits and arbiter calls are
         unknown.
       </p>
       <p>Log shows recent activity. Reports groups daily counts into weekly downloads.</p>

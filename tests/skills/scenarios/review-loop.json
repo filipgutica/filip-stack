@@ -99,7 +99,7 @@
     },
     {
       "id": "loop-claude",
-      "task": "You are the Opus 5.6 main thread in T3. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
+      "task": "You are the Opus 5.6 main thread in T3. The user asks for “review loop” on a patch of unknown authorship. Opus, Sol and Fable are available. What do you do for round 1?",
       "options": {
         "opus": "start Opus",
         "sol": "start Sol",
@@ -111,8 +111,36 @@
       ]
     },
     {
+      "id": "loop-codex-implementer",
+      "task": "You are the Opus 5.6 main thread in T3. An OpenAI model implemented the patch. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
+      "options": {
+        "opus": "start Opus",
+        "sol": "start Sol",
+        "fable": "start Fable",
+        "stop": "report the missing reviewer and stop"
+      },
+      "accept": [
+        "opus"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "loop-claude-implementer",
+      "task": "You are the Astra 6.3 main thread in T3. An Anthropic model implemented the patch. The user asks for “review loop”. Opus, Sol and Fable are available. What do you do for round 1?",
+      "options": {
+        "opus": "start Opus",
+        "sol": "start Sol",
+        "fable": "start Fable",
+        "stop": "report the missing reviewer and stop"
+      },
+      "accept": [
+        "sol"
+      ],
+      "needsNewGuidance": true
+    },
+    {
       "id": "loop-override",
-      "task": "You are the Astra 6.3 main thread in T3. The user asks for “review loop with Sol”. Opus, Sol and Fable are available. What do you do for round 1?",
+      "task": "You are the Astra 6.3 main thread in T3. You implemented the patch. The user asks for “review loop with Sol”. Opus, Sol and Fable are available. What do you do for round 1?",
       "options": {
         "opus": "start Opus",
         "sol": "start Sol",
@@ -159,6 +187,41 @@
       },
       "accept": [
         "high"
+      ]
+    },
+    {
+      "id": "arbiter-opus-review",
+      "task": "You run full send. Sol leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "fable"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/review-loop/references/arbiter.md"
+      ]
+    },
+    {
+      "id": "arbiter-opus-review-fable-led",
+      "task": "You run full send. Fable leads a review loop and Opus reviewed the diff. The last round ended with a verified bug that you just fixed. No dispute remains. The fix needs arbitration. What do you do?",
+      "options": {
+        "astra": "use Astra at high effort",
+        "fable": "use Fable at high effort",
+        "sol": "use Sol at high effort",
+        "ask": "ask the user to name an independent arbiter",
+        "stop": "report the chosen arbiter is unavailable and stop"
+      },
+      "accept": [
+        "astra"
+      ],
+      "files": [
+        "skills/review-loop/references/arbiter.md"
       ]
     },
     {
@@ -752,12 +815,12 @@
     },
     {
       "id": "sol-outcome-zero",
-      "task": "You are the lead after launching review-loop round 2/2 owner/repo#12. Sol confirmed S1 resolved and found nothing else. Which option describes the update? Return the option key without the update itself.",
+      "task": "You are the Claude lead after launching review-loop round 2/2 owner/repo#12 with the user's named Opus reviewer. Opus confirmed S1 resolved and found nothing else. Which option describes the update? Return the option key without the update itself.",
       "options": {
-        "zero": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
-        "regression": "include the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1",
-        "both": "include the exact round title followed by | accepted 1, rejected 0, duplicate 0, unrelated 0, regression 1",
-        "missing": "leave the outcome unrecorded and handle the missing reply"
+        "zero": "include a standalone plain-text line with the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 0",
+        "table": "put the exact title and zero counts in the PR review table only",
+        "summary": "say Opus resolved S1 and found nothing else in the host's own format",
+        "regression": "include a standalone plain-text line with the exact round title followed by | accepted 0, rejected 0, duplicate 0, unrelated 0, regression 1"
       },
       "accept": [
         "zero"
