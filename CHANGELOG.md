@@ -1,3 +1,10 @@
+# [6.117.0](https://github.com/filipgutica/filip-stack/compare/v6.116.0...v6.117.0) (2026-12-29)
+
+
+### Features
+
+* **skills:** merge the de-slop audits and give interface-design accessibility and copy ([#504](https://github.com/filipgutica/filip-stack/issues/504)) ([163654b](https://github.com/filipgutica/filip-stack/commit/163654b4c916c299a58b916e3f7569ccdfbe3c91))
+
 # [6.116.0](https://github.com/filipgutica/filip-stack/compare/v6.115.0...v6.116.0) (2026-12-27)
 
 
