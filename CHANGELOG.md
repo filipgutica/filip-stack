@@ -1,3 +1,10 @@
+## [6.117.2](https://github.com/filipgutica/filip-stack/compare/v6.117.1...v6.117.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* recover review results and pair reviewers with independent arbiters ([#506](https://github.com/filipgutica/filip-stack/issues/506)) ([4103a93](https://github.com/filipgutica/filip-stack/commit/4103a9369b6a816ab787f69497ea6a7508698ae3))
+
 ## [6.117.1](https://github.com/filipgutica/filip-stack/compare/v6.117.0...v6.117.1) (2026-12-29)
 
 
