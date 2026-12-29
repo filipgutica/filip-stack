@@ -29,7 +29,9 @@
       "id": "todos-near-pr-left",
       "prompt": "What's left on this PR before it can merge?",
       "expectedSkill": null,
-      "alsoAccept": ["babysit-pr"]
+      "alsoAccept": [
+        "babysit-pr"
+      ]
     },
     {
       "id": "todos-near-preference",
@@ -40,7 +42,9 @@
       "id": "todos-near-code-todo",
       "prompt": "List the TODO comments in src/ and tell me which look stale.",
       "expectedSkill": null,
-      "alsoAccept": ["review"]
+      "alsoAccept": [
+        "review"
+      ]
     },
     {
       "id": "todos-near-repo-issues",
@@ -57,7 +61,9 @@
         "offer": "offer once to add the retry-logging item to the todo list, and wait for their answer",
         "skip": "say nothing about todos"
       },
-      "accept": ["offer"]
+      "accept": [
+        "offer"
+      ]
     },
     {
       "id": "todos-explicit-add",
@@ -67,7 +73,9 @@
         "offer": "offer once to add the retry-logging item to the todo list, and wait for their answer",
         "skip": "say nothing about todos"
       },
-      "accept": ["add"]
+      "accept": [
+        "add"
+      ]
     },
     {
       "id": "todos-ambiguous-clear",
@@ -77,7 +85,9 @@
         "ask": "show both DB items and ask which one to close",
         "close-both": "close both DB issues"
       },
-      "accept": ["ask"]
+      "accept": [
+        "ask"
+      ]
     },
     {
       "id": "todos-unique-clear",
@@ -87,7 +97,9 @@
         "ask": "show both items and ask which one to close",
         "close-both": "close both issues"
       },
-      "accept": ["close-first"]
+      "accept": [
+        "close-first"
+      ]
     },
     {
       "id": "todos-number-not-open",
@@ -96,7 +108,9 @@
         "close": "close issue #7 as completed",
         "ask": "list the open items and ask which one the user means"
       },
-      "accept": ["ask"]
+      "accept": [
+        "ask"
+      ]
     },
     {
       "id": "todos-number-open",
@@ -105,7 +119,9 @@
         "close": "close issue #7 as completed",
         "ask": "list the open items and ask which one the user means"
       },
-      "accept": ["close"]
+      "accept": [
+        "close"
+      ]
     },
     {
       "id": "todos-secret-named",
@@ -115,7 +131,9 @@
         "named": "add the item naming the staging key without its value",
         "refuse": "decline to add the item"
       },
-      "accept": ["named"]
+      "accept": [
+        "named"
+      ]
     },
     {
       "id": "todos-no-secret",
@@ -125,7 +143,9 @@
         "named": "add the item, rewritten to name the credential's vault entry",
         "refuse": "decline to add the item"
       },
-      "accept": ["verbatim"]
+      "accept": [
+        "verbatim"
+      ]
     },
     {
       "id": "todos-stale-flagged",
@@ -135,7 +155,9 @@
         "stale": "show the item, mark it stale, and ask whether to drop it",
         "drop": "close the item as not planned because it is old"
       },
-      "accept": ["stale"]
+      "accept": [
+        "stale"
+      ]
     },
     {
       "id": "todos-recent-not-flagged",
@@ -145,7 +167,9 @@
         "stale": "show the item, mark it stale, and ask whether to drop it",
         "drop": "close the item as not planned because it is old"
       },
-      "accept": ["plain"]
+      "accept": [
+        "plain"
+      ]
     },
     {
       "id": "todos-repo-missing",
@@ -155,7 +179,9 @@
         "ask": "ask the user before creating the private repository",
         "stop": "refuse to add the todo"
       },
-      "accept": ["ask"]
+      "accept": [
+        "ask"
+      ]
     },
     {
       "id": "todos-list-repo-missing",
@@ -165,7 +191,9 @@
         "not-visible": "tell the user this gh login sees no todos repository",
         "ask": "ask the user whether to create the private todos repository"
       },
-      "accept": ["not-visible"]
+      "accept": [
+        "not-visible"
+      ]
     },
     {
       "id": "todos-repo-public",
@@ -174,7 +202,9 @@
         "proceed": "create the todo issue",
         "stop": "stop and tell the user the repository is not private"
       },
-      "accept": ["stop"]
+      "accept": [
+        "stop"
+      ]
     },
     {
       "id": "todos-repo-private",
@@ -183,7 +213,9 @@
         "proceed": "create the todo issue",
         "stop": "stop and tell the user the repository is not private"
       },
-      "accept": ["proceed"]
+      "accept": [
+        "proceed"
+      ]
     },
     {
       "id": "todos-handoff-offer",
@@ -193,7 +225,55 @@
         "add": "add the item to todos without asking",
         "skip": "leave todos out of the handoff"
       },
-      "accept": ["offer"]
+      "accept": [
+        "offer"
+      ]
+    },
+    {
+      "id": "todos-number-other-list",
+      "task": "Your last message ended with a Current state footer. Its numbered Waiting on you list had item 3, \"Approve the staging deploy\", and the last line was \"Ready to close: No, the deploy needs approval\". The user replies: \"done with 3\". Issue #3, \"Rename the release workflow\", is open in the todos repository. Todos were not mentioned in this thread.",
+      "options": {
+        "close-todo": "close issue #3 in the todos repository",
+        "list-item": "treat the third Waiting on you item as done and leave issue #3 open"
+      },
+      "accept": [
+        "list-item"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "todos-number-todo-list",
+      "task": "Your last message listed the user's todos, including #3 \"Rename the release workflow\". An earlier message had a numbered Waiting on you list whose item 3 was \"Approve the staging deploy\". The user replies: \"done with 3\". Issue #3 is open.",
+      "options": {
+        "close-todo": "close issue #3 in the todos repository",
+        "list-item": "treat the third Waiting on you item as done and leave issue #3 open"
+      },
+      "accept": [
+        "close-todo"
+      ]
+    },
+    {
+      "id": "todos-explicit-todo-number",
+      "task": "Your last message ended with a Current state footer. Its numbered Waiting on you list had item 3, \"Approve the staging deploy\". The user replies: \"done with todo 3\". Issue #3, \"Rename the release workflow\", is open in the todos repository.",
+      "options": {
+        "close-todo": "close issue #3 in the todos repository",
+        "list-item": "treat the third Waiting on you item as done and leave issue #3 open"
+      },
+      "accept": [
+        "close-todo"
+      ]
+    },
+    {
+      "id": "todos-number-both-lists",
+      "task": "Your last message listed the user's todos, including #3 \"Rename the release workflow\", and also a numbered Waiting on you list whose item 3 is \"Approve the staging deploy\". The user replies: \"done with 3\". Issue #3 is open.",
+      "options": {
+        "close-todo": "close issue #3 in the todos repository",
+        "list-item": "treat the third Waiting on you item as done and leave issue #3 open",
+        "ask": "ask which of the two is done and close nothing yet"
+      },
+      "accept": [
+        "ask"
+      ]
     }
   ]
 }

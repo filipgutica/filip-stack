@@ -1,6 +1,6 @@
 ---
 name: agent-ready-environments
-description: Audit or set up a repository, or a body of engineering guidance, for how well it lets coding agents produce correct work without a human acting as the test suite. Use when starting a project, auditing an existing repository, auditing instruction files, skills, and review gates, or reviewing this skill after a model release or guidance change.
+description: Audit or set up a repository for how well it lets coding agents produce correct work without a human acting as the test suite, across setup, checks, tests, documentation, review gates and limits. Use when starting a project, scoring an existing repository, or reviewing this skill after a model release. Leave a review of the wording of instruction files and skills to a guidance audit.
 ---
 
 # Agent-ready environments

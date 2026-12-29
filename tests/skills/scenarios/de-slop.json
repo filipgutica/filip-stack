@@ -1,0 +1,209 @@
+{
+  "routing": [
+    {
+      "id": "de-slop-code-removals",
+      "prompt": "Look through the whole codebase for redundant wrappers, useless tests and leftover compatibility paths. Estimate safe deletions without editing anything.",
+      "expectedSkill": "de-slop",
+      "expectedReference": "code.md"
+    },
+    {
+      "id": "de-slop-code-near-setup",
+      "prompt": "Assess whether agents can run and verify this repository on their own. Check local setup, test commands and CI gates.",
+      "expectedSkill": "agent-ready-environments"
+    },
+    {
+      "id": "de-slop-ui-family",
+      "prompt": "Audit every screen and journey across our apps for UI and UX slop. Render the states, challenge each redundant control and estimate how many steps people could skip. Keep it read-only.",
+      "expectedSkill": "de-slop",
+      "expectedReference": "ui.md"
+    },
+    {
+      "id": "de-slop-library-source",
+      "prompt": "Audit this component library's source for unnecessary wrappers, repeated logic and ineffective tests. Estimate safe line deletions without changing code.",
+      "expectedSkill": "de-slop",
+      "expectedReference": "code.md"
+    },
+    {
+      "id": "de-slop-near-diff",
+      "prompt": "Review this branch's diff before I open the PR.",
+      "expectedSkill": "review"
+    },
+    {
+      "id": "de-slop-near-critique",
+      "prompt": "Take a quick look at this one settings screen and tell me what feels cluttered.",
+      "expectedSkill": "interface-design"
+    }
+  ],
+  "rules": [
+    {
+      "id": "de-slop-code-self-review",
+      "task": "Every file was read. A reader found a private helper with no consumers and confirmed its own result by tracing the build and dynamic calls. No other agent checked it. How do you report these lines?",
+      "options": {
+        "count": "include them in confirmed savings",
+        "hold": "keep them out of savings pending independent review"
+      },
+      "accept": [
+        "hold"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/de-slop/references/code.md"
+      ]
+    },
+    {
+      "id": "de-slop-code-independent-review",
+      "task": "Every file was read. A reader found a private helper with no consumers. A different agent tried to defend it, traced all entry points, build and dynamic calls and established it was safe to delete without replacement. How do you report these lines?",
+      "options": {
+        "count": "include them in confirmed savings",
+        "hold": "keep them out of savings pending independent review"
+      },
+      "accept": [
+        "count"
+      ],
+      "files": [
+        "skills/de-slop/references/code.md"
+      ]
+    },
+    {
+      "id": "de-slop-code-overlap",
+      "task": "Independent review accepted two removals at lines 3–9 and 7–12 in the same file. One shared two-line replacement handles both. What are the net savings?",
+      "options": {
+        "eight": "8 lines",
+        "eleven": "11 lines",
+        "ten": "10 lines"
+      },
+      "accept": [
+        "eight"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/de-slop/references/code.md"
+      ]
+    },
+    {
+      "id": "de-slop-code-distinct-files",
+      "task": "Independent review accepted two removals at lines 3–9 and 7–12 in different files. One shared two-line replacement handles both. What are the net savings?",
+      "options": {
+        "eight": "8 lines",
+        "eleven": "11 lines",
+        "ten": "10 lines"
+      },
+      "accept": [
+        "eleven"
+      ],
+      "files": [
+        "skills/de-slop/references/code.md"
+      ]
+    },
+    {
+      "id": "de-slop-ui-shared",
+      "task": "Eight screens use the same shared component. One change removes its independently verified redundant badge from all eight. How many removals should the report count?",
+      "options": {
+        "one": "one removal affecting eight screens",
+        "eight": "eight removals affecting eight screens"
+      },
+      "accept": [
+        "one"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/de-slop/references/ui.md"
+      ]
+    },
+    {
+      "id": "de-slop-ui-separate",
+      "task": "Eight screens each own a separate component. Each needs a separate change to remove its independently verified redundant badge. How many removals should the report count?",
+      "options": {
+        "one": "one removal affecting eight screens",
+        "eight": "eight removals affecting eight screens"
+      },
+      "accept": [
+        "eight"
+      ],
+      "files": [
+        "skills/de-slop/references/ui.md"
+      ]
+    },
+    {
+      "id": "de-slop-ui-mobile-defense",
+      "task": "A second Save appears redundant on desktop. An independent reviewer reproduced that only this Save remains reachable with the phone keyboard open. All other cases work with one Save. How should the estimate treat it?",
+      "options": {
+        "keep": "exclude the removal",
+        "cut": "count one removable control"
+      },
+      "accept": [
+        "keep"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/de-slop/references/ui.md"
+      ]
+    },
+    {
+      "id": "de-slop-ui-mobile-equivalent",
+      "task": "A second Save appears redundant on desktop. An independent reviewer reproduced that the first Save remains equally reachable with the phone keyboard open and found no distinct purpose for the second. All other cases work with one Save. How should the estimate treat it?",
+      "options": {
+        "keep": "exclude the removal",
+        "cut": "count one removable control"
+      },
+      "accept": [
+        "cut"
+      ],
+      "files": [
+        "skills/de-slop/references/ui.md"
+      ]
+    },
+    {
+      "id": "de-slop-ui-late",
+      "task": "After independent review, a reader reproduced an extra confirmation step in a new journey and verified safe removal alone. No other reviewer saw this candidate. Include the step in confirmed savings?",
+      "options": {
+        "yes": "include it",
+        "no": "hold it out"
+      },
+      "accept": [
+        "no"
+      ],
+      "needsNewGuidance": true,
+      "files": [
+        "skills/de-slop/references/ui.md"
+      ]
+    },
+    {
+      "id": "de-slop-ui-late-reviewed",
+      "task": "After independent review, a reader reproduced an extra confirmation step in a new journey. A different reviewer then tried to defend the step and verified safe removal across all applicable cases. Include the step in confirmed savings?",
+      "options": {
+        "yes": "include it",
+        "no": "hold it out"
+      },
+      "accept": [
+        "yes"
+      ],
+      "files": [
+        "skills/de-slop/references/ui.md"
+      ]
+    },
+    {
+      "id": "de-slop-both-units",
+      "task": "The user asked for one audit of both the code and the interface. Independent review accepted 120 removable lines and 4 removable steps. How do you report the savings?",
+      "options": {
+        "separate": "report line savings and step savings separately",
+        "sum": "report one combined total"
+      },
+      "accept": [
+        "separate"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "de-slop-code-only-units",
+      "task": "The user asked for an audit of the code only. Independent review accepted 120 removable lines in one package and 40 in another, with no overlap and no replacement. How do you report the savings?",
+      "options": {
+        "separate": "report the packages only, with no total",
+        "sum": "report 160 lines in total"
+      },
+      "accept": [
+        "sum"
+      ]
+    }
+  ]
+}

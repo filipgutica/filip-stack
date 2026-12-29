@@ -83,7 +83,17 @@ leaves.
   through the flow, so "Publish" leads to "Published".
 - An error says what happened and how to fix it, in the interface's voice.
   It does not apologize and is never vague.
-- An empty state invites the next action.
+- An empty state says what belongs here and invites the next action.
+- A confirmation names the action and its consequence, and its buttons repeat
+  the choice: "Delete 3 files? You can't undo this." with "Delete files" and
+  "Keep files", not "Are you sure?" with "OK" and "Cancel".
+- A tooltip adds what the label cannot, and never holds something people need
+  to finish the task.
+- Onboarding teaches one thing at a time, when people first need it.
+- When asked for wording, recommend one version and say why. Offer
+  alternatives only when tone or space is an open choice. For translated
+  products, leave room for longer text, avoid idioms, and keep each sentence
+  whole instead of joining fragments.
 - Use sentence case, active voice, and plain verbs, in a tone that fits the
   product and its audience. Give each piece of text one job, and cut text
   that does none, such as "Choose the account to export from" under a field

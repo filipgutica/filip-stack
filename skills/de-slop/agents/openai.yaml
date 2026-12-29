@@ -1,0 +1,4 @@
+interface:
+  display_name: "De-slop"
+  short_description: "Find code or interface that could go and estimate savings"
+  default_prompt: "Use $de-slop to audit this repository or interface, challenge every finding, and report risks and net savings without editing anything."

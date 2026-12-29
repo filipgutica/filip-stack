@@ -19,9 +19,8 @@ You can also let the lead choose a piece that can ship independently.
 
 > $delegate-e2e anything you can split out safely.
 
-With Astra leading, Opus 5.6 is the preferred owner unless you name someone
-else. Ask for a separate thread if you want one. Otherwise the work runs
-in the background.
+Your host's routing rules pick the owner unless you name one. Ask for a
+separate thread if you want one. Otherwise the work runs in the background.
 
 For a summary to resume later, use [checkpoint](../checkpoint/).
 

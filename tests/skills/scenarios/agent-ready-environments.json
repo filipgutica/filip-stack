@@ -6,9 +6,14 @@
       "expectedSkill": "agent-ready-environments"
     },
     {
-      "id": "are-model-release",
-      "prompt": "A new model just came out. Re-audit our instruction files, skills, and review gates for what it now gets wrong or no longer needs.",
+      "id": "are-score-repo",
+      "prompt": "How ready is this repository for coding agents? Score its setup, tests, CI gates and docs, and rank what to fix.",
       "expectedSkill": "agent-ready-environments"
+    },
+    {
+      "id": "are-near-guidance-wording",
+      "prompt": "A new model just came out. Go through our AGENTS.md and skills for wording it no longer needs.",
+      "expectedSkill": "guidance-audit"
     },
     {
       "id": "are-near-ui",
