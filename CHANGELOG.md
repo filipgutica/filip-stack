@@ -1,3 +1,10 @@
+## [6.117.1](https://github.com/filipgutica/filip-stack/compare/v6.117.0...v6.117.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* name each hub table once, and draw the hub with @filipgutica/react-ui ([#505](https://github.com/filipgutica/filip-stack/issues/505)) ([7e4b128](https://github.com/filipgutica/filip-stack/commit/7e4b128248c66429c641ae8b479276bcfb6ad863))
+
 # [6.117.0](https://github.com/filipgutica/filip-stack/compare/v6.116.0...v6.117.0) (2026-12-29)
 
 
