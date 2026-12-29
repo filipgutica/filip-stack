@@ -387,7 +387,9 @@ test('T3 task_status links final summaries by task, including a single Codex too
   const result = { taskId: 'first', workState: 'result_available', summary: 'VERDICT: CHANGES\nB1 [blocker] missing check' }
   writeCodexSession({ machine, id: 'status', cwd: machine.personal, at, items: [
     codex.user('Review changes'), ...task('first'), ...task('second'), ...task('third'),
-    status, { type: 'function_call_output', call_id: status.call_id, output: JSON.stringify(result) },
+    status, { type: 'function_call_output', call_id: status.call_id, output: 'Wall time: 0.03 seconds\nOutput:\n' + JSON.stringify(result) },
+    { type: 'custom_tool_call', name: 'exec', call_id: 'early', input: 'text((await tools.mcp__t3_code__task_status({taskId:"second"})).structuredContent.summary)' },
+    { type: 'custom_tool_call_output', call_id: 'early', output: 'Script completed\nOutput:\nnull' },
     { type: 'custom_tool_call', name: 'exec', call_id: 'read', input: 'text((await tools.mcp__t3_code__task_status({taskId:"second"})).structuredContent.summary)' },
     { type: 'custom_tool_call_output', call_id: 'read', output: 'Script completed\nOutput:\n**VERDICT: APPROVE**' },
     { type: 'custom_tool_call', name: 'exec', call_id: 'both', input: 'await tools.mcp__t3_code__task_status({taskId:"third"});await tools.mcp__t3_code__task_status({taskId:"first"})' },

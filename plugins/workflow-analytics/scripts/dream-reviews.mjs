@@ -172,7 +172,7 @@ const callResults = ({ session, call }) => {
   const later = session.events.slice(call.index + 1)
   const own = later.filter((event) => event.kind === 'result' && event.toolUseId === toolUseId).map(({ text }) => text)
   if (unwrapToolCall(call.event).name === t3('delegate_task')) {
-    const summary = t3ReviewResult(own.join('\n'), later)
+    const summary = t3ReviewResult(own.join('\n'), later, verdictOf)
     if (summary) return summary
   }
   // A short id could appear in any result by chance, so only a long one is matched inside it.

@@ -26,7 +26,7 @@ const statusTask = (event) => {
   return code.match(/tools\.mcp__t3_code__task_status\(\s*\{\s*["']?taskId["']?\s*:\s*["']([^"']+)["']/u)?.[1]
 }
 
-const outputOf = text => text.replace(/^Script completed[^]*?\nOutput:\n/u, '')
+const outputOf = text => text.replace(/^(?:Script completed[^]*?|Wall time: [\d.]+ seconds)\nOutput:\n/u, '')
 
 const statusSummary = (text, task) => {
   const output = outputOf(text)
@@ -39,7 +39,7 @@ const statusSummary = (text, task) => {
   return /^\s*[\[{]/u.test(output) ? '' : output
 }
 
-export const t3ReviewResult = (own, later) => {
+export const t3ReviewResult = (own, later, verdictOf) => {
   const task = resultField({ text: own, field: 'taskId' })
   if (!task) return ''
   const thread = resultField({ text: own, field: 'childThreadId' })
@@ -48,12 +48,16 @@ export const t3ReviewResult = (own, later) => {
     .flatMap(part => inlineReports(part, thread, task))
   if (reports.length) return reports[0]
   const reads = new Set()
+  let fallback = ''
   for (const event of later) {
     if (event.kind === 'tool' && event.toolUseId && statusTask(event) === task) reads.add(event.toolUseId)
     if (event.kind === 'result' && reads.has(event.toolUseId)) {
       const summary = statusSummary(event.text, task)
-      if (summary) return summary
+      // An early read can print null or a timeout. Prefer the first
+      // verdict, retaining unlabelled findings when no verdict arrives.
+      if (verdictOf(summary)) return summary
+      if (summary) fallback = summary
     }
   }
-  return ''
+  return fallback
 }
