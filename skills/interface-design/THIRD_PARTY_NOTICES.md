@@ -223,7 +223,7 @@ Author: Anthropic
 
 Source: https://github.com/anthropics/knowledge-work-plugins
 Tracked path: `design/skills/ux-copy`
-Baseline: `7c79abd1e3d6` (reviewed 2026-12-28)
+Baseline: `cda82fc85302` (reviewed 2026-12-30)
 Author: Anthropic
 
 Licensed under the Apache License 2.0, reproduced under
@@ -233,7 +233,7 @@ Licensed under the Apache License 2.0, reproduced under
 
 Source: https://github.com/anthropics/knowledge-work-plugins
 Tracked path: `design/skills/accessibility-review`
-Baseline: `7c79abd1e3d6` (reviewed 2026-12-28)
+Baseline: `cda82fc85302` (reviewed 2026-12-30)
 Author: Anthropic
 
 Licensed under the Apache License 2.0, reproduced under
