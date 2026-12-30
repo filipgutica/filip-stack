@@ -221,8 +221,12 @@ trend, its breakdown and each machine's share below. Choose a machine in that
 panel to narrow it. Rounds per PR exist only for all machines, so they stay
 labelled that way. **Models** under **New tokens** splits the tokens by model.
 Your choice is part of the page address, so **Back** undoes it and a new date
-range keeps it. **Daily counts** and **How it’s measured** hold the numbers and
-the method behind each card.
+range keeps it. **Counts** swaps the chart for the numbers behind it, and the
+information icon beside the title explains how they are measured. The table icon
+on a chart shows its plotted values.
+
+Below the panel, one card compares the metric with the period before it, one
+ranks the models by tokens and one shows machine coverage.
 
 A card compares its figure with the period before it only when every machine
 that sends that count sent it on every day of both. Otherwise the panel says why
@@ -233,7 +237,7 @@ The line under the title lists stale machines, days with missing reports and
 unavailable T3 readings. Press one to see the evidence. A card's total uses the
 reported days. A daily count leaves a gap when any expected machine is missing,
 because fewer machines would look like a drop. A daily rate pools the machines
-that did report. **Machine coverage** shows each machine's days. Press a name
+that did report. **Machine coverage** shows each machine's days. Press a row
 for its missing days and its own counts.
 
 **T3 cards answered** counts answered question cards
@@ -266,7 +270,7 @@ added to the report. Dates follow the client's calendar at resolution time.
 
    Repeat with `--save` to fill gaps. The next enabled push sends updated
    reports. Imported dates and existing readings stay unchanged. A missing,
-   locked or incompatible database is unavailable. Check **Daily counts**
+   locked or incompatible database is unavailable. Check **Counts**
    and retry the range after recovery. Days before the earliest retained
    thread have no reading. T3 can prune history, so past counts may be low.
 
@@ -281,7 +285,7 @@ a useful clarification from rework or added scope. The client sends only
 three new daily counts (sessions, prompts and one-prompt sessions). Older
 reports remain unmeasured. Upgrade the hub before collectors.
 
-**Daily counts** shows the counts behind the mean. Delegate follow-ups are
+**Counts** shows the numbers behind the mean. Delegate follow-ups are
 a separate measure. No follow-up does not establish successful completion.
 Reviewer launches and other launches are counts, without a link between them.
 Token share describes usage, without telling you whether to change models.

@@ -1,10 +1,10 @@
-import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { LineChart, StackedBarChart } from '@filipgutica/react-ui/charts'
 import type { ChartRow } from '@filipgutica/react-ui/charts'
 import { useRef, useState } from 'react'
 import { CoverageCard, CoverageSheet, gapsPanel, staleMachines } from './coverage'
-import { DataRows, Disclosure, Facts, LinkButton, PageHeader, machineName, quantity, revealPanel, showDate, useSelection } from './page-parts'
-import { readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
+import { DataRows, Facts, LinkButton, PageHeader, Records, compact, machineName, quantity, revealPanel, showDate, useSelection } from './page-parts'
+import { comparisonOf, modelTotals, readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
 import type { Metric, OverviewData, View } from './overview-metrics'
 
 const seriesKeys = ['first', 'second', 'third'] as const
@@ -38,17 +38,32 @@ const MachineFilter = ({ data, metric, view, machine, choose }: {
   </section>
 }
 
-const Explorer = ({ data, metric, view, machine, choose }: {
-  data: OverviewData; metric: Metric; view: View; machine: string | null
+// The view that swaps the chart for the counts behind it.
+const counts = 'counts'
+
+const Evidence = ({ metric: { evidence } }: { metric: Metric }) => <Records title={evidence.title}>
+  {evidence.rows.length ? <DataRows label={evidence.title} columns={evidence.columns}>
+    {evidence.rows.map(([day, ...cells], index) => <tr key={index}>
+      <th scope="row">{day}</th>{cells.map((cell, column) => <td key={column}>{cell}</td>)}
+    </tr>)}
+  </DataRows> : <p>No counts for this selection.</p>}
+  {evidence.note && <p>{evidence.note}</p>}
+</Records>
+
+const Explorer = ({ data, metric, view, records, machine, choose }: {
+  data: OverviewData; metric: Metric; view: View; records: boolean; machine: string | null
   choose: (next: { view?: string; machine?: string | null }) => void
 }) => {
   const suffix = machine === null ? '' : `, ${machineName(data.names, machine)}`
-  const { evidence, link } = metric
+  const { link } = metric
   return <section id="explorer" tabIndex={-1} aria-labelledby="explorer-title">
     <Card>
       <CardHeader>
         <div>
-          <CardTitle asChild><h2 id="explorer-title">{metric.label}{suffix}</h2></CardTitle>
+          <div className="analytics-titled">
+            <CardTitle asChild><h2 id="explorer-title">{metric.label}{suffix}</h2></CardTitle>
+            <InfoTip key={metric.id} label={`About ${metric.label}`}>{metric.how}</InfoTip>
+          </div>
           <p className="analytics-meta">{metric.summary}</p>
         </div>
         <CardActions>
@@ -57,13 +72,13 @@ const Explorer = ({ data, metric, view, machine, choose }: {
             card?.focus({ preventScroll: true })
             card?.scrollIntoView({ block: 'center' })
           }}>Back to cards</LinkButton></span>
-          {metric.views.length > 1 && <SegmentedControl size="sm" label="Chart" value={view.id} onValueChange={(id) => choose({ view: id })}
-            items={metric.views.map(({ id, label }) => ({ value: id, label }))} />}
+          <SegmentedControl size="sm" label="View" value={records ? counts : view.id} onValueChange={(id) => choose({ view: id })}
+            items={[...metric.views.map(({ id, label }) => ({ value: id, label: metric.views.length > 1 ? label : 'Chart' })), { value: counts, label: 'Counts' }]} />
         </CardActions>
       </CardHeader>
       <CardBody className="analytics-explorer">
         <div className="analytics-plot">
-          <TrendChart view={view} suffix={suffix} />
+          {records ? <Evidence metric={metric} /> : <TrendChart key={view.title} view={view} suffix={suffix} />}
           <div className="analytics-breakdowns">
             <MachineFilter {...{ data, metric, view, machine }} choose={(next) => choose({ machine: next })} />
             {view.breakdown && <section className="analytics-machines" aria-labelledby="breakdown">
@@ -73,21 +88,40 @@ const Explorer = ({ data, metric, view, machine, choose }: {
           </div>
         </div>
         {metric.facts.length > 0 && <Facts label={`${metric.label}, breakdown`} items={metric.facts} />}
-        <div className="analytics-notes" key={metric.id}>
-          {link && <a className="analytics-link" href={link.href}>{link.label}</a>}
-          <Disclosure title="Daily counts">
-            {evidence.rows.length ? <DataRows label={evidence.title} columns={evidence.columns}>
-              {evidence.rows.map(([day, ...cells], index) => <tr key={index}>
-                <th scope="row">{day}</th>{cells.map((cell, column) => <td key={column}>{cell}</td>)}
-              </tr>)}
-            </DataRows> : <p>No counts for this selection.</p>}
-            {evidence.note && <p>{evidence.note}</p>}
-          </Disclosure>
-          <Disclosure title="How it’s measured"><p>{metric.how}</p></Disclosure>
-        </div>
+        {link && <a className="analytics-link" href={link.href}>{link.label}</a>}
       </CardBody>
     </Card>
   </section>
+}
+
+const CompareCard = ({ data, metrics, metric, machine }: { data: OverviewData; metrics: Metric[]; metric: Metric; machine: string | null }) => {
+  const compared = comparisonOf(scopeOf(data, machine), metrics, metric)
+  const { size } = data.period
+  return <Card>
+    <CardBody>
+      {'reason' in compared ? <>
+        <h2 className="analytics-card-title">Compared with the period before</h2>
+        <p className="analytics-meta">{compared.reason}</p>
+      </> : <LineChart title={`${compared.label} vs prior ${size} days${machine === null ? '' : `, ${machineName(data.names, machine)}`}`} unit={compared.unit} categoryLabel="Day"
+        formatValue={compared.format} data={compared.points} info="A gap is a day without a complete count."
+        series={[{ key: 'now', label: `These ${size} days` }, { key: 'before', label: `Prior ${size} days`, quiet: true }]} />}
+    </CardBody>
+  </Card>
+}
+
+const topModels = 5
+const ModelsCard = ({ data, explore }: { data: OverviewData; explore: () => void }) => {
+  const models = modelTotals(data.days)
+  return <Card>
+    <CardHeader>
+      <CardTitle asChild><h2>Tokens by model</h2></CardTitle>
+      <CardActions><LinkButton onClick={explore}>Explore</LinkButton></CardActions>
+    </CardHeader>
+    <CardBody>
+      <BarList label="Tokens by model" formatValue={(value) => compact.format(value)} items={models.slice(0, topModels).map((item) => ({ ...item, value: item.label }))} />
+      {models.length > topModels && <p className="analytics-meta">{quantity(models.length - topModels, 'more model')}</p>}
+    </CardBody>
+  </Card>
 }
 
 // Only facts about the evidence. It never judges a metric as good or bad.
@@ -123,8 +157,8 @@ export const Overview = ({ data }: { data: OverviewData }) => {
     const target = next.machine === undefined ? machine : next.machine
     select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined })
   }
-  const show = (id: string) => {
-    choose({ metric: id })
+  const show = (id: string, next?: string) => {
+    choose({ metric: id, view: next })
     requestAnimationFrame(() => revealPanel('explorer'))
   }
   const openSheet = (next: string) => {
@@ -136,7 +170,7 @@ export const Overview = ({ data }: { data: OverviewData }) => {
   const range = `${showDate(data.period.start)} to ${showDate(data.period.end)}`
   return <>
     <PageHeader title="Overview" period={data.period} hash={hash}>
-      <Exceptions data={data} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests')} />
+      <Exceptions data={data} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests', counts)} />
     </PageHeader>
     {metric && view && <>
       <StatTiles className="analytics-cards" role="group" aria-label="Metrics">
@@ -144,9 +178,16 @@ export const Overview = ({ data }: { data: OverviewData }) => {
           current={id === metric.id} onClick={() => show(id)}
           trend={spark?.some((point) => point !== null) && <Sparkline label={`${label} by day, ${range}`} values={spark} />} />)}
       </StatTiles>
-      <Explorer {...{ data, metric, view, machine, choose }} />
+      <Explorer {...{ data, metric, view, machine, choose }} records={selection.view === counts} />
     </>}
-    <CoverageCard data={data} open={openSheet} />
+    <div className="analytics-row">
+      {metric && <CompareCard {...{ data, metric, machine }} metrics={narrowed} />}
+      {modelTotals(data.days).length > 0 && <ModelsCard data={data} explore={() => {
+        show('tokens', 'models')
+        requestAnimationFrame(() => document.getElementById('explorer')?.focus())
+      }} />}
+      <CoverageCard data={data} open={openSheet} />
+    </div>
     <CoverageSheet {...{ data, panel, open }} close={closeSheet} finalFocusRef={afterSheet} metrics={readMetrics(scopeOf(data, panel))}
       explore={(label) => {
         afterSheet.current = document.getElementById('explorer')

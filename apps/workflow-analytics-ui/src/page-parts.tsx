@@ -78,24 +78,17 @@ export const revealPanel = (id: string) => {
   panel.scrollIntoView({ block: 'start' })
 }
 
-export const Disclosure = ({ id, title, children }: { id?: string; title: string; children: ReactNode }) => (
-  <details className="analytics-disclosure" id={id}>
-    <summary>{title}</summary>
-    <div>{children}</div>
-  </details>
-)
-
-/** Opens closed evidence before moving to it. */
-export const openDisclosure = (id: string) => {
-  const details = document.getElementById(id)
-  if (!(details instanceof HTMLDetailsElement)) return
-  details.open = true
-  details.querySelector('summary')?.focus({ preventScroll: true })
-  details.scrollIntoView({ block: 'start' })
-}
-
+/** Opens something in place. Its chevron says so, so it needs no underline. */
 export const LinkButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
   <button type="button" className="analytics-link" onClick={onClick}>{children}</button>
+)
+
+/** A table in a panel. A long one scrolls in place, so the page around it stays short. */
+export const Records = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="analytics-records">
+    <h3>{title}</h3>
+    {children}
+  </section>
 )
 
 /** Short named values in one row, such as the parts of a total. */

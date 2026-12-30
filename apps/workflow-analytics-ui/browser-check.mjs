@@ -114,10 +114,8 @@ const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelec
   return [...places].filter(([, at]) => at.size > 1).map(([text]) => `${figure.querySelector('h2, h3')?.textContent}: ${text}`)
 }))
 
-// Landmarks that share a role and a name, so a screen reader lists the same place twice. The tables in
-// closed notes count too.
+// Landmarks that share a role and a name, so a screen reader lists the same place twice.
 const repeatedLandmarks = async (page) => {
-  await page.evaluate(() => { for (const note of document.querySelectorAll('details')) note.open = true })
   const { violations } = await new AxeBuilder({ page }).withRules(['landmark-unique']).analyze()
   return violations.flatMap(({ nodes }) => nodes.map(({ target, any }) => [target, any.map(({ data }) => data?.accessibleText)]))
 }
@@ -129,20 +127,37 @@ const openCard = async (page, label) => {
   await explorer(page).getByRole('heading', { name: label, level: 2 }).waitFor()
   assert.equal(await card(page, label).getAttribute('aria-pressed'), 'true')
 }
+const showView = (page, label) => page.getByRole('group', { name: 'View' }).getByRole('button', { name: label, exact: true }).press('Enter')
 const evidenceRows = async (page, name) => {
-  await explorer(page).getByText('Daily counts', { exact: true }).press('Enter')
-  return explorer(page).getByRole('region', { name, exact: true }).locator('tbody tr')
+  await showView(page, 'Counts')
+  const rows = explorer(page).getByRole('region', { name, exact: true }).locator('tbody tr')
+  await rows.first().waitFor()
+  return rows
 }
-// Opens the method note from the keyboard, with a visible focus ring.
-const openMethod = async (page) => {
-  const method = page.getByText('How it’s measured')
-  await method.focus()
-  assert.equal(await method.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+// Opens a note from the keyboard, with a visible focus ring, and closes it with Escape.
+const readNote = async (page, name) => {
+  const button = page.getByRole('button', { name, exact: true })
+  await button.focus()
+  assert.equal(await button.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
   await page.keyboard.press('Enter')
+  const note = page.getByRole('dialog', { name, exact: true })
+  const text = await note.innerText()
+  await page.keyboard.press('Escape')
+  await note.waitFor({ state: 'hidden' })
+  assert.ok(await button.evaluate((element) => element === document.activeElement))
+  return text
 }
 const cellsOf = (row) => row.locator('th, td').allTextContents()
-const plottedRows = (page, title) => explorer(page).locator('figure').filter({ has: page.getByRole('heading', { name: title, level: 3, exact: true }) })
-  .locator('table tbody tr').evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll('th, td')].map(({ textContent }) => textContent)))
+// The plotted values, read from the table that takes the plot's place.
+const plottedRows = async (page, title) => {
+  const figure = page.locator('figure').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
+  const toggle = figure.getByRole('button', { name: 'View data' })
+  await toggle.press('Enter')
+  await figure.locator('table').waitFor()
+  const rows = await figure.locator('table tbody tr').evaluateAll((list) => list.map((row) => [...row.querySelectorAll('th, td')].map(({ textContent }) => textContent)))
+  await toggle.press('Enter')
+  return rows
+}
 
 // The corrections chart has its own window: it starts at its first plotted day, and names each day
 // before the target themes were frozen as the baseline.
@@ -152,7 +167,7 @@ const checkCorrectionsChart = async (page) => {
   assert.ok(dates.some((date) => date < '2026-12-02') && dates.some((date) => date >= '2026-12-02'), `the fixed clock no longer spans the baseline: ${dates}`)
   const days = await page.evaluate((list) => list.map((date) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))), dates)
   const label = (index) => (dates[index] < '2026-12-02' ? `${days[index]} (baseline)` : days[index])
-  await page.getByText(/Days before Dec 2, 2026 are the baseline, never mixed/u).waitFor({ state: 'attached' })
+  assert.match(await readNote(page, 'About Corrections per 100'), /Days before Dec 2, 2026 are the baseline, never mixed/u)
   assert.match(await explorer(page).locator('.fg-chart__note').textContent(), /^Each point is a 7-day rolling rate\. Days before Dec 2, 2026 are the baseline\./u)
   // Each point counts the last seven dates, so days 41 and 40 add the quiet days before them and
   // day 1 adds day 6. Day 6 stays out because the rate cannot mix baseline and later days.
@@ -169,13 +184,11 @@ const checkCorrectionsChart = async (page) => {
 
 const cards = ['Corrections per 100', 'Prompts to handoff', 'No follow-up', 'Rounds per PR', 'T3 cards answered', 'New tokens']
 
-// The coverage table fits the viewport, and each Last push time stays on one line.
+// The coverage card's table fits it at every width.
 const checkCoverageTable = async (page) => {
   const table = page.getByRole('region', { name: 'Machine coverage', exact: true }).getByRole('table')
   const fit = await table.evaluate((element) => ({ scroll: element.parentElement.scrollWidth, client: element.parentElement.clientWidth }))
   assert.ok(fit.scroll <= fit.client, `the coverage table is ${fit.scroll}px wide in ${fit.client}px`)
-  const lines = await table.locator('time').evaluateAll((times) => times.map((time) => time.getClientRects().length))
-  assert.ok(lines.length > 0 && lines.every((count) => count <= 1), `Last push wraps: ${lines}`)
 }
 
 // A metric, its view and its machine live in the fragment: a new period keeps them and Back undoes each one.
@@ -253,7 +266,7 @@ const checkOldFieldGuideOnly = async ({ browser, url }) => {
     await page.goto(`${url}/overview?days=90`)
     await page.getByRole('heading', { name: 'Corrections per 100', level: 2, exact: true }).waitFor({ timeout: 5000 })
     await page.getByRole('heading', { name: 'Corrections per 100 checked prompts', level: 3 }).waitFor()
-    await page.locator('.fg-chart__dot').first().waitFor()
+    await page.locator('.fg-chart__mark').first().waitFor()
     assert.deepEqual(await page.getByRole('group', { name: 'Metrics' }).getByRole('button').count(), 1)
   } finally {
     await page.close()
@@ -304,6 +317,7 @@ const pageChecks = {
     assert.match(await requests.nth(1).innerText(), /Windows/u)
     assert.match(await requests.nth(2).innerText(), /Unavailable/u)
     assert.match(await explorer(page).innerText(), /1 unavailable, 1 machine report without T3/u)
+    await showView(page, 'Chart')
     // Day 1 is read, day 3's T3 reading is unavailable, and day 8 measured zero.
     const requested = new Map((await plottedRows(page, 'T3 requests per day')).map(([day, ...values]) => [day, values]))
     assert.deepEqual([requested.get('Dec 8'), requested.get('Dec 6'), requested.get('Dec 1')], [['6', '5'], ['\u2013', '\u2013'], ['0', '0']])
@@ -333,9 +347,9 @@ const pageChecks = {
     await checkCorrectionsChart(page)
     await selectPeriod(page, 28)
     assert.deepEqual(await repeatedTickLabels(page), [])
-    // Positive control: a chart over several days names its first and last day.
+    // Positive control: a chart over several days names its first, middle and last day.
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
-      new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => !/^\d/u.test(text))).size === 2)))
+      new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => !/^\d/u.test(text))).size === 3)))
     await checkCoverageTable(page)
 
     // On a phone the panel is below the cards, so a press moves there and a link leads back.
@@ -364,14 +378,11 @@ const pageChecks = {
 
     for (const [label, text] of [['New tokens', /Tokens per PR and per sub-agent task are unknown/u], ['Rounds per PR', /Guidance cost is unknown/u]]) {
       await openCard(page, label)
-      assert.match(await explorer(page).textContent(), text)
+      assert.match(await readNote(page, `About ${label}`), text)
     }
     assert.doesNotMatch(await page.locator('main').textContent(), /cutover/iu)
-    // Each method note starts closed and opens from the keyboard.
-    assert.equal(await page.locator('main details[open]').count(), 0)
-    await openMethod(page)
-    assert.equal(await page.locator('main details[open]').count(), 1)
-    await page.keyboard.press('Enter')
+    // Definitions, tables and records each have a place of their own.
+    assert.equal(await page.locator('main details').count(), 0)
     await openCard(page, 'Corrections per 100')
   },
   'Review loops': async ({ page }) => {
@@ -385,9 +396,7 @@ const pageChecks = {
     assert.deepEqual(await cells('Regressions'), ['—', '1'])
     assert.deepEqual(await cells('Accepted'), ['—', '0'])
     assert.equal(await page.getByText(/Stop after round 2/u).count(), 0)
-    await openMethod(page)
-    assert.ok(await page.getByText(/Budget hits and arbiter calls are unknown\.[\s\S]*including timeouts and retries/u).isVisible())
-    await page.keyboard.press('Enter')
+    assert.match(await readNote(page, 'About New findings per loop round'), /Budget hits and arbiter calls are unknown\.[\s\S]*including timeouts and retries/u)
     await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
     await page.getByRole('button', { name: 'Review panels' }).press('Enter')
     await page.getByRole('heading', { name: 'New findings per panel round' }).waitFor()
@@ -415,20 +424,20 @@ const pageChecks = {
     assert.match((await download).suggestedFilename(), /^workflow-analytics-\d{4}-W\d{2}\.json$/u)
   },
   'Field Guide': async ({ page }) => {
-    const daily = page.locator('#daily tbody tr')
-    assert.equal(await page.locator('main details[open]').count(), 0)
+    const daily = page.getByRole('region', { name: 'Daily counts', exact: true }).locator('tbody tr')
+    const inPanel = () => page.evaluate(() => document.activeElement?.id === 'trend')
+    await page.getByText('No complete days to plot in this period.').waitFor()
     // An exception opens its evidence and moves there.
     await page.getByRole('button', { name: 'Stale counts on 1 of 2 machines' }).press('Enter')
-    assert.ok(await page.evaluate(() => document.activeElement.closest('details')?.id === 'sources'))
     await page.getByRole('cell', { name: '42', exact: true }).waitFor()
-    await page.getByText('No complete days to plot in this period.').waitFor()
-    await page.getByRole('button', { name: 'See daily counts' }).press('Enter')
-    assert.ok(await page.evaluate(() => document.activeElement.closest('details')?.id === 'daily'))
+    assert.ok(await inPanel())
+    await page.goBack()
+    await page.getByRole('button', { name: /partial day/u }).press('Enter')
+    await daily.first().waitFor()
+    assert.ok(await inPanel())
     assert.deepEqual(await cellsOf(daily.nth(1)), ['Dec 7', 'Missing', '—', '—', '—', '—'])
     assert.deepEqual(await cellsOf(daily.first()), ['Dec 8', 'Partial · missing solo', '14', '12', '1', '2'])
-    const definition = page.getByText('What do checking, captures and misses mean?')
-    await definition.press('Enter')
-    assert.ok(await page.getByText(/does not grade your writing/u).isVisible())
+    assert.match(await readNote(page, 'About these counts'), /does not grade your writing/u)
     assert.equal(await page.getByText(/vs prior/u).count(), 0)
     await card(page, 'Misses').press('Enter')
     // On a phone the press moves to the panel on the next frame.
@@ -438,12 +447,12 @@ const pageChecks = {
     await Promise.all([page.waitForURL('**/field-guide?days=14#metric=misses'), page.keyboard.press('Enter')])
     assert.equal(await longer.getAttribute('aria-current'), 'page')
     assert.equal(await card(page, 'Misses').getAttribute('aria-pressed'), 'true')
+    await showView(page, 'Counts')
     assert.equal(await daily.count(), 14)
     await selectPeriod(page, 7)
     assert.equal(await daily.count(), 7)
-    await page.getByText('Captures and misses by week').press('Enter')
+    await showView(page, 'Weeks')
     await page.getByRole('region', { name: 'Captures and misses by week' }).getByRole('table').waitFor()
-    await page.getByText('Captures and misses by week').first().press('Enter')
   },
 }
 
@@ -547,15 +556,23 @@ const checkOverviewComparison = async ({ page, url }) => {
   // The chart draws two models and groups the rest. The list names every one.
   assert.deepEqual((await plottedRows(page, 'New tokens by model')).at(-1).slice(1), ['8K', '6K', '6K', '20K'])
   assert.deepEqual(await explorer(page).getByRole('list', { name: 'By model' }).getByRole('listitem').allTextContents(), ['claude-opus-5-5 56K', 'claude-sonnet-5-5 42K', 'claude-haiku-5-5 28K', 'gpt-6.2-sol 14K'])
+  await page.getByRole('heading', { name: 'New tokens vs prior 7 days' }).waitFor()
+  assert.deepEqual((await plottedRows(page, 'New tokens vs prior 7 days')).map((row) => row.slice(1)), Array(7).fill(['20K', '10K']))
   await openCard(page, 'Corrections per 100')
+  // Corrections cannot cross the baseline, so the card keeps a comparison that can be made.
+  await page.getByRole('heading', { name: 'New tokens vs prior 7 days' }).waitFor()
   assert.equal(await previous(7).textContent(), 'Not compared, it includes the baseline')
   await selectPeriod(page, 14)
   await openCard(page, 'New tokens')
   assert.equal(await previous(14).textContent(), 'Not compared, reports are missing')
   await selectPeriod(page, 180)
   assert.equal(await previous(180).textContent(), 'Not kept')
+  await page.getByText('The hub does not keep the period before this one.').waitFor()
   await selectPeriod(page, 7)
-  await explorer(page).getByRole('button', { name: 'Models' }).press('Enter')
+  await openCard(page, 'Corrections per 100')
+  await page.getByRole('button', { name: 'Explore', exact: true }).press('Enter')
+  await explorer(page).getByRole('list', { name: 'By model' }).waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'explorer')
 }
 
 const checkComparison = async ({ browser, url, stateDir }) => {
@@ -567,14 +584,17 @@ const checkComparison = async ({ browser, url, stateDir }) => {
       await page.getByText(/eligible, \+32 vs prior 7 days$/u).waitFor({ timeout: 5000 })
       const tile = card(page, 'Checked prompts')
       assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '144')
-      assert.deepEqual(await page.locator('#previous tbody tr td:nth-child(4)').allTextContents(), Array(7).fill('16'))
+      await showView(page, 'Counts')
+      const table = (name) => page.getByRole('region', { name, exact: true }).locator('tbody tr')
+      await table('Previous period').first().waitFor()
+      assert.deepEqual(await table('Previous period').locator('td:nth-child(4)').allTextContents(), Array(7).fill('16'))
+      assert.deepEqual(await cellsOf(table('Daily counts').nth(2)), ['Dec 6', 'Complete', '0', '0', '0', '0'])
+      await showView(page, 'Chart')
       await card(page, 'Captures').press('Enter')
-      const plot = page.locator('#trend table tbody tr')
       // The measured zero is a value, not a gap.
-      assert.deepEqual(await plot.nth(4).locator('th, td').allTextContents(), ['Dec 6', '0'])
+      assert.deepEqual((await plottedRows(page, 'Captures per day')).at(4), ['Dec 6', '0'])
       await tile.press('Enter')
       await page.getByRole('link', { name: '7 days', exact: true }).focus()
-      assert.deepEqual(await cellsOf(page.locator('#daily tbody tr').nth(2)), ['Dec 6', 'Complete', '0', '0', '0', '0'])
       await page.evaluate(() => document.fonts.ready.then(() => undefined))
       if (capture) await page.screenshot({ path: join(capture, `comparison-${colorScheme}.png`), fullPage: true })
       await selectPeriod(page, 14)

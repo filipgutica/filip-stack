@@ -1,7 +1,7 @@
 import type { Period } from './page-parts'
 import { Card, CardBody, CardHeader, CardTitle, SegmentedControl, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { StackedBarChart } from '@filipgutica/react-ui/charts'
-import { DataRows, Disclosure, PageHeader, numeric, quantity, useSelection, whole } from './page-parts'
+import { DataRows, PageHeader, numeric, quantity, useSelection, whole } from './page-parts'
 
 const labels = { accepted: 'Accepted', regression: 'Regressions', rejected: 'Rejected', duplicate: 'Duplicates', unrelated: 'Unrelated' }
 type Outcome = keyof typeof labels
@@ -51,17 +51,13 @@ const KindPanel = ({ kind, runs, rounds }: Kind) => {
         <StackedBarChart title={`New findings per ${loop ? 'loop' : 'panel'} round`} categoryLabel="Round" unit="Findings"
           data={rounds.map(({ round, blocker, should }) => ({ label: `Round ${round}`, blocker, should }))}
           series={[{ key: 'blocker', label: 'Blockers' }, { key: 'should', label: 'Should-fix' }]}
+          info={`The chart estimates new blockers and should-fix findings from replies within these dates. Round 6+ groups later passes. Budget hits and arbiter calls are unknown.${loop ? ' Stored rounds omit the agreed limit and arbiter history. Separate critic counts are unknown. Recorded counts lead summaries for titled attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions caused by earlier fixes. A dash means no summary.' : ' This group includes councils. Separate council counts are unknown.'}`}
           note={attempts > sum(early, 'rounds') ? 'Fewer reviews reach later rounds, so compare the attempts first.' : undefined} />
       </CardBody></Card>
       {loop && <Card>
         <CardHeader><CardTitle asChild><h2>Review decisions by round</h2></CardTitle></CardHeader>
         <CardBody><Decisions rounds={rounds} /></CardBody>
       </Card>}
-    </div>
-    <div className="analytics-notes">
-      <Disclosure title="How it’s measured">
-        <p>{`The chart estimates new blockers and should-fix findings from replies within these dates. Round 6+ groups later passes. Budget hits and arbiter calls are unknown.${loop ? ' Stored rounds omit the agreed limit and arbiter history. Separate critic counts are unknown. Recorded counts lead summaries for titled attempts, including timeouts and retries. Older and untagged rounds stay in the chart. Accepted excludes regressions caused by earlier fixes. A dash means no summary.' : ' This group includes councils. Separate council counts are unknown.'}`}</p>
-      </Disclosure>
     </div>
   </>
 }

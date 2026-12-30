@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardHeader, CardTitle, CoverageStrip, Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@filipgutica/react-ui'
+import { Button, Card, CardBody, CardHeader, CardTitle, CoverageStrip, InfoTip, Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@filipgutica/react-ui'
 import type { RefObject } from 'react'
 import { DataRows, Facts, LinkButton, Timestamp, machineName, quantity, showDate } from './page-parts'
 import type { Names } from './page-parts'
@@ -17,12 +17,14 @@ export const CoverageCard = ({ data: { machines, names, collection }, open }: { 
   const pushedAt = machines.map((machine) => machine.pushedAt).sort().at(-1)
   return <Card>
     <CardHeader>
-      <CardTitle asChild><h2>Machine coverage</h2></CardTitle>
-      {pushedAt && <span className="analytics-meta">Latest upload <Timestamp at={pushedAt} />, may include older dates</span>}
+      <div className="analytics-titled">
+        <CardTitle asChild><h2>Machine coverage</h2></CardTitle>
+        <InfoTip label="About machine coverage">A full bar is a day with a report, and a short bar is a missing one. A blank is before the machine’s first report.</InfoTip>
+      </div>
     </CardHeader>
     <CardBody className="analytics-coverage">
       {machines.length === 0 ? <p className="analytics-meta">Machines appear after they push nightly counts.</p> : <>
-        <DataRows label="Machine coverage" columns={['Machine', 'Reports by day', 'Days', 'Last counts', 'Release', 'Last push']}>
+        <DataRows label="Machine coverage" columns={['Machine', 'Reports by day', 'Days']}>
           {machines.map((machine) => {
             const expected = expectedDays(collection, machine)
             const reported = expected - missingDays(collection, machine.label).length
@@ -30,13 +32,10 @@ export const CoverageCard = ({ data: { machines, names, collection }, open }: { 
               <th scope="row"><LinkButton onClick={() => open(machine.label)}>{machineName(names, machine.label)}</LinkButton></th>
               <td><CoverageStrip label="Daily reports" values={collection.map(({ date, missing }) => !machine.firstDay || date < machine.firstDay ? null : !missing.includes(machine.label))} /></td>
               <td>{expected ? `${reported} of ${expected}` : '—'}</td>
-              <td>{machine.lastDay ? showDate(machine.lastDay) : 'No counts'}</td>
-              <td>{release(machine)}</td>
-              <td><Timestamp at={machine.pushedAt} /></td>
             </tr>
           })}
         </DataRows>
-        <p className="analytics-meta">Full bar: reported. Short bar: missing. Blank: before the machine’s first report.</p>
+        {pushedAt && <p className="analytics-meta">Latest upload <Timestamp at={pushedAt} />, may include older dates</p>}
       </>}
     </CardBody>
   </Card>

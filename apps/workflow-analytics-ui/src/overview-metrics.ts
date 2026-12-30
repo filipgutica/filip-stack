@@ -357,7 +357,7 @@ const corrections = (scope: Scope): Metric | null => {
 }
 
 // The chart draws three parts at most, so the smaller models share the last one.
-const modelTotals = (rows: Day[]) => {
+export const modelTotals = (rows: Day[]) => {
   const totals = new Map<string, number>()
   for (const { model, newTokens } of rows.flatMap(({ models = [] }) => models)) totals.set(model, (totals.get(model) ?? 0) + newTokens)
   return [...totals].map(([label, amount]) => ({ label, amount })).sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label))
@@ -414,3 +414,36 @@ export const readMetrics = (scope: Scope): Metric[] => {
   return [corrections(scope), ...core].filter((metric) => metric !== null)
 }
 export const rowsFor = (data: OverviewData, metric: Metric) => metric.id === 'corrections' ? data.fieldGuide : data.days.filter(isCore)
+
+type Comparison = { label: string; unit: string; format: (value: number) => string; points: { label: string; now: Value; before: Value }[] } | { reason: string }
+// The day's figure on the card. A card without a daily count compares what its chart shows.
+const dailyFigure = ({ id, views: [{ points }] }: Metric) => points.map(({ date, values }) => {
+  if (values.some((value) => value === null)) return { date, value: null }
+  return { date, value: id === 'requests' ? values[0] : (values as number[]).reduce((sum, value) => sum + value, 0) }
+})
+/** A metric day by day against the period before. Each line keeps its own gaps. */
+const compareDays = (scope: Scope, metric: Metric): Comparison => {
+  const { data, machine, dates } = scope
+  const { previous } = data
+  if (!previous) return { reason: 'The hub does not keep the period before this one.' }
+  if (metric.id === 'corrections' && previous.start < themesFrozen && data.period.end >= themesFrozen) return { reason: `Days before ${frozenDay} are the baseline, so they are not compared.` }
+  const earlier = scopeOf({ ...data, ...previous }, machine)
+  // A machine that started later would make these days look low.
+  const joined = machine === null ? data.machines.flatMap(({ firstDay }) => firstDay ?? []) : []
+  for (const date of earlier.dates) if (joined.some((firstDay) => firstDay > date)) earlier.partial.add(date)
+  const found = readMetrics(earlier).find(({ id }) => id === metric.id)
+  const then = new Map(found ? dailyFigure(found).map(({ date, value }) => [date, value]) : [])
+  const now = new Map(dailyFigure(metric).map(({ date, value }) => [date, value]))
+  if (![...then.values()].some((value) => value !== null)) return { reason: 'The period before has no complete day to compare.' }
+  const { unit, format, series } = metric.views[0]
+  return {
+    label: metric.id === 'reviews' ? 'Launches' : metric.id === 'requests' ? series[0] : metric.label, unit, format,
+    points: dates.map((date, index) => ({ label: showDate(date), now: now.get(date) ?? null, before: then.get(earlier.dates[index]) ?? null })),
+  }
+}
+/** The selected metric's comparison, or the last card's that has one, so the page always shows a change when it can. */
+export const comparisonOf = (scope: Scope, metrics: Metric[], selected: Metric): Comparison => {
+  const first = compareDays(scope, selected)
+  if (!('reason' in first)) return first
+  return metrics.slice().reverse().map((metric) => compareDays(scope, metric)).find((found) => !('reason' in found)) ?? first
+}

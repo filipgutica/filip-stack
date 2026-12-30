@@ -150,17 +150,35 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The panel's title leads, so its chart takes the quiet heading of the machine list beside it. */
-#explorer .fg-chart__title {
-  letter-spacing: normal;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-}
-
 .analytics-plot {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
   gap: var(--space-6);
+}
+
+.analytics-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.analytics-row > * {
+  min-width: 0;
+}
+
+/* The cards in the last row are equals, so each takes a chart's quiet title. */
+.analytics-row h2 {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  letter-spacing: normal;
+}
+
+.analytics-titled {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .analytics-pair {
@@ -184,8 +202,9 @@
 /* Machine list: each row narrows the panel. */
 :is(.analytics-machines, .analytics-attention, .analytics-sheet) h3 {
   margin: 0;
+  color: var(--color-muted);
   font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-regular);
   letter-spacing: normal;
 }
 
@@ -225,66 +244,46 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Closed evidence and methods */
-.analytics-notes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-6);
+.analytics-panel {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.analytics-records {
+  min-width: 0;
   font-size: var(--text-sm);
 }
 
-.analytics-disclosure {
-  min-width: 0;
-}
-
-.analytics-disclosure[open] {
-  flex-basis: 100%;
-}
-
-.analytics-disclosure summary {
-  width: fit-content;
-  min-height: var(--control-md);
-  align-content: center;
+.analytics-records h3 {
+  margin: 0 0 var(--space-2);
   color: var(--color-muted);
-  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  letter-spacing: normal;
 }
 
-.analytics-disclosure summary:hover {
-  color: var(--color-text);
-}
-
-.analytics-disclosure > div {
-  padding-block: var(--space-1) var(--space-3);
-}
-
-.analytics-disclosure p {
+.analytics-records p {
   max-width: var(--measure);
   margin: var(--space-2) 0 0;
+  color: var(--color-muted);
 }
 
-/* A long table scrolls in place, so the page around it stays short. */
-.analytics-disclosure .fg-table {
+.analytics-records .fg-table {
   max-height: 26rem;
   overflow: auto;
 }
 
-.analytics-disclosure thead th {
+.analytics-records thead th {
   position: sticky;
   top: 0;
   z-index: 1;
   background-color: var(--color-surface-raised);
 }
 
-.analytics-main > .analytics-notes thead th {
-  background-color: var(--color-bg);
-}
-
 .analytics-attention {
   display: grid;
   align-content: start;
-  justify-items: start;
-  gap: var(--space-2);
+  gap: var(--space-1);
   font-size: var(--text-sm);
 }
 
@@ -292,28 +291,61 @@
   margin: 0;
 }
 
+/* The chevron says that it opens something, so it needs no underline. */
 .analytics-link {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: start;
+  min-height: var(--control-sm);
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
   border: 0;
+  border-radius: var(--radius-inline);
   background: none;
-  color: var(--color-link);
+  color: inherit;
   font: inherit;
+  font-size: var(--text-sm);
   text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  text-decoration: none;
   cursor: pointer;
+}
+
+.analytics-link::after {
+  content: "";
+  flex: none;
+  width: 0.375rem;
+  height: 0.375rem;
+  margin-inline: 0.125rem;
+  border: solid var(--color-muted);
+  border-width: 1.5px 1.5px 0 0;
+  rotate: 45deg;
+}
+
+@media (hover: hover) {
+  .analytics-link:hover {
+    background: var(--color-row-hover);
+  }
+}
+
+/* Each exception and each machine is a row, and the whole row opens it. */
+.analytics-attention .analytics-link {
+  justify-content: space-between;
+  justify-self: stretch;
+  min-height: var(--row);
 }
 
 /* Links need the row, not a reading measure. */
 .fg-status-line:has(.analytics-exceptions) {
+  align-items: center;
   max-width: none;
 }
 
 .analytics-exceptions {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  gap: 0 var(--space-4);
 }
 
 .analytics-coverage {
@@ -328,6 +360,28 @@
 
 .analytics-coverage :is(th, td) {
   white-space: nowrap;
+}
+
+.analytics-coverage tbody tr {
+  position: relative;
+}
+
+.analytics-coverage .analytics-link {
+  position: static;
+  background: none;
+}
+
+.analytics-coverage .analytics-link::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-inline);
+}
+
+@media (hover: hover) {
+  .analytics-coverage tbody tr:hover {
+    background: var(--color-row-hover);
+  }
 }
 
 .analytics-sheet {
@@ -404,13 +458,9 @@
   box-shadow: var(--shadow-raise);
 }
 
-:is(.analytics-period a, .analytics-link, .analytics-disclosure summary, #explorer, #trend):focus-visible {
+:is(.analytics-period a, .analytics-link, #explorer, #trend):focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-offset);
-}
-
-.analytics-link:focus-visible {
-  border-radius: var(--radius-mark);
 }
 
 @media (max-width: 800px) {
@@ -419,12 +469,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  :is(.analytics-disclosure summary, .analytics-link) {
+  .analytics-link {
     min-height: var(--control-touch);
-  }
-
-  a.analytics-link {
-    align-content: center;
   }
 
   .analytics-to-cards {

@@ -1,6 +1,6 @@
-import { Card, CardBody, SectionHeader, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { Card, CardActions, CardBody, CardHeader, CardTitle, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { LineChart } from '@filipgutica/react-ui/charts'
-import { DataRows, Disclosure, LinkButton, PageHeader, Timestamp, machineName, numeric, openDisclosure, quantity, revealPanel, showDate, useSelection, whole } from './page-parts'
+import { DataRows, LinkButton, PageHeader, Records, Timestamp, machineName, numeric, quantity, revealPanel, showDate, useSelection, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
 
 type Machine = { label: string; syncAt: string | null; revision: number | null; highest: boolean; lastDay: string | null }
@@ -45,13 +45,19 @@ const Evidence = ({ title, days, names }: { title: string; days: Day[]; names: N
   </DataRows>
 )
 
-const Coverage = ({ machines, days, full, missing, partial }: { machines: Machine[]; days: Day[]; full: number; missing: Day[]; partial: Day[] }) => {
+const views = { trend: 'Chart', counts: 'Counts', weeks: 'Weeks', machines: 'Machines' } as const
+type View = keyof typeof views
+const viewIds = Object.keys(views) as View[]
+
+const Coverage = ({ machines, days, full, missing, partial, open }: {
+  machines: Machine[]; days: Day[]; full: number; missing: Day[]; partial: Day[]; open: (view: View) => void
+}) => {
   const yesterday = days.at(-1)!.date
   const stale = machines.filter(({ lastDay }) => lastDay && lastDay < yesterday)
   const syncOnly = machines.filter(({ lastDay }) => !lastDay)
   const behind = machines.filter(({ highest, revision }) => revision !== null && !highest)
-  const daily = () => openDisclosure('daily')
-  const sources = () => openDisclosure('sources')
+  const daily = () => open('counts')
+  const sources = () => open('machines')
   const dates = (list: Day[]) => list.length > 4 ? '' : `: ${list.map(({ date }) => showDate(date)).join(', ')}`
   return <aside className="analytics-attention" aria-labelledby="coverage">
     <h3 id="coverage">Coverage</h3>
@@ -61,7 +67,6 @@ const Coverage = ({ machines, days, full, missing, partial }: { machines: Machin
     {stale.length > 0 && <LinkButton onClick={sources}>Stale counts on {stale.length} of {machines.length} machines</LinkButton>}
     {syncOnly.length > 0 && <LinkButton onClick={sources}>No nightly counts on {syncOnly.length} of {machines.length} machines</LinkButton>}
     {behind.length > 0 && <LinkButton onClick={sources}>{behind.length} below the highest reported revision</LinkButton>}
-    <LinkButton onClick={daily}>See daily counts</LinkButton>
   </aside>
 }
 
@@ -79,7 +84,13 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
   const missing = days.filter((day) => !day.reported)
   const partial = measured.filter((day) => !complete(day))
   const selected = keys.find((key) => key === selection.metric) ?? 'scored'
-  const { chart, unit, series, note } = metrics[selected]
+  const { chart, label, unit, series, note } = metrics[selected]
+  const view = viewIds.find((id) => id === selection.view) ?? 'trend'
+  // An exception opens its evidence and moves there.
+  const open = (next: View) => {
+    select({ metric: selected, view: next })
+    document.getElementById('trend')?.focus()
+  }
   const contextOf = (key: typeof keys[number]) => {
     const change = compare ? total(measured, key) - total(prior, key) : null
     const comparison = change === null ? '' : `${change === 0 ? 'No change' : signed.format(change)} vs prior ${size} days`
@@ -103,22 +114,36 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
         }}
         trend={full > 0 && <Sparkline label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} />} />)}
     </StatTiles>}
-    <section id="trend" tabIndex={-1} aria-label={chart}>
-      <Card><CardBody className="analytics-plot">
-        {full ? <LineChart title={chart} unit={unit} categoryLabel="Day" series={series}
-          data={days.map((day) => ({ label: showDate(day.date), eligible: point(day, 'eligible'), scored: point(day, 'scored'), captures: point(day, 'captures'), misses: point(day, 'misses') }))}
-          note={`${note}A gap means missing or partial reports.`} />
-          : <SectionHeader title={chart} meta="No complete days to plot in this period." />}
-        <Coverage {...{ machines, days, full, missing, partial }} />
-      </CardBody></Card>
-    </section>
-    <div className="analytics-notes">
-      <Disclosure id="daily" title="Daily counts">
-        <Evidence title="Daily counts" days={days} names={names} />
-        <p>A dash means no counts. Coverage includes sync-only machines. Days before a machine’s first report also count as missing here. Misses combine all three weekly categories.</p>
-      </Disclosure>
-      {prior.length > 0 && <Disclosure id="previous" title={`Previous ${size} days, ${range(prior)}`}><Evidence title="Previous period" days={prior} names={names} /></Disclosure>}
-      <Disclosure title="Captures and misses by week">
+    <section id="trend" tabIndex={-1} aria-labelledby="trend-title">
+      <Card>
+        <CardHeader>
+          <div className="analytics-titled">
+            <CardTitle asChild><h2 id="trend-title">{label}</h2></CardTitle>
+            <InfoTip label="About these counts">
+              <p>Field Guide looks for corrections you made to the agent. A nightly model checks prompts for them. The percentage measures how many eligible prompts it checked. It does not grade your writing.</p>
+              <p>A capture means Field Guide saved a lasting preference within a day of the correction. A miss means you had to repeat a correction for a preference already on file. The weekly table shows whether the agent had seen it.</p>
+            </InfoTip>
+          </div>
+          <CardActions>
+            <SegmentedControl size="sm" label="View" value={view} onValueChange={(next) => select({ metric: selected, view: next })}
+              items={viewIds.map((id) => ({ value: id, label: views[id] }))} />
+          </CardActions>
+        </CardHeader>
+        {view === 'trend' && <CardBody className="analytics-plot">
+          {full ? <LineChart key={selected} title={chart} headingLevel={3} unit={unit} categoryLabel="Day" series={series}
+            data={days.map((day) => ({ label: showDate(day.date), eligible: point(day, 'eligible'), scored: point(day, 'scored'), captures: point(day, 'captures'), misses: point(day, 'misses') }))}
+            note={`${note}A gap means missing or partial reports.`} />
+            : <p className="analytics-meta">No complete days to plot in this period.</p>}
+          <Coverage {...{ machines, days, full, missing, partial, open }} />
+        </CardBody>}
+        {view === 'counts' && <CardBody className="analytics-panel">
+          <Records title="Daily counts">
+            <Evidence title="Daily counts" days={days} names={names} />
+            <p>A dash means no counts. Coverage includes sync-only machines. Days before a machine’s first report also count as missing here. Misses combine all three weekly categories.</p>
+          </Records>
+          {prior.length > 0 && <Records title={`Previous ${size} days, ${range(prior)}`}><Evidence title="Previous period" days={prior} names={names} /></Records>}
+        </CardBody>}
+        {view === 'weeks' && <CardBody><Records title="Captures and misses by week">
         {weeks.length ? <DataRows label="Captures and misses by week" columns={['Week', numeric('Captures'), numeric('Missed, shown'), numeric('Missed, not shown'), numeric('Missed, unknown')]}>
           {weeks.map(({ week, captures, shown, notShown, unknown }) => <tr key={week}>
             <th scope="row">{week.slice(5)}</th>
@@ -128,8 +153,8 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
             <td data-numeric>{unknown}</td>
           </tr>)}
         </DataRows> : <p>No nightly counts for these dates.</p>}
-      </Disclosure>
-      <Disclosure id="sources" title="Machines">
+        </Records></CardBody>}
+        {view === 'machines' && <CardBody><Records title="Machines">
         <DataRows label="Machines" columns={['Machine', 'Last counts', 'Last sync', numeric('Revision'), 'Highest']}>
           {machines.map(({ label, lastDay, syncAt, revision, highest }) => <tr key={label}>
             <th scope="row">{machineName(names, label)}</th>
@@ -139,12 +164,9 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
             <td>{revision === null ? '—' : highest ? 'Yes' : 'No'}</td>
           </tr>)}
         </DataRows>
-      </Disclosure>
-      <Disclosure title="What do checking, captures and misses mean?">
-        <p>Field Guide looks for corrections you made to the agent. A nightly model checks prompts for them. The percentage measures how many eligible prompts it checked. It does not grade your writing.</p>
-        <p>A capture means Field Guide saved a lasting preference within a day of the correction. A miss means you had to repeat a correction for a preference already on file. The weekly table shows whether the agent had seen it.</p>
-      </Disclosure>
-    </div>
+        </Records></CardBody>}
+      </Card>
+    </section>
   </>
 }
 
