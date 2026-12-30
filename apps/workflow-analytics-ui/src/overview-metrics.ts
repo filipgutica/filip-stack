@@ -14,6 +14,8 @@ export type Day = {
   date: string
   handoffs?: { sessions: number; prompts: number; onePrompt: number }
   newTokens?: number
+  models?: { model: string; newTokens: number }[]
+  cacheRead?: number
   subAgentTokens?: number
   workDelegates?: number
   reviewDelegates?: number
@@ -24,15 +26,18 @@ export type Day = {
   fieldGuidePrompts?: number
 }
 export type Machine = { label: string; pushedAt: string; collectorRelease: string; firstDay: string | null; lastDay: string | null }
-export type OverviewData = {
-  period: Period
-  names: Names
-  machines: Machine[]
+type Range = {
   collection: { date: string; missing: string[] }[]
   days: Day[]
   fieldGuide: Day[]
   reviews: { prRounds: number; prs: number }
-  tokens: { cacheRead: number; models: { model: string; newTokens: number }[] }
+}
+export type OverviewData = Range & {
+  period: Period
+  names: Names
+  machines: Machine[]
+  /** The period before, of the same length. `null` when the hub does not keep it. */
+  previous: (Range & { start: string; end: string }) | null
 }
 
 const minScored = 10
@@ -62,6 +67,8 @@ export type View = {
   measure: (rows: Day[]) => Value
   /** What that figure counts, when it is not the chart's unit. */
   measured?: string
+  /** The chart's parts over the whole period, when there can be more than it draws. */
+  breakdown?: { label: string; items: { label: string; amount: number }[] }
 }
 export type Evidence = { title: string; columns: string[]; rows: (string | number)[][]; note?: string }
 export type Metric = {
@@ -90,6 +97,39 @@ export const scopeOf = (data: OverviewData, machine: string | null): Scope => ({
 })
 
 const isCore = (day: Day) => day.newTokens !== undefined
+
+/** The headline of the period before, or why there is none. A machine missing from either period would look like a change. */
+type Before = { value: string; change: string } | { reason: string }
+const before = (scope: Scope, { source = 'days', now, known, headline, format, digits, unit = '' }: {
+  source?: 'days' | 'fieldGuide'
+  now: Value
+  /** Whether a day's row holds this metric. */
+  known: (day: Day) => boolean
+  headline: (range: Range, rows: Day[]) => Value
+  format: (value: number) => string
+  /** The decimals a rate prints with. Its change is between the two printed figures, so a reader can check it. */
+  digits?: number
+  /** Follows the change, such as the points between two percentages. */
+  unit?: string
+}): Before => {
+  const { data, machine, dates } = scope
+  const { previous } = data
+  if (!previous) return { reason: 'not kept' }
+  if (source === 'fieldGuide' && previous.start < themesFrozen && data.period.end >= themesFrozen) return { reason: 'not compared, it includes the baseline' }
+  const all = [...previous[source], ...data[source]].filter(known)
+  const expected = machine !== null ? [machine] : [...new Set(all.map((day) => day.machine))]
+  const sent = new Set(all.map((day) => `${day.date} ${day.machine}`))
+  const complete = [...previous.collection.map(({ date }) => date), ...dates].every((date) => expected.every((label) => sent.has(`${date} ${label}`)))
+  if (!complete) return { reason: 'not compared, reports are missing' }
+  const value = headline(previous, previous[source].filter((day) => known(day) && (machine === null || day.machine === machine)))
+  if (value === null || now === null) return { reason: 'no count' }
+  const [then, current] = digits === undefined ? [value, now] : [Number(value.toFixed(digits)), Number(now.toFixed(digits))]
+  const gap = Math.abs(current - then)
+  const change = gap === 0 ? 'No change' : `${current > then ? '+' : '\u2212'}${digits === undefined ? format(gap) : gap.toFixed(digits)}${unit}`
+  return { value: format(value), change: `${change} vs prior ${data.period.size} days` }
+}
+const beforeFact = ({ data: { period } }: Scope, found: Before) => ({ label: `Previous ${period.size} days`, value: 'value' in found ? found.value : found.reason[0].toUpperCase() + found.reason.slice(1) })
+const withBefore = (context: string, found: Before) => ('value' in found ? `${context}, ${found.change}` : context)
 const daily = (dates: string[], rows: Day[], read: (rows: Day[], date: string) => Value[] | null, series = 1) => {
   return dates.map((date) => {
     const found = rows.filter((day) => day.date === date)
@@ -125,6 +165,14 @@ const requests = (scope: Scope): Metric | null => {
   const observed = new Set(read.map(({ date }) => date)).size
   const active = new Set(read.filter(({ counts }) => columns.some((key) => counts[key])).map(({ date }) => date)).size
   const cards = cardsOf(totals)
+  const windows = days.some((day) => day.t3Windows !== undefined)
+  const earlier = before(scope, {
+    // The same sources have to answer on every day, and the Windows one is only on some machines.
+    known: (day) => Boolean(day.t3) && day.t3Windows !== null,
+    now: observed ? cards : null, format: (value) => whole.format(value),
+    headline: (range, found) => windows === range.days.some((day) => day.t3Windows !== undefined)
+      ? sourcesOf(found, names).reduce((sum, { counts }) => sum + (counts ? cardsOf(counts) : 0), 0) : null,
+  })
   const permissions = totals.accepted + totals.declined
   const missing = rows.filter((day) => day.t3 === undefined && day.t3Windows === undefined).length
   const points = daily(dates, rows, (found, date) => {
@@ -137,7 +185,7 @@ const requests = (scope: Scope): Metric | null => {
   return {
     id: 'requests', label: 'T3 cards answered', spark: points.map(({ values: [value] }) => value),
     value: observed ? whole.format(cards) : '—',
-    context: observed ? quantity(permissions, 'permission') : 'Records unavailable',
+    context: observed ? withBefore(quantity(permissions, 'permission'), earlier) : 'Records unavailable',
     summary: observed ? `${quantity(cards, 'answered card')} and ${quantity(permissions, 'permission decision')} on ${active} of ${quantity(observed, 'measured day')}.`
       : 'T3 records were unavailable. No measured days.',
     views: [{
@@ -154,6 +202,7 @@ const requests = (scope: Scope): Metric | null => {
     facts: observed ? [
       ...topics.slice().sort((a, b) => totals[b] - totals[a]).map((key) => ({ label: reasons[key], value: whole.format(totals[key]) })),
       ...(['accepted', 'declined'] as const).map((key) => ({ label: decisions[key], value: whole.format(totals[key]) })),
+      beforeFact(scope, earlier),
     ] : [],
     how: 'Counts resolved requests across projects, including archived threads, on the local day of the reply. A card can bundle questions. Its first matching topic wins, in order of evals, review passes, access and delivery. Topics are estimates from question wording. Permission decisions include session approvals and declines. T3 doesn’t identify who responded or whether work stopped. Chat follow-ups, automatic checks outside T3 and cancelled requests are excluded.',
     evidence: {
@@ -171,15 +220,17 @@ const promptsPerSession = (rows: Day[]) => {
   const { sessions, prompts } = handoffTotals(rows)
   return sessions ? prompts / sessions : null
 }
-const handoffs = ({ rows: all, dates, data: { names } }: Scope): Metric => {
+const handoffs = (scope: Scope): Metric => {
+  const { rows: all, dates, data: { names } } = scope
   const rows = all.filter(isCore)
   const measured = rows.filter((day) => day.handoffs)
   const { sessions, onePrompt } = handoffTotals(measured)
   const points = daily(dates, measured, (found) => [promptsPerSession(found)])
+  const earlier = before(scope, { known: (day) => Boolean(day.handoffs), now: promptsPerSession(measured), headline: (_, found) => promptsPerSession(found), format: oneDecimal, digits: 1 })
   return {
     id: 'handoffs', label: 'Prompts to handoff', spark: points.map(({ values: [value] }) => value),
     value: dash(promptsPerSession(measured), oneDecimal),
-    context: sessions ? quantity(sessions, 'session') : measured.length ? 'No ready handoffs' : 'Not measured yet',
+    context: sessions ? withBefore(quantity(sessions, 'session'), earlier) : measured.length ? 'No ready handoffs' : 'Not measured yet',
     summary: sessions ? 'Average prompts until the first reply that was ready to close.'
       : measured.length ? 'No ready handoffs recorded in the measured days.' : 'Waiting for reports from collectors that measure ready handoffs.',
     views: [{
@@ -191,6 +242,7 @@ const handoffs = ({ rows: all, dates, data: { names } }: Scope): Metric => {
       { label: 'Sessions', value: whole.format(sessions) },
       { label: 'Ready after one prompt', value: whole.format(onePrompt) },
       { label: 'Machine reports with this count', value: `${measured.length} of ${rows.length}` },
+      beforeFact(scope, earlier),
     ] : [],
     how: 'Each interactive session counts once, on the day of the first Ready to close: Yes reply. Prompts include the opening request, clarifications, corrections and added scope. Sessions without that reply, sessions started before collection and Codex forks with inherited history are excluded. A ready reply means the agent offered a handoff. You may have continued the thread. Older collectors left this unmeasured.',
     evidence: { title: 'First ready handoffs', columns: ['Day', 'Machine', 'Sessions', 'Prompts', 'After one prompt'],
@@ -199,15 +251,17 @@ const handoffs = ({ rows: all, dates, data: { names } }: Scope): Metric => {
 }
 
 const withoutFollowUp = (rows: Day[]) => percent(total(rows, 'firstTime'), total(rows, 'workDelegates'))
-const followUps = ({ rows: all, dates, data: { names } }: Scope): Metric => {
+const followUps = (scope: Scope): Metric => {
+  const { rows: all, dates, data: { names } } = scope
   const rows = all.filter(isCore)
   const first = total(rows, 'firstTime')
   const work = total(rows, 'workDelegates')
   const points = daily(dates, rows, (found) => [withoutFollowUp(found)])
+  const earlier = before(scope, { known: isCore, now: percent(first, work), headline: (_, found) => withoutFollowUp(found), format: wholePercent, digits: 0, unit: ' points' })
   return {
     id: 'follow-ups', label: 'No follow-up', spark: points.map(({ values: [value] }) => value),
     value: dash(percent(first, work), wholePercent),
-    context: work ? `${whole.format(first)} of ${quantity(work, 'launch', 'launches')}` : 'No work launches',
+    context: work ? withBefore(`${whole.format(first)} of ${quantity(work, 'launch', 'launches')}`, earlier) : 'No work launches',
     summary: work ? 'Share of delegated work with no recorded follow-up, restart or cancellation.' : 'No delegated work was launched in this period.',
     views: [{
       id: 'daily', label: 'Daily', title: 'Work without follow-up, restart or cancellation', unit: 'Percent of work launches', kind: 'line', series: ['Without follow-up'],
@@ -215,7 +269,7 @@ const followUps = ({ rows: all, dates, data: { names } }: Scope): Metric => {
       note: `A gap means no work launched or no report. ${partialRate}`, measure: withoutFollowUp,
     }],
     facts: [{ label: 'Work launches', value: whole.format(work) }, { label: 'Without follow-up', value: whole.format(first) },
-      { label: 'With follow-up, restart or cancellation', value: whole.format(work - first) }],
+      { label: 'With follow-up, restart or cancellation', value: whole.format(work - first) }, beforeFact(scope, earlier)],
     how: 'This counts recorded actions in the selected period, not successful completions. A follow-up can add scope. A recently launched task can still receive one later.',
     evidence: { title: 'Delegated work by machine', columns: ['Day', 'Machine', 'Work launches', 'Without follow-up'],
       rows: byDay(rows, names, (day) => [day.workDelegates!, day.firstTime!]) },
@@ -227,12 +281,13 @@ const reviews = (scope: Scope): Metric => {
   const rows = all.filter(isCore)
   const count = (field: 'reviewDelegates' | 'workDelegates' | 'preventable') => whole.format(total(rows, field))
   const note = partialCount(scope)
+  const earlier = before({ ...scope, machine: null }, { known: isCore, now: prs ? prRounds / prs : null, headline: ({ reviews: old }) => (old.prs ? old.prRounds / old.prs : null), format: oneDecimal, digits: 1 })
   const everywhere = machine === null ? '' : ', all machines'
   return {
     // The hub sends rounds and PRs for the whole period only, so this card has no daily shape.
     id: 'reviews', label: 'Rounds per PR', spark: null,
     value: prs ? oneDecimal(prRounds / prs) : '—',
-    context: prs ? quantity(prs, 'PR') : 'No PR reviews',
+    context: prs ? withBefore(quantity(prs, 'PR'), earlier) : 'No PR reviews',
     summary: prs ? `${quantity(prRounds, 'reviewer pass', 'reviewer passes')} across ${quantity(prs, 'PR')}${everywhere}. Rounds have no daily count, so the chart shows launches.`
       : 'No review rounds named a PR in this period.',
     views: [{
@@ -248,6 +303,7 @@ const reviews = (scope: Scope): Metric => {
       { label: `Reviewer passes${everywhere}`, value: whole.format(prRounds) }, { label: `PRs reviewed${everywhere}`, value: whole.format(prs) },
       { label: 'Review launches', value: count('reviewDelegates') }, { label: 'Other launches', value: count('workDelegates') },
       { label: 'Findings on guidance topics', value: count('preventable') },
+      { ...beforeFact(scope, earlier), label: `Rounds per PR, previous ${period.size} days${everywhere}` },
     ],
     how: 'A round is one reviewer pass that named a PR. A PR reviewed on several days counts once per machine. Launches are separate counts, and reviewers aren’t matched to individual work tasks. Other work includes implementation, research, design, testing and other non-review roles. Guidance targets four finding types: docs drift, PR claims, phone-width and keyboard checks, and tests without a fix. Guidance cost is unknown because the hub lacks entry sizes and use counts.',
     link: prRounds ? { href: `/review-loops?days=${period.size}`, label: 'See what later rounds found' } : undefined,
@@ -269,7 +325,8 @@ const correctionRate = (rows: Day[]) => {
   const trusted = rows.filter((day) => (day.scoredPrompts ?? 0) >= minScored)
   return percent(total(trusted, 'corrections'), total(trusted, 'scoredPrompts'))
 }
-const corrections = ({ data: { fieldGuide, names, period }, dates, machine }: Scope): Metric | null => {
+const corrections = (scope: Scope): Metric | null => {
+  const { data: { fieldGuide, names, period }, dates, machine } = scope
   if (!fieldGuide.length) return null
   const rows = machine === null ? fieldGuide : fieldGuide.filter((day) => day.machine === machine)
   const rate = correctionRate(rows)
@@ -278,11 +335,12 @@ const corrections = ({ data: { fieldGuide, names, period }, dates, machine }: Sc
   // The chart starts at its first plotted day.
   const first = points.findIndex(({ values: [value] }) => value !== null)
   const plotted = first === -1 ? [] : points.slice(first)
+  const earlier = before(scope, { source: 'fieldGuide', known: () => true, now: rate, headline: (_, found) => correctionRate(found), format: oneDecimal, digits: 1 })
   const baseline = plotted.some(({ date }) => date < themesFrozen)
   return {
     id: 'corrections', label: 'Corrections per 100', spark: plotted.map(({ values: [value] }) => value),
     value: dash(rate, oneDecimal),
-    context: checked === null ? 'No eligible prompts' : `${wholePercent(checked)} checked`,
+    context: checked === null ? 'No eligible prompts' : withBefore(`${wholePercent(checked)} checked`, earlier),
     summary: rate === null ? `No machine reported ${minScored} checked prompts on a single day.` : 'Prompts where you corrected the agent, per 100 that Field Guide checked.',
     views: [{
       id: 'daily', label: 'Daily', title: 'Corrections per 100 checked prompts', unit: 'Corrections per 100 prompts', kind: 'line', series: ['7-day rate'],
@@ -290,7 +348,7 @@ const corrections = ({ data: { fieldGuide, names, period }, dates, machine }: Sc
       format: oneDecimal, note: `Each point is a 7-day rolling rate.${baseline ? ` Days before ${frozenDay} are the baseline.` : ''}`, measure: correctionRate,
     }],
     facts: [{ label: 'Eligible prompts', value: whole.format(total(rows, 'fieldGuidePrompts')) }, { label: 'Checked', value: whole.format(total(rows, 'scoredPrompts')) },
-      { label: 'Corrections found', value: whole.format(total(rows, 'corrections')) }],
+      { label: 'Corrections found', value: whole.format(total(rows, 'corrections')) }, beforeFact(scope, earlier)],
     how: `A correction is a prompt where you corrected the agent, as a model scores it each night. The headline uses only days with at least ${minScored} checked prompts on a machine. The chart counts every report inside the range, and a gap means no report or fewer than ${minScored} checks in the window. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day. Days before ${frozenDay} are the baseline, never mixed with later days: the target correction themes were frozen that day from the corrections seen before it, so those days are selected high.`,
     link: { href: `/field-guide?days=${period.size}`, label: 'Check daily coverage' },
     evidence: { title: 'Checked prompts by machine', columns: ['Day', 'Machine', 'Eligible', 'Checked', 'Corrections'],
@@ -298,18 +356,27 @@ const corrections = ({ data: { fieldGuide, names, period }, dates, machine }: Sc
   }
 }
 
+// The chart draws three parts at most, so the smaller models share the last one.
+const modelTotals = (rows: Day[]) => {
+  const totals = new Map<string, number>()
+  for (const { model, newTokens } of rows.flatMap(({ models = [] }) => models)) totals.set(model, (totals.get(model) ?? 0) + newTokens)
+  return [...totals].map(([label, amount]) => ({ label, amount })).sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label))
+}
 const subAgentShare = (rows: Day[]) => percent(total(rows, 'subAgentTokens'), total(rows, 'newTokens'))
 const tokens = (scope: Scope): Metric => {
-  const { rows: all, dates, partial, machine, data: { names, tokens: { models, cacheRead } } } = scope
+  const { rows: all, dates, partial, data: { names } } = scope
   const rows = all.filter(isCore)
   const fresh = total(rows, 'newTokens')
   const share = subAgentShare(rows)
-  const allNew = models.reduce((sum, { newTokens }) => sum + newTokens, 0)
+  const models = modelTotals(rows)
+  const drawn = models.slice(0, models.length > 3 ? 2 : 3).map(({ label }) => label)
+  const others = models.length > drawn.length
+  const earlier = before(scope, { known: isCore, now: fresh, headline: (_, found) => total(found, 'newTokens'), format: (value) => compact.format(value) })
   const points = daily(dates, rows, (found, date) => partial.has(date) ? null : [total(found, 'newTokens') - total(found, 'subAgentTokens'), total(found, 'subAgentTokens')], 2)
   return {
     id: 'tokens', label: 'New tokens', spark: points.map(({ values: [main, child] }) => (main === null || child === null ? null : main + child)),
     value: rows.length ? compact.format(fresh) : '—',
-    context: share === null ? 'None recorded' : `${wholePercent(share)} by sub-agents`,
+    context: share === null ? 'None recorded' : withBefore(`${wholePercent(share)} by sub-agents`, earlier),
     summary: share === null ? 'No new tokens recorded.' : `Input, output and cache writes. Sub-agents used ${wholePercent(share)}.`,
     views: [{
       id: 'total', label: 'Tokens', title: 'New tokens per day', unit: 'Tokens', kind: 'bar', series: ['Main agent', 'Sub-agents'],
@@ -318,11 +385,22 @@ const tokens = (scope: Scope): Metric => {
     }, {
       id: 'share', label: 'Sub-agent share', title: 'Share spent by sub-agents', unit: 'Percent of new tokens', kind: 'line', series: ['Sub-agent share'],
       points: daily(dates, rows, (found) => [subAgentShare(found)]), format: wholePercent, note: `A gap means no new tokens or no report. ${partialRate}`, measure: subAgentShare,
-    }],
+    }, ...(models.length ? [{
+      id: 'models', label: 'Models', title: 'New tokens by model', unit: 'Tokens', kind: 'bar' as const, series: [...drawn, ...(others ? ['Other models'] : [])],
+      points: daily(dates, rows, (found, date) => {
+        if (partial.has(date)) return null
+        const amounts = new Map(modelTotals(found).map(({ label, amount }) => [label, amount]))
+        const values = drawn.map((model) => amounts.get(model) ?? 0)
+        return others ? [...values, total(found, 'newTokens') - values.reduce((sum, value) => sum + value, 0)] : values
+      }, drawn.length + Number(others)),
+      format: (value: number) => compact.format(value), note: partialCount(scope), measure: (found: Day[]) => total(found, 'newTokens'),
+      breakdown: { label: 'By model', items: models },
+    }] : [])],
     facts: [
-      ...models.slice(0, 4).map(({ model, newTokens }) => ({ label: `${model}${machine === null ? '' : ', all machines'}`,
-        value: `${compact.format(newTokens)} (${dash(percent(newTokens, allNew), wholePercent)})` })),
-      { label: `Cache reads, not counted${machine === null ? '' : ', all machines'}`, value: compact.format(cacheRead) },
+      { label: 'Main agent', value: compact.format(fresh - total(rows, 'subAgentTokens')) },
+      { label: 'Sub-agents', value: compact.format(total(rows, 'subAgentTokens')) },
+      { label: 'Cache reads, not counted', value: compact.format(total(rows, 'cacheRead')) },
+      beforeFact(scope, earlier),
     ],
     how: 'New tokens are input, output, and cache writes. Cache reads are left out: they re-read context the model already has, billed at a fraction of the price. Sub-agents are delegate and agent-launched sessions. Tokens per PR and per sub-agent task are unknown. The hub cannot link usage to individual PRs or tasks. Token share alone cannot tell you which model to choose.',
     evidence: { title: 'Tokens by machine', columns: ['Day', 'Machine', 'New tokens', 'By sub-agents', 'Share'],

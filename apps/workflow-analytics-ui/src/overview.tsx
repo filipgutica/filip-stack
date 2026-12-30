@@ -1,4 +1,4 @@
-import { Card, CardActions, CardBody, CardHeader, CardTitle, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { LineChart, StackedBarChart } from '@filipgutica/react-ui/charts'
 import type { ChartRow } from '@filipgutica/react-ui/charts'
 import { useRef, useState } from 'react'
@@ -7,7 +7,7 @@ import { DataRows, Disclosure, Facts, LinkButton, PageHeader, machineName, quant
 import { readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
 import type { Metric, OverviewData, View } from './overview-metrics'
 
-const seriesKeys = ['first', 'second'] as const
+const seriesKeys = ['first', 'second', 'third'] as const
 type SeriesKey = typeof seriesKeys[number]
 
 const TrendChart = ({ view, suffix }: { view: View; suffix: string }) => {
@@ -27,21 +27,13 @@ const MachineFilter = ({ data, metric, view, machine, choose }: {
   const rows = rowsFor(data, metric)
   const machines = [...new Set([...data.machines.map(({ label }) => label), ...rows.map((day) => day.machine)])]
     .map((label) => ({ label, value: view.measure(rows.filter((day) => day.machine === label)), reported: rows.some((day) => day.machine === label) }))
-  const total = view.measure(rows)
-  const top = Math.max(0, ...machines.map(({ value }) => value ?? 0))
+  // A label never holds a space, so this cannot be one.
+  const everyone = 'all machines'
   return <section className="analytics-machines" aria-labelledby="by-machine">
     <h3 id="by-machine">By machine</h3>
-    <ul>
-      <li><button type="button" aria-pressed={machine === null} onClick={() => choose(null)}><span>All machines</span>
-        <strong>{total === null || !rows.length ? 'No data' : view.format(total)}</strong></button></li>
-      {machines.map(({ label, value, reported }) => <li key={label}>
-        <button type="button" aria-pressed={machine === label} onClick={() => choose(label)}>
-          <span>{machineName(data.names, label)}</span>
-          <strong>{value === null || !reported ? 'No data' : view.format(value)}</strong>
-          {value !== null && reported && <span className="analytics-bar" aria-hidden="true"><span style={{ inlineSize: `${top ? (100 * value) / top : 0}%` }} /></span>}
-        </button>
-      </li>)}
-    </ul>
+    <BarList label="By machine" formatValue={view.format} value={machine ?? everyone} onValueChange={(next) => choose(next === everyone ? null : next)}
+      total={{ value: everyone, label: 'All machines', amount: rows.length ? view.measure(rows) : null }}
+      items={machines.map(({ label, value, reported }) => ({ value: label, label: machineName(data.names, label), amount: reported ? value : null }))} />
     <p className="analytics-meta">{view.measured ?? view.unit}</p>
   </section>
 }
@@ -72,7 +64,13 @@ const Explorer = ({ data, metric, view, machine, choose }: {
       <CardBody className="analytics-explorer">
         <div className="analytics-plot">
           <TrendChart view={view} suffix={suffix} />
-          <MachineFilter {...{ data, metric, view, machine }} choose={(next) => choose({ machine: next })} />
+          <div className="analytics-breakdowns">
+            <MachineFilter {...{ data, metric, view, machine }} choose={(next) => choose({ machine: next })} />
+            {view.breakdown && <section className="analytics-machines" aria-labelledby="breakdown">
+              <h3 id="breakdown">{view.breakdown.label}</h3>
+              <BarList label={view.breakdown.label} formatValue={view.format} items={view.breakdown.items.map((item) => ({ ...item, value: item.label }))} />
+            </section>}
+          </div>
         </div>
         {metric.facts.length > 0 && <Facts label={`${metric.label}, breakdown`} items={metric.facts} />}
         <div className="analytics-notes" key={metric.id}>

@@ -133,6 +133,13 @@ const evidenceRows = async (page, name) => {
   await explorer(page).getByText('Daily counts', { exact: true }).press('Enter')
   return explorer(page).getByRole('region', { name, exact: true }).locator('tbody tr')
 }
+// Opens the method note from the keyboard, with a visible focus ring.
+const openMethod = async (page) => {
+  const method = page.getByText('How it’s measured')
+  await method.focus()
+  assert.equal(await method.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+  await page.keyboard.press('Enter')
+}
 const cellsOf = (row) => row.locator('th, td').allTextContents()
 const plottedRows = (page, title) => explorer(page).locator('figure').filter({ has: page.getByRole('heading', { name: title, level: 3, exact: true }) })
   .locator('table tbody tr').evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll('th, td')].map(({ textContent }) => textContent)))
@@ -179,8 +186,10 @@ const checkSelection = async (page) => {
   assert.equal(new URL(page.url()).hash, '#metric=tokens&view=share&machine=solo')
   const heading = explorer(page).getByRole('heading', { name: 'New tokens, solo', level: 2 })
   await heading.waitFor()
-  // Models have no count for one machine, so they keep their own scope in the label.
-  await explorer(page).getByText('gpt-6.2-sol, all machines').waitFor()
+  // The models are this machine's own.
+  await explorer(page).getByRole('button', { name: 'Models' }).press('Enter')
+  assert.deepEqual(await explorer(page).getByRole('list', { name: 'By model' }).getByRole('listitem').allTextContents(), ['gpt-6.2-sol 59K'])
+  await page.goBack()
   await selectPeriod(page, 14)
   await heading.waitFor()
   assert.equal(new URL(page.url()).hash, '#metric=tokens&view=share&machine=solo')
@@ -311,12 +320,13 @@ const pageChecks = {
 
     await openCard(page, 'New tokens')
     await explorer(page).getByText('Cache reads, not counted').waitFor()
-    await explorer(page).getByText('claude-sonnet-5-5').waitFor()
     // Day 1 is the only day both machines reported since the second one started, so day 8 still plots
     // and a day the first machine missed is a gap.
     const spent = new Map((await plottedRows(page, 'New tokens per day')).map(([day, ...values]) => [day, values]))
     assert.deepEqual([spent.get('Dec 8'), spent.get('Dec 7')], [['209K', '50K', '259K'], ['\u2013', '\u2013', '\u2013']])
 
+    await explorer(page).getByRole('button', { name: 'Models' }).press('Enter')
+    await explorer(page).getByRole('list', { name: 'By model' }).getByText('claude-sonnet-5-5').waitFor()
     await checkSelection(page)
     await selectPeriod(page, 90)
     await openCard(page, 'Corrections per 100')
@@ -359,10 +369,7 @@ const pageChecks = {
     assert.doesNotMatch(await page.locator('main').textContent(), /cutover/iu)
     // Each method note starts closed and opens from the keyboard.
     assert.equal(await page.locator('main details[open]').count(), 0)
-    const method = explorer(page).getByText('How it’s measured')
-    await method.focus()
-    assert.equal(await method.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
-    await page.keyboard.press('Enter')
+    await openMethod(page)
     assert.equal(await page.locator('main details[open]').count(), 1)
     await page.keyboard.press('Enter')
     await openCard(page, 'Corrections per 100')
@@ -378,10 +385,7 @@ const pageChecks = {
     assert.deepEqual(await cells('Regressions'), ['—', '1'])
     assert.deepEqual(await cells('Accepted'), ['—', '0'])
     assert.equal(await page.getByText(/Stop after round 2/u).count(), 0)
-    const method = page.getByText('How it’s measured')
-    await method.focus()
-    assert.equal(await method.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
-    await page.keyboard.press('Enter')
+    await openMethod(page)
     assert.ok(await page.getByText(/Budget hits and arbiter calls are unknown\.[\s\S]*including timeouts and retries/u).isVisible())
     await page.keyboard.press('Enter')
     await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
@@ -496,6 +500,21 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
   }
 }
 
+const comparisonDay = (date) => ({
+  kind: 'day', date, collectorRelease: '6.117.2', interactiveSessions: 1, eligibleSessions: 1,
+  typedPrompts: 2, eligiblePrompts: 2, scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
+})
+// Four models: 10K tokens a day on each machine this week, and 5K in the week before.
+const comparisonSessions = ({ date, offset, machine }) => {
+  const size = offset > 7 ? 1 : 2
+  const models = [['claude-opus-5-5', 2000], ['claude-sonnet-5-5', 1500], ['claude-haiku-5-5', 1000], ['gpt-6.2-sol', 500]]
+    .map(([model, input]) => ({ model, input: input * size, output: 0, cacheRead: 0, cacheWrite: 0 }))
+  return [{
+    kind: 'session', date, host: 'claude', session: `k:${(machine === 'dev' ? '1' : '2').repeat(64)}`, sessionKind: 'interactive', source: 'personal', typedPrompts: 2, turns: 2,
+    tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 }, wallMinutes: 1, transcriptRows: 1, models,
+  }]
+}
+
 // Two machines report every night, including one measured zero. The current
 // week has 6 × 2 × 12 scores, the prior week 7 × 2 × 8.
 const seedComparison = (stateDir) => {
@@ -510,11 +529,33 @@ const seedComparison = (stateDir) => {
           misses: { shown: 0, notShown: 0, unknown: 0 },
         }
         storeFieldGuide({ db, machine, text: serializeFieldGuideDay({ date, day, sync: null }) })
+        storeIngest({ db, machine, now: Date.now(), text: serializeEnvelope({ date, rows: [comparisonDay(date), ...comparisonSessions({ date, offset, machine })] }) })
       }
     }
   } finally {
     db.close()
   }
+}
+
+// Two complete weeks compare. A rate whose earlier week is the baseline does not, and neither does a range with gaps before it.
+const checkOverviewComparison = async ({ page, url }) => {
+  const previous = (days) => explorer(page).locator('.analytics-facts > div').filter({ hasText: `Previous ${days} days` }).locator('dd')
+  await page.goto(`${url}/overview?days=7#metric=tokens&view=models`)
+  assert.equal(await card(page, 'New tokens').locator('.fg-stat-tile__value').textContent(), '140K')
+  await card(page, 'New tokens').getByText('0% by sub-agents, +70K vs prior 7 days').waitFor({ timeout: 5000 })
+  assert.equal(await previous(7).textContent(), '70K')
+  // The chart draws two models and groups the rest. The list names every one.
+  assert.deepEqual((await plottedRows(page, 'New tokens by model')).at(-1).slice(1), ['8K', '6K', '6K', '20K'])
+  assert.deepEqual(await explorer(page).getByRole('list', { name: 'By model' }).getByRole('listitem').allTextContents(), ['claude-opus-5-5 56K', 'claude-sonnet-5-5 42K', 'claude-haiku-5-5 28K', 'gpt-6.2-sol 14K'])
+  await openCard(page, 'Corrections per 100')
+  assert.equal(await previous(7).textContent(), 'Not compared, it includes the baseline')
+  await selectPeriod(page, 14)
+  await openCard(page, 'New tokens')
+  assert.equal(await previous(14).textContent(), 'Not compared, reports are missing')
+  await selectPeriod(page, 180)
+  assert.equal(await previous(180).textContent(), 'Not kept')
+  await selectPeriod(page, 7)
+  await explorer(page).getByRole('button', { name: 'Models' }).press('Enter')
 }
 
 const checkComparison = async ({ browser, url, stateDir }) => {
@@ -539,6 +580,8 @@ const checkComparison = async ({ browser, url, stateDir }) => {
       await selectPeriod(page, 14)
       assert.equal(await page.getByText(/vs prior/u).count(), 0)
       assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '256')
+      await checkOverviewComparison({ page, url })
+      if (capture) await page.screenshot({ path: join(capture, `overview-comparison-${colorScheme}.png`), fullPage: true })
     } finally {
       await page.close()
     }

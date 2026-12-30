@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardHeader, CardTitle, Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@filipgutica/react-ui'
+import { Button, Card, CardBody, CardHeader, CardTitle, CoverageStrip, Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@filipgutica/react-ui'
 import type { RefObject } from 'react'
 import { DataRows, Facts, LinkButton, Timestamp, machineName, quantity, showDate } from './page-parts'
 import type { Names } from './page-parts'
@@ -12,17 +12,6 @@ export const staleMachines = ({ machines, collection }: Pick<OverviewData, 'mach
   return machines.filter(({ lastDay }) => lastDay && lastDay < yesterday)
 }
 const release = ({ collectorRelease }: Machine) => (collectorRelease === 'unknown' || !collectorRelease ? 'Unknown' : collectorRelease)
-
-// One mark for each day: a full bar for a report, a short warning mark for a missing one, nothing before the first report.
-const Strip = ({ machine, collection, summary }: { machine: Machine; collection: Collection; summary: string }) => (
-  <svg className="analytics-strip" role="img" aria-label={summary} viewBox={`0 0 ${collection.length} 10`} preserveAspectRatio="none">
-    {collection.map(({ date, missing }, index) => {
-      if (!machine.firstDay || date < machine.firstDay) return null
-      const gap = missing.includes(machine.label)
-      return <rect key={date} x={index + 0.12} width={0.76} y={gap ? 7 : 0} height={gap ? 3 : 10} data-missing={gap ? '' : undefined} />
-    })}
-  </svg>
-)
 
 export const CoverageCard = ({ data: { machines, names, collection }, open }: { data: OverviewData; open: (panel: string) => void }) => {
   const pushedAt = machines.map((machine) => machine.pushedAt).sort().at(-1)
@@ -39,7 +28,7 @@ export const CoverageCard = ({ data: { machines, names, collection }, open }: { 
             const reported = expected - missingDays(collection, machine.label).length
             return <tr key={machine.label}>
               <th scope="row"><LinkButton onClick={() => open(machine.label)}>{machineName(names, machine.label)}</LinkButton></th>
-              <td><Strip machine={machine} collection={collection} summary={`${reported} of ${quantity(expected, 'day')} reported`} /></td>
+              <td><CoverageStrip label="Daily reports" values={collection.map(({ date, missing }) => !machine.firstDay || date < machine.firstDay ? null : !missing.includes(machine.label))} /></td>
               <td>{expected ? `${reported} of ${expected}` : '—'}</td>
               <td>{machine.lastDay ? showDate(machine.lastDay) : 'No counts'}</td>
               <td>{release(machine)}</td>

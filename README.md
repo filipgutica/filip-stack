@@ -218,10 +218,16 @@ report date tells you how recent the data is. It can differ by machine.
 
 **Overview** opens on a row of metric cards. Press a card to see its daily
 trend, its breakdown and each machine's share below. Choose a machine in that
-panel to narrow it. Rounds per PR and model totals exist only for all machines,
-so they stay labelled that way. Your choice is part of the page address, so
-**Back** undoes it and a new date range keeps it. **Daily counts** and
-**How it’s measured** hold the numbers and the method behind each card.
+panel to narrow it. Rounds per PR exist only for all machines, so they stay
+labelled that way. **Models** under **New tokens** splits the tokens by model.
+Your choice is part of the page address, so **Back** undoes it and a new date
+range keeps it. **Daily counts** and **How it’s measured** hold the numbers and
+the method behind each card.
+
+A card compares its figure with the period before it only when every machine
+that sends that count sent it on every day of both. Otherwise the panel says why
+there is no comparison. Corrections from before the baseline date are never
+compared with later ones, and 180 days has no earlier period.
 
 The line under the title lists stale machines, days with missing reports and
 unavailable T3 readings. Press one to see the evidence. A card's total uses the
