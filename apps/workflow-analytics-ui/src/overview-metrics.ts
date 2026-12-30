@@ -1,0 +1,338 @@
+import { compact, machineName, quantity, showDate, whole } from './page-parts'
+import type { Names, Period } from './page-parts'
+
+const reasons = { evals: 'Evals', reviews: 'Review passes', access: 'Access', delivery: 'Delivery', other: 'Other' }
+const decisions = { accepted: 'Allowed', declined: 'Declined' }
+type Counts = Record<keyof typeof reasons | keyof typeof decisions, number>
+const topics = Object.keys(reasons) as (keyof typeof reasons)[]
+const columns = [...topics, 'accepted', 'declined'] as const
+
+export type Day = {
+  t3?: Counts | null
+  t3Windows?: Counts | null
+  machine: string
+  date: string
+  handoffs?: { sessions: number; prompts: number; onePrompt: number }
+  newTokens?: number
+  subAgentTokens?: number
+  workDelegates?: number
+  reviewDelegates?: number
+  firstTime?: number
+  preventable?: number
+  scoredPrompts?: number
+  corrections?: number
+  fieldGuidePrompts?: number
+}
+export type Machine = { label: string; pushedAt: string; collectorRelease: string; firstDay: string | null; lastDay: string | null }
+export type OverviewData = {
+  period: Period
+  names: Names
+  machines: Machine[]
+  collection: { date: string; missing: string[] }[]
+  days: Day[]
+  fieldGuide: Day[]
+  reviews: { prRounds: number; prs: number }
+  tokens: { cacheRead: number; models: { model: string; newTokens: number }[] }
+}
+
+const minScored = 10
+// The target correction themes were frozen on this date from the corrections seen before it, so
+// earlier days score those themes high and serve only as the baseline.
+const themesFrozen = '2026-12-02'
+const frozenDay = `${showDate(themesFrozen)}, ${themesFrozen.slice(0, 4)}`
+
+const percent = (part: number, all: number) => (all ? (100 * part) / all : null)
+const total = (days: Day[], field: keyof Day) => days.reduce((sum, day) => sum + Number(day[field] ?? 0), 0)
+const oneDecimal = (value: number) => value.toFixed(1)
+const wholePercent = (value: number) => `${Math.round(value)}%`
+
+type Value = number | null
+export type View = {
+  id: string
+  label: string
+  title: string
+  unit: string
+  kind: 'line' | 'bar'
+  series: string[]
+  /** One value for each series, by day. `null` is a gap; 0 is a measured zero. */
+  points: { date: string; label: string; values: Value[] }[]
+  format: (value: number) => string
+  note?: string
+  /** The figure the machine list compares, over the rows it is given. */
+  measure: (rows: Day[]) => Value
+  /** What that figure counts, when it is not the chart's unit. */
+  measured?: string
+}
+export type Evidence = { title: string; columns: string[]; rows: (string | number)[][]; note?: string }
+export type Metric = {
+  id: string
+  label: string
+  value: string
+  unit?: string
+  context: string
+  summary: string
+  views: View[]
+  facts: { label: string; value: string }[]
+  how: string
+  link?: { href: string; label: string }
+  evidence: Evidence
+  /** The headline's own daily shape, or null when the hub sends no daily count for it. */
+  spark: Value[] | null
+}
+/** The rows of every machine, or of one. `partial` holds the days that lack an expected machine. */
+export type Scope = { data: OverviewData; machine: string | null; rows: Day[]; partial: Set<string>; dates: string[] }
+
+export const scopeOf = (data: OverviewData, machine: string | null): Scope => ({
+  data, machine,
+  rows: machine === null ? data.days : data.days.filter((day) => day.machine === machine),
+  partial: new Set(machine === null ? data.collection.filter(({ missing }) => missing.length).map(({ date }) => date) : []),
+  dates: data.collection.map(({ date }) => date),
+})
+
+const isCore = (day: Day) => day.newTokens !== undefined
+const daily = (dates: string[], rows: Day[], read: (rows: Day[], date: string) => Value[] | null, series = 1) => {
+  return dates.map((date) => {
+    const found = rows.filter((day) => day.date === date)
+    return { date, label: showDate(date), values: (found.length ? read(found, date) : null) ?? Array<Value>(series).fill(null) }
+  })
+}
+// A rate pools the machines that reported. A count does not: fewer machines would look like a drop, so the day is a gap.
+const partialRate = 'Days with missing reports pool the machines that did report.'
+const partialCount = ({ machine, partial }: Scope) => machine !== null ? 'A gap means no report that day.'
+  : partial.size ? 'A gap means a machine did not report that day.' : undefined
+const dash = (value: Value, format: (value: number) => string) => (value === null ? '—' : format(value))
+const byDay = (rows: Day[], names: Names, cells: (day: Day) => (string | number)[]) =>
+  rows.slice().reverse().map((day) => [showDate(day.date), machineName(names, day.machine), ...cells(day)])
+
+const sourcesOf = (rows: Day[], names: Names) => rows.slice().reverse().flatMap(({ date, machine, t3, t3Windows }) => {
+  const label = machineName(names, machine)
+  return [
+    ...(t3 === undefined ? [] : [{ date, label, counts: t3 }]),
+    ...(t3Windows === undefined ? [] : [{ date, label: `${label} · Windows`, counts: t3Windows }]),
+  ]
+})
+export const unavailableRequests = (data: OverviewData) => sourcesOf(data.days, data.names).filter(({ counts }) => !counts).length
+
+const cardsOf = (counts: Counts) => topics.reduce((sum, key) => sum + counts[key], 0)
+const requests = (scope: Scope): Metric | null => {
+  const { data: { names, period, days }, partial, dates } = scope
+  if (!sourcesOf(days, names).length) return null
+  const rows = scope.rows.filter(isCore)
+  const sources = sourcesOf(rows, names)
+  const read = sources.flatMap(({ date, counts }) => (counts ? [{ date, counts }] : []))
+  const totals: Counts = { evals: 0, reviews: 0, access: 0, delivery: 0, other: 0, accepted: 0, declined: 0 }
+  for (const { counts } of read) for (const key of columns) totals[key] += counts[key]
+  const observed = new Set(read.map(({ date }) => date)).size
+  const active = new Set(read.filter(({ counts }) => columns.some((key) => counts[key])).map(({ date }) => date)).size
+  const cards = cardsOf(totals)
+  const permissions = totals.accepted + totals.declined
+  const missing = rows.filter((day) => day.t3 === undefined && day.t3Windows === undefined).length
+  const points = daily(dates, rows, (found, date) => {
+    const readings = sourcesOf(found, names).map(({ counts }) => counts)
+    const counts = readings.filter((reading) => reading !== null)
+    // An unavailable reading makes the day's count partial.
+    return partial.has(date) || !counts.length || counts.length < readings.length ? null
+      : [counts.reduce((sum, reading) => sum + cardsOf(reading), 0), counts.reduce((sum, { accepted, declined }) => sum + accepted + declined, 0)]
+  }, 2)
+  return {
+    id: 'requests', label: 'T3 cards answered', spark: points.map(({ values: [value] }) => value),
+    value: observed ? whole.format(cards) : '—',
+    context: observed ? quantity(permissions, 'permission') : 'Records unavailable',
+    summary: observed ? `${quantity(cards, 'answered card')} and ${quantity(permissions, 'permission decision')} on ${active} of ${quantity(observed, 'measured day')}.`
+      : 'T3 records were unavailable. No measured days.',
+    views: [{
+      id: 'daily', label: 'Daily', title: 'T3 requests per day', unit: 'Requests', kind: 'line', series: ['Answered cards', 'Permission decisions'],
+      points,
+      format: (value) => whole.format(value),
+      note: 'A gap means a missing report or T3 reading.',
+      measured: 'Answered cards',
+      measure: (found) => {
+        const counts = sourcesOf(found, names).flatMap((source) => source.counts ?? [])
+        return counts.length ? counts.reduce((sum, reading) => sum + cardsOf(reading), 0) : null
+      },
+    }],
+    facts: observed ? [
+      ...topics.slice().sort((a, b) => totals[b] - totals[a]).map((key) => ({ label: reasons[key], value: whole.format(totals[key]) })),
+      ...(['accepted', 'declined'] as const).map((key) => ({ label: decisions[key], value: whole.format(totals[key]) })),
+    ] : [],
+    how: 'Counts resolved requests across projects, including archived threads, on the local day of the reply. A card can bundle questions. Its first matching topic wins, in order of evals, review passes, access and delivery. Topics are estimates from question wording. Permission decisions include session approvals and declines. T3 doesn’t identify who responded or whether work stopped. Chat follow-ups, automatic checks outside T3 and cancelled requests are excluded.',
+    evidence: {
+      title: 'T3 requests by source', columns: ['Day', 'Source', ...Object.values(reasons), ...Object.values(decisions)],
+      rows: sources.map(({ date, label, counts }) => [showDate(date), label, ...(counts ? columns.map((key) => counts[key]) : columns.map((_, index) => (index ? '—' : 'Unavailable')))]),
+      note: `${observed} of ${period.size} days have at least one reading. ${quantity(read.length, 'source reading')}, ${sources.length - read.length} unavailable, ${quantity(missing, 'machine report')} without T3.`,
+    },
+  }
+}
+
+const handoffTotals = (rows: Day[]) => rows.reduce((sum, { handoffs }) => handoffs ? {
+  sessions: sum.sessions + handoffs.sessions, prompts: sum.prompts + handoffs.prompts, onePrompt: sum.onePrompt + handoffs.onePrompt,
+} : sum, { sessions: 0, prompts: 0, onePrompt: 0 })
+const promptsPerSession = (rows: Day[]) => {
+  const { sessions, prompts } = handoffTotals(rows)
+  return sessions ? prompts / sessions : null
+}
+const handoffs = ({ rows: all, dates, data: { names } }: Scope): Metric => {
+  const rows = all.filter(isCore)
+  const measured = rows.filter((day) => day.handoffs)
+  const { sessions, onePrompt } = handoffTotals(measured)
+  const points = daily(dates, measured, (found) => [promptsPerSession(found)])
+  return {
+    id: 'handoffs', label: 'Prompts to handoff', spark: points.map(({ values: [value] }) => value),
+    value: dash(promptsPerSession(measured), oneDecimal),
+    context: sessions ? quantity(sessions, 'session') : measured.length ? 'No ready handoffs' : 'Not measured yet',
+    summary: sessions ? 'Average prompts until the first reply that was ready to close.'
+      : measured.length ? 'No ready handoffs recorded in the measured days.' : 'Waiting for reports from collectors that measure ready handoffs.',
+    views: [{
+      id: 'daily', label: 'Daily', title: 'Prompts per session until the first ready handoff', unit: 'Prompts per session', kind: 'line', series: ['Prompts per session'],
+      points, format: oneDecimal,
+      note: 'A gap means no ready handoff or no report.', measure: promptsPerSession,
+    }],
+    facts: measured.length ? [
+      { label: 'Sessions', value: whole.format(sessions) },
+      { label: 'Ready after one prompt', value: whole.format(onePrompt) },
+      { label: 'Machine reports with this count', value: `${measured.length} of ${rows.length}` },
+    ] : [],
+    how: 'Each interactive session counts once, on the day of the first Ready to close: Yes reply. Prompts include the opening request, clarifications, corrections and added scope. Sessions without that reply, sessions started before collection and Codex forks with inherited history are excluded. A ready reply means the agent offered a handoff. You may have continued the thread. Older collectors left this unmeasured.',
+    evidence: { title: 'First ready handoffs', columns: ['Day', 'Machine', 'Sessions', 'Prompts', 'After one prompt'],
+      rows: byDay(measured, names, (day) => [day.handoffs!.sessions, day.handoffs!.prompts, day.handoffs!.onePrompt]) },
+  }
+}
+
+const withoutFollowUp = (rows: Day[]) => percent(total(rows, 'firstTime'), total(rows, 'workDelegates'))
+const followUps = ({ rows: all, dates, data: { names } }: Scope): Metric => {
+  const rows = all.filter(isCore)
+  const first = total(rows, 'firstTime')
+  const work = total(rows, 'workDelegates')
+  const points = daily(dates, rows, (found) => [withoutFollowUp(found)])
+  return {
+    id: 'follow-ups', label: 'No follow-up', spark: points.map(({ values: [value] }) => value),
+    value: dash(percent(first, work), wholePercent),
+    context: work ? `${whole.format(first)} of ${quantity(work, 'launch', 'launches')}` : 'No work launches',
+    summary: work ? 'Share of delegated work with no recorded follow-up, restart or cancellation.' : 'No delegated work was launched in this period.',
+    views: [{
+      id: 'daily', label: 'Daily', title: 'Work without follow-up, restart or cancellation', unit: 'Percent of work launches', kind: 'line', series: ['Without follow-up'],
+      points, format: wholePercent,
+      note: `A gap means no work launched or no report. ${partialRate}`, measure: withoutFollowUp,
+    }],
+    facts: [{ label: 'Work launches', value: whole.format(work) }, { label: 'Without follow-up', value: whole.format(first) },
+      { label: 'With follow-up, restart or cancellation', value: whole.format(work - first) }],
+    how: 'This counts recorded actions in the selected period, not successful completions. A follow-up can add scope. A recently launched task can still receive one later.',
+    evidence: { title: 'Delegated work by machine', columns: ['Day', 'Machine', 'Work launches', 'Without follow-up'],
+      rows: byDay(rows, names, (day) => [day.workDelegates!, day.firstTime!]) },
+  }
+}
+
+const reviews = (scope: Scope): Metric => {
+  const { rows: all, dates, partial, machine, data: { names, reviews: { prs, prRounds }, period } } = scope
+  const rows = all.filter(isCore)
+  const count = (field: 'reviewDelegates' | 'workDelegates' | 'preventable') => whole.format(total(rows, field))
+  const note = partialCount(scope)
+  const everywhere = machine === null ? '' : ', all machines'
+  return {
+    // The hub sends rounds and PRs for the whole period only, so this card has no daily shape.
+    id: 'reviews', label: 'Rounds per PR', spark: null,
+    value: prs ? oneDecimal(prRounds / prs) : '—',
+    context: prs ? quantity(prs, 'PR') : 'No PR reviews',
+    summary: prs ? `${quantity(prRounds, 'reviewer pass', 'reviewer passes')} across ${quantity(prs, 'PR')}${everywhere}. Rounds have no daily count, so the chart shows launches.`
+      : 'No review rounds named a PR in this period.',
+    views: [{
+      id: 'launches', label: 'Launches', title: 'Sub-agent launches per day', unit: 'Launches', kind: 'bar', series: ['Review', 'Other work'],
+      points: daily(dates, rows, (found, date) => partial.has(date) ? null : [total(found, 'reviewDelegates'), total(found, 'workDelegates')], 2),
+      format: (value) => whole.format(value), note, measure: (found) => total(found, 'reviewDelegates') + total(found, 'workDelegates'),
+    }, {
+      id: 'guidance', label: 'Guidance findings', title: 'Findings on guidance topics per day', unit: 'Findings', kind: 'line', series: ['Findings'],
+      points: daily(dates, rows, (found, date) => partial.has(date) ? null : [total(found, 'preventable')]),
+      format: (value) => whole.format(value), note, measure: (found) => total(found, 'preventable'),
+    }],
+    facts: [
+      { label: `Reviewer passes${everywhere}`, value: whole.format(prRounds) }, { label: `PRs reviewed${everywhere}`, value: whole.format(prs) },
+      { label: 'Review launches', value: count('reviewDelegates') }, { label: 'Other launches', value: count('workDelegates') },
+      { label: 'Findings on guidance topics', value: count('preventable') },
+    ],
+    how: 'A round is one reviewer pass that named a PR. A PR reviewed on several days counts once per machine. Launches are separate counts, and reviewers aren’t matched to individual work tasks. Other work includes implementation, research, design, testing and other non-review roles. Guidance targets four finding types: docs drift, PR claims, phone-width and keyboard checks, and tests without a fix. Guidance cost is unknown because the hub lacks entry sizes and use counts.',
+    link: prRounds ? { href: `/review-loops?days=${period.size}`, label: 'See what later rounds found' } : undefined,
+    evidence: { title: 'Launches and guidance findings by machine', columns: ['Day', 'Machine', 'Review launches', 'Other launches', 'Guidance findings'],
+      rows: byDay(rows, names, (day) => [day.reviewDelegates!, day.workDelegates!, day.preventable!]) },
+  }
+}
+
+const rollingDays = 7
+const daysBefore = (date: string, count: number) => new Date(Date.parse(`${date}T12:00:00Z`) - count * 86_400_000).toISOString().slice(0, 10)
+// Uses the reports within the selected range, never mixes the baseline with later days, and skips a day without a report.
+const rollingRate = (rows: Day[], date: string) => {
+  const start = daysBefore(date, rollingDays)
+  const window = rows.filter((day) => day.date <= date && day.date > start && (day.date < themesFrozen) === (date < themesFrozen))
+  return total(window, 'scoredPrompts') >= minScored ? percent(total(window, 'corrections'), total(window, 'scoredPrompts')) : null
+}
+// Days with too few checked prompts on a machine are left out of the period's rate.
+const correctionRate = (rows: Day[]) => {
+  const trusted = rows.filter((day) => (day.scoredPrompts ?? 0) >= minScored)
+  return percent(total(trusted, 'corrections'), total(trusted, 'scoredPrompts'))
+}
+const corrections = ({ data: { fieldGuide, names, period }, dates, machine }: Scope): Metric | null => {
+  if (!fieldGuide.length) return null
+  const rows = machine === null ? fieldGuide : fieldGuide.filter((day) => day.machine === machine)
+  const rate = correctionRate(rows)
+  const checked = percent(total(rows, 'scoredPrompts'), total(rows, 'fieldGuidePrompts'))
+  const points = daily(dates, rows, (_, date) => [rollingRate(rows, date)])
+  // The chart starts at its first plotted day.
+  const first = points.findIndex(({ values: [value] }) => value !== null)
+  const plotted = first === -1 ? [] : points.slice(first)
+  const baseline = plotted.some(({ date }) => date < themesFrozen)
+  return {
+    id: 'corrections', label: 'Corrections per 100', spark: plotted.map(({ values: [value] }) => value),
+    value: dash(rate, oneDecimal),
+    context: checked === null ? 'No eligible prompts' : `${wholePercent(checked)} checked`,
+    summary: rate === null ? `No machine reported ${minScored} checked prompts on a single day.` : 'Prompts where you corrected the agent, per 100 that Field Guide checked.',
+    views: [{
+      id: 'daily', label: 'Daily', title: 'Corrections per 100 checked prompts', unit: 'Corrections per 100 prompts', kind: 'line', series: ['7-day rate'],
+      points: plotted.map((point) => ({ ...point, label: point.date < themesFrozen ? `${point.label} (baseline)` : point.label })),
+      format: oneDecimal, note: `Each point is a 7-day rolling rate.${baseline ? ` Days before ${frozenDay} are the baseline.` : ''}`, measure: correctionRate,
+    }],
+    facts: [{ label: 'Eligible prompts', value: whole.format(total(rows, 'fieldGuidePrompts')) }, { label: 'Checked', value: whole.format(total(rows, 'scoredPrompts')) },
+      { label: 'Corrections found', value: whole.format(total(rows, 'corrections')) }],
+    how: `A correction is a prompt where you corrected the agent, as a model scores it each night. The headline uses only days with at least ${minScored} checked prompts on a machine. The chart counts every report inside the range, and a gap means no report or fewer than ${minScored} checks in the window. Fewer corrections over time suggest that guidance helps, but cannot prove it, because the work changes from day to day. Days before ${frozenDay} are the baseline, never mixed with later days: the target correction themes were frozen that day from the corrections seen before it, so those days are selected high.`,
+    link: { href: `/field-guide?days=${period.size}`, label: 'Check daily coverage' },
+    evidence: { title: 'Checked prompts by machine', columns: ['Day', 'Machine', 'Eligible', 'Checked', 'Corrections'],
+      rows: byDay(rows, names, (day) => [day.fieldGuidePrompts!, day.scoredPrompts!, day.corrections!]) },
+  }
+}
+
+const subAgentShare = (rows: Day[]) => percent(total(rows, 'subAgentTokens'), total(rows, 'newTokens'))
+const tokens = (scope: Scope): Metric => {
+  const { rows: all, dates, partial, machine, data: { names, tokens: { models, cacheRead } } } = scope
+  const rows = all.filter(isCore)
+  const fresh = total(rows, 'newTokens')
+  const share = subAgentShare(rows)
+  const allNew = models.reduce((sum, { newTokens }) => sum + newTokens, 0)
+  const points = daily(dates, rows, (found, date) => partial.has(date) ? null : [total(found, 'newTokens') - total(found, 'subAgentTokens'), total(found, 'subAgentTokens')], 2)
+  return {
+    id: 'tokens', label: 'New tokens', spark: points.map(({ values: [main, child] }) => (main === null || child === null ? null : main + child)),
+    value: rows.length ? compact.format(fresh) : '—',
+    context: share === null ? 'None recorded' : `${wholePercent(share)} by sub-agents`,
+    summary: share === null ? 'No new tokens recorded.' : `Input, output and cache writes. Sub-agents used ${wholePercent(share)}.`,
+    views: [{
+      id: 'total', label: 'Tokens', title: 'New tokens per day', unit: 'Tokens', kind: 'bar', series: ['Main agent', 'Sub-agents'],
+      points,
+      format: (value) => compact.format(value), note: partialCount(scope), measure: (found) => total(found, 'newTokens'),
+    }, {
+      id: 'share', label: 'Sub-agent share', title: 'Share spent by sub-agents', unit: 'Percent of new tokens', kind: 'line', series: ['Sub-agent share'],
+      points: daily(dates, rows, (found) => [subAgentShare(found)]), format: wholePercent, note: `A gap means no new tokens or no report. ${partialRate}`, measure: subAgentShare,
+    }],
+    facts: [
+      ...models.slice(0, 4).map(({ model, newTokens }) => ({ label: `${model}${machine === null ? '' : ', all machines'}`,
+        value: `${compact.format(newTokens)} (${dash(percent(newTokens, allNew), wholePercent)})` })),
+      { label: `Cache reads, not counted${machine === null ? '' : ', all machines'}`, value: compact.format(cacheRead) },
+    ],
+    how: 'New tokens are input, output, and cache writes. Cache reads are left out: they re-read context the model already has, billed at a fraction of the price. Sub-agents are delegate and agent-launched sessions. Tokens per PR and per sub-agent task are unknown. The hub cannot link usage to individual PRs or tasks. Token share alone cannot tell you which model to choose.',
+    evidence: { title: 'Tokens by machine', columns: ['Day', 'Machine', 'New tokens', 'By sub-agents', 'Share'],
+      rows: byDay(rows, names, (day) => [compact.format(day.newTokens!), compact.format(day.subAgentTokens!), dash(subAgentShare([day]), wholePercent)]) },
+  }
+}
+
+/** The metrics this data can show, in card order. An optional source that never reported has no card. */
+export const readMetrics = (scope: Scope): Metric[] => {
+  const core = scope.data.days.some(isCore) ? [handoffs(scope), followUps(scope), reviews(scope), requests(scope), tokens(scope)] : []
+  return [corrections(scope), ...core].filter((metric) => metric !== null)
+}
+export const rowsFor = (data: OverviewData, metric: Metric) => metric.id === 'corrections' ? data.fieldGuide : data.days.filter(isCore)
