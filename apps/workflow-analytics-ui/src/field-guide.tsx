@@ -45,6 +45,34 @@ const Evidence = ({ title, days, names }: { title: string; days: Day[]; names: N
   </DataRows>
 )
 
+const Weeks = ({ weeks }: { weeks: Week[] }) => (
+  <Records title="Captures and misses by week">
+    {weeks.length ? <DataRows label="Captures and misses by week" columns={['Week', numeric('Captures'), numeric('Missed, shown'), numeric('Missed, not shown'), numeric('Missed, unknown')]}>
+      {weeks.map(({ week, captures, shown, notShown, unknown }) => <tr key={week}>
+        <th scope="row">{week.slice(5)}</th>
+        <td data-numeric>{captures}</td>
+        <td data-numeric>{shown}</td>
+        <td data-numeric>{notShown}</td>
+        <td data-numeric>{unknown}</td>
+      </tr>)}
+    </DataRows> : <p>No nightly counts for these dates.</p>}
+  </Records>
+)
+
+const Machines = ({ machines, names }: { machines: Machine[]; names: Names }) => (
+  <Records title="Machines">
+    <DataRows label="Machines" columns={['Machine', 'Last counts', 'Last sync', numeric('Revision'), 'Highest']}>
+      {machines.map(({ label, lastDay, syncAt, revision, highest }) => <tr key={label}>
+        <th scope="row">{machineName(names, label)}</th>
+        <td>{lastDay ? showDate(lastDay) : 'No counts'}</td>
+        <td>{syncAt ? <Timestamp at={syncAt} /> : '—'}</td>
+        <td data-numeric>{revision ?? '—'}</td>
+        <td>{revision === null ? '—' : highest ? 'Yes' : 'No'}</td>
+      </tr>)}
+    </DataRows>
+  </Records>
+)
+
 const views = { trend: 'Chart', counts: 'Counts', weeks: 'Weeks', machines: 'Machines' } as const
 type View = keyof typeof views
 const viewIds = Object.keys(views) as View[]
@@ -70,6 +98,25 @@ const Coverage = ({ machines, days, full, missing, partial, open }: {
   </aside>
 }
 
+const total = (list: Day[], key: Field) => list.reduce((sum, day) => sum + day[key]!, 0)
+// `prior` is null when the two periods cannot be compared.
+const contextOf = (key: typeof keys[number], measured: Day[], prior: Day[] | null) => {
+  const change = prior && total(measured, key) - total(prior, key)
+  const comparison = change === null ? '' : `${change === 0 ? 'No change' : signed.format(change)} vs prior ${prior!.length} days`
+  if (key !== 'scored') return comparison || undefined
+  const eligible = total(measured, 'eligible')
+  const share = eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible` : 'No eligible prompts'
+  return comparison ? `${share}, ${comparison}` : share
+}
+
+const Reported = ({ size, full, received, prior, compare }: { size: number; full: number; received: number; prior: Day[]; compare: boolean }) => (
+  <StatusLine tone={full === size ? 'info' : 'warning'}>
+    {full === size ? `All ${size} days reported by every machine.`
+      : received ? 'Totals include partial days. Trends skip them.' : 'No counts received.'}
+    {' '}<span className="analytics-meta">{!prior.length ? 'No earlier period retained.' : compare ? `Compared with ${range(prior)}.` : 'Comparison needs two complete periods.'}</span>
+  </StatusLine>
+)
+
 // Each total describes only received rows. Compare only like-for-like windows.
 const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) => {
   const { selection, select, hash } = useSelection()
@@ -79,8 +126,6 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
   const measured = days.filter((day) => day.reported)
   const full = days.filter(complete).length
   const compare = full === size && prior.length === size && prior.every(complete)
-  const total = (list: Day[], key: Field) => list.reduce((sum, day) => sum + day[key]!, 0)
-  const eligible = total(measured, 'eligible')
   const missing = days.filter((day) => !day.reported)
   const partial = measured.filter((day) => !complete(day))
   const selected = keys.find((key) => key === selection.metric) ?? 'scored'
@@ -91,23 +136,12 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
     select({ metric: selected, view: next })
     document.getElementById('trend')?.focus()
   }
-  const contextOf = (key: typeof keys[number]) => {
-    const change = compare ? total(measured, key) - total(prior, key) : null
-    const comparison = change === null ? '' : `${change === 0 ? 'No change' : signed.format(change)} vs prior ${size} days`
-    if (key !== 'scored') return comparison || undefined
-    const share = eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible` : 'No eligible prompts'
-    return comparison ? `${share}, ${comparison}` : share
-  }
   return <>
     <PageHeader title="Field Guide" period={period} hash={hash}>
-      <StatusLine tone={full === size ? 'info' : 'warning'}>
-        {full === size ? `All ${size} days reported by every machine.`
-          : measured.length ? 'Totals include partial days. Trends skip them.' : 'No counts received.'}
-        {' '}<span className="analytics-meta">{!prior.length ? 'No earlier period retained.' : compare ? `Compared with ${range(prior)}.` : 'Comparison needs two complete periods.'}</span>
-      </StatusLine>
+      <Reported {...{ size, full, received: measured.length, prior, compare }} />
     </PageHeader>
     {measured.length > 0 && <StatTiles className="analytics-tiles" role="group" aria-label="Metrics">
-      {keys.map((key) => <StatTile key={key} label={metrics[key].label} value={count(total(measured, key))} context={contextOf(key)}
+      {keys.map((key) => <StatTile key={key} label={metrics[key].label} value={count(total(measured, key))} context={contextOf(key, measured, compare ? prior : null)}
         current={key === selected} onClick={() => {
           select({ metric: key })
           requestAnimationFrame(() => revealPanel('trend'))
@@ -143,28 +177,8 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
           </Records>
           {prior.length > 0 && <Records title={`Previous ${size} days, ${range(prior)}`}><Evidence title="Previous period" days={prior} names={names} /></Records>}
         </CardBody>}
-        {view === 'weeks' && <CardBody><Records title="Captures and misses by week">
-        {weeks.length ? <DataRows label="Captures and misses by week" columns={['Week', numeric('Captures'), numeric('Missed, shown'), numeric('Missed, not shown'), numeric('Missed, unknown')]}>
-          {weeks.map(({ week, captures, shown, notShown, unknown }) => <tr key={week}>
-            <th scope="row">{week.slice(5)}</th>
-            <td data-numeric>{captures}</td>
-            <td data-numeric>{shown}</td>
-            <td data-numeric>{notShown}</td>
-            <td data-numeric>{unknown}</td>
-          </tr>)}
-        </DataRows> : <p>No nightly counts for these dates.</p>}
-        </Records></CardBody>}
-        {view === 'machines' && <CardBody><Records title="Machines">
-        <DataRows label="Machines" columns={['Machine', 'Last counts', 'Last sync', numeric('Revision'), 'Highest']}>
-          {machines.map(({ label, lastDay, syncAt, revision, highest }) => <tr key={label}>
-            <th scope="row">{machineName(names, label)}</th>
-            <td>{lastDay ? showDate(lastDay) : 'No counts'}</td>
-            <td>{syncAt ? <Timestamp at={syncAt} /> : '—'}</td>
-            <td data-numeric>{revision ?? '—'}</td>
-            <td>{revision === null ? '—' : highest ? 'Yes' : 'No'}</td>
-          </tr>)}
-        </DataRows>
-        </Records></CardBody>}
+        {view === 'weeks' && <CardBody><Weeks weeks={weeks} /></CardBody>}
+        {view === 'machines' && <CardBody><Machines machines={machines} names={names} /></CardBody>}
       </Card>
     </section>
   </>

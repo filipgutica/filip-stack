@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@filipgutica/design-system':
-        specifier: 1.0.71
-        version: 1.0.71
+        specifier: 1.0.74
+        version: 1.0.74
       '@filipgutica/react-ui':
         specifier: 1.8.0
-        version: 1.8.0(@filipgutica/design-system@1.0.71)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.11.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1))
+        version: 1.8.0(@filipgutica/design-system@1.0.74)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.11.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1))
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -80,8 +80,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@filipgutica/design-system@1.0.71':
-    resolution: {integrity: sha512-9J0HJWS9LJJi7Vbn1tBnqZ4CLKKuhVE6XPLs8/zwc9GlkcAY2Zh06uD/TtZ3FZUlsQ/eX92L8VcTeHhWNzGRng==}
+  '@filipgutica/design-system@1.0.74':
+    resolution: {integrity: sha512-Kp+WIck+A90V/wNgiG5wQAlzlvS0Q/BjWbPB/bb9Nf9CGpJgUQPtbe0fNP2oa+yfQ4zuMfLFq3DMbSdG692jCw==}
     engines: {node: '>=22.12'}
 
   '@filipgutica/react-ui@1.8.0':
@@ -802,11 +802,11 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
-  '@filipgutica/design-system@1.0.71':
+  '@filipgutica/design-system@1.0.74':
     dependencies:
       jsonc-parser: 3.3.1
 
-  '@filipgutica/react-ui@1.8.0(@filipgutica/design-system@1.0.71)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.11.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1))':
+  '@filipgutica/react-ui@1.8.0(@filipgutica/design-system@1.0.74)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(recharts@3.11.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1))':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 9.3.8(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -814,7 +814,7 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       shiki: 4.8.2
     optionalDependencies:
-      '@filipgutica/design-system': 1.0.71
+      '@filipgutica/design-system': 1.0.74
       '@types/react': 19.3.0
       '@types/react-dom': 19.3.0(@types/react@19.3.0)
       recharts: 3.11.3(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react-is@19.3.1)(react@19.3.1)(redux@5.0.1)
