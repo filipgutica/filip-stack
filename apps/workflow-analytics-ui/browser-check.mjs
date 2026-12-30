@@ -103,12 +103,10 @@ const seedOneWeekMachine = (stateDir) => {
   }
 }
 
-// Category labels drawn at more than one place in the same chart, such as a day named twice. Value
-// ticks start with a digit; day and round labels do not.
+// Period labels drawn at more than one place in the same chart, such as a day named twice.
 const repeatedTickLabels = (page) => page.evaluate(() => [...document.querySelectorAll('figure')].flatMap((figure) => {
   const places = new Map()
-  for (const label of figure.querySelectorAll('.recharts-cartesian-axis-tick-label')) {
-    if (/^\d/u.test(label.textContent)) continue
+  for (const label of figure.querySelectorAll('.fg-chart__periods span')) {
     places.set(label.textContent, new Set([...(places.get(label.textContent) ?? []), Math.round(label.getBoundingClientRect().x)]))
   }
   return [...places].filter(([, at]) => at.size > 1).map(([text]) => `${figure.querySelector('h2, h3')?.textContent}: ${text}`)
@@ -307,7 +305,7 @@ const pageChecks = {
       const plot = await explorer(page).locator('.fg-chart__plot').boundingBox()
       assert.ok(plot.y + plot.height <= page.viewportSize().height, `the first chart ends at ${plot.y + plot.height}px`)
     }
-    await page.locator('.recharts-line-curve:visible').first().waitFor({ timeout: 5000 })
+    await page.locator('.fg-chart__curve:visible').first().waitFor({ timeout: 5000 })
 
     await openCard(page, 'T3 cards answered')
     assert.match(await explorer(page).innerText(), /6 answered cards and 5 permission decisions on 1 of 3 measured days/u)
@@ -349,7 +347,7 @@ const pageChecks = {
     assert.deepEqual(await repeatedTickLabels(page), [])
     // Positive control: a chart over several days names its first, middle and last day.
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('figure')].some((figure) =>
-      new Set([...figure.querySelectorAll('.recharts-cartesian-axis-tick-label')].map(({ textContent }) => textContent).filter((text) => !/^\d/u.test(text))).size === 3)))
+      new Set([...figure.querySelectorAll('.fg-chart__periods span')].map(({ textContent }) => textContent)).size === 3)))
     await checkCoverageTable(page)
 
     // On a phone the panel is below the cards, so a press moves there and a link leads back.
@@ -397,7 +395,7 @@ const pageChecks = {
     assert.deepEqual(await cells('Accepted'), ['—', '0'])
     assert.equal(await page.getByText(/Stop after round 2/u).count(), 0)
     assert.match(await readNote(page, 'About New findings per loop round'), /Budget hits and arbiter calls are unknown\.[\s\S]*including timeouts and retries/u)
-    await page.locator('.recharts-bar-rectangle path').first().waitFor({ timeout: 5000 })
+    await page.locator('.fg-chart__bar rect').first().waitFor({ timeout: 5000 })
     await page.getByRole('button', { name: 'Review panels' }).press('Enter')
     await page.getByRole('heading', { name: 'New findings per panel round' }).waitFor()
     assert.equal(await page.getByRole('region', { name: 'Review decisions by round' }).count(), 0)
@@ -572,7 +570,7 @@ const checkOverviewComparison = async ({ page, url }) => {
   await openCard(page, 'Corrections per 100')
   await page.getByRole('button', { name: 'Explore', exact: true }).press('Enter')
   await explorer(page).getByRole('list', { name: 'By model' }).waitFor()
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'explorer')
+  await page.waitForFunction(() => document.activeElement?.id === 'explorer', undefined, { timeout: 5000 })
 }
 
 const checkComparison = async ({ browser, url, stateDir }) => {
