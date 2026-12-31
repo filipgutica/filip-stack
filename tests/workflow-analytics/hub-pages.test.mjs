@@ -64,14 +64,13 @@ test('Overview counts new tokens without cache reads, charges later follow-ups a
   // A Field Guide date with no core rows still gets an entry, and old dates fall outside the window.
   storeFieldGuide({ db, machine: 'machine-b', text: JSON.stringify({ date: second, day: guide, sync: null }) })
   store('machine-a', dateBefore({ date: today, days: 40 }), [session({ date: dateBefore({ date: today, days: 40 }), id: '3', sessionKind: 'interactive', model: 'claude-haiku-5-5', input: 5, cacheRead: 5, cacheWrite: 5 })])
-  const { days, reviews, period, previous } = hubPages['/overview'](db)
+  const { days, period, previous, guideStarts } = hubPages['/overview'](db)
   assert.deepEqual(days, [
-    { machine: 'machine-a', date: first, newTokens: 560, models: [{ model: 'claude-opus-5-5', newTokens: 110 }, { model: 'claude-sonnet-5-5', newTokens: 450 }], cacheRead: 1500, subAgentTokens: 450, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3 },
-    { machine: 'machine-a', date: second, newTokens: 0, models: [], cacheRead: 0, subAgentTokens: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1 },
+    { machine: 'machine-a', date: first, newTokens: 560, models: [{ model: 'claude-opus-5-5', newTokens: 110 }, { model: 'claude-sonnet-5-5', newTokens: 450 }], cacheRead: 1500, subAgentTokens: 450, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3, prRounds: 0, prs: 0 },
+    { machine: 'machine-a', date: second, newTokens: 0, models: [], cacheRead: 0, subAgentTokens: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1, prRounds: 3, prs: 1 },
     { machine: 'machine-b', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
   ])
-  // Three rounds over two dates on one PR: 3 rounds per PR, not 2 and 1.
-  assert.deepEqual(reviews, { prRounds: 3, prs: 1 })
+  assert.deepEqual({ ...guideStarts }, { 'machine-b': second })
   assert.equal(period.start, dateBefore({ date: today, days: 28 }))
   // The day 40 days back is in the 28 days before this period, and only there.
   assert.deepEqual(previous.days.map(({ date, newTokens }) => [date, newTokens]), [[dateBefore({ date: today, days: 40 }), 20]])
@@ -89,9 +88,91 @@ test('Overview sends the period before, with its own gaps, and none when the led
   assert.deepEqual([previous.start, previous.end], [ago(14), ago(8)])
   assert.deepEqual(previous.days.map(({ date, firstTime }) => [date, firstTime]), [[ago(14), 1], [ago(8), 0]])
   assert.deepEqual(previous.collection.filter(({ missing }) => missing.length).map(({ date }) => date), [13, 12, 11, 10, 9].map(ago))
-  assert.deepEqual(previous.reviews, { prRounds: 1, prs: 1 })
+  assert.deepEqual(previous.days.map(({ prRounds, prs }) => [prRounds, prs]), [[0, 0], [1, 1]])
   assert.equal(hubPages['/overview'](db, 90).previous.start, ago(180))
   assert.equal(hubPages['/overview'](db, 180).previous, null)
+})
+
+test('Overview puts all of a PR\'s rounds on its last review day, so the days add up to the period\'s rounds per PR', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db, store } = hubDb(t)
+  const ago = (days) => dateBefore({ date: today, days })
+  const other = key('e')
+  // PR d spans three days here and the start of the period. PR e shares a day with it, and has a second loop.
+  store('machine-a', ago(8), [round({ date: ago(8), round: 1 })])
+  store('machine-a', ago(5), [round({ date: ago(5), round: 1 }), round({ date: ago(5), round: 2 })])
+  store('machine-a', ago(4), [round({ date: ago(4), round: 3 }), round({ date: ago(4), round: 1, run: 'f', pr: other }), round({ date: ago(4), round: 1, run: '9', pr: other, reviewKind: 'review-panel' })])
+  store('machine-a', ago(2), [round({ date: ago(2), round: 4 }), round({ date: ago(2), round: 1, run: 'b', pr: null })])
+  // Another machine reviews a PR with the same key. Its dates do not move the first machine's.
+  store('machine-b', ago(5), [round({ date: ago(5), round: 1 })])
+  store('machine-b', ago(1), [round({ date: ago(1), round: 2 })])
+  const { days, previous } = hubPages['/overview'](db, 7)
+  const reviewed = (rows) => rows.filter(({ prs }) => prs).map(({ machine, date, prRounds, prs }) => [machine, date, prRounds, prs])
+  assert.deepEqual(reviewed(days), [['machine-a', ago(4), 2, 1], ['machine-a', ago(2), 4, 1], ['machine-b', ago(1), 2, 1]])
+  // Eight rounds named a PR in the period, on three machine and PR pairs.
+  const total = (field) => days.reduce((sum, day) => sum + day[field], 0)
+  assert.deepEqual([total('prRounds'), total('prs')], [8, 3])
+  // The round before the period belongs to the period before.
+  assert.deepEqual(reviewed(previous.days), [['machine-a', ago(8), 1, 1]])
+})
+
+// Every property that a Log entry may have. A new one needs a decision that it cannot identify anything.
+const logFields = new Set(['date', 'machine', 'kind', 'host', 'sessionKind', 'source', 'typedPrompts', 'turns', 'wallMinutes', 'tools', 'file', 'shell', 'search', 'delegation', 'connector', 'other',
+  'models', 'model', 'input', 'output', 'cacheRead', 'cacheWrite', 'reviewKind', 'round', 'rounds', 'current', 'verdict', 'findings', 'newFindings', 'blocker', 'should', 'nit',
+  'preventable', 'docs-drift', 'pr-claims', 'viewport-a11y', 'tests-without-fix', 'outcomes', 'accepted', 'rejected', 'duplicate', 'unrelated', 'regression', 'lead', 'builder', 'reviewer', 'arbiters',
+  'role', 'provider', 'native', 'remote', 'restart', 'cancelled', 'followUps', 'afterHandback'])
+const fieldsIn = (value) => (value === null || typeof value !== 'object' ? [] : [...(Array.isArray(value) ? [] : Object.keys(value)), ...Object.values(value).flatMap(fieldsIn)])
+const textsIn = (value) => (typeof value === 'string' ? [value] : value === null || typeof value !== 'object' ? [] : Object.values(value).flatMap(textsIn))
+
+test('Log entries carry their counts and their loop\'s rounds, and no identifier', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db, store } = hubDb(t)
+  const models = { lead: 'claude-opus-5-6', builder: null, reviewer: 'gpt-6.2-sol' }
+  const outcomes = { accepted: 1, rejected: 0, duplicate: 0, unrelated: 0, regression: 0 }
+  const arbiter = (run) => ({ kind: 'review-arbiter', date: second, host: 'claude', session: key('a'), id: key('2'), run: key(run), model: 'gpt-6.3-astra' })
+  const followUp = (id, afterHandback) => ({ kind: 'follow-up', id: key(id), date: second, host: 'claude', task: key('f'), role: 'implementation', n: 1, mode: 'queue', afterHandback, chars: 10, source: 'personal', send: key(id) })
+  store('machine-a', first, [
+    { ...session({ date: first, id: '1', sessionKind: 'interactive', model: 'claude-opus-5-5', input: 100, cacheRead: 1000, cacheWrite: 7 }), typedPrompts: 3, tools: { ...tools, shell: 4 } },
+    { ...round({ date: first, round: 1, blocker: 2 }), models, outcomes: null },
+    delegate({ date: first, task: 'f' }), delegate({ date: first, task: '6', restart: true }),
+    // From before models were recorded, so its arbiter is unknown.
+    round({ date: first, round: 1, run: '7' }),
+  ])
+  store('machine-a', second, [
+    { ...round({ date: second, round: 2 }), models, outcomes }, arbiter('c'), arbiter('7'),
+    followUp('3', true), followUp('4', false), { kind: 'delegate-cancel', id: key('b'), date: second, task: key('6') },
+  ])
+  // Another machine's loop and task can share a key.
+  store('machine-b', second, [{ ...round({ date: second, round: 1 }), models }, delegate({ date: second, task: 'f' })])
+  const { activity } = hubPages['/log'](db)
+  const of = (machine, kind) => activity.filter((entry) => entry.machine === machine && entry.kind === kind)
+  assert.deepEqual(of('machine-a', 'session'), [{
+    date: first, machine: 'machine-a', kind: 'session', host: 'claude', sessionKind: 'interactive', source: 'personal', typedPrompts: 3, turns: 1, wallMinutes: 1, tools: { shell: 4 },
+    models: [{ model: 'claude-opus-5-5', input: 100, output: 10, cacheRead: 1000, cacheWrite: 7 }],
+  }])
+  const [last, untracked, start] = of('machine-a', 'review-round')
+  const rounds = (current) => [{ date: first, round: 1, verdict: 'changes', blocker: 7, should: 6, current: current === 1 }, { date: second, round: 2, verdict: 'changes', blocker: 5, should: 6, current: current === 2 }]
+  assert.deepEqual(last, {
+    date: second, machine: 'machine-a', kind: 'review-round', host: 'claude', reviewKind: 'review-loop', round: 2, verdict: 'changes', findings: { blocker: 5, should: 6, nit: 0 },
+    newFindings: { blocker: 0, should: 1 }, preventable: { 'docs-drift': 1 }, outcomes, models, arbiters: ['gpt-6.3-astra'], rounds: rounds(2),
+  })
+  assert.deepEqual([start.outcomes, start.rounds], [null, rounds(1)])
+  assert.deepEqual([untracked.arbiters, untracked.rounds.length, Object.hasOwn(untracked, 'outcomes'), Object.hasOwn(untracked, 'models')], [null, 1, false, false])
+  assert.deepEqual(of('machine-a', 'delegate').map(({ role, restart, cancelled, followUps, afterHandback }) => [role, restart, cancelled, followUps, afterHandback]),
+    [['implementation', true, true, 0, 0], ['implementation', false, false, 2, 1]])
+  assert.deepEqual([of('machine-b', 'review-round')[0].rounds.length, of('machine-b', 'review-round')[0].arbiters, of('machine-b', 'delegate')[0].followUps], [1, [], 0])
+  assert.deepEqual([...new Set(fieldsIn(activity))].filter((field) => !logFields.has(field)), [])
+  assert.deepEqual(textsIn(activity).filter((text) => !/^[a-z0-9.-]{1,32}$/u.test(text)), [])
+})
+
+test('a Log entry\'s loop keeps the rounds past the page\'s 100 entries', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db, store } = hubDb(t)
+  store('machine-a', first, [round({ date: first, round: 1 })])
+  store('machine-a', second, Array.from({ length: 100 }, (_, index) => round({ date: second, round: index + 2, run: index === 99 ? 'c' : 'e' })))
+  const { activity } = hubPages['/log'](db)
+  assert.equal(activity.length, 100)
+  assert.deepEqual(activity[0].rounds.map(({ date }) => date), [first, second])
 })
 
 test('Review loops groups new findings by kind and round, with the sixth round on in one bucket', (t) => {

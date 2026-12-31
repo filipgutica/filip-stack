@@ -47,7 +47,10 @@ const WorkflowAnalyticsPage = () => (
         A reviewer verdict alone leaves the decision counts unknown. Separate critic and council counts and budget hits are unknown.
         Loops by model shows who built and who reviewed each change, and how many loops went to an arbiter.
       </p>
-      <p>Log shows recent activity. Reports groups daily counts into weekly downloads.</p>
+      <p>
+        On Log, press a session, review round or delegate to see its counts, its models and the other rounds
+        of the same loop. Reports groups daily counts into weekly downloads.
+      </p>
     </section>
     <section aria-labelledby="stored-data">
       <h2 id="stored-data">What the hub stores</h2>

@@ -16,7 +16,7 @@ import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { ledgerDays, maxIngestBytes, serializeEnvelope } from './dream-wire-schema.mjs'
 import { checkDevRequest, checkServedRequest, defaultTailscaleSocket, machineLabel, prepareSocket, receivedHeaders, Refusal, refuse, requirePrivateDirectory, single, tailscaleWhois } from './hub-gate.mjs'
 
-const hubDataVersion = 3
+const hubDataVersion = 4
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
 const jsonMediaTypes = new Set(['application/json', 'application/json;charset=utf-8'])
 const fail = (message) => { throw new Error(message) }

@@ -1,6 +1,7 @@
 // Count closed calendar days using one hub clock reading for the whole page.
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
-import { analyticsPages } from './hub-analytics.mjs'
+import { analyticsPages, ledgerRows } from './hub-analytics.mjs'
+import { log } from './hub-log.mjs'
 import { ledgerDays, outcomeKeys } from './dream-wire-schema.mjs'
 
 // Receipt time can advance on a resend. The most recent measured day is independent.
@@ -21,15 +22,10 @@ const ranged = (path, read) => (db, size = path === '/field-guide' ? 7 : 28) => 
 // Sub-agent sessions, as modelTokenTotals splits main from child tokens.
 const childKinds = new Set(['delegate', 'agent-launched'])
 
+const dayKey = ({ machine, date }) => `${date} ${machine}`
 const sum = (values) => values.reduce((total, value) => total + value, 0)
 // Input, output, and cache writes. Cache reads re-read context the model already has.
 const newTokens = ({ input, output, cacheWrite }) => input + output + cacheWrite
-
-const ledgerRows = ({ db, start, end, kinds }) => db.prepare(`
-  SELECT machine, value FROM ingest_ledger, json_each(rows)
-  WHERE date BETWEEN ? AND ? AND json_extract(value, '$.kind') IN (${kinds.map(() => '?').join(', ')})
-  ORDER BY date, machine, json_each.key
-`).all(start, end, ...kinds).map(({ machine, value }) => ({ machine, ...JSON.parse(value) }))
 
 // A resend refreshes pushed_at even when it carries an old day. Only dated
 // envelopes prove collection. Don't expect a machine before its first envelope.
@@ -67,11 +63,13 @@ const dayCounts = ({ rows, later }) => {
   }
 }
 
-// Review rounds on a PR and the distinct PRs they reviewed. A PR reviewed on several dates counts
-// once; each machine keys PRs with its own key, so the same PR from two machines counts twice.
+// The PRs whose last review in the range was on each date, by machine, with all their rounds in the
+// range. A PR counts on one date only, so the dates add up to the range's own rounds and PRs. Each
+// machine keys PRs with its own key, so the same PR from two machines counts twice.
 const prReviews = (rows) => {
-  const withPr = rows.filter(({ kind, pr }) => kind === 'review-round' && pr)
-  return { prRounds: withPr.length, prs: new Set(withPr.map(({ machine, pr }) => `${machine} ${pr}`)).size }
+  const reviewed = Map.groupBy(rows.filter(({ kind, pr }) => kind === 'review-round' && pr), ({ machine, pr }) => `${machine} ${pr}`)
+  const ended = [...reviewed.values()].map((rounds) => ({ machine: rounds[0].machine, date: rounds.map(({ date }) => date).sort().at(-1), rounds: rounds.length }))
+  return new Map([...Map.groupBy(ended, dayKey)].map(([day, prs]) => [day, { prRounds: sum(prs.map(({ rounds }) => rounds)), prs: prs.length }]))
 }
 
 // Each machine's Field Guide counts from `start` on, by date: scored prompts, corrections, and
@@ -81,6 +79,12 @@ const fieldGuideCounts = ({ db, start, end }) => db.prepare('SELECT machine, dat
   .filter(({ day }) => day)
 
 const guideFields = (day) => ({ scoredPrompts: day.scoredPrompts, corrections: day.corrections, fieldGuidePrompts: day.eligiblePrompts })
+
+// The first date each machine sent Field Guide counts for. A machine that only syncs has none.
+const guideStarts = ({ db, end }) => Object.fromEntries(db.prepare(`
+  SELECT machine, min(date) AS date FROM integration_field_guide
+  WHERE date <= ? AND json_type(body, '$.day') = 'object' GROUP BY machine
+`).all(end).map(({ machine, date }) => [machine, date]))
 
 // The machines each date still lacks, from each machine's first envelope on.
 const collectionGaps = ({ db, machines, start, end }) => {
@@ -93,19 +97,19 @@ const collectionGaps = ({ db, machines, start, end }) => {
 const measuredRange = ({ db, machines, start, end }) => {
   const rows = ledgerRows({ db, start, end, kinds: ['day', 'session', 'review-round', 'delegate', 'follow-up', 'delegate-cancel'] })
   const fieldGuide = fieldGuideCounts({ db, start, end })
-  const key = ({ machine, date }) => `${date} ${machine}`
-  const core = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date BETWEEN ? AND ?').all(start, end).map(key))
+  const core = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date BETWEEN ? AND ?').all(start, end).map(dayKey))
   const collection = collectionGaps({ db, machines, start, end })
-  const guides = new Map(fieldGuide.map((entry) => [key(entry), entry.day]))
-  const byDay = Map.groupBy(rows, key)
+  const guides = new Map(fieldGuide.map((entry) => [dayKey(entry), entry.day]))
+  const byDay = Map.groupBy(rows, dayKey)
   const later = new Map([...Map.groupBy(rows.filter(({ kind }) => kind === 'follow-up' || kind === 'delegate-cancel'), ({ machine }) => machine)]
     .map(([machine, sent]) => [machine, new Set(sent.map(({ task }) => task))]))
+  const reviews = prReviews(rows)
   const days = [...new Set([...core, ...guides.keys()])].sort().map((day) => {
     const [date, machine] = day.split(' ')
     const guide = guides.get(day)
     return {
       machine, date,
-      ...(core.has(day) ? dayCounts({ rows: byDay.get(day) ?? [], later: later.get(machine) ?? new Set() }) : {}),
+      ...(core.has(day) ? { ...dayCounts({ rows: byDay.get(day) ?? [], later: later.get(machine) ?? new Set() }), ...(reviews.get(day) ?? { prRounds: 0, prs: 0 }) } : {}),
       ...(guide ? guideFields(guide) : {}),
     }
   })
@@ -113,7 +117,6 @@ const measuredRange = ({ db, machines, start, end }) => {
     collection,
     days,
     fieldGuide: fieldGuide.map(({ machine, date, day }) => ({ machine, date, ...guideFields(day) })),
-    reviews: prReviews(rows),
   }
 }
 
@@ -124,6 +127,7 @@ const overview = (db, { start, end, size }) => {
   const before = { start: dateBefore({ date: start, days: size }), end: dateBefore({ date: start, days: 1 }) }
   return {
     machines,
+    guideStarts: guideStarts({ db, end }),
     ...measuredRange({ db, machines, start, end }),
     previous: size * 2 <= ledgerDays ? { ...before, ...measuredRange({ db, machines, ...before }) } : null,
   }
@@ -247,5 +251,5 @@ const fieldGuidePage = (db, period) => {
   return { ...page, machines, daily }
 }
 
-const pages = { ...analyticsPages, '/overview': overview, '/review-loops': reviewLoops, '/field-guide': fieldGuidePage }
+const pages = { ...analyticsPages, '/overview': overview, '/review-loops': reviewLoops, '/field-guide': fieldGuidePage, '/log': log }
 export const hubPages = Object.fromEntries(Object.entries(pages).map(([path, read]) => [path, ranged(path, read)]))

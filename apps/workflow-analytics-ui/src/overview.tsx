@@ -4,7 +4,7 @@ import type { ChartRow } from '@filipgutica/react-ui/charts'
 import { useRef, useState } from 'react'
 import { CoverageCard, CoverageSheet, gapsPanel, staleMachines } from './coverage'
 import { DataRows, Facts, LinkButton, PageHeader, Records, compact, machineName, quantity, revealPanel, showDate, useSelection } from './page-parts'
-import { comparisonOf, modelTotals, readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
+import { comparisonOf, machineFigures, modelTotals, readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
 import type { Metric, OverviewData, View } from './overview-metrics'
 
 const seriesKeys = ['first', 'second', 'third'] as const
@@ -25,15 +25,17 @@ const MachineFilter = ({ data, metric, view, machine, choose }: {
   data: OverviewData; metric: Metric; view: View; machine: string | null; choose: (machine: string | null) => void
 }) => {
   const rows = rowsFor(data, metric)
-  const machines = [...new Set([...data.machines.map(({ label }) => label), ...rows.map((day) => day.machine)])]
-    .map((label) => ({ label, value: view.measure(rows.filter((day) => day.machine === label)), reported: rows.some((day) => day.machine === label) }))
+  // The list has one text for every empty row, so a machine's own reason goes beside its name.
+  const machines = machineFigures(data, metric, view).map(({ label, amount, reason }) => ({
+    value: label, label: [machineName(data.names, label), reason].filter(Boolean).join(' · '), amount,
+  }))
   // A label never holds a space, so this cannot be one.
   const everyone = 'all machines'
   return <section className="analytics-machines" aria-labelledby="by-machine">
     <h3 id="by-machine">By machine</h3>
     <BarList label="By machine" formatValue={view.format} value={machine ?? everyone} onValueChange={(next) => choose(next === everyone ? null : next)}
       total={{ value: everyone, label: 'All machines', amount: rows.length ? view.measure(rows) : null }}
-      items={machines.map(({ label, value, reported }) => ({ value: label, label: machineName(data.names, label), amount: reported ? value : null }))} />
+      items={machines} emptyLabel="—" />
     <p className="analytics-meta">{view.measured ?? view.unit}</p>
   </section>
 }
@@ -94,17 +96,19 @@ const Explorer = ({ data, metric, view, records, machine, choose }: {
   </section>
 }
 
+const joinedNote = (machines: string[]) => machines.length
+  ? ` ${new Intl.ListFormat(undefined).format(machines)} joined partway, so earlier days leave ${machines.length === 1 ? 'it' : 'them'} out.` : ''
+
 const CompareCard = ({ data, metrics, metric, machine }: { data: OverviewData; metrics: Metric[]; metric: Metric; machine: string | null }) => {
   const compared = comparisonOf(scopeOf(data, machine), metrics, metric)
+  if (!compared) return null
   const { size } = data.period
   return <Card>
     <CardBody>
-      {'reason' in compared ? <>
-        <h2 className="analytics-card-title">Compared with the period before</h2>
-        <p className="analytics-meta">{compared.reason}</p>
-      </> : <LineChart title={`${compared.label} vs prior ${size} days${machine === null ? '' : `, ${machineName(data.names, machine)}`}`} unit={compared.unit} categoryLabel="Day"
-        formatValue={compared.format} data={compared.points} info="A gap is a day without a complete count." note={`Each day lines up with the one ${size} days earlier. The key shows each line’s last point.`}
-        series={[{ key: 'now', label: `These ${size} days` }, { key: 'before', label: `Prior ${size} days`, quiet: true }]} />}
+      <LineChart title={`${compared.label} vs prior ${size} days${machine === null ? '' : `, ${machineName(data.names, machine)}`}`} unit={compared.unit} categoryLabel="Day"
+        formatValue={compared.format} data={compared.points} info="A gap is a day without a complete count."
+        note={`Each day lines up with the one ${size} days earlier. The key shows each line’s last point.${joinedNote(compared.joined.map((label) => machineName(data.names, label)))}`}
+        series={[{ key: 'now', label: `These ${size} days` }, { key: 'before', label: `Prior ${size} days`, quiet: true }]} />
     </CardBody>
   </Card>
 }
