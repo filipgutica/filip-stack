@@ -1,3 +1,10 @@
+# [6.123.0](https://github.com/filipgutica/filip-stack/compare/v6.122.0...v6.123.0) (2026-12-31)
+
+
+### Features
+
+* **workflow-analytics:** read each day on the hub's cards, and use the library's controls ([#513](https://github.com/filipgutica/filip-stack/issues/513)) ([d0d3df3](https://github.com/filipgutica/filip-stack/commit/d0d3df36489f5967e89fe596a2aa1912ec1c1697))
+
 # [6.122.0](https://github.com/filipgutica/filip-stack/compare/v6.121.0...v6.122.0) (2026-12-31)
 
 
