@@ -13,7 +13,7 @@ Use this for a short launch or feature film that shows a product's interface. Th
 - Give each feature one clear action and enough time to see its consequence. Put a caption of a few words beside the action, at about the same height, so nobody has to choose where to look.
 - Choose the music first and note its tempo, bars and biggest hit. At 96 BPM a beat is 0.625 s and a four-beat bar is 2.5 s. Write times as beats in the timeline, so a new tempo moves everything.
 - Put the click on a downbeat and the largest reveal on the biggest hit. Finish the camera move before the reveal begins. A short drop in the music just before it makes the hit larger.
-- Time the strongest visible moment of the reveal to the hit, not its first frame. A wipe starts early and crosses the middle of the window on the hit. Then hold long enough to read.
+- Time the strongest visible moment of the reveal to the hit, not its first frame. Start a wipe early, so it uncovers the feature the beat is about on the hit. For a change across the whole window, such as a theme, that is the middle of the window. Then hold long enough to read.
 - Use music the user has the rights to. For a test, synthesize a simple track and keep music and effects as separate files.
 
 ## Move one camera
@@ -48,7 +48,7 @@ Inspect the fastest frame of each move. Separate copies of text mean too few sam
 
 ## Prove it, then extend
 
-First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the strongest visible moment in the picture. For a wipe between dark and light, that is the frame where brightness changes fastest. They should fall within two frames of each other.
+First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the strongest visible moment in the picture. For a wipe from dark to light across the whole window, that is the frame where brightness changes fastest. Otherwise use the frame where the feature is uncovered. They should fall within two frames of each other.
 
 Run HyperFrames' `check` before each render and read its report. It includes `lint` and catches script errors, which render a blank film. Small type is acceptable in the full-window view only when nobody needs to read it.
 

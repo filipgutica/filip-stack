@@ -402,6 +402,17 @@
       "accept": ["hold"]
     },
     {
+      "id": "film-launch-reveal-hit",
+      "task": "In a launch film the music's biggest hit lands at 5.0 s. A 0.7-second wipe crosses the window from left to right and uncovers a new usage panel near the right edge. The rest of the window looks the same before and after. How do you time the wipe?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "start": "start the wipe at 5.0 s",
+        "middle": "start the wipe so it crosses the middle of the window at 5.0 s",
+        "panel": "start the wipe so it uncovers the panel at 5.0 s"
+      },
+      "accept": ["panel"]
+    },
+    {
       "id": "film-launch-camera-blur",
       "task": "This is the final render of a launch film made in HyperFrames. In its fastest move the camera zooms out and turns from a close-up to the full window, and each frame looks like a separate sharp still. How do you add motion blur?",
       "files": ["skills/short-film/references/product-launch.md"],
