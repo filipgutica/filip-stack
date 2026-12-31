@@ -82,14 +82,20 @@ const fieldGuideCounts = ({ db, start, end }) => db.prepare('SELECT machine, dat
 
 const guideFields = (day) => ({ scoredPrompts: day.scoredPrompts, corrections: day.corrections, fieldGuidePrompts: day.eligiblePrompts })
 
+// The machines each date still lacks, from each machine's first envelope on.
+const collectionGaps = ({ db, machines, start, end }) => {
+  const received = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date BETWEEN ? AND ?').all(start, end).map(({ machine, date }) => `${date} ${machine}`))
+  return datesBetween({ from: start, to: end }).map((date) => ({
+    date, missing: machines.filter(({ label, firstDay }) => firstDay && date >= firstDay && !received.has(`${date} ${label}`)).map(({ label }) => label),
+  }))
+}
+
 const measuredRange = ({ db, machines, start, end }) => {
   const rows = ledgerRows({ db, start, end, kinds: ['day', 'session', 'review-round', 'delegate', 'follow-up', 'delegate-cancel'] })
   const fieldGuide = fieldGuideCounts({ db, start, end })
   const key = ({ machine, date }) => `${date} ${machine}`
   const core = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date BETWEEN ? AND ?').all(start, end).map(key))
-  const collection = datesBetween({ from: start, to: end }).map((date) => ({
-    date, missing: machines.filter(({ label, firstDay }) => firstDay && date >= firstDay && !core.has(key({ date, machine: label }))).map(({ label }) => label),
-  }))
+  const collection = collectionGaps({ db, machines, start, end })
   const guides = new Map(fieldGuide.map((entry) => [key(entry), entry.day]))
   const byDay = Map.groupBy(rows, key)
   const later = new Map([...Map.groupBy(rows.filter(({ kind }) => kind === 'follow-up' || kind === 'delegate-cancel'), ({ machine }) => machine)]
@@ -135,23 +141,82 @@ const roundOutcomes = (group) => {
   return { outcomes: { tracked: tracked.length, recorded: recorded.length, ...totals } }
 }
 
+const runOf = ({ machine, run }) => `${machine} ${run}`
+const one = (values) => (new Set(values).size === 1 ? values[0] : 'several')
+const findingTotals = (rows) => ({
+  blocker: sum(rows.map(({ newFindings }) => newFindings.blocker)),
+  should: sum(rows.map(({ newFindings }) => newFindings.should)),
+})
+
 /**
- * New blocker and should-fix findings by round for each stored review kind, in the selected period. Rounds from the sixth on share one bucket.
+ * The loops by who built and who reviewed them, and which went to an arbiter. A loop with any round
+ * from before models were recorded is left out, because its arbiter would be missing too. A loop
+ * whose rounds differ is one of "several", so each loop counts once. An arbiter belongs to its
+ * loop's dates, because it can run after midnight.
  */
-const reviewLoops = (db, { start, end }) => {
-  const rounds = ledgerRows({ db, start, end, kinds: ['review-round'] })
+const loopModels = (rounds, arbiters) => {
+  const settled = new Set(arbiters.filter(({ run }) => run).map(runOf))
+  const runs = [...Map.groupBy(rounds, runOf)]
+  const loops = runs.filter(([, rows]) => rows.every(({ models }) => models)).map(([run, rows]) => ({
+    // The lead built it unless a delegate did.
+    implementer: one(rows.map(({ models }) => models.builder ?? models.lead)),
+    reviewer: one(rows.map(({ models }) => models.reviewer)),
+    arbitrated: Number(settled.has(run)), rounds: rows.length, ...findingTotals(rows),
+  }))
+  const pairs = [...Map.groupBy(loops, ({ implementer, reviewer }) => `${implementer} ${reviewer}`).values()].map((group) => ({
+    implementer: group[0].implementer, reviewer: group[0].reviewer, loops: group.length,
+    ...Object.fromEntries(['arbitrated', 'rounds', 'blocker', 'should'].map((field) => [field, sum(group.map((loop) => loop[field]))])),
+  }))
   return {
-    kinds: [...Map.groupBy(rounds, ({ reviewKind }) => reviewKind)].sort(([a], [b]) => a.localeCompare(b)).map(([kind, rows]) => ({
-      kind,
-      runs: new Set(rows.map(({ machine, run }) => `${machine} ${run}`)).size,
-      rounds: [...Map.groupBy(rows, ({ round }) => Math.min(round, lastRound))].sort(([a], [b]) => a - b).map(([round, group]) => ({
-        round: round === lastRound ? `${lastRound}+` : String(round),
-        rounds: group.length,
-        ...roundOutcomes(group),
-        blocker: sum(group.map(({ newFindings }) => newFindings.blocker)),
-        should: sum(group.map(({ newFindings }) => newFindings.should)),
-      })),
-    })),
+    pairs: pairs.sort((a, b) => b.loops - a.loops || `${a.implementer} ${a.reviewer}`.localeCompare(`${b.implementer} ${b.reviewer}`)),
+    loops: loops.length, arbitrated: sum(loops.map(({ arbitrated }) => arbitrated)), untracked: runs.length - loops.length,
+  }
+}
+
+const loopTotals = (rounds, arbiters) => {
+  const { loops, arbitrated, untracked } = loopModels(rounds, arbiters)
+  return { rounds: rounds.length, ...findingTotals(rounds), loops, arbitrated, untracked }
+}
+
+/**
+ * New blocker and should-fix findings of each stored review kind, by round and by day, with the
+ * period before when both are complete. Rounds from the sixth on share one bucket.
+ */
+const reviewLoops = (db, { start, end, size }) => {
+  const from = size * 2 <= ledgerDays ? dateBefore({ date: start, days: size }) : start
+  const rows = ledgerRows({ db, start: from, end, kinds: ['review-round', 'review-arbiter'] })
+  const machines = machineList(db, end)
+  const gaps = collectionGaps({ db, machines, start: from, end })
+  const missing = new Set(gaps.filter((day) => day.missing.length).map(({ date }) => date))
+  // A machine that joined later would look like a rise.
+  const compared = from < start && !missing.size && machines.every(({ firstDay }) => !firstDay || firstDay <= from || firstDay > end)
+  const rounds = rows.filter(({ kind }) => kind === 'review-round')
+  const current = rounds.filter(({ date }) => date >= start)
+  return {
+    kinds: [...Map.groupBy(current, ({ reviewKind }) => reviewKind)].sort(([a], [b]) => a.localeCompare(b)).map(([kind, now]) => {
+      const loop = kind === 'review-loop'
+      const arbiters = loop ? rows.filter((row) => row.kind === 'review-arbiter') : []
+      const within = (list, first, last) => list.filter(({ date }) => date >= first && date <= last)
+      const all = rounds.filter(({ reviewKind }) => reviewKind === kind)
+      const priorEnd = dateBefore({ date: start, days: 1 })
+      return {
+        kind,
+        runs: new Set(now.map(runOf)).size,
+        rounds: [...Map.groupBy(now, ({ round }) => Math.min(round, lastRound))].sort(([a], [b]) => a - b).map(([round, group]) => ({
+          round: round === lastRound ? `${lastRound}+` : String(round),
+          rounds: group.length,
+          ...roundOutcomes(group),
+          ...findingTotals(group),
+        })),
+        // A count from fewer machines would look like a drop, so that day is a gap.
+        daily: datesBetween({ from: start, to: end }).map((date) => ({
+          date, ...(!missing.has(date) && loopTotals(within(now, date, date), arbiters)),
+        })),
+        before: compared ? loopTotals(within(all, from, priorEnd), arbiters) : null,
+        // An arbiter whose brief names no loop still ran.
+        ...(loop && { models: { ...loopModels(now, arbiters), unmatched: within(arbiters, start, end).filter(({ run }) => !run).length } }),
+      }
+    }),
   }
 }
 

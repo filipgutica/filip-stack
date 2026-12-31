@@ -232,9 +232,13 @@ A card compares its figure with the period before it only when every machine
 that sends that count sent it on every day of both. Otherwise the panel says why
 there is no comparison. Corrections from before the baseline date are never
 compared with later ones, and 180 days has no earlier period.
-The change sits in a small chip. Green is better and red is worse, for the
-metrics where one direction is better: fewer corrections, fewer rounds per PR,
-more launches with no follow-up, and fewer misses. Other changes stay neutral.
+The change is a percentage of the earlier figure. From zero there is no
+percentage, so the chip shows the plain difference. A figure that is itself a
+percentage changes in points, such as "3 pts". A card with no chip or
+period has nothing complete to compare with. Green is better and red is worse,
+for the metrics where one direction is better: fewer corrections, fewer rounds
+per PR, more launches with no follow-up, and fewer misses. Other changes stay
+neutral.
 
 The line under the title lists stale machines, days with missing reports and
 unavailable T3 readings. Press one to see the evidence. A card's total uses the
@@ -302,7 +306,27 @@ cannot tell you why it is absent.
 The hub cannot attribute tokens to a PR or task, or measure the cost of
 individual guidance entries.
 
-On **Review loops**, the charts estimate new findings from reviewer text
+On **Review loops**, **Loops by model** groups loops by who built the change
+and who reviewed it. **Went to arbiter** is the share of those loops with at
+least one arbiter call, so a retried arbiter counts once.
+
+- The implementer is an implementation delegate whose brief or reply names the
+  loop's branch or pull request, or the only one that shares an issue with it.
+  Without one it is the model that ran the session. When a delegate of another
+  model may have built it, it is Unknown.
+- The reviewer is the model that the review launch asked for.
+- A loop whose rounds used different models is under Several models.
+- An arbiter joins the loop that its title, pull request or branch names.
+  Otherwise it joins the loop reviewed last in that session, unless they name
+  different work. The page counts the rest apart.
+- A loop with a round from before models were recorded is left out. The card
+  compares two periods only when neither has one.
+
+Only listed model names leave the machine, and any other name is sent as
+`unknown`. No title or brief text is sent. Upgrade the hub before collectors,
+because an older hub rejects days with the new rows.
+
+The charts estimate new findings from reviewer text
 within the selected dates. When Claude marks a review call as copied into a
 fork, later rounds can still refer to its findings. Only the original session
 counts that call. Previously saved days keep their counts until collected again.
@@ -313,14 +337,13 @@ It cannot identify critics separately or split councils from other panels.
 A loop hits its budget if it uses all allowed rounds without approval
 or arbitration. The usual limit is two rounds. Older runs on code allowed
 three. Retries of the same round do not use another round.
-Two calls to an arbiter in one loop count as two calls in one arbitrated run.
-Stored rounds lack the agreed limit, final approval and arbiter history,
-so budget hits and arbiter calls remain unknown.
+Stored rounds lack the agreed limit and the final approval, so budget hits
+remain unknown.
 
 The table counts the lead's decisions in titled review rounds. Accepted bugs
 and regressions caused by earlier fixes are separate. Rejected, duplicate
 and unrelated findings each have their own count. A pending finding's
-status check adds nothing. **Recorded** counts summaries out of all titled
+status check adds nothing. **Decisions recorded** counts summaries out of all titled
 attempts, including timeouts and retries. A timeout followed by a successful
 retry shows 1 of 2. A dash means no decision summary, while zero means the
 lead reported none in that category.

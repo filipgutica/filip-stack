@@ -1,5 +1,5 @@
-import { compact, machineName, quantity, showDate, whole } from './page-parts'
-import type { Names, Period } from './page-parts'
+import { compact, compared, machineName, percent, quantity, shiftOf, showDate, whole } from './page-parts'
+import type { Names, Period, Shift } from './page-parts'
 
 const reasons = { evals: 'Evals', reviews: 'Review passes', access: 'Access', delivery: 'Delivery', other: 'Other' }
 const decisions = { accepted: 'Allowed', declined: 'Declined' }
@@ -46,7 +46,6 @@ const minScored = 10
 const themesFrozen = '2026-12-02'
 const frozenDay = `${showDate(themesFrozen)}, ${themesFrozen.slice(0, 4)}`
 
-const percent = (part: number, all: number) => (all ? (100 * part) / all : null)
 const total = (days: Day[], field: keyof Day) => days.reduce((sum, day) => sum + Number(day[field] ?? 0), 0)
 const oneDecimal = (value: number) => value.toFixed(1)
 const wholePercent = (value: number) => `${Math.round(value)}%`
@@ -78,7 +77,8 @@ export type Metric = {
   unit?: string
   /** Its move since the period before, when both are complete and it moved. */
   change: Shift | null
-  context: string
+  /** One short line. Absent when the two periods cannot be compared. */
+  context?: string
   summary: string
   views: View[]
   facts: { label: string; value: string }[]
@@ -127,22 +127,20 @@ const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<strin
   return { days, all: days.size === dates.length }
 }
 
-/** How a headline moved since the period before. */
-export type Shift = { text: string; direction: 'up' | 'down'; tone: 'good' | 'bad' | 'neutral' }
 /** The direction that is an improvement, for the metrics that have one. More tokens or more questions is neither. */
 const better: Partial<Record<MetricId, Shift['direction']>> = { corrections: 'down', 'follow-ups': 'up', reviews: 'down' }
 
 /** The headline of the period before, or why there is none. */
 type Before = { value: string; change: Shift | null } | { reason: string }
-const before = (scope: Scope, { id, now, headline, format, digits, unit = '' }: {
+const before = (scope: Scope, { id, now, headline, format, digits, points }: {
   id: MetricId
   now: Value
   headline: (range: Range, rows: Day[]) => Value
   format: (value: number) => string
   /** The decimals a rate prints with. Its change is between the two printed figures, so a reader can check it. */
   digits?: number
-  /** Follows the change, such as the points between two percentages. */
-  unit?: string
+  /** The headline is a percentage. */
+  points?: boolean
 }): Before => {
   const { data, machine } = scope
   const { previous } = data
@@ -152,15 +150,11 @@ const before = (scope: Scope, { id, now, headline, format, digits, unit = '' }: 
   const value = headline(previous, previous[id === 'corrections' ? 'fieldGuide' : 'days'].filter((day) => readingsOf(id, day).length > 0 && (machine === null || day.machine === machine)))
   if (value === null || now === null) return { reason: 'no count' }
   const [then, current] = digits === undefined ? [value, now] : [Number(value.toFixed(digits)), Number(now.toFixed(digits))]
-  const gap = Math.abs(current - then)
-  if (gap === 0) return { value: format(value), change: null }
-  const direction = current > then ? 'up' : 'down'
-  const tone = better[id] ? (better[id] === direction ? 'good' : 'bad') : 'neutral'
-  return { value: format(value), change: { text: `${digits === undefined ? format(gap) : gap.toFixed(digits)}${unit}`, direction, tone } }
+  return { value: format(value), change: shiftOf({ now: current, then, format, better: better[id], points }) }
 }
 const beforeFact = ({ data: { period } }: Scope, found: Before) => ({ label: `Previous ${period.size} days`, value: 'value' in found ? found.value : found.reason[0].toUpperCase() + found.reason.slice(1) })
-const withBefore = ({ data: { period } }: Scope, context: string, found: Before) => 'value' in found
-  ? { change: found.change, context: `${found.change ? '' : 'No change '}vs prior ${period.size} days, ${context}` } : { change: null, context }
+const withBefore = ({ data: { period } }: Scope, found: Before) => 'value' in found
+  ? { change: found.change, context: compared(period.size, found.change) } : { change: null }
 const daily = (dates: string[], rows: Day[], read: (rows: Day[], date: string) => Value[] | null, series = 1) => {
   return dates.map((date) => {
     const found = rows.filter((day) => day.date === date)
@@ -212,7 +206,7 @@ const requests = (scope: Scope): Metric | null => {
   return {
     id: 'requests', label: 'T3 cards answered', counted: true, spark: points.map(({ values: [value] }) => value),
     value: observed ? whole.format(cards) : '—',
-    ...(observed ? withBefore(scope, quantity(permissions, 'permission'), earlier) : { change: null, context: 'Records unavailable' }),
+    ...(observed ? withBefore(scope, earlier) : { change: null, context: 'Records unavailable' }),
     summary: observed ? `${quantity(cards, 'answered card')} and ${quantity(permissions, 'permission decision')} on ${active} of ${quantity(observed, 'measured day')}.`
       : 'T3 records were unavailable. No measured days.',
     views: [{
@@ -257,7 +251,7 @@ const handoffs = (scope: Scope): Metric => {
   return {
     id: 'handoffs', label: 'Prompts to handoff', spark: points.map(({ values: [value] }) => value),
     value: dash(promptsPerSession(measured), oneDecimal),
-    ...(sessions ? withBefore(scope, quantity(sessions, 'session'), earlier) : { change: null, context: measured.length ? 'No ready handoffs' : 'Not measured yet' }),
+    ...(sessions ? withBefore(scope, earlier) : { change: null, context: measured.length ? 'No ready handoffs' : 'Not measured yet' }),
     summary: sessions ? 'Average prompts until the first reply that was ready to close.'
       : measured.length ? 'No ready handoffs recorded in the measured days.' : 'Waiting for reports from collectors that measure ready handoffs.',
     views: [{
@@ -284,11 +278,11 @@ const followUps = (scope: Scope): Metric => {
   const first = total(rows, 'firstTime')
   const work = total(rows, 'workDelegates')
   const points = daily(dates, rows, (found) => [withoutFollowUp(found)])
-  const earlier = before(scope, { id: 'follow-ups', now: percent(first, work), headline: (_, found) => withoutFollowUp(found), format: wholePercent, digits: 0, unit: ' points' })
+  const earlier = before(scope, { id: 'follow-ups', now: percent(first, work), headline: (_, found) => withoutFollowUp(found), format: wholePercent, digits: 0, points: true })
   return {
     id: 'follow-ups', label: 'No follow-up', spark: points.map(({ values: [value] }) => value),
     value: dash(percent(first, work), wholePercent),
-    ...(work ? withBefore(scope, `${whole.format(first)} of ${quantity(work, 'launch', 'launches')}`, earlier) : { change: null, context: 'No work launches' }),
+    ...(work ? withBefore(scope, earlier) : { change: null, context: 'No work launches' }),
     summary: work ? 'Share of delegated work with no recorded follow-up, restart or cancellation.' : 'No delegated work was launched in this period.',
     views: [{
       id: 'daily', label: 'Daily', title: 'Work without follow-up, restart or cancellation', unit: 'Percent of work launches', kind: 'line', series: ['Without follow-up'],
@@ -314,7 +308,7 @@ const reviews = (scope: Scope): Metric => {
     // The hub sends rounds and PRs for the whole period only, so this card has no daily shape.
     id: 'reviews', label: 'Rounds per PR', spark: null,
     value: prs ? oneDecimal(prRounds / prs) : '—',
-    ...(prs ? withBefore(scope, quantity(prs, 'PR'), earlier) : { change: null, context: 'No PR reviews' }),
+    ...(prs ? withBefore(scope, earlier) : { change: null, context: 'No PR reviews' }),
     summary: prs ? `${quantity(prRounds, 'reviewer pass', 'reviewer passes')} across ${quantity(prs, 'PR')}${everywhere}. Rounds have no daily count, so the chart shows launches.`
       : 'No review rounds named a PR in this period.',
     views: [{
@@ -367,7 +361,7 @@ const corrections = (scope: Scope): Metric | null => {
   return {
     id: 'corrections', label: 'Corrections per 100', spark: plotted.map(({ values: [value] }) => value),
     value: dash(rate, oneDecimal),
-    ...(checked === null ? { change: null, context: 'No eligible prompts' } : withBefore(scope, `${wholePercent(checked)} checked`, earlier)),
+    ...(checked === null ? { change: null, context: 'No eligible prompts' } : withBefore(scope, earlier)),
     summary: rate === null ? `No machine reported ${minScored} checked prompts on a single day.` : 'Prompts where you corrected the agent, per 100 that Field Guide checked.',
     views: [{
       id: 'daily', label: 'Daily', title: 'Corrections per 100 checked prompts', unit: 'Corrections per 100 prompts', kind: 'line', series: ['7-day rate'],
@@ -403,7 +397,7 @@ const tokens = (scope: Scope): Metric => {
   return {
     id: 'tokens', label: 'New tokens', counted: true, spark: points.map(({ values: [main, child] }) => (main === null || child === null ? null : main + child)),
     value: rows.length ? compact.format(fresh) : '—',
-    ...(share === null ? { change: null, context: 'None recorded' } : withBefore(scope, `${wholePercent(share)} by sub-agents`, earlier)),
+    ...(share === null ? { change: null, context: 'None recorded' } : withBefore(scope, earlier)),
     summary: share === null ? 'No new tokens recorded.' : `Input, output and cache writes. Sub-agents used ${wholePercent(share)}.`,
     views: [{
       id: 'total', label: 'Tokens', title: 'New tokens per day', unit: 'Tokens', kind: 'bar', series: ['Main agent', 'Sub-agents'],

@@ -1,7 +1,8 @@
 // The session ledger contract and token accounting. Transcript labels enter it only as model
 // names in the allowlist, with other names grouped under "unknown".
-const models = /^(?:codex-auto-review|claude-(?:opus|sonnet|haiku|fable)-[345]-[0-9]|gpt-[56](?:\.[0-9])?(?:-(?:astra|sol|terra|luna|codex|mini|nano|pro))?)$/u
-const modelOf = (value) => {
+const models = /^(?:codex-auto-review|claude-(?:opus|sonnet|haiku|fable)-[345]-[0-9]|gpt-[56](?:\.[0-9])?(?:-(?:astra|sol|terra|luna|codex|mini|nano|pro))?|gemini-[345](?:\.[0-9])?-(?:neon|pro|flash))$/u
+/** A listed model's name, or "unknown". No other text leaves a machine as a model. */
+export const modelOf = (value) => {
   const model = typeof value === 'string' ? value.replace(/\[1m\]$/u, '').replace(/^(claude-.+)-\d{8}$/u, '$1') : ''
   return models.test(model) ? model : 'unknown'
 }
@@ -29,8 +30,9 @@ export const exact = (value, validators) => value !== null && typeof value === '
   })
   && Object.getPrototypeOf(value) === Object.prototype
 
+export const modelName = (value) => typeof value === 'string' && (value === 'unknown' || models.test(value))
 const modelFields = {
-  model: (value) => typeof value === 'string' && (value === 'unknown' || models.test(value)),
+  model: modelName,
   ...fieldsOf(tokenFields, count),
 }
 /** The session ledger row's fields; the wire serializer reuses the ones that leave a machine. */

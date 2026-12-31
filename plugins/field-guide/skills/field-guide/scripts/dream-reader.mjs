@@ -90,7 +90,7 @@ const claudeBlockRows = ({ row, block }) => {
   if (block.type === 'text' && row.type === 'assistant') return [{ ...base, kind: 'assistant', text: block.text }]
   // Any tool block, including kinds this reader does not know, such as `mcp_tool_use`.
   if (/tool_use$/u.test(String(block.type))) return [{
-    ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id,
+    ...base, kind: 'tool', name: block.name ?? block.type, input: block.input ?? {}, toolUseId: block.id, model: row.message.model,
     ...(row.forkedFrom ? { copied: true } : {}),
   }]
   if (block.type === 'tool_result') return [{ ...base, kind: 'result', toolUseId: block.tool_use_id, text: textOf(block.content) }]
@@ -347,14 +347,16 @@ const codexSession = ({ rows, unread, path }) => {
   const session = { host: 'codex', id: null, cwds: [], events: [], subagent: typeof meta.source !== 'string', plainOpening: null }
   if (typeof meta.cwd === 'string') session.cwds.push(meta.cwd)
   const unknown = []
+  let model
   rows.forEach((row, index) => {
     const payload = row.payload ?? {}
     if (row.type === 'turn_context' && typeof payload.cwd === 'string') session.cwds.push(payload.cwd)
+    if (row.type === 'turn_context' && typeof payload.model === 'string') model = payload.model
     if (row.type !== 'response_item') return
     const cwd = session.cwds.at(-1) ?? null
     if (!knownCodexItem(row.payload)) unknown.push(unreadableCall(cwd))
     if (payload.type === 'message' && payload.role === 'user') session.plainOpening ??= codexOpening(payload)
-    session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd })))
+    session.events.push(...codexPayloadEvents({ payload, id: `row:${index}`, at: row.timestamp ?? meta.timestamp }).map((event) => ({ ...event, cwd, ...(event.kind === 'tool' && { model }) })))
   })
   session.id = codexSessionId({ meta, path })
   session.cwds = [...new Set(session.cwds)]

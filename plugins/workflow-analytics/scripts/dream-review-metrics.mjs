@@ -23,7 +23,8 @@ const median = (values) => {
 const mean = (values) => (values.length ? Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(2)) : null)
 
 // A round verdict cannot establish final approval, the agreed limit, or whether an
-// arbiter ran. Current ledger rows supply none of this separate run-level evidence.
+// arbiter ran. Review rows supply none of this separate run-level evidence. The hub's Review
+// loops page reads arbiters from rows of their own.
 const budgetSummary = ({ loopRuns, loopRounds, evidence }) => {
   const unknown = { share_hit_budget: null, arbiter_runs: null, arbiter_calls: null }
   if (!loopRuns.length || !evidence) return unknown

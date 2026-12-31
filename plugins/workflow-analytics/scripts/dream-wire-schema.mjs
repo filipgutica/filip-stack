@@ -1,5 +1,5 @@
 // The closed analytics wire schema shared by the machine serializer and the hub.
-import { exact, sessionRowFields } from './dream-sessions.mjs'
+import { exact, modelName, sessionRowFields } from './dream-sessions.mjs'
 
 const count = (value) => Number.isSafeInteger(value) && value >= 0
 const bool = (value) => typeof value === 'boolean'
@@ -47,6 +47,8 @@ const rowKinds = {
     findings: countsOf('blocker', 'should', 'nit'), newFindings: countsOf('blocker', 'should'),
     preventable: countsOf(...preventableThemes), verdict: nullable(oneOf('approve', 'changes')),
   },
+  // A loop's arbiter. `run` is null when nothing in its brief names the loop.
+  'review-arbiter': { kind: oneOf('review-arbiter'), id: keyed, date: wireDate, host, session: keyed, run: nullable(keyed), model: modelName },
   delegate: {
     kind: oneOf('delegate'), id: keyed, date: wireDate, host, session: keyed, task: keyed, role: oneOf('review', 'implementation', 'design', 'research', 'test', 'general'),
     group: oneOf('review', 'work'), provider: oneOf('claude', 'codex', 'antigravity', 'other'), native: bool, remote: bool, restart: bool,
@@ -90,6 +92,9 @@ const serializeRow = (value) => {
   if (kind === 'day' && Object.hasOwn(row, 'handoffs')) fields = { ...fields, handoffs }
   if (kind === 'review-round' && row.reviewKind === 'review-loop' && Object.hasOwn(row, 'outcomes')) {
     fields = { ...fields, outcomes: nullable((value) => exact(value, outcomeFields)) }
+  }
+  if (kind === 'review-round' && row.reviewKind === 'review-loop' && Object.hasOwn(row, 'models')) {
+    fields = { ...fields, models: (value) => exact(value, { lead: modelName, builder: nullable(modelName), reviewer: modelName }) }
   }
   if (!fields) throw new Error('wire row of an unknown kind')
   if (!exact(row, fields)) {

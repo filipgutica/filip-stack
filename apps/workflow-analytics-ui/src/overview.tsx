@@ -125,7 +125,9 @@ const ModelsCard = ({ data, explore }: { data: OverviewData; explore: () => void
 }
 
 // Only facts about the evidence. It never judges a metric as good or bad.
-const Exceptions = ({ data, hasCore, open, showRequests }: { data: OverviewData; hasCore: boolean; open: (panel: string) => void; showRequests: () => void }) => {
+const Exceptions = ({ data, metrics, hasCore, open, showRequests }: { data: OverviewData; metrics: Metric[]; hasCore: boolean; open: (panel: string) => void; showRequests: () => void }) => {
+  const comparison = <span className="analytics-meta">{!data.previous ? 'No earlier period retained.'
+    : metrics.every(({ context }) => context) ? `Compared with ${showDate(data.previous.start)}–${showDate(data.previous.end)}.` : 'A card without a change has no complete prior period.'}</span>
   const gaps = data.collection.filter(({ missing }) => missing.length).length
   const stale = staleMachines(data)
   const unavailable = unavailableRequests(data)
@@ -134,10 +136,10 @@ const Exceptions = ({ data, hasCore, open, showRequests }: { data: OverviewData;
     ...(gaps ? [{ label: `${quantity(gaps, 'day')} with missing reports`, act: () => open(gapsPanel) }] : []),
     ...(unavailable ? [{ label: `${quantity(unavailable, 'T3 reading')} unavailable`, act: showRequests }] : []),
   ]
-  if (!items.length && hasCore) return <StatusLine tone="info">No collection gaps after each machine’s first report.</StatusLine>
+  if (!items.length && hasCore) return <StatusLine tone="info">No collection gaps after each machine’s first report. {comparison}</StatusLine>
   return <StatusLine tone="warning">
     <span className="analytics-exceptions">{items.map(({ label, act }) => <LinkButton key={label} onClick={act}>{label}</LinkButton>)}
-      <span className="analytics-meta">{hasCore ? 'Totals use reported days.' : 'No collection reports for these dates.'}</span></span>
+      <span className="analytics-meta">{hasCore ? 'Totals use reported days.' : 'No collection reports for these dates.'}</span> {hasCore && comparison}</span>
   </StatusLine>
 }
 
@@ -169,7 +171,7 @@ export const Overview = ({ data }: { data: OverviewData }) => {
   const range = `${showDate(data.period.start)} to ${showDate(data.period.end)}`
   return <>
     <PageHeader title="Overview" period={data.period} hash={hash}>
-      <Exceptions data={data} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests', counts, null)} />
+      <Exceptions data={data} metrics={everything} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests', counts, null)} />
     </PageHeader>
     {metric && view && <>
       <StatTiles className="analytics-cards" role="group" aria-label="Metrics">
