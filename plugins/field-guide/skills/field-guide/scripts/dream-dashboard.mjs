@@ -1,5 +1,7 @@
 // The local dashboard: one self-contained HTML file, regenerated each run. It embeds the design
 // system's token values, so it loads no font, script, or stylesheet from anywhere.
+import { scoringDaysBehind } from './dream-metrics.mjs'
+import { behindText } from './dream-report.mjs'
 import { dateBefore, isoWeek, writeDurably } from './dream-state.mjs'
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/gu, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -148,14 +150,21 @@ const hookCharsOf = (rows) => {
   return top ? { value: top.values[Math.floor((top.values.length - 1) / 2)], note: `median of ${formatNumber(top.sessions)} Claude ${top.sessions === 1 ? 'session' : 'sessions'} with ${top.bucket} prompts` } : null
 }
 
-const tiles = ({ weekly, today }) => {
+// A week with eligible prompts and no scores has no correction count, so its tile shows no zero.
+const correctionsTile = ({ week, waiting }) => {
+  if (!week) return { value: '–', note: '' }
+  if (!finite(week.rate) && finite(week.coverage)) return { value: '–', note: waiting ? 'not scored yet' : 'not scored' }
+  return { value: formatNumber(week.target), note: finite(week.rate) ? `${formatNumber(week.rate)} per 100 scored prompts (${week.coverage}% scored)` : '' }
+}
+
+const tiles = ({ weekly, today, waiting }) => {
   const week = weekly.findLast(({ rows }) => rows.length > 0)
   const rows = week?.rows ?? []
   const base = sum(rows, (row) => row.capture_base)
   const hook = hookCharsOf(rows)
   const name = weekTitle({ week: week?.week, today })
   const items = [
-    { label: `Target-theme corrections, ${name}`, value: week ? formatNumber(week.target) : '–', note: finite(week?.rate) ? `${formatNumber(week.rate)} per 100 scored prompts (${week.coverage}% scored)` : '' },
+    { label: `Target-theme corrections, ${name}`, ...correctionsTile({ week, waiting }) },
     { label: `Capture share, ${name}`, value: base ? `${Math.round((100 * sum(rows, (row) => row.captured)) / base)}%` : '–', note: 'durable corrections captured within a day' },
     { label: `Hook characters per session, all events, ${name}`, value: formatNumber(hook?.value), note: hook?.note ?? '' },
   ]
@@ -212,10 +221,11 @@ export const renderDashboard = ({ paths, state, metrics, ledger, queue }) => {
   const weekly = weeklyRows({ metrics, weeks })
   const daily = latestByDate(metrics.filter((row) => row.instrument === 'nightly' && row.date >= dateBefore({ date: today, days: 28 })))
   const days = daily.map(({ date }) => date.slice(5))
+  const daysBehind = scoringDaysBehind({ state, date: dateBefore({ date: today, days: 1 }) })
   const status = state.days[today]?.status ?? 'not run'
   const body = [
-    `<header><h1>Field Guide</h1><p class="muted">Night of ${escapeHtml(today)}: ${escapeHtml(status)}. The nightly job changes nothing in the store.</p></header>`,
-    tiles({ weekly, today }),
+    `<header><h1>Field Guide</h1><p class="muted">Night of ${escapeHtml(today)}: ${escapeHtml(status)}. ${daysBehind > 0 ? `${behindText(daysBehind)} ` : ''}The nightly job changes nothing in the store.</p></header>`,
+    tiles({ weekly, today, waiting: daysBehind > 0 }),
     `<section><h2>Corrections</h2><div class="charts">${[
       figure({ title: 'Target-theme corrections per 100 scored prompts', chart: lineChart({ labels: weeks, series: [{ label: 'this job', className: '', values: weekly.map(({ rate }) => rate) }, ...auditByWeek({ metrics, weeks })] }), key: 'Audit figures count durable corrections per 100 prompts: context only, never a gate.' }),
       figure({ title: 'Eligible and scored prompts, last 28 days', chart: lineChart({ labels: days, series: [{ label: 'eligible', className: 'audit', values: daily.map((row) => row.eligible_prompts) }, { label: 'scored', className: '', values: daily.map((row) => row.scored_prompts) }] }) }),

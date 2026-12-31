@@ -201,7 +201,10 @@ described below; review findings never leave the machine.
 ## Payload
 
 A request holds fixed instructions, the target theme names from the local
-themes file, a record index, and the items.
+themes file, a record index, and the items. The user message labels the
+themes, records, and items as data, on one line of JSON, and states the task
+and the reply shape again after it, because a model given only the data can
+take it for a pasted dump and refuse.
 
 Each item holds the typed prompt, without host system reminders, and the last
 300 characters of the assistant message before it. Only a reply that came
@@ -248,7 +251,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
 
 - One request path: an HTTP POST with no `tools` field, `temperature` 0,
   `max_tokens` 8,000 for a classify body and 16 for a probe, and
-  `reasoning_effort` `none`, for classify and probe bodies alike. A classified
+  `reasoning_effort` `none`, for classify and probe bodies alike. A classify
+  body also sets `response_format` to a strict JSON schema of the reply, so the
+  endpoint must accept structured output for both models. The schema names no
+  record, theme, or prompt. A classified
   prompt takes about 100 output tokens. A model that reasons by default can otherwise spend the whole
   output budget thinking and return no content.
 - Per local day: at most 4 dispatches, probes included, each with a complete
@@ -263,8 +269,8 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   report-only until a probe passes.
 - A reply cut off at `max_tokens` (`finish_reason` `length`, or output tokens
   equal to `max_tokens`), with empty
-  content, or, for a classify batch, with no JSON `items` list, such as a
-  refusal in prose, is a failed dispatch: it is not used, and its batch stays
+  content, or, for a classify batch, with no JSON `items` list or an empty one,
+  such as a refusal in prose, is a failed dispatch: it is not used, and its batch stays
   open. Recovery applies the same check to a reply a killed run stored. When a
   run closes a batch of another date after its last failed dispatch, the
   run's report counts its prompts as not scored after two tries.
@@ -277,6 +283,10 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   body with no answer is dropped unsent and deleted; the prompts of the night
   being run are batched again, and those of a finished night are not sent. A
   follow-up batch that an earlier build queued is dropped, answered or not.
+- An open batch that was never sent gets the current request, built from its
+  stored data just before it is sent, so a batch an earlier release left open
+  does not go out in an old form. Its ID, date, prompts, and dispatches stay. A
+  batch sent before is sent again byte for byte or split.
 - One runner lock covers an invocation; a lock whose process is gone is
   removed. `state.json` is written to a flushed temporary file and renamed.
 - A dispatch is sent only after its reservation is in `state.json`. A
@@ -382,7 +392,11 @@ The report starts with the night and "Nothing was changed.", then the new
 proposals, yesterday's corrections (with work and personal counts when a work
 source had prompts), this week's target-theme corrections out of its scored
 prompts, excluded sessions by reason, unscored prompts and report-only providers, and
-the history and dashboard paths. A night that fails reports the first line of
+the history and dashboard paths. A day or week with eligible prompts and no
+scores has no correction count, so the report says `not scored yet`, or `not
+scored` when nothing waits, and never `0 corrections`. `Scoring is N days
+behind` counts from the oldest day that still has prompts in an open batch to
+the report's day, both included; a backfill's batches do not count. A night that fails reports the first line of
 its error, with home paths shortened to `~`.
 
 `report.json` holds the latest report and `history.md` every report, newest
@@ -403,7 +417,9 @@ before it is published, the next run publishes that copy first, once, even
 when that run is not due.
 
 `dashboard.html` is one self-contained local page, regenerated each run: tiles
-for the done numbers, each for the latest week with data and naming it; weekly
+for the done numbers, each for the latest week with data and naming it, with a
+dash and `not scored yet` in place of a zero when none of its prompts have
+scores; how many days scoring is behind, when it is; weekly
 lines for 12 weeks with audit rows dashed; target-theme corrections are per 100
 scored prompts, with the share of eligible prompts that were scored; daily eligible and scored prompts
 for 28 days; a line that points to the workflow-analytics hub for review,
