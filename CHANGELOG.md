@@ -1,3 +1,10 @@
+# [6.122.0](https://github.com/filipgutica/filip-stack/compare/v6.121.0...v6.122.0) (2026-12-31)
+
+
+### Features
+
+* **short-film:** add product launch films ([#512](https://github.com/filipgutica/filip-stack/issues/512)) ([59935d8](https://github.com/filipgutica/filip-stack/commit/59935d8088fe2a654c6d8a73e67adc8a8b2e4bfa))
+
 # [6.121.0](https://github.com/filipgutica/filip-stack/compare/v6.120.0...v6.121.0) (2026-12-31)
 
 
