@@ -138,7 +138,7 @@ const Counts = ({ rounds, daily, loop }: { rounds: Round[]; daily: Kind['daily']
             items={[{ value: 'round', label: 'Round' }, { value: 'day', label: 'Day' }]} />
         </CardActions>
       </CardHeader>
-      <CardBody>{byDay ? <ByDay {...{ daily, loop }} /> : <ByRound rounds={rounds} />}</CardBody>
+      <CardBody>{byDay ? <div className="analytics-records"><ByDay {...{ daily, loop }} /></div> : <ByRound rounds={rounds} />}</CardBody>
     </Card>
   )
 }

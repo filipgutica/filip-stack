@@ -57,10 +57,14 @@ test('an issue number can point to a builder but never rules one out', async (t)
   const older = build('Rows', 'Follow-up to PR #40 in workspace/app.', sol)
   assert.deepEqual(await builders(older, claude.result({ toolUseId: older.message.content[0].id, at, text: 'Opened example/app#45.' }), review('')), ['unknown'])
   // Neither the base branch nor "fix/decline" in the brief is the work's own branch.
-  const opened = build('Rows', 'In workspace/app.', sol)
+  const opened = build('Rows', 'In workspace/app on branch feat/a.', sol)
   const reply = claude.result({ toolUseId: opened.message.content[0].id, at, text: 'Opened https://github.com/example/app/pull/45' })
   assert.deepEqual(await builders(build('A', 'Branch feat/a from branch origin/main.', sol), build('B', 'Branch feat/b from branch origin/main.', 'claude-sonnet-5-6'), review('Branch feat/a, base branch origin/main.', 'review-loop round 1/2 rows')), [sol])
   assert.deepEqual(await builders(opened, reply, review('Compare with branch origin/main. Then fix/decline.')), [sol])
+  // Stacked work cites the pull request under it, so the branch each names decides first.
+  const stacked = build('B', 'In workspace/app on branch feat/b, stacked on PR #45.', 'claude-sonnet-5-6')
+  assert.deepEqual(await builders(build('A', 'In workspace/app on branch feat/a.', sol), stacked, review('Branch feat/a.')), [sol])
+  assert.deepEqual(await builders(stacked, review('Branch feat/a.')), [null])
   // Two delegates share the issue, so the branch decides, and without one nobody can tell.
   const both = ['feat/a', 'feat/b'].map((branch, index) => build(branch, `Branch ${branch} in workspace/app. Part of #44.`, [sol, 'claude-sonnet-5-6'][index]))
   assert.deepEqual(await builders(...both, review('Part of #44. Branch feat/a.', 'review-loop round 1/2 rows')), [sol])
@@ -68,6 +72,12 @@ test('an issue number can point to a builder but never rules one out', async (t)
   // A brief that names nothing may be this work, unless the lead has the same model anyway.
   assert.deepEqual(await builders(build('Build the export', '', sol), review('In workspace/app.')), ['unknown'])
   assert.deepEqual(await builders(build('Build the export', '', opus), review('In workspace/app.')), [null])
+})
+
+test('loops that compare with the same base branch stay apart', async (t) => {
+  const review = (name) => launch({ title: `review-loop round 1/2 ${name}`, task: 'Review workspace/app. Compare with branch origin/main.', model: sol })
+  const { rounds } = await collected(t, [review('export'), review('import')])
+  assert.equal(new Set(rounds.map(({ run }) => run)).size, 2)
 })
 
 test('a brief without a title starts with one', async (t) => {
