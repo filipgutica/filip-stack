@@ -1,6 +1,6 @@
 import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { LineChart } from '@filipgutica/react-ui/charts'
-import { DataRows, LinkButton, PageHeader, Records, Timestamp, machineName, numeric, quantity, revealPanel, showDate, useSelection, whole } from './page-parts'
+import { DataRows, LinkButton, PageHeader, Records, Timestamp, compared, machineName, numeric, quantity, revealPanel, shiftOf, showDate, useSelection, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
 
 type Machine = { label: string; syncAt: string | null; revision: number | null; highest: boolean; lastDay: string | null }
@@ -100,23 +100,21 @@ const Coverage = ({ machines, days, full, missing, partial, open }: {
 const total = (list: Day[], key: Field) => list.reduce((sum, day) => sum + day[key]!, 0)
 const checkedShare = (measured: Day[]) => {
   const eligible = total(measured, 'eligible')
-  return eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible` : 'No eligible prompts'
+  return eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible prompts checked.` : 'No eligible prompts.'
 }
 // `prior` is null when the two periods cannot be compared.
 const contextOf = (key: typeof keys[number], measured: Day[], prior: Day[] | null) => {
-  const change = prior && total(measured, key) - total(prior, key)
-  const comparison = change === null ? '' : `${change === 0 ? 'No change ' : ''}vs prior ${prior!.length} days`
-  const direction = change && change > 0 ? 'up' : 'down'
+  if (!prior) return {}
   // Fewer misses is better. More checks or captures is neither.
-  const shift = change ? <Change direction={direction} tone={key !== 'misses' ? 'neutral' : direction === 'down' ? 'good' : 'bad'}>{count(Math.abs(change))}</Change> : undefined
-  return { change: shift, context: [comparison, key === 'scored' && checkedShare(measured)].filter(Boolean).join(', ') || undefined }
+  const shift = shiftOf({ now: total(measured, key), then: total(prior, key), format: count, better: key === 'misses' ? 'down' : undefined })
+  return { change: shift && <Change direction={shift.direction} tone={shift.tone}>{shift.text}</Change>, context: compared(prior.length, shift) }
 }
 
-const Reported = ({ size, full, received, prior, compare }: { size: number; full: number; received: number; prior: Day[]; compare: boolean }) => (
+const Reported = ({ size, full, measured, prior, compare }: { size: number; full: number; measured: Day[]; prior: Day[]; compare: boolean }) => (
   <StatusLine tone={full === size ? 'info' : 'warning'}>
     {full === size ? `All ${size} days reported by every machine.`
-      : received ? 'Totals include partial days. Trends skip them.' : 'No counts received.'}
-    {' '}<span className="analytics-meta">{!prior.length ? 'No earlier period retained.' : compare ? `Compared with ${range(prior)}.` : 'Comparison needs two complete periods.'}</span>
+      : measured.length ? 'Totals include partial days. Trends skip them.' : 'No counts received.'}
+    {' '}<span className="analytics-meta">{measured.length > 0 && `${checkedShare(measured)} `}{!prior.length ? 'No earlier period retained.' : compare ? `Compared with ${range(prior)}.` : 'Comparison needs two complete periods.'}</span>
   </StatusLine>
 )
 
@@ -141,7 +139,7 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
   }
   return <>
     <PageHeader title="Field Guide" period={period} hash={hash}>
-      <Reported {...{ size, full, received: measured.length, prior, compare }} />
+      <Reported {...{ size, full, measured, prior, compare }} />
     </PageHeader>
     {measured.length > 0 && <StatTiles className="analytics-tiles" role="group" aria-label="Metrics">
       {keys.map((key) => <StatTile key={key} label={metrics[key].label} value={count(total(measured, key))} {...contextOf(key, measured, compare ? prior : null)}

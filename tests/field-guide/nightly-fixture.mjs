@@ -97,7 +97,7 @@ export const claude = {
   user: ({ text, at, ...extra }) => ({ type: 'user', uuid: nextId(), timestamp: at, message: { role: 'user', content: text }, ...extra }),
   assistant: ({ text, at }) => ({ type: 'assistant', uuid: nextId(), timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text }] } }),
   thinking: ({ text, at }) => ({ type: 'assistant', uuid: nextId(), timestamp: at, message: { role: 'assistant', content: [{ type: 'thinking', thinking: text }] } }),
-  tool: ({ name, input, at, id = `toolu_${nextId()}` }) => ({ type: 'assistant', uuid: nextId(), timestamp: at, message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } }),
+  tool: ({ name, input, at, model, id = `toolu_${nextId()}` }) => ({ type: 'assistant', uuid: nextId(), timestamp: at, message: { role: 'assistant', model, content: [{ type: 'tool_use', id, name, input }] } }),
   result: ({ toolUseId, text, at }) => ({ type: 'user', uuid: nextId(), timestamp: at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: text }] } }),
   attachment: ({ text, at }) => ({ type: 'attachment', uuid: nextId(), timestamp: at, attachment: { type: 'hook_additional_context', hookEvent: 'UserPromptSubmit', content: text } }),
 }
@@ -117,7 +117,7 @@ export const writeCodexSession = ({ machine, id, cwd, at, items, source = 'vscod
     path,
     rows: [
       { type: 'session_meta', timestamp: at, payload: { id, cwd, source, timestamp: at } },
-      ...items.map((payload) => ({ type: 'response_item', timestamp: at, payload })),
+      ...items.map((payload) => ({ type: payload.type === 'turn_context' ? 'turn_context' : 'response_item', timestamp: at, payload })),
     ],
   })
   return path

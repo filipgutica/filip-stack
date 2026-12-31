@@ -2,7 +2,8 @@ import { agentHandback, eventIdFor } from './dream-reader.mjs'
 import { localDate } from './dream-calendar.mjs'
 import { sha256Hex } from './dream-text.mjs'
 import { t3, unwrapToolCall } from './dream-tool-calls.mjs'
-import { t3ReviewResult } from './review-results.mjs'
+import { modelOf } from './dream-sessions.mjs'
+import { resultField, t3ReviewResult } from './review-results.mjs'
 import { outcomeKeys } from './dream-wire-schema.mjs'
 
 const briefFields = ['prompt', 'task', 'message', 'title', 'description']
@@ -83,12 +84,22 @@ const reviewBrief = ({ name, input }) => {
   return loopTitle.test(input?.title ?? text.split('\n')[0]) ? text : null
 }
 
-const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event, index) => {
-  if (event.kind !== 'tool') return []
-  const call = unwrapToolCall(event)
-  const text = reviewBrief(call)
-  if (!text) return []
-  const { input } = call
+// "review-loop arbiter foo", "Arbiter: foo", or "foo arbiter". A round of a loop about arbiters is
+// a round, and a council's arbiter settles a council.
+const arbiterTitle = /^(?:(?:review|sol)-loop )?(?:final |independent )?arbiter\b|\barbiter$/iu
+const isArbiter = ({ name, title, text }) => !loopTitle.test(title) && briefTools.has(name) && arbiterTitle.test(title)
+  && !/\bcouncil\b/iu.test(title) && !councilRunOf(text)
+
+// What a loop calls itself: its round titles and its arbiter's title without their fixed words.
+const loopNameOf = (title) => title.replace(/^(?:review|sol)-loop (?:round \d+\/\d+)?/iu, '').replace(/\b(?:final |independent )?arbiter\b/iu, '')
+  .replace(/[^a-z0-9]+/giu, ' ').trim().toLowerCase()
+
+const arbiterCall = ({ index, event, text, title }) => {
+  const titlePr = pullRequestOf(title)
+  return { index, event, text, kind: 'review-loop', arbiter: true, name: loopNameOf(title), round: null, pr: titlePr ?? pullRequestOf(text), prInTitle: Boolean(titlePr), stem: stemOf(title) }
+}
+
+const roundCalls = ({ session, classifiers, event, index, input, text }) => {
   const title = String(input?.title ?? text.split('\n')[0])
   const tracked = loopTitle.test(title)
   if (session.kind === 'delegate' && !tracked) return []
@@ -97,7 +108,16 @@ const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event,
   const kind = classifiers.review.find(([key, pattern]) => pattern.test(text)
     && (key !== 'review-panel' || (!tracked && !councilHelper.test(text))))?.[0]
   const titlePr = pullRequestOf(title)
-  return kind ? [{ index, event, text, kind, outcomeTitle: tracked ? title : null, round: roundOf({ text, title }), pr: titlePr ?? pullRequestOf(text), prInTitle: Boolean(titlePr), stem: stemOf(title) }] : []
+  return kind ? [{ index, event, text, kind, name: tracked ? loopNameOf(title) : null, outcomeTitle: tracked ? title : null, round: roundOf({ text, title }), pr: titlePr ?? pullRequestOf(text), prInTitle: Boolean(titlePr), stem: stemOf(title) }] : []
+}
+
+const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event, index) => {
+  if (event.kind !== 'tool') return []
+  const { name, input } = unwrapToolCall(event)
+  const text = reviewBrief({ name, input })
+  if (!text) return []
+  const title = String(input?.title ?? input?.description ?? '')
+  return isArbiter({ name, title, text }) ? [arbiterCall({ index, event, text, title })] : roundCalls({ session, classifiers, event, index, input, text })
 })
 
 // The keys that tie a round to its run, strongest first. A shared key names the run across
@@ -136,12 +156,39 @@ const openRunFor = ({ keys, open, call }) => {
   return run && !conflicts({ keys, run }) && !restarts({ call, run }) ? run : null
 }
 
+// The repos, branches, and pull requests a text names.
+const workKeysOf = (text) => ({
+  repos: new Set([repoOf(text)].filter(Boolean)),
+  branches: new Set([
+    ...[...text.matchAll(/\bbranch:?\s+`?([\w.-]+\/[\w./-]*[\w-])/giu)].map((match) => match[1]),
+    // Prefixes that are not also folder names, as `docs/` and `test/` are.
+    ...(text.match(/\b(?:feat|fix|chore|refactor|perf)\/[\w./-]*[\w-]/gu) ?? []),
+  ]),
+  prs: new Set([...text.matchAll(/#(\d+)\b|\/pull\/(\d+)/gu)].map((match) => match[1] ?? match[2])),
+})
+const apart = (a, b) => a.size > 0 && b.size > 0 && a.isDisjointFrom(b)
+
+// The open loop an arbiter settles: the one with its name, then its title's pull request, its
+// branch, and the pull request its brief names. Otherwise it is the loop reviewed last, unless
+// either names another repo. It reads the open runs and never changes one.
+const settledRun = ({ call, keys, open, names, latest }) => {
+  const named = names.get(call.name)
+  if (named && !conflicts({ keys, run: named })) return named
+  const [first, last] = [keys.filter(({ type, firm }) => type === 'pr' && firm), keys.filter(({ type }) => type === 'pr')]
+  const run = [...first, ...keys.filter(({ type }) => type === 'branch'), ...last].map(({ type, key }) => open.get(`${type}\0${key}`)).find(Boolean)
+  if (run && !conflicts({ keys, run })) return run
+  return latest && !apart(workKeysOf(call.text).repos, latest.repos) && !conflicts({ keys, run: latest.run }) ? latest.run : null
+}
+
 // Joins each round to the first open run in this session that one of its keys ties it to, in
 // rule order, and otherwise starts a run named by its strongest key.
 const groupRuns = ({ calls, sessionId }) => {
   const open = new Map()
+  const names = new Map()
+  let latest = null
   return calls.map((call) => {
     const keys = runKeysOf(call).map((entry) => ({ ...entry, key: `${call.kind}\0${entry.key}` }))
+    if (call.arbiter) return { ...call, run: settledRun({ call, keys, open, names, latest })?.id ?? null }
     const joined = openRunFor({ keys, open, call })
     // Only the first run on a shared key takes its name; a later loop on it is named in this session.
     const named = keys[0].shared && !open.has(`${keys[0].type}\0${keys[0].key}`)
@@ -151,6 +198,10 @@ const groupRuns = ({ calls, sessionId }) => {
       if (!run.keys.has(type)) run.keys.set(type, key)
       open.set(`${type}\0${key}`, run)
     })
+    if (call.name) {
+      names.set(call.name, run)
+      latest = { run, repos: workKeysOf(call.text).repos }
+    }
     return { ...call, run: run.id, round: run.lastRound }
   })
 }
@@ -181,6 +232,80 @@ const callResults = ({ session, call }) => {
   return [...own, ...handbacks.map(({ text }) => text)].join('\n')
 }
 
+// The model a launch asked for, or the one its result says it got.
+const launchedModel = ({ session, event }) => {
+  const { input } = unwrapToolCall(event)
+  const asked = input?.target?.model ?? input?.model
+  if (asked) return modelOf(asked)
+  const own = session.events.find(({ kind, toolUseId }) => kind === 'result' && toolUseId === event.toolUseId)
+  return modelOf(resultField({ text: own?.text ?? '', field: 'model' }))
+}
+
+const builderRoles = new Set(['implementation', 'worker'])
+// Whether a delegate built what a loop reviews. The same branch or pull request says so. The same
+// repo alone leaves it unclear, unless both name a branch or a pull request and they differ.
+const builtBy = ({ work, loop }) => {
+  if (apart(work.repos, loop.repos)) return 'other'
+  if (!work.branches.isDisjointFrom(loop.branches) || !work.prs.isDisjointFrom(loop.prs)) return 'same'
+  if (apart(work.branches, loop.branches) || apart(work.prs, loop.prs)) return 'other'
+  return work.repos.isDisjointFrom(loop.repos) ? 'other' : 'unclear'
+}
+
+// The implementation delegates of a session, each with the branch and pull request that its brief
+// or its hand-back names.
+const buildersOf = (session) => session.events.flatMap((event, index) => {
+  if (event.kind !== 'tool') return []
+  const { name, input } = unwrapToolCall(event)
+  if (!briefTools.has(name) || !builderRoles.has(input?.role ?? input?.subagent_type ?? input?.agent_type)) return []
+  const text = `${briefText(input)}\n${callResults({ session, call: { event, index } })}`
+  return [{ index, model: launchedModel({ session, event }), work: workKeysOf(text) }]
+})
+
+/**
+ * The models behind one round. `lead` ran the session and launched the review. `builder` is the
+ * nearest earlier implementation delegate on the same branch or pull request: null when none
+ * worked on it, so the lead built it, and "unknown" when one in the same repo may have.
+ */
+const modelsOf = ({ session, call, loop, builders, last }) => {
+  const near = builders.filter(({ index }) => index < call.index).map(({ model, work }) => ({ model, tie: builtBy({ work, loop }) })).reverse()
+  const built = near.find(({ tie }) => tie === 'same')
+  const sent = nativeSends.has(unwrapToolCall(call.event).name)
+  return {
+    lead: modelOf(call.event.model),
+    builder: built?.model ?? (near.some(({ tie }) => tie === 'unclear') ? 'unknown' : null),
+    // A message to an existing reviewer names no model.
+    reviewer: sent ? last?.reviewer ?? 'unknown' : launchedModel({ session, event: call.event }),
+  }
+}
+
+// The models behind each round of the session's loops, by call.
+const loopModels = ({ session, calls }) => {
+  const rounds = calls.filter(({ kind, arbiter }) => kind === 'review-loop' && !arbiter)
+  const builders = rounds.length ? buildersOf(session) : []
+  const found = new Map()
+  for (const group of Map.groupBy(rounds, ({ run }) => run).values()) {
+    let text = ''
+    let last = null
+    for (const call of group) {
+      // A later round's brief can leave out the branch that the first one named.
+      text += `\n${call.text}`
+      last = modelsOf({ session, call, loop: workKeysOf(text), builders, last })
+      found.set(call, last)
+    }
+  }
+  return found
+}
+
+const arbiterRow = ({ session, call }) => ({
+  id: eventIdFor({ host: session.host, sessionId: session.id, rowId: call.event.toolUseId ?? call.event.id, kind: 'arbiter' }),
+  kind: 'review-arbiter',
+  date: localDate(call.event.at ?? session.facts.started),
+  host: session.host,
+  session: session.hash,
+  run: call.run,
+  model: launchedModel({ session, event: call.event }),
+})
+
 // Only a lead's own line can classify findings. The full title separates concurrent reviews.
 // A retry starts uncovered, and a correction replaces the earlier totals for the same call.
 const outcomePattern = new RegExp(`^((?:review|sol)-loop round .+) \\| ${outcomeKeys.map((key) => `${key} ([0-9]{1,2})`).join(', ')}$`, 'u')
@@ -209,16 +334,26 @@ const severityCounts = (findings) => ({
   nit: findings.filter(({ severity }) => severity === 'nit').length,
 })
 
+// A fork may finish a pending launch. It never owns another round.
+const continueReview = ({ session, call, row, continuations }) => {
+  if (session.host !== 'claude' || !call.event.toolUseId) return
+  const key = JSON.stringify([session.cwds[0], row.date, call.event.toolUseId, call.outcomeTitle])
+  if (!continuations.has(key)) continuations.set(key, [])
+  continuations.get(key).push({ row, copied: call.event.copied })
+}
+
 /**
  * The review rounds of one session, as ledger rows. A finding is new in a round when its text did
  * not appear in an earlier round of the same run. Rows hold counts, kinds, and the pull request;
- * no brief or finding text.
+ * no brief or finding text. A loop's arbiter has a row of its own, with no round.
  */
 export const reviewRows = ({ session, classifiers, continuations }) => {
   const calls = groupRuns({ calls: reviewCalls({ session, classifiers }), sessionId: session.id })
   collectOutcomes(calls, session.events)
   const seenByRun = new Map()
+  const models = loopModels({ session, calls })
   return calls.flatMap((call) => {
+    if (call.arbiter) return call.event.copied ? [] : [arbiterRow({ session, call })]
     const text = callResults({ session, call })
     const findings = findingsIn(text)
     const seen = seenByRun.get(call.run) ?? new Set()
@@ -246,13 +381,9 @@ export const reviewRows = ({ session, classifiers, continuations }) => {
       preventable,
       verdict: verdictOf(text),
       ...(call.outcomeTitle ? { outcomes: call.outcomes } : {}),
+      ...(models.has(call) && { models: models.get(call) }),
     }
-    // A fork may finish a pending launch. It never owns another round.
-    if (session.host === 'claude' && call.event.toolUseId && continuations) {
-      const key = JSON.stringify([session.cwds[0], row.date, call.event.toolUseId, call.outcomeTitle])
-      if (!continuations.has(key)) continuations.set(key, [])
-      continuations.get(key).push({ row, copied: call.event.copied })
-    }
+    if (continuations) continueReview({ session, call, row, continuations })
     return call.event.copied ? [] : [row]
   })
 }

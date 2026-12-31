@@ -100,7 +100,8 @@ test('Review loops groups new findings by kind and round, with the sixth round o
   store('machine-a', old, [1, 2, 3].map((number) => round({ date: old, round: number, blocker: number === 1 ? 3 : 0 })))
   store('machine-a', first, [6, 7].map((number) => round({ date: first, round: number, blocker: 1 })))
   store('machine-b', first, [round({ date: first, round: 1, reviewKind: 'review-panel', blocker: 1 })])
-  assert.deepEqual(hubPages['/review-loops'](db, 180).kinds, [
+  const kinds = hubPages['/review-loops'](db, 180).kinds.map(({ kind, runs, rounds }) => ({ kind, runs, rounds }))
+  assert.deepEqual(kinds, [
     { kind: 'review-loop', runs: 1, rounds: [
       { round: '1', rounds: 1, blocker: 3, should: 1 }, { round: '2', rounds: 1, blocker: 0, should: 1 },
       { round: '3', rounds: 1, blocker: 0, should: 1 }, { round: '6+', rounds: 2, blocker: 2, should: 2 },
@@ -119,6 +120,50 @@ test('Review loops separates missing Sol outcomes from recorded zeroes and untag
   const [secondRound, thirdRound] = hubPages['/review-loops'](db).kinds[0].rounds
   assert.deepEqual(secondRound.outcomes, { tracked: 4, recorded: 3, accepted: 2, rejected: 4, duplicate: 6, unrelated: 8, regression: 10 })
   assert.deepEqual(thirdRound.outcomes, { tracked: 1, recorded: 0, ...zero })
+})
+
+test('Review loops counts each loop once by who built and reviewed it, and the loops that reached an arbiter', (t) => {
+  const { db, store } = hubDb(t)
+  const opus = 'claude-opus-5-6'
+  const sol = 'gpt-6.2-sol'
+  const by = (models, row) => ({ ...round({ date: first, round: 1, ...row }), models: { lead: opus, builder: null, reviewer: sol, ...models } })
+  const arbiter = (run, id) => ({ kind: 'review-arbiter', date: first, host: 'claude', session: key('a'), id: key(id), run: run && key(run), model: 'gpt-6.3-astra' })
+  store('machine-a', first, [
+    by({}, { run: '1', blocker: 2 }), by({}, { run: '1', round: 2 }),
+    by({ builder: sol, reviewer: opus }, { run: '2' }),
+    // A second reviewer joins, so no single model reviewed this loop.
+    by({}, { run: '3' }), by({ reviewer: opus }, { run: '3', round: 2 }),
+    // One round predates the models, so an earlier arbiter would be missing too.
+    round({ date: first, round: 1, run: '4' }), by({}, { run: '4', round: 2 }),
+    // A retried arbiter is still one loop.
+    arbiter('1', '5'), arbiter('1', '6'), arbiter('4', '7'), arbiter(null, '8'),
+  ])
+  // Another machine's loop can share a key.
+  store('machine-b', first, [by({}, { run: '1' })])
+  const [{ models, daily, before }] = hubPages['/review-loops'](db).kinds
+  assert.deepEqual(models, {
+    loops: 4, arbitrated: 1, unmatched: 1,
+    pairs: [
+      { implementer: opus, reviewer: sol, loops: 2, arbitrated: 1, rounds: 3, blocker: 2, should: 3 },
+      { implementer: opus, reviewer: 'several', loops: 1, arbitrated: 0, rounds: 2, blocker: 0, should: 2 },
+      { implementer: sol, reviewer: opus, loops: 1, arbitrated: 0, rounds: 1, blocker: 0, should: 1 },
+    ],
+  })
+  assert.deepEqual(daily.find(({ date }) => date === first), { date: first, rounds: 8, blocker: 2, should: 8, loops: 4, arbitrated: 1 })
+  assert.equal(before, null, 'nothing was reported before')
+})
+
+test('Review loops compares with the period before only when every machine reported in both', (t) => {
+  const { db, store } = hubDb(t)
+  const ago = (days) => dateBefore({ date: today, days })
+  for (let days = 14; days > 0; days--) store('machine-a', ago(days), [round({ date: ago(days), round: 1, blocker: days > 7 ? 2 : 1 })])
+  const read = () => hubPages['/review-loops'](db, 7).kinds[0]
+  assert.deepEqual(read().before, { rounds: 7, blocker: 14, should: 7, loops: 0, arbitrated: 0 })
+  // A machine that joins in this period would look like a rise, and its missing day is a gap.
+  store('machine-b', ago(3), [])
+  store('machine-b', ago(1), [])
+  assert.equal(read().before, null)
+  assert.deepEqual(read().daily.map(({ blocker }) => blocker), [1, 1, 1, 1, 1, undefined, 1])
 })
 
 const configCheck = (t, overrides) => {

@@ -82,7 +82,7 @@ const MachineDetail = ({ machine, names, collection, metrics, explore }: {
         <h3 id="machine-counts">This period</h3>
         {/* Rounds per PR has no count for one machine. */}
         <dl className="analytics-list">{metrics.filter(({ id }) => id !== 'reviews').map(({ id, label, value, change, context }) =>
-          <div key={id}><dt>{label}</dt><dd><strong>{value}</strong> {change && <><Change direction={change.direction} tone={change.tone}>{change.text}</Change> </>}<span className="analytics-meta">{context}</span></dd></div>)}</dl>
+          <div key={id}><dt>{label}</dt><dd><strong>{value}</strong> {change && <><Change direction={change.direction} tone={change.tone}>{change.text}</Change> </>}{context && <span className="analytics-meta">{context}</span>}</dd></div>)}</dl>
       </section>
       {explore && <Button variant="secondary" onClick={explore}>Show only this machine</Button>}
     </SheetBody>

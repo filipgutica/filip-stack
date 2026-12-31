@@ -8,9 +8,25 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 export const Timestamp = ({ at }: { at: string }) => <time dateTime={at}>{dateFormat.format(new Date(at))}</time>
 
 export const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
-export const whole = new Intl.NumberFormat()
+export const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
 export const showDate = (date: string) => shortDate.format(new Date(`${date}T12:00:00Z`))
+export const percent = (part: number, all: number) => (all ? (100 * part) / all : null)
+/** How a card's number moved since the period before. */
+export type Shift = { text: string; direction: 'up' | 'down'; tone: 'good' | 'bad' | 'neutral' }
+// A decimal helps only a small change. The badge and its period share one line of a phone's card.
+const share = (value: number) => (value < 10 ? tenths : whole).format(Math.round(value * 10) / 10)
+const tenths = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+/** The move as a percentage. From zero there is none, so it is the difference. Null when nothing moved. */
+export const shiftOf = ({ now, then, format, better }: { now: number; then: number; format: (value: number) => string; better?: Shift['direction'] }): Shift | null => {
+  if (now === then) return null
+  const direction = now > then ? 'up' : 'down'
+  const gap = Math.abs(now - then)
+  return { text: then ? `${share((100 * gap) / Math.abs(then))}%` : format(gap), direction, tone: better ? (better === direction ? 'good' : 'bad') : 'neutral' }
+}
+/** The one line under a card's number. Detail belongs in the page's status or in the panel. */
+export const compared = (size: number, change: Shift | null) => `${change ? 'vs' : 'Same as'} prior ${size}d`
+
 export const quantity = (n: number, unit: string, plural = `${unit}s`) => `${whole.format(n)} ${n === 1 ? unit : plural}`
 export const numeric = (label: string) => ({ label, numeric: true as const })
 

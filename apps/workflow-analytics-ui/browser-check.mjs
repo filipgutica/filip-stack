@@ -62,7 +62,8 @@ const seedAnalytics = async (url) => {
       run: key('c'), round: offset === 1 ? 2 : 1, pr: key('d'),
       findings: { blocker: 1, should: 1, nit: 0 }, newFindings: { blocker: 1, should: 1 },
       preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes' }
-    const loop = offset === 8 ? review : { ...review, outcomes: offset === 3 ? null : { accepted: 0, rejected: 0, duplicate: 1, unrelated: 0, regression: 1 } }
+    const models = { lead: 'claude-opus-5-6', builder: null, reviewer: 'gpt-6.2-sol' }
+    const loop = offset === 8 ? { ...review, models } : { ...review, models, outcomes: offset === 3 ? null : { accepted: 0, rejected: 0, duplicate: 1, unrelated: 0, regression: 1 } }
     const body = serializeEnvelope({ date, rows: [
       { kind: 'day', date, interactiveSessions: 1, eligibleSessions: 1, typedPrompts: offset + 4, eligiblePrompts: offset + 2,
         scheduledRuns: 0, excluded: { opening: 0, 'outside-sources': 0 },
@@ -76,7 +77,8 @@ const seedAnalytics = async (url) => {
         typedPrompts: 0, turns: 3, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
         wallMinutes: 2, transcriptRows: 4, models: [{ model: 'claude-opus-5-5', input: 40000 * offset, output: 8000, cacheRead: 50000, cacheWrite: 2000 }] },
       loop,
-      ...(offset === 1 ? [{ ...review, id: key('8'), run: key('9'), reviewKind: 'review-panel', round: 1 }] : []),
+      ...(offset === 1 ? [{ ...review, id: key('8'), run: key('9'), reviewKind: 'review-panel', round: 1 },
+        { kind: 'review-arbiter', date, host: 'claude', session: key('a'), id: key('6'), run: key('c'), model: 'gpt-6.3-astra' }] : []),
       { kind: 'delegate', date, host: 'claude', session: key('a'), id: key('e'), task: key('f'),
         role: 'implementation', group: 'work', provider: 'codex', native: false, remote: false, restart: false },
     ] })
@@ -324,11 +326,13 @@ const pageChecks = {
     assert.deepEqual([requested.get('Dec 8'), requested.get('Dec 6'), requested.get('Dec 1')], [['6', '5'], ['\u2013', '\u2013'], ['0', '0']])
 
     await openCard(page, 'Prompts to handoff')
-    assert.match(await card(page, 'Prompts to handoff').innerText(), /3\.0[\s,]+3 sessions/u)
+    assert.match(await card(page, 'Prompts to handoff').innerText(), /3\.0/u)
+    await explorer(page).locator('.analytics-facts > div').filter({ hasText: /^Sessions3$/u }).waitFor()
     assert.deepEqual(await cellsOf((await evidenceRows(page, 'First ready handoffs')).first()), ['Dec 8', 'dev', '2', '4', '1'])
 
     await openCard(page, 'Rounds per PR')
-    assert.match(await card(page, 'Rounds per PR').innerText(), /4\.0[\s,]+1 PR\b/u)
+    assert.match(await card(page, 'Rounds per PR').innerText(), /4\.0/u)
+    await explorer(page).getByText(/across 1 PR\b/u).waitFor()
     await explorer(page).getByRole('link', { name: 'See what later rounds found' }).waitFor()
     await explorer(page).getByRole('button', { name: 'Guidance findings' }).press('Enter')
     await explorer(page).getByRole('heading', { name: 'Findings on guidance topics per day', level: 3 }).waitFor()
@@ -388,20 +392,33 @@ const pageChecks = {
   },
   'Review loops': async ({ page }) => {
     const tiles = page.getByRole('group', { name: 'Review loops' })
-    assert.match(await tiles.innerText(), /New blockers[\s,]+3[\s,]+100% found in rounds 1 and 2/u)
-    assert.match(await tiles.innerText(), /Across 1 run\b[\s\S]*2 at round 1, 1 at round 2/u)
-    assert.match(await tiles.innerText(), /1 of 2[\s,]+2 of 3 attempts tracked/u)
-    const outcomes = page.getByRole('region', { name: 'Review decisions by round' }).getByRole('table')
+    const tile = (label) => tiles.locator('.fg-stat-tile').filter({ hasText: label })
+    // Without a complete period before, a card is its label, number and trend.
+    assert.match(await tile('New blockers').innerText(), /^New blockers\s+3\s*$/u)
+    assert.match(await tile('Went to arbiter').innerText(), /^Went to arbiter\s+100%\s*$/u)
+    await page.getByText('1 loop in this period.').waitFor()
+    await page.getByText(/^Rounds 1 and 2 found 100% of the blockers\./u).waitFor()
+    const models = page.getByRole('region', { name: 'Loops by model' }).getByRole('table')
+    await page.getByText('1 of 1 loop went to an arbiter.').waitFor()
+    assert.deepEqual(await models.getByRole('row').nth(1).locator('th, td').allTextContents(), ['claude-opus-5-6', 'gpt-6.2-sol', '1 of 1', '2.0'])
+    await page.getByRole('button', { name: 'Reviewer', exact: true }).press('Enter')
+    await models.getByRole('columnheader', { name: 'Implementer' }).waitFor({ state: 'detached' })
+    assert.deepEqual(await models.getByRole('row').nth(1).locator('th, td').allTextContents(), ['gpt-6.2-sol', '1 of 1', '2.0'])
+    assert.match(await readNote(page, 'About these models'), /A loop counts once\./u)
+    const outcomes = page.getByRole('region', { name: 'Reviews and decisions by round' }).getByRole('table')
     const cells = (label) => outcomes.getByRole('row').filter({ hasText: label }).getByRole('cell').allTextContents()
-    assert.deepEqual(await cells('Recorded'), ['0 of 1', '1 of 1'])
+    assert.deepEqual(await cells('Decisions recorded'), ['0 of 1', '1 of 1'])
+    assert.deepEqual(await cells('Reviews'), ['2', '1'])
     assert.deepEqual(await cells('Regressions'), ['—', '1'])
     assert.deepEqual(await cells('Accepted'), ['—', '0'])
     assert.equal(await page.getByText(/Stop after round 2/u).count(), 0)
-    assert.match(await readNote(page, 'About New findings per loop round'), /Budget hits and arbiter calls are unknown\.[\s\S]*including timeouts and retries/u)
+    assert.match(await readNote(page, 'About these decisions'), /include timeouts and retries/u)
     await page.locator('.fg-chart__bar rect').first().waitFor({ timeout: 5000 })
     await page.getByRole('button', { name: 'Review panels' }).press('Enter')
     await page.getByRole('heading', { name: 'New findings per panel round' }).waitFor()
-    assert.equal(await page.getByRole('region', { name: 'Review decisions by round' }).count(), 0)
+    // Only loops record decisions, models and arbiters.
+    assert.deepEqual(await page.getByRole('region', { name: 'Reviews and decisions by round' }).locator('tbody th').allTextContents(), ['Reviews'])
+    assert.equal(await page.getByRole('region', { name: 'Loops by model' }).count(), 0)
     await page.goBack()
     await outcomes.waitFor()
     assert.deepEqual(await repeatedTickLabels(page), [])
@@ -553,9 +570,16 @@ const checkOverviewComparison = async ({ page, url }) => {
   await page.goto(`${url}/overview?days=7#metric=tokens&view=models`)
   assert.equal(await card(page, 'New tokens').locator('.fg-stat-tile__value').textContent(), '140K')
   // More tokens is neither good nor bad.
-  await card(page, 'New tokens').getByText(/^vs prior 7 days, .* by sub-agents$/u).waitFor({ timeout: 5000 })
-  assert.match(await card(page, 'New tokens').locator('.fg-change[data-tone="neutral"]').innerText(), /^up\s*70K$/u)
+  await card(page, 'New tokens').getByText(/^vs prior 7d$/u).waitFor({ timeout: 5000 })
+  assert.match(await card(page, 'New tokens').locator('.fg-change[data-tone="neutral"]').innerText(), /^up\s*100%$/u)
   assert.equal(await previous(7).textContent(), '70K')
+  // The change and its period share one line in a card of a small phone.
+  const wide = page.viewportSize()
+  await page.setViewportSize({ width: 360, height: 800 })
+  const lines = await page.locator('.analytics-cards .fg-stat-tile__context').evaluateAll((found) => found.map((line) => ({ text: line.innerText, fits: [line, line.lastElementChild].every((part) => part.scrollWidth <= part.clientWidth || getComputedStyle(part).display === 'inline'), height: line.offsetHeight })))
+  assert.ok(lines.length > 1)
+  assert.ok(lines.every(({ fits, height }) => fits && height < 30), JSON.stringify(lines))
+  await page.setViewportSize(wide)
   // The chart draws two models and groups the rest. The list names every one.
   assert.deepEqual((await plottedRows(page, 'New tokens by model')).at(-1).slice(1), ['8K', '6K', '6K', '20K'])
   assert.deepEqual(await explorer(page).getByRole('list', { name: 'By model' }).getByRole('listitem').allTextContents(), ['claude-opus-5-5 56K', 'claude-sonnet-5-5 42K', 'claude-haiku-5-5 28K', 'gpt-6.2-sol 14K'])
@@ -565,8 +589,8 @@ const checkOverviewComparison = async ({ page, url }) => {
   await page.locator('th[scope=row]').getByRole('button').first().click()
   const sheet = page.getByRole('dialog')
   const tokens = sheet.locator('.analytics-list > div').filter({ hasText: 'New tokens' })
-  assert.match(await tokens.locator('.fg-change').innerText(), /^up\s*\d+K$/u)
-  await tokens.getByText(/^vs prior 7 days, /u).waitFor({ timeout: 5000 })
+  assert.match(await tokens.locator('.fg-change').innerText(), /^up\s*[\d.]+%$/u)
+  await tokens.getByText(/^vs prior 7d$/u).waitFor({ timeout: 5000 })
   await page.keyboard.press('Escape')
   await sheet.waitFor({ state: 'detached' })
   await openCard(page, 'Corrections per 100')
@@ -592,8 +616,10 @@ const checkComparison = async ({ browser, url, stateDir }) => {
     const page = await browser.newPage({ colorScheme, viewport: { width: 1200, height: 900 } })
     try {
       await page.goto(`${url}/field-guide`)
-      await page.getByText(/^vs prior 7 days, .* eligible$/u).waitFor({ timeout: 5000 })
-      assert.match(await card(page, 'Checked prompts').locator('.fg-change').innerText(), /^up\s*32$/u)
+      await card(page, 'Checked prompts').getByText(/^vs prior 7d$/u).waitFor({ timeout: 5000 })
+      assert.match(await card(page, 'Checked prompts').locator('.fg-change').innerText(), /^up\s*29%$/u)
+      // The share that a card leaves out is in the page's status.
+      await page.getByText(/^\d+% of \d+ eligible prompts checked\. Compared with/u).waitFor({ timeout: 5000 })
       const tile = card(page, 'Checked prompts')
       assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '144')
       await showView(page, 'Counts')
@@ -695,11 +721,11 @@ const checkComparisonGaps = async ({ browser, url, stateDir }) => {
     assert.doesNotMatch(await context('T3 cards answered'), /vs prior/u)
     for (let offset = 9; offset <= 14; offset++) for (const machine of ['dev', 'solo']) store({ machine, offset, t3: { t3: counts, t3Windows: counts } })
     await open('#metric=requests')
-    assert.match(await context('T3 cards answered'), /No change vs prior 7 days/u)
+    assert.match(await context('T3 cards answered'), /Same as prior 7d/u)
     // A machine that first reports after these dates is not missing from them.
     store({ machine: 'late', offset: 0, t3: { t3: counts, t3Windows: counts } })
     await open('#metric=tokens')
-    assert.match(await context('New tokens'), /vs prior 7 days/u)
+    assert.match(await context('New tokens'), /vs prior 7d/u)
     drop.run('late', dateAt(0))
 
     // A machine can send its reports without Field Guide counts.

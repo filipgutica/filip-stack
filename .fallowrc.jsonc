@@ -22,7 +22,7 @@
     {"file": "plugins/workflow-analytics/scripts/dream-text.mjs", "exports": ["additionalUnsafeTextPatterns", "redactUnsafeText", "scrubVersion", "jsonBytes", "scrubPaths", "cutToJsonBytes", "namesWorkContext", "scrubField"]},
     // workflow-analytics uses these exports. The Field Guide copy must match it byte for byte.
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs", "exports": ["eventIdFor", "agentHandback", "realSourceFor", "transcriptSessionHashes"]},
-    {"file": "plugins/field-guide/skills/field-guide/scripts/dream-sessions.mjs", "exports": ["exact", "sessionRowFields", "assertSessionRow", "sessionRow", "sessionBlock", "modelTokenTotals"]},
+    {"file": "plugins/field-guide/skills/field-guide/scripts/dream-sessions.mjs", "exports": ["exact", "modelOf", "modelName", "sessionRowFields", "assertSessionRow", "sessionRow", "sessionBlock", "modelTokenTotals"]},
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-tool-calls.mjs", "exports": ["t3", "argumentsOf"]},
     { "file": "commitlint.config.js", "exports": ["default"] },
     { "file": ".github/commitlint-pr-title.mjs", "exports": ["default"] },
