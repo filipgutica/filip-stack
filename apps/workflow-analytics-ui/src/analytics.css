@@ -129,11 +129,6 @@
   }
 }
 
-/* The page names the range once. Each sparkline keeps it in its accessible name. */
-:is(.analytics-cards, .analytics-tiles) .fg-sparkline__label {
-  display: none;
-}
-
 #explorer,
 #trend {
   scroll-margin-top: var(--space-4);

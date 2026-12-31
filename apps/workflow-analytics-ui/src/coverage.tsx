@@ -1,4 +1,4 @@
-import { Button, Card, CardBody, CardHeader, CardTitle, CoverageStrip, InfoTip, Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@filipgutica/react-ui'
+import { Button, Card, CardBody, CardHeader, CardTitle, Change, CoverageStrip, InfoTip, Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@filipgutica/react-ui'
 import type { RefObject } from 'react'
 import { DataRows, Facts, LinkButton, Timestamp, machineName, quantity, showDate } from './page-parts'
 import type { Names } from './page-parts'
@@ -81,8 +81,8 @@ const MachineDetail = ({ machine, names, collection, metrics, explore }: {
       <section aria-labelledby="machine-counts">
         <h3 id="machine-counts">This period</h3>
         {/* Rounds per PR has no count for one machine. */}
-        <dl className="analytics-list">{metrics.filter(({ id }) => id !== 'reviews').map(({ id, label, value, context }) =>
-          <div key={id}><dt>{label}</dt><dd><strong>{value}</strong> <span className="analytics-meta">{context}</span></dd></div>)}</dl>
+        <dl className="analytics-list">{metrics.filter(({ id }) => id !== 'reviews').map(({ id, label, value, change, context }) =>
+          <div key={id}><dt>{label}</dt><dd><strong>{value}</strong> {change && <><Change direction={change.direction} tone={change.tone}>{change.text}</Change> </>}<span className="analytics-meta">{context}</span></dd></div>)}</dl>
       </section>
       {explore && <Button variant="secondary" onClick={explore}>Show only this machine</Button>}
     </SheetBody>

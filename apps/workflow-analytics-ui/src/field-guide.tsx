@@ -1,4 +1,4 @@
-import { Card, CardActions, CardBody, CardHeader, CardTitle, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { LineChart } from '@filipgutica/react-ui/charts'
 import { DataRows, LinkButton, PageHeader, Records, Timestamp, machineName, numeric, quantity, revealPanel, showDate, useSelection, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
@@ -24,7 +24,6 @@ const metrics = {
 type Field = 'scored' | 'eligible' | 'captures' | 'misses'
 const keys = Object.keys(metrics) as (keyof typeof metrics)[]
 const count = (value?: number) => value === undefined ? '—' : whole.format(value)
-const signed = new Intl.NumberFormat(undefined, { signDisplay: 'exceptZero' })
 const complete = (day: Day) => day.reported > 0 && day.missing.length === 0
 // Partial totals are evidence, but a smaller reporting population would look like a drop.
 const point = (day: Day, key: Field) => complete(day) ? day[key]! : null
@@ -99,14 +98,18 @@ const Coverage = ({ machines, days, full, missing, partial, open }: {
 }
 
 const total = (list: Day[], key: Field) => list.reduce((sum, day) => sum + day[key]!, 0)
+const checkedShare = (measured: Day[]) => {
+  const eligible = total(measured, 'eligible')
+  return eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible` : 'No eligible prompts'
+}
 // `prior` is null when the two periods cannot be compared.
 const contextOf = (key: typeof keys[number], measured: Day[], prior: Day[] | null) => {
   const change = prior && total(measured, key) - total(prior, key)
-  const comparison = change === null ? '' : `${change === 0 ? 'No change' : signed.format(change)} vs prior ${prior!.length} days`
-  if (key !== 'scored') return comparison || undefined
-  const eligible = total(measured, 'eligible')
-  const share = eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible` : 'No eligible prompts'
-  return comparison ? `${share}, ${comparison}` : share
+  const comparison = change === null ? '' : `${change === 0 ? 'No change ' : ''}vs prior ${prior!.length} days`
+  const direction = change && change > 0 ? 'up' : 'down'
+  // Fewer misses is better. More checks or captures is neither.
+  const shift = change ? <Change direction={direction} tone={key !== 'misses' ? 'neutral' : direction === 'down' ? 'good' : 'bad'}>{count(Math.abs(change))}</Change> : undefined
+  return { change: shift, context: [comparison, key === 'scored' && checkedShare(measured)].filter(Boolean).join(', ') || undefined }
 }
 
 const Reported = ({ size, full, received, prior, compare }: { size: number; full: number; received: number; prior: Day[]; compare: boolean }) => (
@@ -141,12 +144,12 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
       <Reported {...{ size, full, received: measured.length, prior, compare }} />
     </PageHeader>
     {measured.length > 0 && <StatTiles className="analytics-tiles" role="group" aria-label="Metrics">
-      {keys.map((key) => <StatTile key={key} label={metrics[key].label} value={count(total(measured, key))} context={contextOf(key, measured, compare ? prior : null)}
+      {keys.map((key) => <StatTile key={key} label={metrics[key].label} value={count(total(measured, key))} {...contextOf(key, measured, compare ? prior : null)}
         current={key === selected} onClick={() => {
           select({ metric: key })
           requestAnimationFrame(() => revealPanel('trend'))
         }}
-        trend={full > 0 && <Sparkline label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} />} />)}
+        trend={full > 0 && <Sparkline hideLabel kind="bar" label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} />} />)}
     </StatTiles>}
     <section id="trend" tabIndex={-1} aria-labelledby="trend-title">
       <Card>
@@ -155,11 +158,11 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
             <CardTitle asChild><h2 id="trend-title">{label}</h2></CardTitle>
             <InfoTip label="About these counts">
               <p>Field Guide looks for corrections you made to the agent. A nightly model checks prompts for them. The percentage measures how many eligible prompts it checked. It does not grade your writing.</p>
-              <p>A capture means Field Guide saved a lasting preference within a day of the correction. A miss means you had to repeat a correction for a preference already on file. The weekly table shows whether the agent had seen it.</p>
+              <p>A capture means Field Guide saved a lasting preference within a day of the correction. A miss means you had to repeat a correction for a preference already on file, so fewer are better. The weekly table shows whether the agent had seen it.</p>
             </InfoTip>
           </div>
           <CardActions>
-            <SegmentedControl size="sm" label="View" value={view} onValueChange={(next) => select({ metric: selected, view: next })}
+            <SegmentedControl variant="plain" size="sm" label="View" value={view} onValueChange={(next) => select({ metric: selected, view: next })}
               items={viewIds.map((id) => ({ value: id, label: views[id] }))} />
           </CardActions>
         </CardHeader>

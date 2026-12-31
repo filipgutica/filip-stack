@@ -552,13 +552,23 @@ const checkOverviewComparison = async ({ page, url }) => {
   const previous = (days) => explorer(page).locator('.analytics-facts > div').filter({ hasText: `Previous ${days} days` }).locator('dd')
   await page.goto(`${url}/overview?days=7#metric=tokens&view=models`)
   assert.equal(await card(page, 'New tokens').locator('.fg-stat-tile__value').textContent(), '140K')
-  await card(page, 'New tokens').getByText('0% by sub-agents, +70K vs prior 7 days').waitFor({ timeout: 5000 })
+  // More tokens is neither good nor bad.
+  await card(page, 'New tokens').getByText(/^vs prior 7 days, .* by sub-agents$/u).waitFor({ timeout: 5000 })
+  assert.match(await card(page, 'New tokens').locator('.fg-change[data-tone="neutral"]').innerText(), /^up\s*70K$/u)
   assert.equal(await previous(7).textContent(), '70K')
   // The chart draws two models and groups the rest. The list names every one.
   assert.deepEqual((await plottedRows(page, 'New tokens by model')).at(-1).slice(1), ['8K', '6K', '6K', '20K'])
   assert.deepEqual(await explorer(page).getByRole('list', { name: 'By model' }).getByRole('listitem').allTextContents(), ['claude-opus-5-5 56K', 'claude-sonnet-5-5 42K', 'claude-haiku-5-5 28K', 'gpt-6.2-sol 14K'])
   await page.getByRole('heading', { name: 'New tokens vs prior 7 days' }).waitFor()
   assert.deepEqual((await plottedRows(page, 'New tokens vs prior 7 days')).map((row) => row.slice(1)), Array(7).fill(['20K', '10K']))
+  // One machine's sheet has the same change beside its count.
+  await page.locator('th[scope=row]').getByRole('button').first().click()
+  const sheet = page.getByRole('dialog')
+  const tokens = sheet.locator('.analytics-list > div').filter({ hasText: 'New tokens' })
+  assert.match(await tokens.locator('.fg-change').innerText(), /^up\s*\d+K$/u)
+  await tokens.getByText(/^vs prior 7 days, /u).waitFor({ timeout: 5000 })
+  await page.keyboard.press('Escape')
+  await sheet.waitFor({ state: 'detached' })
   await openCard(page, 'Corrections per 100')
   // Corrections cannot cross the baseline, so the card keeps a comparison that can be made.
   await page.getByRole('heading', { name: 'New tokens vs prior 7 days' }).waitFor()
@@ -582,7 +592,8 @@ const checkComparison = async ({ browser, url, stateDir }) => {
     const page = await browser.newPage({ colorScheme, viewport: { width: 1200, height: 900 } })
     try {
       await page.goto(`${url}/field-guide`)
-      await page.getByText(/eligible, \+32 vs prior 7 days$/u).waitFor({ timeout: 5000 })
+      await page.getByText(/^vs prior 7 days, .* eligible$/u).waitFor({ timeout: 5000 })
+      assert.match(await card(page, 'Checked prompts').locator('.fg-change').innerText(), /^up\s*32$/u)
       const tile = card(page, 'Checked prompts')
       assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '144')
       await showView(page, 'Counts')

@@ -232,6 +232,9 @@ A card compares its figure with the period before it only when every machine
 that sends that count sent it on every day of both. Otherwise the panel says why
 there is no comparison. Corrections from before the baseline date are never
 compared with later ones, and 180 days has no earlier period.
+The change sits in a small chip. Green is better and red is worse, for the
+metrics where one direction is better: fewer corrections, fewer rounds per PR,
+more launches with no follow-up, and fewer misses. Other changes stay neutral.
 
 The line under the title lists stale machines, days with missing reports and
 unavailable T3 readings. Press one to see the evidence. A card's total uses the
