@@ -40,10 +40,14 @@ const choiceOf = (entries: Efficiency[], host: Host, model: string | null): Choi
   }
 }
 
-/** Each host's models by name, those that name no single model after them, then the whole host. */
-export const choicesOf = (entries: Efficiency[]): Choice[] => (Object.keys(hostNames) as Host[]).flatMap((host) => {
+/** Reads each host with sessions on its own. */
+const byHost = <T>(entries: Efficiency[], read: (host: Host, own: Efficiency[]) => T[]) => (Object.keys(hostNames) as Host[]).flatMap((host) => {
   const own = entries.filter((entry) => entry.host === host)
-  if (!own.length) return []
+  return own.length ? read(host, own) : []
+})
+
+/** Each host's models by name, those that name no single model after them, then the whole host. */
+export const choicesOf = (entries: Efficiency[]): Choice[] => byHost(entries, (host, own) => {
   const models = [...new Set(own.flatMap((entry) => entry.models.map(({ model }) => model)))]
     .sort((a, b) => Number(unnamed.has(a)) - Number(unnamed.has(b)) || a.localeCompare(b))
   return [...models, null].map((model) => choiceOf(entries, host, model))
@@ -121,3 +125,26 @@ export const figuresOf = ({ entries, choice, machines, reported }: {
     }
   })
 }
+
+/** Shares of the tool results on one host, in percent, over every machine and model with counts. */
+export type Vitals = {
+  host: Host
+  /** Results that say how they ended. */
+  known: Figure
+  /** Results with no recorded error. Harmless and unknown ones are in it. */
+  clean: Figure
+  /** The machine days with sessions, and how many of them have counts. */
+  days: number
+  countedDays: number
+}
+
+/** Each host with sessions, apart, because the two record results differently. */
+export const vitalsOf = (entries: Efficiency[]): Vitals[] => byHost(entries, (host, own) => {
+  const counts = own.flatMap(({ reliability }) => reliability ?? [])
+  const results = resultsOf(own)
+  const without = (part: number) => (counts.length ? ratio({ part: results - part, of: results, scale: 100, min: minResults, unit: 'result' }) : none('No counts yet'))
+  return [{
+    host, known: without(sum(counts.map(({ unknown }) => unknown))), clean: without(sum(counts.flatMap(({ errors }) => Object.values(errors)))),
+    days: own.length, countedDays: counts.length,
+  }]
+})

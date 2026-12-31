@@ -220,8 +220,9 @@ report date tells you how recent the data is. It can differ by machine.
 **Overview** opens on a row of metric cards. Press a card to see its daily
 trend, its breakdown and each machine's share below. Choose a machine in that
 panel to narrow it. A machine without a figure says why, such as "Not collected
-here" or "Not scored yet". **Models** under **New tokens** splits the tokens by
-model, and **Launches** under **No follow-up** shows the sub-agents started.
+here" or "Not scored yet". **Flow** under **New tokens** follows them [from machine
+to model to agent](#where-new-tokens-went), **Models** splits each day by model,
+and **Launches** under **No follow-up** shows the sub-agents started.
 Your choice is part of the page address, so **Back** undoes it and a new date
 range keeps it. **Counts** swaps the chart for the numbers behind it, and the
 information icon beside the title explains how they are measured. The table icon
@@ -233,8 +234,8 @@ A day on which no pull request had its last review is a gap.
 
 Below the panel, **Machines compared** shows [tool errors and token use by
 machine](#errors-and-efficiency-by-machine). Under it, one card compares the
-metric with the period before it day by day, one ranks the models by tokens and
-one shows machine coverage. The first card appears only when a day and the one
+metric with the period before it day by day, one shows [how tool calls
+ended](#tool-results-on-all-machines) and one shows machine coverage. The first card appears only when a day and the one
 it lines up with both have a figure. A machine counts as missing from its first
 report on, so one that joined later leaves the earlier days complete, and the
 card names it.
@@ -324,6 +325,36 @@ its loop, or a delegate's role, provider, restart and follow-ups. Rounds and
 follow-ups outside the selected dates are not included. The page gets counts,
 dates, fixed categories and listed model names, and no title, text, path or
 identifier.
+
+#### Where new tokens went
+
+**Flow** draws one path for each machine, model, and main agent or sub-agents.
+Every column adds up to the **New tokens** card for the same dates and machine. A
+session that used several models counts each model's own tokens.
+
+With more than six models, the largest five have a name and the rest share
+**Other**, with how many it stands for. The drawing leaves out `claude-` from
+model names, so they fit a phone. **Counts** lists every model by its whole name,
+on each machine.
+
+A machine says "No data" when it sent no report, or when its sessions have no
+token record. One that reported and ran nothing shows 0. Tab to the drawing and
+use the arrow keys to read it, or press the table icon for its values.
+
+#### Tool results on all machines
+
+Each gauge is a share of all `results` in the period, over every machine and
+model:
+
+| Gauge | Share of results |
+| --- | --- |
+| Outcome known | Not counted under `unknown` |
+| No recorded error | Not counted under `errors`. Harmless and unknown results are in this share, and an unknown one can hide an error |
+
+Claude and Codex have gauges of their own, because they record results
+differently. Do not compare the two. Below 100 results the gauge has no share and
+says why. When only some days have counts, the card says how many. The gauges do
+not say what a good share is.
 
 #### Errors and efficiency by machine
 

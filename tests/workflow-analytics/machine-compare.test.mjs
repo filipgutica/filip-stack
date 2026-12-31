@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { choicesOf, defaultChoice, figuresOf } from '../../apps/workflow-analytics-ui/src/efficiency.ts'
+import { choicesOf, defaultChoice, figuresOf, vitalsOf } from '../../apps/workflow-analytics-ui/src/efficiency.ts'
 
 const opus = 'claude-opus-5-5'
 const counted = ({ results, unknown = 0, harmless = 0, ...errors }) => ({
@@ -15,7 +15,7 @@ const entry = (machine, date, models, host = 'claude') => {
   const sum = (field) => rows.reduce((total, row) => total + row[field], 0)
   return {
     machine, date, host, sessions: rows.length, typedPrompts: rows.length, turns: sum('turns'), tools: 10, wallMinutes: 5, newTokens: sum('newTokens'),
-    ...(measured.length && { reliability: counted({ results: measured.reduce((total, { results }) => total + results, 0), command: measured.reduce((total, { errors }) => total + errors.command, 0) }) }),
+    ...(measured.length && { reliability: counted({ ...Object.fromEntries(['results', 'unknown', 'harmless'].map((field) => [field, measured.reduce((total, row) => total + row[field], 0)])), command: measured.reduce((total, { errors }) => total + errors.command, 0) }) }),
     models: rows,
   }
 }
@@ -124,4 +124,27 @@ test('each missing figure says why', () => {
   const turnsOf = (turns) => compare({ entries: [entry('laptop', '2026-12-01', [{ turns }])] }).get('laptop').perTurn
   assert.deepEqual([turnsOf(1), turnsOf(19)], [none('Only 1 turn'), none('Only 19 turns')])
   assert.deepEqual(turnsOf(20), { amount: 50, of: 20 })
+})
+
+test('vitals divide by results and keep the two hosts apart', () => {
+  const entries = [
+    entry('laptop', '2026-12-01', [{ reliability: { results: 150, command: 9, unknown: 12, harmless: 40 } }]),
+    entry('desktop', '2026-12-01', [{ model: 'claude-haiku-5-5', reliability: { results: 50, command: 1 } }]),
+    entry('laptop', '2026-12-01', [{ model: 'gpt-6.2-sol', reliability: { results: 400, command: 100 } }], 'codex'),
+    // A day without counts is missing, so it adds nothing to either part.
+    entry('desktop', '2026-12-02', [{ turns: 900 }]),
+  ]
+  assert.deepEqual(vitalsOf(entries), [
+    // Harmless and unknown results are not errors, and only unknown ones have no outcome.
+    { host: 'claude', known: { amount: 94, of: 200 }, clean: { amount: 95, of: 200 }, days: 3, countedDays: 2 },
+    { host: 'codex', known: { amount: 100, of: 400 }, clean: { amount: 75, of: 400 }, days: 1, countedDays: 1 },
+  ])
+})
+
+test('vitals say why there is no share, and leave out a host that ran nothing', () => {
+  const none = (reason) => ({ amount: null, reason })
+  const vital = (entries) => vitalsOf(entries).map(({ host, known, clean }) => [host, known, clean])
+  assert.deepEqual(vital([entry('laptop', '2026-12-01', [{}])]), [['claude', none('No counts yet'), none('No counts yet')]])
+  assert.deepEqual(vital([entry('laptop', '2026-12-01', [{ reliability: { results: 99, command: 9 } }])]), [['claude', none('Only 99 results'), none('Only 99 results')]])
+  assert.deepEqual(vital([]), [])
 })

@@ -45,18 +45,19 @@ const dayCounts = ({ rows, later }) => {
   const of = (kind) => rows.filter((row) => row.kind === kind)
   const [day] = of('day')
   const sessions = of('session')
-  const models = sessions.flatMap(({ models }) => models)
+  const usage = sessions.flatMap(({ sessionKind, models }) => models.map((model) => ({ ...model, newTokens: newTokens(model), child: childKinds.has(sessionKind) })))
+  const spent = (rows) => sum(rows.map((row) => row.newTokens))
+  const byChild = (rows) => spent(rows.filter(({ child }) => child))
   const delegates = of('delegate')
   const work = delegates.filter(({ group }) => group === 'work')
-  const byModel = Map.groupBy(models, ({ model }) => model)
   return {
     ...(day && Object.hasOwn(day, 't3') && { t3: day.t3 }),
     ...(day && Object.hasOwn(day, 't3Windows') && { t3Windows: day.t3Windows }),
     ...(day?.handoffs && { handoffs: day.handoffs }),
-    newTokens: sum(models.map(newTokens)),
-    models: [...byModel].map(([model, usage]) => ({ model, newTokens: sum(usage.map(newTokens)) })),
-    cacheRead: sum(models.map(({ cacheRead }) => cacheRead)),
-    subAgentTokens: sum(sessions.filter(({ sessionKind }) => childKinds.has(sessionKind)).flatMap(({ models }) => models).map(newTokens)),
+    newTokens: spent(usage),
+    models: [...Map.groupBy(usage, ({ model }) => model)].map(([model, own]) => ({ model, newTokens: spent(own), subAgentTokens: byChild(own) })),
+    cacheRead: sum(usage.map(({ cacheRead }) => cacheRead)),
+    subAgentTokens: byChild(usage),
     workDelegates: work.length,
     reviewDelegates: delegates.length - work.length,
     firstTime: work.filter(({ task, restart }) => !restart && !later.has(task)).length,

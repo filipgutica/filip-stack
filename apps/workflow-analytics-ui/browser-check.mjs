@@ -197,7 +197,7 @@ const checkCoverageTable = async (page) => {
 // A metric, its view and its machine live in the fragment: a new period keeps them and Back undoes each one.
 const checkSelection = async (page) => {
   await openCard(page, 'New tokens')
-  await explorer(page).getByRole('button', { name: 'Sub-agent share' }).press('Enter')
+  await explorer(page).getByRole('button', { name: 'Share', exact: true }).press('Enter')
   await explorer(page).getByRole('button', { name: /^solo/u }).press('Enter')
   assert.equal(new URL(page.url()).hash, '#metric=tokens&view=share&machine=solo')
   const heading = explorer(page).getByRole('heading', { name: 'New tokens, solo', level: 2 })
@@ -676,11 +676,6 @@ const checkOverviewComparison = async ({ page, url }) => {
   await selectPeriod(page, 180)
   assert.equal(await previous(180).textContent(), 'Not kept')
   assert.equal(await comparison(page).count(), 0)
-  await selectPeriod(page, 7)
-  await openCard(page, 'Corrections per 100')
-  await page.getByRole('button', { name: 'Explore', exact: true }).press('Enter')
-  await explorer(page).getByRole('list', { name: 'By model' }).waitFor()
-  await page.waitForFunction(() => document.activeElement?.id === 'explorer', undefined, { timeout: 5000 })
 }
 
 const checkComparison = async ({ browser, url, stateDir }) => {
@@ -856,10 +851,6 @@ const checkComparisonGaps = async ({ browser, url, stateDir }) => {
     await page.getByRole('button', { name: '1 T3 reading unavailable' }).press('Enter')
     await explorer(page).getByText('Unavailable', { exact: true }).waitFor()
     assert.equal(await everyone.getAttribute('aria-pressed'), 'true')
-    await open('#metric=requests&machine=solo')
-    await page.getByRole('button', { name: 'Explore', exact: true }).press('Enter')
-    await explorer(page).getByRole('list', { name: 'By model' }).waitFor()
-    assert.equal(await everyone.getAttribute('aria-pressed'), 'true')
 
     // A fragment that names no selection opens the first card, as a reload of it does.
     await page.evaluate(() => { window.location.hash = '#nothing' })
@@ -993,6 +984,100 @@ const checkMachineCompare = async ({ browser, url, stateDir }) => {
   }
 }
 
+/** Seven models, a delegate session of three, a machine that ran nothing, and one that last reported before this week. */
+const seedTokenFlow = (db) => {
+  for (const table of ['ingest_ledger', 'ingest_metrics', 'ingest_machines', 'integration_field_guide']) db.exec(`DELETE FROM ${table}`)
+  const used = (tokens) => Object.entries(tokens).map(([model, thousands]) => ({ model, input: thousands * 1000, output: 0, cacheRead: 9_000_000, cacheWrite: 0 }))
+  const store = (machine, offset, sessions) => {
+    const date = dateBefore({ date: localDate(Date.now()), days: offset })
+    storeIngest({ db, machine, now: Date.now(), text: serializeEnvelope({ date, rows: [comparisonDay(date), ...sessions.map(({ tokens, sessionKind = 'interactive', ...session }, index) => ({ ...comparedSession({ date, id: String(index + 1), ...session }), sessionKind, models: used(tokens) }))] }) })
+  }
+  store('laptop', 1, [
+    { tokens: { 'claude-opus-5-5': 1200 }, reliability: { results: 200, unknown: 10, harmless: 30, errors: { command: 4, denied: 1 } } },
+    { tokens: { 'claude-sonnet-5-5': 600, 'claude-haiku-5-5': 300, 'claude-opus-5-6': 200 }, sessionKind: 'delegate' },
+  ])
+  store('laptop', 2, [{ host: 'codex', tokens: { 'gpt-6.3-astra': 400, 'gpt-6.2-sol': 100, 'gpt-6.2-luna': 40 }, reliability: { results: 40, errors: { command: 30 } } }])
+  store('desktop', 1, [{ tokens: { 'claude-opus-5-5': 500 } }, { tokens: { 'claude-haiku-5-5': 60 }, sessionKind: 'agent-launched' }])
+  store('spare', 1, [])
+  store('attic', 9, [{ tokens: { 'claude-opus-5-5': 700 } }])
+}
+
+const checkTokenFlow = async ({ browser, url, stateDir }) => {
+  const db = new DatabaseSync(join(stateDir, 'hub.db'))
+  try {
+    seedTokenFlow(db)
+  } finally {
+    db.close()
+  }
+  for (const [width, colorScheme] of [[1200, 'light'], [1200, 'dark'], [375, 'light'], [375, 'dark'], [320, 'light']]) {
+    const context = await browser.newContext({ colorScheme, viewport: { width, height: 850 } })
+    const page = await context.newPage()
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(recordPolicyViolations)
+    await page.goto(`${url}/overview?days=7`)
+    await openCard(page, 'New tokens')
+    assert.match(await card(page, 'New tokens').innerText(), /3\.4M/u)
+    await showView(page, 'Flow')
+    const flow = explorer(page).getByRole('figure', { name: 'Where new tokens went' })
+    const labelsOf = async (figure) => {
+      // The drawing follows its first measured width.
+      await figure.locator('.fg-flow__label').first().waitFor()
+      return figure.locator('.fg-flow__label').allTextContents()
+    }
+    assert.deepEqual(await labelsOf(flow), ['attic No data', 'desktop 560K', 'laptop 2.8M', 'spare 0', 'opus-5-5 1.7M', 'sonnet-5-5 600K', 'gpt-6.3-astra 400K', 'haiku-5-5 360K', 'opus-5-6 200K', 'Other (2) 140K', 'Main agent 2.2M', 'Sub-agents 1.2M'])
+    // No name is cut, at any width.
+    assert.deepEqual(await flow.locator('.fg-flow__label span').evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth).map(({ textContent }) => textContent)), [])
+    await flow.getByText('Other is the 2 smallest models. Counts lists every model.').waitFor()
+    // Tab reaches the drawing once, the arrow keys follow a link, and Escape puts its value away.
+    await flow.getByRole('application').focus()
+    const said = flow.getByRole('status')
+    assert.equal(await said.textContent(), 'Machine attic: no data')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await said.textContent(), 'desktop to opus-5-5: 500K, 89% of desktop')
+    await page.keyboard.press('Escape')
+    assert.equal(await said.textContent(), '')
+    const passes = async () => {
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      const cut = await explorer(page).evaluate((panel) => [...panel.querySelectorAll('.fg-segmented__item')].filter((item) => item.getBoundingClientRect().right > panel.getBoundingClientRect().right || item.scrollWidth > item.clientWidth).map(({ textContent }) => textContent))
+      assert.deepEqual(cut, [])
+      const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      assert.deepEqual(axe.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [])
+      assert.deepEqual(await repeatedLandmarks(page), [])
+      assert.deepEqual(await page.evaluate(() => window.policyViolations), [])
+    }
+    await passes()
+    if (capture) await explorer(page).screenshot({ path: join(capture, `flow-${width}-${colorScheme}.png`) })
+
+    // The chart's own table has the drawn links, and Counts has every model.
+    await flow.getByRole('button', { name: 'View data' }).press('Enter')
+    const data = await flow.locator('tbody tr').evaluateAll((rows) => rows.map((row) => [...row.children].map(({ textContent }) => textContent).join(' ')))
+    for (const row of ['laptop Other (2) 140K', 'spare opus-5-5 0', 'All Sub-agents 1.2M']) assert.ok(data.includes(row), `${row} is not in ${data.join(', ')}`)
+    const split = await evidenceRows(page, 'Tokens by machine and model')
+    assert.deepEqual(await split.evaluateAll((rows) => rows.map((row) => [...row.children].map(({ textContent }) => textContent).join(' '))), [
+      'attic No reports — — —', 'desktop claude-opus-5-5 500K 0 500K', 'desktop claude-haiku-5-5 0 60K 60K',
+      'laptop claude-opus-5-5 1.2M 0 1.2M', 'laptop claude-sonnet-5-5 0 600K 600K', 'laptop gpt-6.3-astra 400K 0 400K', 'laptop claude-haiku-5-5 0 300K 300K',
+      'laptop claude-opus-5-6 0 200K 200K', 'laptop gpt-6.2-sol 100K 0 100K', 'laptop gpt-6.2-luna 40K 0 40K', 'spare No sessions 0 0 0',
+    ])
+    await passes()
+    if (capture) await explorer(page).screenshot({ path: join(capture, `flow-counts-${width}-${colorScheme}.png`) })
+    // One machine's flow is that machine's own.
+    await showView(page, 'Flow')
+    await explorer(page).getByRole('button', { name: /^desktop/u }).press('Enter')
+    assert.deepEqual(await labelsOf(explorer(page).getByRole('figure', { name: 'Where new tokens went, desktop' })), ['desktop 560K', 'opus-5-5 500K', 'haiku-5-5 60K', 'Main agent 500K', 'Sub-agents 60K'])
+
+    // Claude and Codex have gauges of their own, and too few results is a reason and not a share.
+    const vitals = page.locator('.fg-card').filter({ has: page.getByRole('heading', { name: 'Tool results, all machines', level: 2 }) })
+    const read = (host) => vitals.getByRole('region', { name: new RegExp(`^${host}`, 'u') }).locator('.fg-gauge').evaluateAll((gauges) => gauges.map((gauge) => [gauge.getAttribute('role'), gauge.getAttribute('aria-label'), gauge.querySelector('.fg-gauge__value').textContent]))
+    assert.deepEqual(await read('Claude · 200 results'), [['meter', 'Outcome known', '95.0%'], ['meter', 'No recorded error', '97.5%']])
+    assert.deepEqual(await read('Codex · Only 40 results'), [['img', 'Outcome known: no data', 'No data'], ['img', 'No recorded error: no data', 'No data']])
+    await vitals.getByText('Counted on 1 of 2 Claude machine days. The others are missing, not zero.').waitFor()
+    assert.match(await readNote(page, 'About tool results'), /it can hide an error/u)
+    if (capture) await vitals.screenshot({ path: join(capture, `vitals-${width}-${colorScheme}.png`) })
+    await context.close()
+  }
+}
+
 let stateDir
 let browser
 try {
@@ -1015,6 +1100,7 @@ try {
   await checkIncompleteDays({ browser, url, stateDir })
   await checkComparisonGaps({ browser, url, stateDir })
   await checkMachineCompare({ browser, url, stateDir })
+  await checkTokenFlow({ browser, url, stateDir })
 } finally {
   await browser?.close()
   child.kill()

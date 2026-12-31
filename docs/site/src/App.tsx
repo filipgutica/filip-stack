@@ -41,6 +41,12 @@ const WorkflowAnalyticsPage = () => (
         assign tokens to a PR or task.
       </p>
       <p>
+        On Overview, press New tokens, then Flow, to follow tokens from each machine to its models and to the
+        main agent or sub-agents. Tool results shows the share with a known outcome and the share with no
+        recorded error, on all machines together. Claude and Codex have gauges of their own.{" "}
+        <a href={`${repository}#where-new-tokens-went`}>See how both are counted</a>.
+      </p>
+      <p>
         Machines compared, on Overview, shows tool errors per 100 results and new tokens per result and per
         turn, for the same model on each machine. Claude and Codex are compared apart, because they report
         errors differently. A machine without enough counts says why. Machines do different work, so a gap
