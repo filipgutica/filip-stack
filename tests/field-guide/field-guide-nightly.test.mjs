@@ -534,9 +534,11 @@ test('a truncated or empty reply is a failed dispatch: the batch stays open and 
 
 const refusal = { body: { choices: [{ message: { role: 'assistant', content: "I can't produce that classification as written." }, finish_reason: 'stop' }], usage: { completion_tokens: 12 } } }
 
-const emptyList = { body: { choices: [{ message: { role: 'assistant', content: '{"items":[]}' }, finish_reason: 'stop' }], usage: { completion_tokens: 12 } } }
+const answer = (items) => ({ body: { choices: [{ message: { role: 'assistant', content: JSON.stringify({ items }) }, finish_reason: 'stop' }], usage: { completion_tokens: 12 } } })
+// A classification of one prompt, as the model returns it.
+const classification = (id) => ({ id, correction: false, durable: false, theme: null, recordId: null, confidence: 'high', paraphrase: '', generality: null })
 
-for (const [name, reply] of [['no classification, such as a refusal,', refusal], ['an empty list', emptyList]]) {
+for (const [name, reply] of [['no classification, such as a refusal,', refusal], ['an empty list', answer([])], ['a list of unknown IDs', answer([classification('ev:unknown')])]]) {
   test(`a reply that is ${name} is a failed dispatch, so the batch is sent again in halves`, async () => {
     await withEndpoint({ respond: ({ index }) => (index === 0 ? reply : null) }, async (endpoint) => {
       const { machine } = await simpleNight(endpoint)
@@ -544,6 +546,27 @@ for (const [name, reply] of [['no classification, such as a refusal,', refusal],
     })
   })
 }
+
+test('a reply that leaves out more than half of a batch, or a field of every item, is a failed dispatch', async () => {
+  const items = (count) => Array.from({ length: count }, (_, index) => claude.user({ text: `Prompt number ${index}`, at: nightDates().at(index) }))
+  const statusAfter = async (reply) => {
+    let status
+    await withEndpoint({ respond: ({ parsed, index }) => (index === 0 ? answer(reply(requestData(parsed).items)) : null) }, async (endpoint) => {
+      const machine = await setupMachine({ endpoint })
+      writeClaudeSession({ machine, id: 'many', cwd: machine.personal, rows: items(5) })
+      json(await dream(machine, ['run', '--night', nightDates().night]))
+      status = Object.values(readState(machine).batches)[0].status
+    })
+    return status
+  }
+  const some = (count) => (sent) => sent.slice(0, count).map(({ id }) => classification(id))
+  assert.equal(await statusAfter(some(1)), 'split')
+  assert.equal(await statusAfter(some(2)), 'split')
+  assert.equal(await statusAfter(some(3)), 'scored')
+  // A second answer for one prompt counts once.
+  assert.equal(await statusAfter((sent) => [...some(2)(sent), ...some(2)(sent)]), 'split')
+  assert.equal(await statusAfter((sent) => some(5)(sent).map(({ paraphrase: _paraphrase, ...item }) => item)), 'split')
+})
 
 // The raw reply files a run kept next to a batch's request, by name.
 const keptReplies = ({ machine, batch }) => {
@@ -1324,16 +1347,17 @@ test('backfill refuses a range that is not whole past dates in order', async () 
   })
 })
 
-test('backfill scores the prompts a scored batch left without a ledger row, again on a second run the same day', async () => {
-  const unknown = { body: { choices: [{ message: { role: 'assistant', content: '{"items":[{"id":"ev:unknown"}]}' }, finish_reason: 'stop' }], usage: { completion_tokens: 5 } } }
-  // The nightly's reply and the first backfill's both answer only an ID that was not sent.
-  await withEndpoint({ respond: ({ index }) => (index <= 1 ? unknown : null) }, async (endpoint) => {
+test('backfill scores the prompts a scored or a skipped batch left without a ledger row, again on a second run the same day', async () => {
+  // The nightly's reply answers the first of two prompts. The first backfill's batch for the other fails twice.
+  const respond = ({ parsed, index }) => (index === 0 ? answer([classification(requestData(parsed).items[0].id)]) : index <= 2 ? answer([]) : null)
+  await withEndpoint({ respond }, async (endpoint) => {
     const { machine } = await simpleNight(endpoint)
     const { date } = nightDates()
-    assert.deepEqual(Object.values(readState(machine).batches).map(({ status, scored }) => [status, scored]), [['scored', 0]])
-    assert.deepEqual(json(await dream(machine, ['backfill', '--from', date, '--to', date])).dates, [{ date, eligible: 2, scored: 0, waiting: 0 }])
+    assert.deepEqual(Object.values(readState(machine).batches).map(({ status, scored }) => [status, scored]), [['scored', 1]])
+    assert.deepEqual(json(await dream(machine, ['backfill', '--from', date, '--to', date])).dates, [{ date, eligible: 2, scored: 1, waiting: 0 }])
+    assert.deepEqual(Object.values(readState(machine).batches).map(({ status }) => status), ['scored', 'skipped'])
     const result = json(await dream(machine, ['backfill', '--from', date, '--to', date]))
-    assert.equal(endpoint.requests.length, 3)
+    assert.equal(endpoint.requests.length, 4)
     assert.deepEqual(result.dates, [{ date, eligible: 2, scored: 2, waiting: 0 }])
     assert.equal(metricsOf(machine, date).scored_prompts, 2)
   })

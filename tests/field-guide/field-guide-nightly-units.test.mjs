@@ -672,6 +672,12 @@ test('the model reply is schema-checked: unknown IDs and duplicates are dropped 
   assert.equal(parseClassification({ content: 'not json', itemIds: [], recordIds: new Set(), themeKeys: new Set() }), null)
 })
 
+test('a changed capital in an enum value keeps the item', () => {
+  const content = JSON.stringify({ items: [{ id: 'ev:1', correction: true, durable: true, theme: null, recordId: null, confidence: 'High', paraphrase: 'x', generality: 'Repo-Specific' }] })
+  const [item] = parseClassification({ content, itemIds: ['ev:1'], recordIds: new Set(), themeKeys: new Set() })
+  assert.deepEqual([item.confidence, item.generality], ['high', 'repo-specific'])
+})
+
 test('a theme the model returns survives only when it is a configured theme key', () => {
   const reply = (theme) => JSON.stringify({ items: [{ id: 'ev:1', correction: true, durable: true, theme, recordId: null, confidence: 'high', paraphrase: 'x' }] })
   const themeOf = (theme) => parseClassification({ content: reply(theme), itemIds: ['ev:1'], recordIds: new Set(), themeKeys: new Set(['docs']) })[0].theme

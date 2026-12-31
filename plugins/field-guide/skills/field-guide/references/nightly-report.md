@@ -269,9 +269,9 @@ eligibility rules shrink that case; they do not remove it. Payloads stay in
   report-only until a probe passes.
 - A reply cut off at `max_tokens` (`finish_reason` `length`, or output tokens
   equal to `max_tokens`), with empty
-  content, or, for a classify batch, with no JSON `items` list or an empty one,
-  such as a refusal in prose, is a failed dispatch: it is not used, and its batch stays
-  open. Recovery applies the same check to a reply a killed run stored. When a
+  content, or, for a classify batch, with no JSON `items` list, such as a
+  refusal in prose, or with valid items for fewer than half of its prompts, is
+  a failed dispatch: it is not used, and its batch stays open. Recovery applies the same check to a reply a killed run stored. When a
   run closes a batch of another date after its last failed dispatch, the
   run's report counts its prompts as not scored after two tries.
 - A failed dispatch whose response was read in full keeps its raw body as

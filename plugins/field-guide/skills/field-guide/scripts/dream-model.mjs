@@ -48,7 +48,8 @@ const nullable = (schema) => ({ anyOf: [schema, { type: 'null' }] })
 
 // The reply shape as a JSON schema, so the reply is held to it and cannot be prose. It is the same
 // for every batch and names no record, theme, or prompt. Every field is required, and one that may
-// not apply is nullable, because strict schemas allow no optional field.
+// not apply is nullable, because strict schemas allow no optional field. `generality` stays last: an
+// array can stop after its first item when an item ends in free text, such as `paraphrase`.
 const replyProperties = {
   id: { type: 'string' },
   correction: { type: 'boolean' },
@@ -191,8 +192,8 @@ export const recoverDispatches = ({ paths, state }) => {
   for (const batch of Object.values(state.batches)) {
     for (const dispatch of batch.dispatches.filter(({ status }) => status === 'reserved')) {
       const stored = readJsonFile({ path: responsePath({ paths, batch, dispatch }), fallback: null })
-      // An earlier runner stored any reply; a classify reply that classifies nothing is a failure.
-      const usable = stored && (batch.kind !== 'classify' || classifiesItems(stored.content))
+      // An earlier runner stored any reply; a classify reply that leaves out most prompts is a failure.
+      const usable = stored && (batch.kind !== 'classify' || classifiesBatch({ content: stored.content, batch }))
       Object.assign(dispatch, usable ? { status: 'ok', outputTokens: stored.outputTokens } : stored ? { status: 'failed', reason: 'reply is no classification' } : { status: 'unknown' })
       changed = true
     }
@@ -277,9 +278,9 @@ export const dispatch = async ({ paths, state, batch, night, endpoint, key }) =>
   batch.dispatches.push(entry)
   saveState({ paths, state })
   let result = await postRequest({ endpoint, key, body, maxTokens: batch.maxTokens })
-  // A classifier sometimes answers in prose, such as a refusal, or with an empty list. Failing that
-  // dispatch lets the batch be sent once more instead of being scored with no items.
-  if (result.ok && batch.kind === 'classify' && !classifiesItems(result.content)) {
+  // A classifier sometimes answers in prose, such as a refusal, or without most of the items. Failing
+  // that dispatch lets the batch be sent once more; a scored batch never is.
+  if (result.ok && batch.kind === 'classify' && !classifiesBatch({ content: result.content, batch })) {
     result = { ok: false, status: 'failed', reason: 'reply is no classification', reply: result.reply }
   }
   if (result.ok) {
@@ -375,14 +376,18 @@ export const storedResponse = ({ paths, batch }) => {
 }
 
 const confidences = new Set(['low', 'medium', 'high'])
+const generalities = new Set(['general', 'repo-specific'])
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
+
+// A provider may change the capitals of an enum value, even under a strict schema.
+const lowerCase = (value) => (typeof value === 'string' ? value.toLowerCase() : value)
 
 const validItem = (item) => typeof item?.id === 'string'
   && typeof item.correction === 'boolean'
   && typeof item.durable === 'boolean'
   && (item.theme === null || (typeof item.theme === 'string' && item.theme.length <= 64 && slug.test(item.theme)))
   && (item.recordId === null || typeof item.recordId === 'string')
-  && confidences.has(item.confidence)
+  && confidences.has(lowerCase(item.confidence))
   && typeof item.paraphrase === 'string'
 
 const jsonFrom = (content) => {
@@ -394,9 +399,18 @@ const jsonFrom = (content) => {
   }
 }
 
-const classifiesItems = (content) => {
+// The first valid item of each ID that was sent, or null when the reply has no items list.
+const answeredItems = ({ content, itemIds }) => {
   const items = jsonFrom(content)?.items
-  return Array.isArray(items) && items.length > 0
+  if (!Array.isArray(items)) return null
+  const expected = new Set(itemIds)
+  return uniqueItems(items.filter((item) => validItem(item) && expected.has(item.id)))
+}
+
+/** Whether a reply classifies at least half of the batch's prompts, so few are left without a score. */
+const classifiesBatch = ({ content, batch }) => {
+  const itemIds = batch.items.map(({ id }) => id)
+  return (answeredItems({ content, itemIds })?.length ?? 0) * 2 >= new Set(itemIds).size
 }
 
 /**
@@ -405,21 +419,15 @@ const classifiesItems = (content) => {
  * theme that is not a configured theme key, becomes null. Returns null when the reply is not JSON with an items list.
  */
 export const parseClassification = ({ content, itemIds, recordIds, themeKeys }) => {
-  const parsed = jsonFrom(content)
-  if (!Array.isArray(parsed?.items)) return null
-  const expected = new Set(itemIds)
-  const seen = new Set()
-  return parsed.items.filter(validItem).filter(({ id }) => {
-    if (!expected.has(id) || seen.has(id)) return false
-    seen.add(id)
-    return true
-  }).map((item) => ({
+  const items = answeredItems({ content, itemIds })
+  return items && items.map((item) => ({
     ...item,
+    confidence: lowerCase(item.confidence),
     durable: item.correction && item.durable,
     theme: themeKeys.has(item.theme) ? item.theme : null,
     recordId: recordIds.has(item.recordId) ? item.recordId : null,
     paraphrase: cutToJsonBytes({ text: item.paraphrase, maxBytes: paraphraseChars * 4 }).slice(0, paraphraseChars),
-    generality: item.generality === 'general' || item.generality === 'repo-specific' ? item.generality : null,
+    generality: generalities.has(lowerCase(item.generality)) ? lowerCase(item.generality) : null,
   }))
 }
 
