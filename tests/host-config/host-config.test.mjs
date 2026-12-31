@@ -138,12 +138,14 @@ const compaction = [
   'features.async_compaction.model_async_compact_threshold_percent = 65',
   '',
 ].join('\n')
+const memoryOff = 'features.memories = false\nfeatures.external_agent_memory_import = false\n'
+const codexDefaults = compaction + memoryOff
 
 test('Codex starts with background compaction for roots and delegates', () => {
   const home = mkdtempSync(join(tmpdir(), 'host-config-codex-'))
   const config = join(home, '.codex/config.toml')
   run({ home, command: 'apply' })
-  assert.equal(read(config), 'model_context_window = 400000\n' + compaction)
+  assert.equal(read(config), 'model_context_window = 400000\n' + codexDefaults)
   if (process.platform !== 'win32') assert.equal(statSync(config).mode & 0o777, 0o600)
   // The manifest retires entire files. It must never own the user's config.
   assert.equal(JSON.parse(read(join(home, '.agents/.filip-stack-host-config.json'))).files['.codex/config.toml'], undefined)
@@ -164,7 +166,7 @@ test('Codex sync preserves local TOML, normalizes root settings and skips a seco
   assert.ok(states(home).some((line) => /^update +\.codex[/\\]config\.toml$/.test(line)))
   assert.equal(read(config), local + old + profile)
   run({ home, command: 'apply' })
-  const expected = compaction.replaceAll('\n', '\r\n') + local + 'model_context_window = 400000 # old\r\n' + profile
+  const expected = codexDefaults.replaceAll('\n', '\r\n') + local + 'model_context_window = 400000 # old\r\n' + profile
   assert.equal(read(config), expected)
   assert.equal(read(`${config}.bak`), local + old + profile)
   assert.ok(states(home).every((line) => line.startsWith('current')))
@@ -174,7 +176,7 @@ test('Codex sync preserves local TOML, normalizes root settings and skips a seco
   assert.equal(existsSync(`${config}.bak.1`), false)
   writeFileSync(config, local + profile)
   run({ home, command: 'apply' })
-  assert.equal(read(config), 'model_context_window = 400000\r\n' + compaction.replaceAll('\n', '\r\n') + local + profile)
+  assert.equal(read(config), 'model_context_window = 400000\r\n' + codexDefaults.replaceAll('\n', '\r\n') + local + profile)
 })
 
 test('Codex keeps a multiline inline table separate from the root setting after it', () => {
@@ -184,7 +186,7 @@ test('Codex keeps a multiline inline table separate from the root setting after 
   const nested = 'profiles.local = {\n  model_context_window = 80000 }\n'
   writeFileSync(config, nested + 'model_context_window = 100000\n')
   run({ home, command: 'apply' })
-  assert.equal(read(config), compaction + nested + 'model_context_window = 400000\n')
+  assert.equal(read(config), codexDefaults + nested + 'model_context_window = 400000\n')
 })
 
 test('Codex updates existing feature tables without changing unrelated flags or profiles', () => {
@@ -192,18 +194,18 @@ test('Codex updates existing feature tables without changing unrelated flags or 
   const config = join(home, '.codex/config.toml')
   mkdirSync(dirname(config))
   const profile = '[profiles.local.features]\nasync_compaction = false\n'
-  const flags = '[features]\nother = true\nasync_compaction_root_only = true # local\n'
+  const flags = '[features]\nother = true\nmemories = true # local\nexternal_agent_memory_import = true\nasync_compaction_root_only = true # local\n'
   const table = '[features.async_compaction]\nenabled = false\nmodel_async_compact_threshold_percent = 80\n'
   writeFileSync(config, flags + table + profile)
   run({ home, command: 'apply' })
-  assert.equal(read(config), 'model_context_window = 400000\n' + flags.replace('true #', 'false #') +
+  assert.equal(read(config), 'model_context_window = 400000\n' + flags.replaceAll('true #', 'false #').replace('import = true', 'import = false') +
     table.replace('false', 'true').replace('80', '65') + profile)
   assert.doesNotMatch(run({ home, command: 'apply' }).stdout, /^wrote /m)
 
   writeFileSync(config, '[features]\nasync_compaction = false\nother = true\n' + profile)
   run({ home, command: 'apply' })
   assert.equal(read(config), 'model_context_window = 400000\n[features]\n' +
-    compaction.replaceAll('features.', '') + 'other = true\n' + profile)
+    codexDefaults.replaceAll('features.', '') + 'other = true\n' + profile)
 })
 
 test('Codex merges inline feature tables, including nested values and shorthand flags', () => {
@@ -212,10 +214,11 @@ test('Codex merges inline feature tables, including nested values and shorthand 
   mkdirSync(dirname(config))
   const other = 'other = { items = ["a,b", "}"] }'
   const settings = 'enabled = true, model_async_compact_threshold_percent = 65'
+  const memory = 'memories = false, external_agent_memory_import = false'
   for (const [local, expected] of [
-    ['features = { }', 'features = {async_compaction_root_only = false, async_compaction.enabled = true, async_compaction.model_async_compact_threshold_percent = 65 }'],
-    [`features = { ${other}, async_compaction = false }`, `features = {async_compaction_root_only = false, ${other}, async_compaction = { ${settings} } }`],
-    ['[features]\nasync_compaction = { enabled = false }', '[features]\nasync_compaction_root_only = false\nasync_compaction = {model_async_compact_threshold_percent = 65, enabled = true }'],
+    ['features = { }', 'features = {async_compaction_root_only = false, async_compaction.enabled = true, async_compaction.model_async_compact_threshold_percent = 65, ' + memory + ' }'],
+    [`features = { ${other}, async_compaction = false }`, `features = {async_compaction_root_only = false, ${memory}, ${other}, async_compaction = { ${settings} } }`],
+    ['[features]\nasync_compaction = { enabled = false }', '[features]\nasync_compaction_root_only = false\n' + memory.replace(', ', '\n') + '\nasync_compaction = {model_async_compact_threshold_percent = 65, enabled = true }'],
   ]) {
     writeFileSync(config, local)
     assert.ok(states(home).some((line) => line.startsWith('update')))
@@ -233,7 +236,7 @@ test('Codex recognizes escaped table names and leaves quoted dots literal', () =
   const unrelated = '"async_compaction.enabled" = false\n'
   writeFileSync(config, header + unrelated)
   run({ home, command: 'apply' })
-  assert.equal(read(config), 'model_context_window = 400000\n' + header + compaction.replaceAll('features.', '') + unrelated)
+  assert.equal(read(config), 'model_context_window = 400000\n' + header + codexDefaults.replaceAll('features.', '') + unrelated)
 })
 
 test('Claude starts with the Brief output style, kept out of the manifest', () => {
@@ -241,7 +244,7 @@ test('Claude starts with the Brief output style, kept out of the manifest', () =
   const settings = join(home, '.claude/settings.json')
   run({ home, command: 'apply' })
   // A list without "$defaults" would switch off Claude Code's built-in auto mode rules.
-  assert.equal(read(settings), `${JSON.stringify({ outputStyle: 'Brief', autoMode: { allow: ['$defaults', ...sharedRules(home)] } }, null, 2)}\n`)
+  assert.equal(read(settings), `${JSON.stringify({ outputStyle: 'Brief', autoMemoryEnabled: false, autoMode: { allow: ['$defaults', ...sharedRules(home)] } }, null, 2)}\n`)
   assert.ok(existsSync(join(home, '.claude/output-styles/brief.md')))
   if (process.platform !== 'win32') assert.equal(statSync(settings).mode & 0o777, 0o600)
   // The manifest retires entire files. It must never own the user's settings.
@@ -252,11 +255,11 @@ test('Claude sync sets only the shared settings, keeps local settings and skips 
   const home = mkdtempSync(join(tmpdir(), 'host-config-claude-'))
   const settings = join(home, '.claude/settings.json')
   mkdirSync(dirname(settings))
-  const local = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Concise",\r\n\t"permissions": { "allow": ["Bash(ls)"] },\r\n\t"autoMode": { "allow": [] }\r\n}'
+  const local = '{\r\n\t"model": "opus",\r\n\t"autoMemoryEnabled": true,\r\n\t"outputStyle": "Concise",\r\n\t"permissions": { "allow": ["Bash(ls)"] },\r\n\t"autoMode": { "allow": [] }\r\n}'
   writeFileSync(settings, local)
   assert.ok(states(home).some((line) => /^update +\.claude[/\\]settings\.json$/.test(line)))
   run({ home, command: 'apply' })
-  const expected = '{\r\n\t"model": "opus",\r\n\t"outputStyle": "Brief",\r\n\t"permissions": {\r\n\t\t"allow": [\r\n\t\t\t"Bash(ls)"\r\n\t\t]\r\n\t},\r\n\t"autoMode": {\r\n\t\t"allow": [\r\n'
+  const expected = '{\r\n\t"model": "opus",\r\n\t"autoMemoryEnabled": false,\r\n\t"outputStyle": "Brief",\r\n\t"permissions": {\r\n\t\t"allow": [\r\n\t\t\t"Bash(ls)"\r\n\t\t]\r\n\t},\r\n\t"autoMode": {\r\n\t\t"allow": [\r\n'
     + `${sharedRules(home).map((rule) => `\t\t\t${JSON.stringify(rule)}`).join(',\r\n')}\r\n\t\t]\r\n\t}\r\n}`
   assert.equal(read(settings), expected)
   assert.equal(read(`${settings}.bak`), local)

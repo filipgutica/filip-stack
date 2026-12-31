@@ -66,8 +66,9 @@ const tables = {
       command: "host-config/claude-settings.json",
       description: (
         <>
-          Sets <code>outputStyle</code> to <code>Brief</code> in <code>~/.claude/settings.json</code> and adds
-          the shared auto mode rules, marked <code>[filip-stack]</code>. Other settings and rules stay, and
+          Sets <code>outputStyle</code> to <code>Brief</code> and turns off Claude&apos;s built-in memory in{" "}
+          <code>~/.claude/settings.json</code>, and adds the shared auto mode rules, marked{" "}
+          <code>[filip-stack]</code>. Other settings and rules stay, and
           apply backs the file up before it changes it.
         </>
       ),

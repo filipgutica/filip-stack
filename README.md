@@ -697,6 +697,11 @@ symlink.
   Brief keeps replies short: outcome first, full sentences, proof linked
   instead of pasted. Other settings, the indent unit, line endings and key
   order stay. Apply backs the file up before it changes it.
+- Built-in agent memory, off. Apply sets `autoMemoryEnabled` to `false` in
+  `~/.claude/settings.json`, and `features.memories` and
+  `features.external_agent_memory_import` to `false` in `~/.codex/config.toml`.
+  Field Guide holds durable learning instead, where you can read and edit it.
+  Apply changes these settings only. It leaves saved memory files in place.
 - Shared Claude auto mode rules, from `autoMode.allow` in the same file. Apply
   adds each one to `autoMode.allow` in `~/.claude/settings.json` with a
   `[filip-stack]` prefix, and later updates or removes only the rules with that
