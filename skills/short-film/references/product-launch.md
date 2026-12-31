@@ -1,0 +1,55 @@
+# Product launch films
+
+Use this for a short launch or feature film built from a product's interface, with a moving camera, depth, short captions and music. For a tool whose viewers should repeat the commands, use [Developer demos](developer-demos.md) instead. Its fixed stage suits teaching. This one suits showing off a change.
+
+## Keep the claim true
+
+- Build the interface from the product's own source, tokens and wording, or record it. Show only features that ship. Tell the user which parts are rebuilt.
+- Fill it with invented, neutral content. Leave out real names, private projects and third-party logos you have no permission to use.
+- Learn framing, pacing and light from a reference film. Do not copy its scenes, captions or music.
+
+## Plan on the beat
+
+- Give each feature one beat: a close-up, one visible change and a caption of two to four words. Name the benefit or the action, not the component.
+- Choose the music first and note its tempo, bars and biggest hit. At 96 BPM a beat is 0.625 s and a four-beat bar is 2.5 s. Write times as beats in the timeline, so a new tempo moves everything.
+- Put the click on a downbeat and the largest reveal on the biggest hit. Start the camera move early enough to arrive before the hit. A short drop in the music just before it makes the hit larger.
+- Start the reveal on the hit. Let it finish within a beat or so, then hold long enough to read.
+- Use music the user has the rights to. For a test, synthesize a simple track and keep music and effects as separate files.
+
+## Move one camera
+
+- Treat the interface as one object in a 3D scene. Describe each framing by the interface point it centers, where that point sits on screen, the scale and the tilt. Move between framings instead of cutting.
+- Nest two groups: one for planned moves and one for a slow drift that never stops. The frame then stays alive while people read.
+- Keep the subject and its destination in the same close-up. If a row moves into a group, show both.
+- Tilt close-ups by about 10 to 15 degrees. Flatten to about 5 for the full window.
+- Build the interface large, about 2400 px wide for a 1080p film, and scale it down. Enlarging a small one blurs its text.
+
+## Add depth and light
+
+- Put large, soft color shapes behind the window and drift them slower than it. A little static grain hides banding in dark gradients.
+- Blur the parts of the interface the beat is not about. Bring them into focus as the camera pulls back.
+- Leave clear space for the caption beside the window. A dark interface on a dark background needs a thin light edge.
+- For a before and after, stack both versions and wipe between them with a bright edge. Isolate each version's layers (`isolation: isolate`), or text from the lower one shows through. Hide the lower one after the wipe.
+- Raise the cursor slightly toward the camera, or it sinks into a tilted window. Keep its tip on the control and off the label.
+
+## Blur fast motion
+
+When the camera holds still and only flat elements slide, turn on HyperFrames' `data-motion-blur`, including for the final render. It only softens turns and zooms, so when the camera itself moves fast, average extra frames instead:
+
+1. Copy the composition without audio, make it four times longer and nest its timeline at `timeScale(1/4)`.
+2. Render the copy at 240 fps. A 60 fps film then has 16 samples for each frame.
+3. Average eight of each 16, which matches a 180-degree shutter, and add the sound at normal speed.
+
+```sh
+ffmpeg -i slow.mp4 -i mix.wav -filter_complex "[0:v]tmix=frames=8,select='eq(mod(n\,16)\,7)',setpts=N/60/TB[v]" -map "[v]" -map 1:a -r 60 -c:v libx264 -crf 16 -pix_fmt yuv420p film.mp4
+```
+
+Inspect the fastest frame of each move. Separate copies of text mean too few samples. The slow copy takes several times longer to render, so judge timing on the normal one first.
+
+## Prove it, then extend
+
+First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the first changed frame in the picture. They should fall within two frames of each other.
+
+Run HyperFrames' `lint` before each render, because a script error renders a blank film. Read its `check` report too. Small type is acceptable in the full-window view only when nobody needs to read it.
+
+Watch once at normal speed with sound, then once muted on a phone-sized view. Can you name each feature without the captions? If you can only sample frames, say that nobody has watched the pacing.

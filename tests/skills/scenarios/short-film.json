@@ -32,6 +32,13 @@
       "expectedReference": "painted-cutouts.md"
     },
     {
+      "id": "short-film-product-launch",
+      "prompt": "Use $short-film to make a 30-second launch video for the redesigned sidebar in our desktop app. I want a moving camera, short captions and music.",
+      "activation": "explicit",
+      "expectedSkill": "short-film",
+      "expectedReference": "product-launch.md"
+    },
+    {
       "id": "short-film-web-control",
       "prompt": "Turn this story into a scrolling web page with an illustration that moves as I scroll through each chapter.",
       "expectedSkill": "scroll-story"
@@ -370,6 +377,64 @@
         "none": "show the result in place at once, with no travel"
       },
       "accept": ["none"]
+    },
+    {
+      "id": "film-launch-camera",
+      "task": "A 30-second launch film shows two features in different corners of a desktop app's window. The rebuilt interface is one 3D object, and music plays throughout. How do you get from the first feature to the second?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "camera": "move the camera from one close-up to the next in the same scene",
+        "cut": "cut straight to the next close-up",
+        "fixed": "keep one fixed full-window view for both features"
+      },
+      "accept": ["camera"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-launch-tutorial-control",
+      "task": "A 30-second film teaches developers to run two commands of a command-line tool. They should be able to repeat each step. The terminal fits the frame at a readable size. How do you get from the first command to the second?",
+      "files": ["skills/short-film/references/developer-demos.md"],
+      "options": {
+        "camera": "move the camera from one close-up to the next in the same scene",
+        "cut": "cut straight to the next close-up",
+        "fixed": "keep one fixed view of the terminal for both commands"
+      },
+      "accept": ["fixed"]
+    },
+    {
+      "id": "film-launch-reveal-hit",
+      "task": "In a product launch film the music's biggest hit lands at 5.0 s. A 0.6-second wipe turns the old interface into the new one. How do you time the wipe?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "start": "start the wipe on the hit",
+        "end": "finish the wipe on the hit",
+        "before": "start the wipe one beat before the hit"
+      },
+      "accept": ["start"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-launch-camera-blur",
+      "task": "This is the final render of a launch film made in HyperFrames. In its fastest move the camera zooms out and turns from a close-up to the full window, and each frame looks like a separate sharp still. How do you add motion blur?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "builtin": "turn on HyperFrames' data-motion-blur",
+        "average": "render extra in-between frames of a slowed copy and average them",
+        "none": "leave every frame sharp"
+      },
+      "accept": ["average"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-launch-caption-blur",
+      "task": "This is the final render of a launch film made in HyperFrames. The camera holds still while one flat caption slides quickly sideways, and each frame looks like a separate sharp still. What is the simplest way to add motion blur?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "builtin": "turn on HyperFrames' data-motion-blur",
+        "average": "render extra in-between frames of a slowed copy and average them",
+        "none": "leave every frame sharp"
+      },
+      "accept": ["builtin"]
     }
   ]
 }
