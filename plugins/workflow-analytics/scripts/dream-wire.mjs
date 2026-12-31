@@ -60,7 +60,7 @@ const project = ({ row, keyOf }) => {
   const base = { kind, date }
   switch (kind) {
     case 'session':
-      return { ...base, ...pick(row, ['host', 'sessionKind', 'source', 'typedPrompts', 'turns', 'tools', 'wallMinutes', 'transcriptRows', 'models']), session: keyOf('session', row.session) }
+      return { ...base, ...pick(row, ['host', 'sessionKind', 'source', 'typedPrompts', 'turns', 'tools', 'wallMinutes', 'transcriptRows', 'models', 'reliability']), session: keyOf('session', row.session) }
     case 'review-round':
       return { ...base, ...pick(row, ['host', 'reviewKind', 'round', 'findings', 'newFindings', 'preventable', 'verdict', 'outcomes', 'models']), id: keyOf('review', row.id),
         session: keyOf('session', row.session), run: keyOf('run', row.run), pr: row.pr === null ? null : keyOf('pr', row.pr) }

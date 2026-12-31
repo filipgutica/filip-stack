@@ -1,5 +1,6 @@
 // The closed analytics wire schema shared by the machine serializer and the hub.
 import { exact, modelName, sessionRowFields } from './dream-sessions.mjs'
+import { errorKinds } from './dream-tool-outcomes.mjs'
 
 const count = (value) => Number.isSafeInteger(value) && value >= 0
 const bool = (value) => typeof value === 'boolean'
@@ -23,6 +24,11 @@ const handoffs = (value) => {
   if (onePrompt > sessions || prompts > 2_147_483_647) return false
   return sessions === onePrompt ? prompts === sessions : prompts >= sessions * 2 - onePrompt
 }
+
+// Every result has one outcome, so those named here cannot exceed the results.
+const reliabilityFields = { results: count, unknown: count, harmless: count, errors: countsOf(...errorKinds), turnErrors: count, abortedTurns: count }
+const reliability = (value) => exact(value, reliabilityFields) && value.results <= 2_147_483_647
+  && [value.unknown, value.harmless, ...Object.values(value.errors)].reduce((sum, n) => sum + n, 0) <= value.results
 
 export const validT3Counts = countsOf('evals', 'reviews', 'access', 'delivery', 'other', 'accepted', 'declined')
 
@@ -66,6 +72,12 @@ const rowKinds = {
   'escaped-fixes': { kind: oneOf('escaped-fixes'), date: wireDate, week: (value) => typeof value === 'string' && /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/u.test(value), fixes: count, reviewed: count, pending: count },
 }
 
+// Saved days without these fields must still validate when the outbox retries them.
+const optionalFields = {
+  day: { t3: nullable(validT3Counts), t3Windows: nullable(validT3Counts), handoffs },
+  session: { reliability },
+}
+
 // The row as the plain JSON value its text would hold. Checking this copy, not the value passed in,
 // means a getter, a proxy, or a toJSON cannot change the text after the check.
 const plainCopy = (value) => {
@@ -85,11 +97,9 @@ const serializeRow = (value) => {
   const row = plainCopy(value)
   const kind = row?.kind
   let fields = Object.hasOwn(rowKinds, kind) ? rowKinds[kind] : null
-  // Saved days without this field must still validate when the outbox retries them.
-  for (const source of ['t3', 't3Windows']) {
-    if (kind === 'day' && Object.hasOwn(row, source)) fields = { ...fields, [source]: nullable(validT3Counts) }
+  for (const [name, validate] of Object.entries(optionalFields[kind] ?? {})) {
+    if (Object.hasOwn(row, name)) fields = { ...fields, [name]: validate }
   }
-  if (kind === 'day' && Object.hasOwn(row, 'handoffs')) fields = { ...fields, handoffs }
   if (kind === 'review-round' && row.reviewKind === 'review-loop' && Object.hasOwn(row, 'outcomes')) {
     fields = { ...fields, outcomes: nullable((value) => exact(value, outcomeFields)) }
   }
