@@ -1,0 +1,7 @@
+interface:
+  display_name: "Thread record"
+  short_description: "Explore requests, decisions and results across a thread"
+  default_prompt: "Use $thread-record to keep a private record as this work evolves."
+
+policy:
+  allow_implicit_invocation: false

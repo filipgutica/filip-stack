@@ -1,3 +1,10 @@
+# [6.124.0](https://github.com/filipgutica/filip-stack/compare/v6.123.0...v6.124.0) (2026-12-31)
+
+
+### Features
+
+* **workflow-analytics:** chart rounds per PR and open Log details ([#515](https://github.com/filipgutica/filip-stack/issues/515)) ([ab3f220](https://github.com/filipgutica/filip-stack/commit/ab3f220a44df1a5ae334dbb4bc4be335437665a5))
+
 # [6.123.0](https://github.com/filipgutica/filip-stack/compare/v6.122.0...v6.123.0) (2026-12-31)
 
 

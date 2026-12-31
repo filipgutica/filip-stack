@@ -8,6 +8,7 @@ import { sessionRow } from './dream-sessions.mjs'
 import { preventableThemes, reviewKinds } from './dream-wire-schema.mjs'
 import { cutoffDate, escapedWindowDays, pruneDays, storeReviewedPrs, writeLedger } from './client-ledger.mjs'
 import { encodeDay, wireKey } from './dream-wire.mjs'
+import { reliabilityCounter } from './session-reliability.mjs'
 import { t3Days } from './t3-requests.mjs'
 import { readJson } from './client-files.mjs'
 
@@ -79,18 +80,18 @@ const countHandoff = ({ day, handedOff }, { facts: { handoff }, host, hash }, si
 
 // Reduce each transcript to ledger rows and the events needed to link delegates across forks.
 // Only the current file needs its parsed rows and cached date cuts.
-const addSession = ({ reading, session, config, classifiers, repos }) => {
+const addSession = ({ reading, session, path, config, classifiers, repos, reliability }) => {
   const { day, parents, sessions, reviews } = reading
   countSession(day, session)
   const [cwd] = session.cwds
   const source = cwd && realSourceFor({ path: cwd, sources: config.sources })
   if (!source) return
   countHandoff(reading, session, config.since)
-  if (session.facts.transcriptRows > 0) {
-    sessions.push(sessionRow({
-      session, date: day.date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
-    }))
-  }
+  const row = session.facts.transcriptRows > 0 ? sessionRow({
+    session, date: day.date, source: source.work ? 'work' : 'personal', id: undefined, repo: null, observations: [],
+  }) : null
+  if (row) sessions.push(row)
+  reliability.add({ row, path, facts: session.facts })
   // A delegated implementer can itself launch a review. Keep delegate
   // workload counts on the original parents, but collect these rounds too.
   if (parentKinds.has(session.kind)) parents.push(delegateSession(session, source))
@@ -124,6 +125,7 @@ export const measure = ({ root, db, key, config, dates, collectorRelease, listMe
   const files = transcriptFiles({ minMtimeMs: new Date(`${from}T00:00:00`).getTime() })
   const classifiers = readClassifiers(root)
   const repos = new Map()
+  const reliability = reliabilityCounter()
   const requests = t3Days(config.t3Requests, dates)
   const windows = dates.map((date, index) => ({
     day: { ...newDay({ date, collectorRelease }), ...requests[index] }, activeSince: windowStart({ date, since: config.since }),
@@ -133,9 +135,10 @@ export const measure = ({ root, db, key, config, dates, collectorRelease, listMe
     const transcript = openTranscript(file)
     for (const reading of windows) {
       const session = readSession({ transcript, sources: config.sources, date: reading.day.date, activeSince: reading.activeSince })
-      if (session) addSession({ reading, session, config, classifiers, repos })
+      if (session) addSession({ reading, session, path: file.path, config, classifiers, repos, reliability })
     }
   }
+  reliability.settle()
   const readings = windows.map(({ day, sessions, reviews, continuations, parents }) => {
     completeReviews(continuations)
     const { date } = day

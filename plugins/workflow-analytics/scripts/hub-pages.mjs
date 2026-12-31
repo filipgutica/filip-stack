@@ -1,6 +1,7 @@
 // Count closed calendar days using one hub clock reading for the whole page.
 import { dateBefore, datesBetween, localDate } from './dream-calendar.mjs'
 import { analyticsPages, ledgerRows } from './hub-analytics.mjs'
+import { machineEfficiency } from './hub-efficiency.mjs'
 import { log } from './hub-log.mjs'
 import { ledgerDays, outcomeKeys } from './dream-wire-schema.mjs'
 
@@ -117,6 +118,7 @@ const measuredRange = ({ db, machines, start, end }) => {
     collection,
     days,
     fieldGuide: fieldGuide.map(({ machine, date, day }) => ({ machine, date, ...guideFields(day) })),
+    efficiency: machineEfficiency(rows),
   }
 }
 

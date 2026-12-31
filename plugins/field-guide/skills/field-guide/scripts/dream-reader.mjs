@@ -9,6 +9,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { claudeUsage, codexUsage, usageSince } from './dream-sessions.mjs'
 import { escapeRegExp, sha256Hex } from './dream-text.mjs'
 import { unwrapToolCall } from './dream-tool-calls.mjs'
+import { claudeOutcomes, codexItem, codexOutcomes } from './dream-tool-outcomes.mjs'
 
 export const normalizeRemote = (remote) => {
   if (!remote) return ''
@@ -138,6 +139,7 @@ const claudeFacts = ({ rows, session }) => {
     ...spanOf(owned),
     transcriptRows: owned.length,
     models: claudeUsage(owned),
+    outcomes: claudeOutcomes({ rows, owned }),
     turns: owned.filter((row) => row.type === 'user' && !row.isMeta && claudeOpening(row) !== null).length,
     copiedRows: new Set(rows.filter(({ forkedFrom, uuid }) => forkedFrom && typeof uuid === 'string').map(({ uuid }) => uuid)),
   }
@@ -168,10 +170,12 @@ function* transcriptLines(path) {
 }
 
 // Preserve row indices and timestamps for date cuts. Codex repeats media in
-// compactions and completion events. Only response items supply the result text.
+// compactions and completion events. Only response items supply the result text, and a completed
+// item leaves its tool call's outcome.
 const trimCodexRow = (row) => {
   const payload = row.payload
   if (row.type === 'compacted' || (row.type === 'event_msg' && payload?.type === 'item_completed')) {
+    if (payload) row.item = codexItem(payload)
     delete row.payload
   } else if (row.type === 'response_item' && (payload?.type === 'function_call_output' || payload?.type === 'custom_tool_call_output')) {
     payload.output = textOf(payload.output)
@@ -365,6 +369,7 @@ const codexSession = ({ rows, unread, path }) => {
     ...spanOf(rows),
     transcriptRows: rows.length,
     models: codexUsage(rows),
+    outcomes: codexOutcomes({ rows, meta }),
     forked: Boolean(meta.forked_from_id),
     turns: rows.filter(({ type, payload }) => type === 'event_msg' && payload?.type === 'task_started').length,
   }
@@ -906,6 +911,9 @@ const dayFacts = ({ after, before }) => ({
   wallMinutes: since(after.wallMinutes, before?.wallMinutes),
   tools: toolsSince({ after: after.tools, before: before?.tools ?? [] }),
   models: usageSince({ after: after.models, before: before?.models ?? [] }),
+  // An outcome depends only on earlier rows, so a later cut only adds to the list.
+  outcomes: after.outcomes.slice(before?.outcomes.length ?? 0),
+  earlierOutcomes: before?.outcomes ?? [],
 })
 
 /**
