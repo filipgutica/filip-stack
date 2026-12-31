@@ -1,3 +1,10 @@
+# [6.121.0](https://github.com/filipgutica/filip-stack/compare/v6.120.0...v6.121.0) (2026-12-31)
+
+
+### Features
+
+* **host-config:** turn off built-in Claude and Codex memory ([#511](https://github.com/filipgutica/filip-stack/issues/511)) ([74649f7](https://github.com/filipgutica/filip-stack/commit/74649f7b39b573e800e7d013bcd4be89eed9fa4c))
+
 # [6.120.0](https://github.com/filipgutica/filip-stack/compare/v6.119.0...v6.120.0) (2026-12-31)
 
 
