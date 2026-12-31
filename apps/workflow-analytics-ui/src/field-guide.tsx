@@ -147,7 +147,7 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
           select({ metric: key })
           requestAnimationFrame(() => revealPanel('trend'))
         }}
-        trend={full > 0 && <Sparkline hideLabel kind="bar" label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} />} />)}
+        trend={full > 0 && <Sparkline hideLabel kind="bar" label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} labels={days.map(({ date }) => showDate(date))} formatValue={count} />} />)}
     </StatTiles>}
     <section id="trend" tabIndex={-1} aria-labelledby="trend-title">
       <Card>

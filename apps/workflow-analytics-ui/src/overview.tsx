@@ -169,15 +169,16 @@ export const Overview = ({ data }: { data: OverviewData }) => {
   // The panel's content stays while the sheet closes.
   const closeSheet = () => setSheet({ panel, open: false })
   const range = `${showDate(data.period.start)} to ${showDate(data.period.end)}`
+  const days = data.collection.map(({ date }) => showDate(date))
   return <>
     <PageHeader title="Overview" period={data.period} hash={hash}>
       <Exceptions data={data} metrics={everything} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests', counts, null)} />
     </PageHeader>
     {metric && view && <>
       <StatTiles className="analytics-cards" role="group" aria-label="Metrics">
-        {everything.map(({ id, label, value, change, context, spark, counted }) => <StatTile key={id} label={label} value={value} context={context} change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
+        {everything.map(({ id, label, value, change, context, spark, counted, views: [{ format }] }) => <StatTile key={id} label={label} value={value} context={context} change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
           current={id === metric.id} onClick={() => show(id)}
-          trend={spark?.some((point) => point !== null) && <Sparkline hideLabel kind={counted ? 'bar' : 'line'} label={`${label} by day, ${range}`} values={spark} />} />)}
+          trend={spark?.some((point) => point !== null) && <Sparkline hideLabel kind={counted ? 'bar' : 'line'} label={`${label} by day, ${range}`} values={spark} labels={days} formatValue={format} />} />)}
       </StatTiles>
       <Explorer {...{ data, metric, view, machine, choose }} records={selection.view === counts} />
     </>}

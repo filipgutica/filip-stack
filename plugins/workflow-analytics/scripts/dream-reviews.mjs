@@ -167,7 +167,7 @@ const openRunFor = ({ keys, open, call }) => {
 const workKeysOf = (text, pr = null) => ({
   repos: new Set([repoOf(pr?.includes('/') ? pr : text)].filter(Boolean)),
   branches: new Set([
-    ...[...text.matchAll(/\bbranch:?\s+`?([\w.-]+\/[\w./-]*[\w-])/giu)].map((match) => match[1]),
+    ...[...text.matchAll(/\bbranch:?\s+`?([\w.-]+\/[\w./-]*[\w-])/giu)].map((match) => match[1]).filter((name) => !/^(?:origin|upstream)\//u.test(name)),
     // Prefixes that are not also folder names, as `docs/` and `test/` are.
     ...(text.match(/\b(?:feat|fix|chore|refactor|perf)\/[\w./-]*[\w-]/gu) ?? []),
   ]),
@@ -260,8 +260,9 @@ const launchedModel = ({ session, event }) => {
 // it too. Two pull requests with a number in common can still be one work, because a brief also
 // cites older ones. Anything else, such as the same repo alone, is unclear.
 const builtBy = ({ work, loop }) => {
-  if (otherWork({ ...work, prs: new Set() }, loop)) return 'other'
+  if (apart(work.repos, loop.repos)) return 'other'
   if (!work.branches.isDisjointFrom(loop.branches) || !work.prs.isDisjointFrom(loop.prs)) return 'same'
+  if (apart(work.branches, loop.branches)) return 'other'
   const shared = !work.refs.isDisjointFrom(loop.refs.union(loop.prs))
   if (apart(work.prs, loop.prs)) return shared ? 'unclear' : 'other'
   return shared ? 'likely' : 'unclear'

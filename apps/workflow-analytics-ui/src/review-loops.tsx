@@ -1,4 +1,5 @@
 import type { Period, Shift } from './page-parts'
+import { useState } from 'react'
 import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { StackedBarChart } from '@filipgutica/react-ui/charts'
 import { DataRows, PageHeader, compared, numeric, percent, quantity, shiftOf, showDate, useSelection, whole } from './page-parts'
@@ -38,6 +39,16 @@ const ByRound = ({ rounds }: { rounds: Round[] }) => {
     </DataRows>
   )
 }
+
+const ByDay = ({ daily, loop }: { daily: Kind['daily']; loop: boolean }) => (
+  <DataRows label="Daily counts" columns={['Day', numeric('Blockers'), numeric('Should-fix'), numeric('Reviews'), ...(loop ? [numeric('To arbiter')] : [])]}>
+    {daily.slice().reverse().map((day) => <tr key={day.date}>
+      <th scope="row"><time dateTime={day.date}>{showDate(day.date)}</time></th>
+      {(['blocker', 'should', 'rounds'] as const).map((field) => <td key={field} data-numeric>{day[field] === undefined ? '—' : whole.format(day[field])}</td>)}
+      {loop && <td data-numeric>{day.loops ? `${whole.format(day.arbitrated!)} of ${whole.format(day.loops)}` : '—'}</td>}
+    </tr>)}
+  </DataRows>
+)
 
 const groupings = { pairs: 'Pairs', implementer: 'Implementer', reviewer: 'Reviewer' } as const
 type Grouping = keyof typeof groupings
@@ -98,19 +109,39 @@ const ByModel = ({ models, grouping, choose }: { models: Models; grouping: Group
   </Card>
 }
 
-type TileProps = { label: string; now: number | null; then: number | null | undefined; format: (value: number) => string; size: number; daily: (number | null)[]; kind?: 'line' | 'bar'; days: string; empty?: string; points?: boolean }
+type TileProps = { label: string; now: number | null; then: number | null | undefined; format: (value: number) => string; size: number; daily: (number | null)[]; kind?: 'line' | 'bar'; days: string[]; empty?: string; points?: boolean }
 const Tile = ({ label, now, then, format, size, daily, kind = 'bar', days, empty, points }: TileProps) => {
   const comparable = now !== null && typeof then === 'number'
   const change: Shift | null = comparable ? shiftOf({ now, then, format, points }) : null
   return <StatTile label={label} value={now === null ? '—' : format(now)}
     change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
     context={comparable ? compared(size, change) : now === null ? empty : undefined}
-    trend={daily.some((value) => value !== null) && <Sparkline hideLabel kind={kind} label={`${label} by day, ${days}`} values={daily} />} />
+    trend={daily.some((value) => value !== null) && <Sparkline hideLabel kind={kind} label={`${label} by day, ${days[0]} to ${days.at(-1)}`} values={daily} labels={days} formatValue={format} />} />
 }
 
 // The badge is the gap between the two printed figures.
 const rounded = (value: number | null) => (value === null ? null : Math.round(value))
 const arbiterShare = (totals?: Partial<Totals> | null) => percent(totals?.arbitrated ?? 0, totals?.loops ?? 0)
+
+/** The same counts by round, or by day as the cards show them, for a keyboard and a screen reader too. */
+const Counts = ({ rounds, daily, loop }: { rounds: Round[]; daily: Kind['daily']; loop: boolean }) => {
+  const [byDay, setByDay] = useState(false)
+  return (
+    <Card>
+      <CardHeader>
+        <div className="analytics-titled">
+          <CardTitle asChild><h2>{byDay ? 'Daily counts' : loop ? 'Reviews and decisions by round' : 'Reviews by round'}</h2></CardTitle>
+          {loop && !byDay && <InfoTip label="About these decisions">Counts come from the lead’s summary line after each review, and include timeouts and retries. Accepted excludes regressions that an earlier fix caused. A dash means no summary. Whether a loop used up its agreed rounds is unknown.</InfoTip>}
+        </div>
+        <CardActions>
+          <SegmentedControl variant="plain" size="sm" label="Show by" value={byDay ? 'day' : 'round'} onValueChange={(value) => setByDay(value === 'day')}
+            items={[{ value: 'round', label: 'Round' }, { value: 'day', label: 'Day' }]} />
+        </CardActions>
+      </CardHeader>
+      <CardBody>{byDay ? <ByDay {...{ daily, loop }} /> : <ByRound rounds={rounds} />}</CardBody>
+    </Card>
+  )
+}
 
 const KindPanel = ({ period, kind, rounds, daily, before, models, grouping, choose }: Kind & { period: Period; grouping: Grouping; choose: (grouping: Grouping) => void }) => {
   const early = rounds.filter(({ round }) => round === '1' || round === '2')
@@ -119,7 +150,7 @@ const KindPanel = ({ period, kind, rounds, daily, before, models, grouping, choo
   const count = (field: 'blocker' | 'should' | 'rounds') => ({
     now: sum(rounds, field), then: before?.[field], format: (value: number) => whole.format(value), daily: daily.map((day) => day[field] ?? null),
   })
-  const shared = { size: period.size, days: `${showDate(period.start)} to ${showDate(period.end)}` }
+  const shared = { size: period.size, days: daily.map(({ date }) => showDate(date)) }
   return <>
     <StatTiles className="analytics-tiles" role="group" aria-label={titles[kind]}>
       <Tile {...shared} {...count('blocker')} label="New blockers" />
@@ -137,15 +168,7 @@ const KindPanel = ({ period, kind, rounds, daily, before, models, grouping, choo
           info={`New blockers and should-fix findings, estimated from the reviewers’ replies. Round 6+ groups later passes.${loop ? '' : ' Panels include councils.'}`}
           note={blockers ? `Rounds 1 and 2 found ${share(percent(sum(early, 'blocker'), blockers))} of the blockers. Fewer reviews reach later rounds.` : undefined} />
       </CardBody></Card>
-      <Card>
-        <CardHeader>
-          <div className="analytics-titled">
-            <CardTitle asChild><h2>{loop ? 'Reviews and decisions by round' : 'Reviews by round'}</h2></CardTitle>
-            {loop && <InfoTip label="About these decisions">Counts come from the lead’s summary line after each review, and include timeouts and retries. Accepted excludes regressions that an earlier fix caused. A dash means no summary. Whether a loop used up its agreed rounds is unknown.</InfoTip>}
-          </div>
-        </CardHeader>
-        <CardBody><ByRound rounds={rounds} /></CardBody>
-      </Card>
+      <Counts {...{ rounds, daily, loop }} />
     </div>
   </>
 }

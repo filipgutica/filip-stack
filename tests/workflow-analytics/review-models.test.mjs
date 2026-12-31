@@ -56,6 +56,11 @@ test('an issue number can point to a builder but never rules one out', async (t)
   // An older pull request in the brief does not rule out the one its reply opened.
   const older = build('Rows', 'Follow-up to PR #40 in workspace/app.', sol)
   assert.deepEqual(await builders(older, claude.result({ toolUseId: older.message.content[0].id, at, text: 'Opened example/app#45.' }), review('')), ['unknown'])
+  // Neither the base branch nor "fix/decline" in the brief is the work's own branch.
+  const opened = build('Rows', 'In workspace/app.', sol)
+  const reply = claude.result({ toolUseId: opened.message.content[0].id, at, text: 'Opened https://github.com/example/app/pull/45' })
+  assert.deepEqual(await builders(build('A', 'Branch feat/a from branch origin/main.', sol), build('B', 'Branch feat/b from branch origin/main.', 'claude-sonnet-5-6'), review('Branch feat/a, base branch origin/main.', 'review-loop round 1/2 rows')), [sol])
+  assert.deepEqual(await builders(opened, reply, review('Compare with branch origin/main. Then fix/decline.')), [sol])
   // Two delegates share the issue, so the branch decides, and without one nobody can tell.
   const both = ['feat/a', 'feat/b'].map((branch, index) => build(branch, `Branch ${branch} in workspace/app. Part of #44.`, [sol, 'claude-sonnet-5-6'][index]))
   assert.deepEqual(await builders(...both, review('Part of #44. Branch feat/a.', 'review-loop round 1/2 rows')), [sol])
