@@ -12,8 +12,8 @@ importers:
         specifier: 1.0.78
         version: 1.0.78
       '@filipgutica/react-ui':
-        specifier: 2.0.0
-        version: 2.0.0(@filipgutica/design-system@1.0.78)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 2.2.0
+        version: 2.2.0(@filipgutica/design-system@1.0.78)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -81,8 +81,8 @@ packages:
     resolution: {integrity: sha512-TeGgFPq8CZ9IyL5lGezKE2yx10OoeVIMvGq3dzbOGIVZAFrf6199zf99QDBeZ276OO+m6JBdnUy1jApuBRupKQ==}
     engines: {node: '>=22.12'}
 
-  '@filipgutica/react-ui@2.0.0':
-    resolution: {integrity: sha512-xAgVT3oQPVgVjtQUTIxFO8f2POlHXvKL7L8ojLXG2DLWMXJsauPNqvT2iP0vynTRkthCq8L2jIqSDXvrHZnSvQ==}
+  '@filipgutica/react-ui@2.2.0':
+    resolution: {integrity: sha512-2wJXa14tHuxYIpOUwc94rGhZOYYNmqaOW0wfY2DSwMMhashvn195X0Mx455J073cDWwwNpiUNkIj6UstQLproA==}
     engines: {node: '>=22.12'}
     peerDependencies:
       '@filipgutica/design-system': ~1.0.74
@@ -686,7 +686,7 @@ snapshots:
     dependencies:
       jsonc-parser: 3.3.1
 
-  '@filipgutica/react-ui@2.0.0(@filipgutica/design-system@1.0.78)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@filipgutica/react-ui@2.2.0(@filipgutica/design-system@1.0.78)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 9.3.8(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

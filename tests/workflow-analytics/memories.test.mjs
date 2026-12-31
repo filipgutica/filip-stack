@@ -231,7 +231,7 @@ test('two writes at once apply one and refuse the other as stale', async (t) => 
 
 test('memory text is on the Memories page alone, and a failing guide puts none in an answer or the log', async (t) => {
   const hub = await start(t)
-  for (const path of ['/', '/overview', '/review-loops', '/log', '/reports', '/field-guide', '/report/v1/status', '/memory', '/missing']) {
+  for (const path of ['/', '/overview', '/machines', '/review-loops', '/log', '/reports', '/field-guide', '/report/v1/status', '/memory', '/missing']) {
     const answer = await hub.get(path)
     assert.equal(holdsMemory(answer.text), false, path)
     if (path === '/overview') assert.match(answer.headers['content-security-policy'], /connect-src 'none'/u)

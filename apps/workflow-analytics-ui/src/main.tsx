@@ -13,6 +13,8 @@ import { Log } from './log'
 import type { LogData } from './log'
 import { Overview } from './overview'
 import type { OverviewData } from './overview-metrics'
+import { Machines } from './machines'
+import type { MachinesData } from './machines'
 import { ReviewLoops } from './review-loops'
 import type { ReviewLoopsData } from './review-loops'
 import { FieldGuide } from './field-guide'
@@ -20,7 +22,7 @@ import type { FieldGuideData } from './field-guide'
 import { Memories } from './memories'
 import type { MemoriesData } from './memories'
 
-type Pages = { Overview: OverviewData; 'Review loops': ReviewLoopsData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData; Memory: MemoriesData }
+type Pages = { Overview: OverviewData; Machines: MachinesData; 'Review loops': ReviewLoopsData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData; Memory: MemoriesData }
 type Nav = { nav?: { fieldGuide?: boolean; memories?: boolean } }
 
 const readPageData = <Data,>(): Data | null => {
@@ -39,6 +41,7 @@ const readPageData = <Data,>(): Data | null => {
 const nav = readPageData<Nav>()?.nav
 const links = [
   { href: '/overview', label: 'Overview' },
+  { href: '/machines', label: 'Machines' },
   { href: '/review-loops', label: 'Review loops' },
   { href: '/log', label: 'Log' },
   { href: '/reports', label: 'Reports' },
@@ -65,6 +68,7 @@ if (root) createRoot(root).render(
       links={links.map((link) => ({ ...link, href: link.href + window.location.search, current: link.href === path }))} />
     <main id="main" tabIndex={-1} className="analytics-main">
       {title === 'Overview' && <Page name="Overview" View={Overview} />}
+      {title === 'Machines' && <Page name="Machines" View={Machines} />}
       {title === 'Review loops' && <Page name="Review loops" View={ReviewLoops} />}
       {title === 'Log' && <Page name="Log" View={Log} />}
       {title === 'Reports' && <Page name="Reports" View={Reports} />}

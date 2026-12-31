@@ -1,6 +1,7 @@
 import { compact, compared, machineName, percent, quantity, shiftOf, showDate, whole } from './page-parts'
 import type { Names, Period, Shift } from './page-parts'
-import type { Efficiency } from './efficiency'
+import { tokenFlow, tokenSplits } from './token-flow'
+import type { Flow } from './token-flow'
 
 const reasons = { evals: 'Evals', reviews: 'Review passes', access: 'Access', delivery: 'Delivery', other: 'Other' }
 const decisions = { accepted: 'Allowed', declined: 'Declined' }
@@ -15,9 +16,10 @@ export type Day = {
   date: string
   handoffs?: { sessions: number; prompts: number; onePrompt: number }
   newTokens?: number
-  models?: { model: string; newTokens: number }[]
+  models?: { model: string; newTokens: number; subAgentTokens: number }[]
   cacheRead?: number
   subAgentTokens?: number
+  sessions?: number
   workDelegates?: number
   reviewDelegates?: number
   firstTime?: number
@@ -34,7 +36,6 @@ type Range = {
   collection: { date: string; missing: string[] }[]
   days: Day[]
   fieldGuide: Day[]
-  efficiency: Efficiency[]
 }
 export type OverviewData = Range & {
   period: Period
@@ -57,15 +58,11 @@ const oneDecimal = (value: number) => value.toFixed(1)
 const wholePercent = (value: number) => `${Math.round(value)}%`
 
 type Value = number | null
-export type View = {
+type ViewBase = {
   id: string
   label: string
   title: string
   unit: string
-  kind: 'line' | 'bar'
-  series: string[]
-  /** One value for each series, by day. `null` is a gap; 0 is a measured zero. */
-  points: { date: string; label: string; values: Value[] }[]
   format: (value: number) => string
   note?: string
   /** The figure the machine list compares, over the rows it is given. */
@@ -77,6 +74,13 @@ export type View = {
   /** The chart's parts over the whole period, when there can be more than it draws. */
   breakdown?: { label: string; items: { label: string; amount: number }[] }
 }
+export type Trend = ViewBase & {
+  kind: 'line' | 'bar'
+  series: string[]
+  /** One value for each series, by day. `null` is a gap; 0 is a measured zero. */
+  points: { date: string; label: string; values: Value[] }[]
+}
+export type View = Trend | (ViewBase & { kind: 'flow'; flow: Flow })
 export type Evidence = { title: string; columns: string[]; rows: (string | number)[][]; note?: string }
 export type Metric = {
   id: MetricId
@@ -88,11 +92,14 @@ export type Metric = {
   /** One short line. Absent when the two periods cannot be compared. */
   context?: string
   summary: string
-  views: View[]
+  /** The first one is by day, and its sum or only series is the card's own figure. */
+  views: [Trend, ...View[]]
   facts: { label: string; value: string }[]
   how: string
   link?: { href: string; label: string }
   evidence: Evidence
+  /** A second table under it, for what the days do not show. */
+  split?: Evidence
   /** The headline's own value for each day of the period, or null when the hub sends no daily count for it. */
   spark: Value[] | null
   /** The headline is a count, so its days are bars. */
@@ -416,6 +423,24 @@ export const modelTotals = (rows: Day[]) => {
   for (const { model, newTokens } of rows.flatMap(({ models = [] }) => models)) totals.set(model, (totals.get(model) ?? 0) + newTokens)
   return [...totals].map(([label, amount]) => ({ label, amount })).sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label))
 }
+/**
+ * The tokens by machine, model and agent, for the flow and its table. A machine that reported no session measured 0. One
+ * without a report, or whose sessions have no token record, is unknown.
+ */
+const flowOf = ({ data, machine: only }: Scope, rows: Day[]) => {
+  const splits = tokenSplits(rows)
+  // Every machine with tokens has a place, or the columns would not add up to the headline.
+  const machines = [...new Set([...data.machines.map(({ label }) => label), ...rows.map(({ machine }) => machine)])].filter((label) => only === null || label === only)
+  const [reported, ran] = [rows, rows.filter(({ sessions }) => sessions)].map((found) => new Set(found.map(({ machine }) => machine)))
+  const idle = machines.filter((label) => reported.has(label) && !ran.has(label))
+  const flow = tokenFlow({ splits, machines: machines.map((id) => ({ id, label: machineName(data.names, id) })), idle })
+  const blank = (label: string) => idle.includes(label) ? ['No sessions', 0, 0, 0] : [reported.has(label) ? 'No token record' : 'No reports', '—', '—', '—']
+  return { flow, table: machines.flatMap((label) => {
+    const own = splits.filter(({ machine }) => machine === label).sort((a, b) => b.newTokens - a.newTokens || a.model.localeCompare(b.model))
+    return (own.length ? own.map(({ model, newTokens, subAgentTokens }) => [model, ...[newTokens - subAgentTokens, subAgentTokens, newTokens].map((value) => compact.format(value))]) : [blank(label)])
+      .map((cells) => [machineName(data.names, label), ...cells])
+  }) }
+}
 const subAgentShare = (rows: Day[]) => percent(total(rows, 'subAgentTokens'), total(rows, 'newTokens'))
 const tokens = (scope: Scope): Metric => {
   const { rows: all, dates, partial, data: { names } } = scope
@@ -426,6 +451,7 @@ const tokens = (scope: Scope): Metric => {
   const drawn = models.slice(0, models.length > 3 ? 2 : 3).map(({ label }) => label)
   const others = models.length > drawn.length
   const earlier = before(scope, { id: 'tokens', now: fresh, headline: (found) => total(found, 'newTokens'), format: (value) => compact.format(value) })
+  const { flow, table } = flowOf(scope, rows)
   const points = daily(dates, rows, (found, date) => partial.has(date) ? null : [total(found, 'newTokens') - total(found, 'subAgentTokens'), total(found, 'subAgentTokens')], 2)
   return {
     id: 'tokens', label: 'New tokens', counted: true, spark: points.map(({ values: [main, child] }) => (main === null || child === null ? null : main + child)),
@@ -436,8 +462,12 @@ const tokens = (scope: Scope): Metric => {
       id: 'total', label: 'Tokens', title: 'New tokens per day', unit: 'Tokens', kind: 'bar', series: ['Main agent', 'Sub-agents'],
       points,
       format: (value) => compact.format(value), note: partialCount(scope), measure: (found) => total(found, 'newTokens'), absent: noReports,
-    }, {
-      id: 'share', label: 'Sub-agent share', title: 'Share spent by sub-agents', unit: 'Percent of new tokens', kind: 'line', series: ['Sub-agent share'],
+    }, ...(models.length ? [{
+      id: 'flow', label: 'Flow', title: 'Where new tokens went', unit: 'Tokens', kind: 'flow' as const, flow,
+      format: (value: number) => compact.format(value), measure: (found: Day[]) => total(found, 'newTokens'), absent: noReports,
+      note: flow.folded ? `Other is the ${flow.folded} smallest models. Counts lists every model.` : undefined,
+    }] : []), {
+      id: 'share', label: 'Share', title: 'Share spent by sub-agents', unit: 'Percent of new tokens', kind: 'line', series: ['Sub-agent share'],
       points: daily(dates, rows, (found) => [subAgentShare(found)]), format: wholePercent, note: `A gap means no new tokens or no report. ${partialRate}`, measure: subAgentShare, absent: () => 'No new tokens',
     }, ...(models.length ? [{
       id: 'models', label: 'Models', title: 'New tokens by model', unit: 'Tokens', kind: 'bar' as const, series: [...drawn, ...(others ? ['Other models'] : [])],
@@ -459,6 +489,7 @@ const tokens = (scope: Scope): Metric => {
     how: 'New tokens are input, output, and cache writes. Cache reads are left out: they re-read context the model already has, billed at a fraction of the price. Sub-agents are delegate and agent-launched sessions. Tokens per PR and per sub-agent task are unknown. The hub cannot link usage to individual PRs or tasks. Token share alone cannot tell you which model to choose.',
     evidence: { title: 'Tokens by machine', columns: ['Day', 'Machine', 'New tokens', 'By sub-agents', 'Share'],
       rows: byDay(rows, names, (day) => [compact.format(day.newTokens!), compact.format(day.subAgentTokens!), dash(subAgentShare([day]), wholePercent)]) },
+    split: models.length ? { title: 'Tokens by machine and model', columns: ['Machine', 'Model', 'Main agent', 'Sub-agents', 'New tokens'], rows: table } : undefined,
   }
 }
 

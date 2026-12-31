@@ -45,18 +45,20 @@ const dayCounts = ({ rows, later }) => {
   const of = (kind) => rows.filter((row) => row.kind === kind)
   const [day] = of('day')
   const sessions = of('session')
-  const models = sessions.flatMap(({ models }) => models)
+  const usage = sessions.flatMap(({ sessionKind, models }) => models.map((model) => ({ ...model, newTokens: newTokens(model), child: childKinds.has(sessionKind) })))
+  const spent = (rows) => sum(rows.map((row) => row.newTokens))
+  const byChild = (rows) => spent(rows.filter(({ child }) => child))
   const delegates = of('delegate')
   const work = delegates.filter(({ group }) => group === 'work')
-  const byModel = Map.groupBy(models, ({ model }) => model)
   return {
     ...(day && Object.hasOwn(day, 't3') && { t3: day.t3 }),
     ...(day && Object.hasOwn(day, 't3Windows') && { t3Windows: day.t3Windows }),
     ...(day?.handoffs && { handoffs: day.handoffs }),
-    newTokens: sum(models.map(newTokens)),
-    models: [...byModel].map(([model, usage]) => ({ model, newTokens: sum(usage.map(newTokens)) })),
-    cacheRead: sum(models.map(({ cacheRead }) => cacheRead)),
-    subAgentTokens: sum(sessions.filter(({ sessionKind }) => childKinds.has(sessionKind)).flatMap(({ models }) => models).map(newTokens)),
+    newTokens: spent(usage),
+    models: [...Map.groupBy(usage, ({ model }) => model)].map(([model, own]) => ({ model, newTokens: spent(own), subAgentTokens: byChild(own) })),
+    cacheRead: sum(usage.map(({ cacheRead }) => cacheRead)),
+    subAgentTokens: byChild(usage),
+    sessions: sessions.length,
     workDelegates: work.length,
     reviewDelegates: delegates.length - work.length,
     firstTime: work.filter(({ task, restart }) => !restart && !later.has(task)).length,
@@ -118,7 +120,6 @@ const measuredRange = ({ db, machines, start, end }) => {
     collection,
     days,
     fieldGuide: fieldGuide.map(({ machine, date, day }) => ({ machine, date, ...guideFields(day) })),
-    efficiency: machineEfficiency(rows),
   }
 }
 
@@ -132,6 +133,14 @@ const overview = (db, { start, end, size }) => {
     guideStarts: guideStarts({ db, end }),
     ...measuredRange({ db, machines, start, end }),
     previous: size * 2 <= ledgerDays ? { ...before, ...measuredRange({ db, machines, ...before }) } : null,
+  }
+}
+
+const machines = (db, { start, end }) => {
+  const reported = new Set(db.prepare('SELECT machine FROM ingest_ledger WHERE date BETWEEN ? AND ?').all(start, end).map(({ machine }) => machine))
+  return {
+    machines: machineList(db, end).map(({ label }) => ({ label, reported: reported.has(label) })),
+    efficiency: machineEfficiency(ledgerRows({ db, start, end, kinds: ['session'] })),
   }
 }
 
@@ -253,5 +262,5 @@ const fieldGuidePage = (db, period) => {
   return { ...page, machines, daily }
 }
 
-const pages = { ...analyticsPages, '/overview': overview, '/review-loops': reviewLoops, '/field-guide': fieldGuidePage, '/log': log }
+const pages = { ...analyticsPages, '/overview': overview, '/machines': machines, '/review-loops': reviewLoops, '/field-guide': fieldGuidePage, '/log': log }
 export const hubPages = Object.fromEntries(Object.entries(pages).map(([path, read]) => [path, ranged(path, read)]))

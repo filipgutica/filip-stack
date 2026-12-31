@@ -1,17 +1,16 @@
 import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, StatCard, StatCards, StatusLine } from '@filipgutica/react-ui'
-import { LineChart, StackedBarChart } from '@filipgutica/react-ui/charts'
+import { FlowDiagram, LineChart, StackedBarChart } from '@filipgutica/react-ui/charts'
 import type { ChartRow } from '@filipgutica/react-ui/charts'
 import { useRef, useState } from 'react'
 import { CoverageCard, CoverageSheet, gapsPanel, staleMachines } from './coverage'
 import { DataRows, Facts, LinkButton, PageHeader, Records, compact, machineName, quantity, revealPanel, showDate, useSelection } from './page-parts'
 import { comparisonOf, machineFigures, modelTotals, readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
-import type { Metric, OverviewData, View } from './overview-metrics'
-import { MachineCompare } from './machine-compare'
+import type { Evidence as EvidenceTable, Metric, OverviewData, Trend, View } from './overview-metrics'
 
 const seriesKeys = ['first', 'second', 'third'] as const
 type SeriesKey = typeof seriesKeys[number]
 
-const TrendChart = ({ view, suffix }: { view: View; suffix: string }) => {
+const TrendChart = ({ view, suffix }: { view: Trend; suffix: string }) => {
   const Chart = view.kind === 'bar' ? StackedBarChart : LineChart
   const known = view.points.some(({ values }) => values.some((value) => value !== null))
   const data: ChartRow<SeriesKey>[] = known ? view.points.map(({ label, values }) => ({
@@ -20,6 +19,10 @@ const TrendChart = ({ view, suffix }: { view: View; suffix: string }) => {
   return <Chart headingLevel={3} title={view.title + suffix} data={data} unit={view.unit} categoryLabel="Day" formatValue={view.format} note={view.note}
     series={view.series.map((label, index) => ({ key: seriesKeys[index], label }))} />
 }
+
+const ViewChart = ({ view, suffix }: { view: View; suffix: string }) => view.kind === 'flow'
+  ? <FlowDiagram headingLevel={3} title={view.title + suffix} columns={view.flow.columns} links={view.flow.links} unit={view.unit} formatValue={view.format} note={view.note} />
+  : <TrendChart view={view} suffix={suffix} />
 
 // Compares the machines on the plotted figure. A row narrows the panel to that machine.
 const MachineFilter = ({ data, metric, view, machine, choose }: {
@@ -33,7 +36,10 @@ const MachineFilter = ({ data, metric, view, machine, choose }: {
   // A label never holds a space, so this cannot be one.
   const everyone = 'all machines'
   return <section className="analytics-machines" aria-labelledby="by-machine">
-    <h3 id="by-machine">By machine</h3>
+    <div className="analytics-beside">
+      <h3 id="by-machine">By machine</h3>
+      <a className="analytics-link" href={`/machines?days=${data.period.size}`}>Compare</a>
+    </div>
     <BarList label="By machine" formatValue={view.format} value={machine ?? everyone} onValueChange={(next) => choose(next === everyone ? null : next)}
       total={{ value: everyone, label: 'All machines', amount: rows.length ? view.measure(rows) : null }}
       items={machines} emptyLabel="—" />
@@ -44,7 +50,7 @@ const MachineFilter = ({ data, metric, view, machine, choose }: {
 // The view that swaps the chart for the counts behind it.
 const counts = 'counts'
 
-const Evidence = ({ metric: { evidence } }: { metric: Metric }) => <Records title={evidence.title}>
+const Evidence = ({ evidence }: { evidence: EvidenceTable }) => <Records title={evidence.title}>
   {evidence.rows.length ? <DataRows label={evidence.title} columns={evidence.columns}>
     {evidence.rows.map(([day, ...cells], index) => <tr key={index}>
       <th scope="row">{day}</th>{cells.map((cell, column) => <td key={column}>{cell}</td>)}
@@ -81,7 +87,10 @@ const Explorer = ({ data, metric, view, records, machine, choose }: {
       </CardHeader>
       <CardBody className="analytics-explorer">
         <div className="analytics-plot">
-          {records ? <Evidence metric={metric} /> : <TrendChart key={view.title} view={view} suffix={suffix} />}
+          {records ? <div className="analytics-breakdowns">
+            <Evidence evidence={metric.evidence} />
+            {metric.split && <Evidence evidence={metric.split} />}
+          </div> : <ViewChart key={view.title} view={view} suffix={suffix} />}
           <div className="analytics-breakdowns">
             <MachineFilter {...{ data, metric, view, machine }} choose={(next) => choose({ machine: next })} />
             {view.breakdown && <section className="analytics-machines" aria-labelledby="breakdown">
@@ -161,7 +170,7 @@ export const Overview = ({ data }: { data: OverviewData }) => {
   const view = metric?.views.find(({ id }) => id === selection.view) ?? metric?.views[0]
   const choose = (next: { metric?: string; view?: string; machine?: string | null }) => {
     const target = next.machine === undefined ? machine : next.machine
-    select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined, compare: selection.compare })
+    select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined })
   }
   const show = (id: string, next?: string, scope = machine) => {
     choose({ metric: id, view: next, machine: scope })
@@ -187,7 +196,6 @@ export const Overview = ({ data }: { data: OverviewData }) => {
       </StatCards>
       <Explorer {...{ data, metric, view, machine, choose }} records={selection.view === counts} />
     </>}
-    {data.machines.length > 0 && <MachineCompare data={data} chosen={selection.compare} choose={(compare) => select({ ...selection, compare })} />}
     <div className="analytics-row">
       {metric && <CompareCard {...{ data, metric, machine }} metrics={narrowed} />}
       {modelTotals(data.days).length > 0 && <ModelsCard data={data} explore={() => {

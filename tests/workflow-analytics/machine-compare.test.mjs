@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { choicesOf, defaultChoice, figuresOf } from '../../apps/workflow-analytics-ui/src/efficiency.ts'
+import { choicesOf, defaultChoice, figuresOf, uncountedOf } from '../../apps/workflow-analytics-ui/src/efficiency.ts'
 
 const opus = 'claude-opus-5-5'
 const counted = ({ results, unknown = 0, harmless = 0, ...errors }) => ({
@@ -37,34 +37,48 @@ test('a model on one host never mixes with the other host', () => {
     entry(machine, '2026-12-01', [{ model: 'several', reliability: { results: 100, command: 1 } }]),
     entry(machine, '2026-12-01', [{ model: 'several', reliability: { results: 400, command: 100 } }], 'codex'),
   ])
-  assert.deepEqual(choicesOf(entries).map(({ id }) => id), ['claude.several', 'claude', 'codex.several', 'codex'])
+  assert.deepEqual(choicesOf(entries).map(({ id }) => id), ['claude', 'claude.several', 'codex', 'codex.several'])
   for (const id of ['claude.several', 'claude']) assert.deepEqual(compare({ entries, id }).get('laptop').errors, { amount: 1, of: 100 })
   for (const id of ['codex.several', 'codex']) assert.deepEqual(compare({ entries, id }).get('desktop').errors, { amount: 25, of: 400 })
 })
 
-test('the first choice is the named model that most machines can compare', () => {
-  const results = (count) => ({ reliability: { results: count } })
+test('the first choice is the named model with the most new tokens that two machines used enough', () => {
+  const work = (newTokens, turns = 50) => ({ newTokens, turns })
   const entries = [
-    // The busiest rows: one machine alone, and sessions of several models.
-    entry('laptop', '2026-12-01', [{ model: 'claude-sonnet-5-5', ...results(9000) }, { model: 'several', ...results(5000) }, { ...results(150) }]),
-    entry('desktop', '2026-12-01', [{ model: 'several', ...results(5000) }, { ...results(150) }, { model: 'claude-haiku-5-5', ...results(99) }]),
-    entry('laptop', '2026-12-02', [{ model: 'claude-haiku-5-5', ...results(8000) }]),
+    // More tokens than any other, but on one machine, on two with one of them barely used, or in sessions of several models.
+    entry('laptop', '2026-12-01', [{ model: 'claude-sonnet-5-5', ...work(9000) }, { model: 'claude-fable-5-1', ...work(8000) }, { model: 'several', ...work(7000) }, work(600), { model: 'claude-haiku-5-5', ...work(100) }]),
+    entry('desktop', '2026-12-01', [{ model: 'claude-fable-5-1', ...work(8000, 19) }, { model: 'several', ...work(7000) }, work(500), { model: 'claude-haiku-5-5', ...work(100) }]),
+    // On the most machines, with few tokens.
+    entry('tablet', '2026-12-01', [{ model: 'claude-haiku-5-5', ...work(100) }]),
   ]
   assert.equal(defaultChoice(choicesOf(entries)).id, `claude.${opus}`)
   // Without a pair to compare, it is still one model.
   assert.equal(defaultChoice(choicesOf(entries.slice(0, 1))).id, 'claude.claude-sonnet-5-5')
   assert.equal(defaultChoice(choicesOf([])), undefined)
+  // Enough results are enough, whatever the turns.
+  const counted = ['laptop', 'desktop'].map((machine) => entry(machine, '2026-12-02', [{ model: 'claude-fable-5-1', ...work(8000, 1), reliability: { results: 100 } }]))
+  assert.equal(defaultChoice(choicesOf([...entries, ...counted])).id, 'claude.claude-fable-5-1')
 })
 
-test('before any machine has counts, the first choice is the model that most machines ran', () => {
+test('the automatic reviewer is the first choice only when no other model can be compared', () => {
+  const reviewer = { model: 'codex-auto-review', turns: 90, newTokens: 900_000 }
+  const everywhere = ['laptop', 'desktop', 'tablet'].map((machine) => entry(machine, '2026-12-01', [reviewer], 'codex'))
+  const shared = ['laptop', 'desktop'].map((machine) => entry(machine, '2026-12-01', [{ newTokens: 10 }]))
+  assert.equal(defaultChoice(choicesOf([...everywhere, ...shared])).id, `claude.${opus}`)
+  assert.equal(defaultChoice(choicesOf(everywhere)).id, 'codex.codex-auto-review')
+})
+
+test('each host lists everything first, then its models by new tokens, then the sessions with no single model', () => {
   const entries = [
-    entry('laptop', '2026-12-01', [{ model: 'claude-haiku-5-5', turns: 900 }, {}]),
-    entry('desktop', '2026-12-01', [{ model: 'claude-haiku-5-5', turns: 1 }, {}]),
+    entry('laptop', '2026-12-01', [{ model: 'claude-haiku-5-5', newTokens: 5 }, { model: 'unknown', newTokens: 0 }, { model: 'several', newTokens: 900 }, { newTokens: 30 }]),
+    entry('desktop', '2026-12-01', [{ model: 'claude-sonnet-5-5', newTokens: 40 }, { newTokens: 30 }]),
+    entry('laptop', '2026-12-01', [{ model: 'gpt-6.2-sol', newTokens: 1 }, { model: 'gpt-6.3-astra', newTokens: 2 }], 'codex'),
   ]
-  assert.equal(defaultChoice(choicesOf(entries)).id, `claude.${opus}`)
-  // One machine with enough results has nothing to compare them with, so it does not outrank the shared model.
-  const updated = entry('laptop', '2026-12-02', [{ model: 'claude-haiku-5-5', reliability: { results: 500 } }])
-  assert.equal(defaultChoice(choicesOf([...entries, updated])).id, `claude.${opus}`)
+  assert.deepEqual(choicesOf(entries).map(({ id }) => id), [
+    'claude', `claude.${opus}`, 'claude.claude-sonnet-5-5', 'claude.claude-haiku-5-5', 'claude.several', 'claude.unknown',
+    // This host ran no such sessions, so it lists none.
+    'codex', 'codex.gpt-6.3-astra', 'codex.gpt-6.2-sol',
+  ])
 })
 
 test('sessions with no token record leave the token figures but stay in the totals', () => {
@@ -124,4 +138,15 @@ test('each missing figure says why', () => {
   const turnsOf = (turns) => compare({ entries: [entry('laptop', '2026-12-01', [{ turns }])] }).get('laptop').perTurn
   assert.deepEqual([turnsOf(1), turnsOf(19)], [none('Only 1 turn'), none('Only 19 turns')])
   assert.deepEqual(turnsOf(20), { amount: 50, of: 20 })
+})
+
+test('one reason replaces the result figures only when no machine has counts for the choice', () => {
+  const uncounted = (entries, id = `claude.${opus}`) => uncountedOf(entries, choicesOf(entries).find((choice) => choice.id === id))
+  const plain = ['laptop', 'desktop'].map((machine) => entry(machine, '2026-12-01', [{}]))
+  assert.equal(uncounted(plain), 'period')
+  // Counting has started somewhere, on another model or host.
+  assert.equal(uncounted([...plain, entry('laptop', '2026-12-02', [{ model: 'claude-haiku-5-5', reliability: { results: 5 } }])]), 'choice')
+  assert.equal(uncounted([...plain, entry('laptop', '2026-12-02', [{ model: 'gpt-6.2-sol', reliability: { results: 5 } }], 'codex')]), 'choice')
+  // One machine with counts, even of no results, keeps every machine's own reason.
+  assert.equal(uncounted([...plain, entry('laptop', '2026-12-02', [{ reliability: { results: 0 } }])]), null)
 })

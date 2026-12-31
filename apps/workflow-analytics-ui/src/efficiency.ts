@@ -20,10 +20,10 @@ const resultsOf = (rows: Work[]) => sum(rows.map(({ reliability }) => reliabilit
  * One model on one host, or with a null model everything on that host. Hosts never mix. `comparable` and `active` are
  * the machines with enough results and enough turns.
  */
-export type Choice = { id: string; host: Host; model: string | null; comparable: number; results: number; active: number; turns: number }
+export type Choice = { id: string; host: Host; model: string | null; comparable: number; active: number; newTokens: number }
 const unnamed = new Set(['several', 'unknown'])
-/** Whether a choice is one model, so its machines ran the same one. */
-export const isNamed = ({ model }: Choice) => model !== null && !unnamed.has(model)
+// Whether a choice is one model, so its machines ran the same one.
+const isNamed = ({ model }: Choice) => model !== null && !unnamed.has(model)
 
 const rowsOf = (entries: Efficiency[], { host, model }: Pick<Choice, 'host' | 'model'>) => entries.filter((entry) => entry.host === host)
   .flatMap((entry) => entry.models.filter((row) => model === null || row.model === model).map((row) => ({ machine: entry.machine, row })))
@@ -35,28 +35,41 @@ const choiceOf = (entries: Efficiency[], host: Host, model: string | null): Choi
   const turns = machines.map((own) => sum(own.map((row) => row.turns)))
   return {
     id: model === null ? host : `${host}.${model}`, host, model,
-    comparable: results.filter((count) => count >= minResults).length, results: sum(results),
-    active: turns.filter((count) => count >= minTurns).length, turns: sum(turns),
+    comparable: results.filter((count) => count >= minResults).length,
+    active: turns.filter((count) => count >= minTurns).length, newTokens: sum(rows.map(({ row }) => row.newTokens)),
   }
 }
 
-/** Each host's models by name, those that name no single model after them, then the whole host. */
+/** Everything on each host, then its models by new tokens, then the sessions that name no single model. */
 export const choicesOf = (entries: Efficiency[]): Choice[] => (Object.keys(hostNames) as Host[]).flatMap((host) => {
   const own = entries.filter((entry) => entry.host === host)
   if (!own.length) return []
-  const models = [...new Set(own.flatMap((entry) => entry.models.map(({ model }) => model)))]
-    .sort((a, b) => Number(unnamed.has(a)) - Number(unnamed.has(b)) || a.localeCompare(b))
-  return [...models, null].map((model) => choiceOf(entries, host, model))
+  const models = [...new Set(own.flatMap((entry) => entry.models.map(({ model }) => model)))].map((model) => choiceOf(entries, host, model))
+    .sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || b.newTokens - a.newTokens || a.id.localeCompare(b.id))
+  return [choiceOf(entries, host, null), ...models]
 })
 
-// One machine with enough results has nothing to compare them with.
-const pairs = ({ comparable }: Choice) => (comparable < 2 ? 0 : comparable)
+// Codex starts this one by itself to check its own requests, so nobody chose it. Its counts look like any sub-agent's, so
+// only its name tells it apart.
+const automaticReviewer = 'codex-auto-review'
+// One machine has nothing to compare with.
+const isShared = ({ comparable, active }: Choice) => comparable >= 2 || active >= 2
 /**
- * The model that the most machines have enough results with, because machines that ran different models do not compare.
- * Before two machines do, it is the one that the most machines have enough turns with.
+ * The model with the most new tokens of those that two machines used enough to compare, because machines that ran
+ * different models do not compare. Without one it is the model with the most new tokens.
  */
-export const defaultChoice = (choices: Choice[]): Choice | undefined => choices.slice()
-  .sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || pairs(b) - pairs(a) || b.active - a.active || b.results - a.results || b.turns - a.turns)[0]
+export const defaultChoice = (choices: Choice[]): Choice | undefined => [isNamed, isShared, ({ model }: Choice) => model !== automaticReviewer]
+  .reduce((left, fits) => (left.some(fits) ? left.filter(fits) : left), choices)
+  .reduce<Choice | undefined>((most, choice) => (most && most.newTokens >= choice.newTokens ? most : choice), undefined)
+
+/**
+ * Why no machine has counts of tool results for a choice: none has any in the period, or only for other choices. Null
+ * when a machine has some, because each machine then has its own reason.
+ */
+export const uncountedOf = (entries: Efficiency[], choice: Choice): 'period' | 'choice' | null => {
+  if (rowsOf(entries, choice).some(({ row }) => row.reliability)) return null
+  return entries.some(({ reliability }) => reliability) ? 'choice' : 'period'
+}
 
 /** A figure with its sample size, or why there is none. */
 export type Figure = { amount: number; of: number } | { amount: null; reason: string }
