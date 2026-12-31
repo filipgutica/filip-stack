@@ -65,9 +65,9 @@ moves, what the light and color feel like, and what the music does. For example,
 this asks for a fast, polished app launch:
 
 > Use $short-film to make a launch video for our app. Start close on one
-> feature with the camera tilted, follow the click, then pull back to the
-> whole window on the beat. Use dark backgrounds, colored light and short
-> captions. Show me an eight-second test first.
+> feature with the camera tilted, follow the click, then pull back fast to
+> the whole window on the beat. Use dark backgrounds, colored light, short
+> captions and upbeat electronic music. Show me an eight-second test first.
 
 You can also share a video you like and say what you like about it, such as
 its pace or its camera moves. The agent uses those qualities in original
