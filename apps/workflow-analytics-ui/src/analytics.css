@@ -115,8 +115,17 @@
 }
 
 /* Cards */
+/* Six to a row keep the first chart on a desktop screen. The tight padding fits "vs prior 28d" beside a change. */
 .analytics-cards {
   grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.analytics-cards > .fg-stat-tile {
+  padding: var(--space-3);
+}
+
+.analytics-cards .fg-change {
+  padding-inline: var(--space-1);
 }
 
 .analytics-tiles {
@@ -143,12 +152,6 @@
 :is(.analytics-cards, .analytics-tiles) .fg-stat-tile__context > span:last-child:not(.fg-change) {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-@container (width < 60rem) {
-  .analytics-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 #explorer,
@@ -495,9 +498,15 @@
   }
 }
 
+@container (width < 66rem) {
+  .analytics-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 640px) {
   .analytics-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(max(9.5rem, 33%), 1fr));
   }
 
   .fg-section-header__actions:has(.analytics-period),

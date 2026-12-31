@@ -590,12 +590,14 @@ const checkOverviewComparison = async ({ page, url }) => {
   assert.equal(new Set(await page.locator('.analytics-cards .fg-sparkline__date').allTextContents()).size, 1)
   await page.keyboard.press('Escape')
   await readouts.first().waitFor({ state: 'detached', timeout: 5000 })
-  // The change and its period share one line in a card of a small phone.
+  // The change and its period share one line in a card of a small phone and of a narrow desktop window.
   const wide = page.viewportSize()
-  await page.setViewportSize({ width: 360, height: 800 })
-  const lines = await page.locator('.analytics-cards .fg-stat-tile__context').evaluateAll((found) => found.map((line) => ({ text: line.innerText, fits: [line, line.lastElementChild].every((part) => part.scrollWidth <= part.clientWidth || getComputedStyle(part).display === 'inline'), height: line.offsetHeight })))
-  assert.ok(lines.length > 1)
-  assert.ok(lines.every(({ fits, height }) => fits && height < 30), JSON.stringify(lines))
+  for (const width of [360, 1040]) {
+    await page.setViewportSize({ width, height: 800 })
+    const lines = await page.locator('.analytics-cards .fg-stat-tile__context').evaluateAll((found) => found.map((line) => ({ text: line.innerText, fits: [line, line.lastElementChild].every((part) => part.scrollWidth <= part.clientWidth || getComputedStyle(part).display === 'inline'), height: line.offsetHeight })))
+    assert.ok(lines.length > 1)
+    assert.ok(lines.every(({ fits, height }) => fits && height < 30), JSON.stringify(lines))
+  }
   await page.setViewportSize(wide)
   // The chart draws two models and groups the rest. The list names every one.
   assert.deepEqual((await plottedRows(page, 'New tokens by model')).at(-1).slice(1), ['8K', '6K', '6K', '20K'])
