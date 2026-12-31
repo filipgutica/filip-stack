@@ -68,8 +68,8 @@ const Rates = ({ figures, names }: { figures: MachineFigures[]; names: Names }) 
         </section>}
       </div>
       <div className="analytics-breakdowns">
-        <MeasureList {...shared} title="New tokens per tool result" how="Input, output and cache writes, divided by results." unit="result" read={({ perResult }) => perResult} format={tokenCount} />
-        <MeasureList {...shared} title="New tokens per turn" how="The same tokens, divided by turns." unit="turn" read={({ perTurn }) => perTurn} format={tokenCount} />
+        <MeasureList {...shared} title="New tokens per tool result" how="Input, output and cache writes per result, on days with counts." unit="result" read={({ perResult }) => perResult} format={tokenCount} />
+        <MeasureList {...shared} title="New tokens per turn" how="Input, output and cache writes per turn, on every reported day." unit="turn" read={({ perTurn }) => perTurn} format={tokenCount} />
       </div>
     </div>
     {partial.length > 0 && <p className="analytics-meta">Results counted from {new Intl.ListFormat(undefined).format(partial.map(({ label, start }) => `${showDate(start!)} on ${machineName(names, label)}`))}. Earlier days are missing, not zero.</p>}
@@ -85,11 +85,10 @@ const ModelPicker = ({ choices, choice, choose }: { choices: Choice[]; choice: C
 )
 
 /** Tool errors and token use by machine, for one model on one host. `chosen` comes from the page address, so it can name nothing. */
-export const MachineCompare = ({ data, chosen, choose }: { data: OverviewData; chosen?: string; choose: (id: string | undefined) => void }) => {
+export const MachineCompare = ({ data, chosen, choose }: { data: OverviewData; chosen?: string; choose: (id: string) => void }) => {
   const [asCounts, setAsCounts] = useState(false)
   const choices = choicesOf(data.efficiency)
-  const first = defaultChoice(choices)
-  const choice = choices.find(({ id }) => id === chosen) ?? first
+  const choice = choices.find(({ id }) => id === chosen) ?? defaultChoice(choices)
   const figures = choice ? figuresOf({
     entries: data.efficiency, choice, machines: data.machines.map(({ label }) => label),
     reported: data.days.flatMap(({ machine, newTokens }) => (newTokens === undefined ? [] : [machine])),
@@ -111,7 +110,7 @@ export const MachineCompare = ({ data, chosen, choose }: { data: OverviewData; c
         </>}</p>
       </div>
       {choice && <CardActions>
-        <ModelPicker {...{ choices, choice }} choose={(id) => choose(id === first?.id ? undefined : id)} />
+        <ModelPicker {...{ choices, choice, choose }} />
         <SegmentedControl variant="plain" size="sm" label="Show as" value={asCounts ? 'counts' : 'rates'} onValueChange={(value) => setAsCounts(value === 'counts')}
           items={[{ value: 'rates', label: 'Rates' }, { value: 'counts', label: 'Counts' }]} />
       </CardActions>}

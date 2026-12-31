@@ -56,6 +56,14 @@ test('the first choice is the named model that most machines can compare', () =>
   assert.equal(defaultChoice(choicesOf([])), undefined)
 })
 
+test('before any machine has counts, the first choice is the model that most machines ran', () => {
+  const entries = [
+    entry('laptop', '2026-12-01', [{ model: 'claude-haiku-5-5', turns: 900 }, {}]),
+    entry('desktop', '2026-12-01', [{ model: 'claude-haiku-5-5', turns: 1 }, {}]),
+  ]
+  assert.equal(defaultChoice(choicesOf(entries)).id, `claude.${opus}`)
+})
+
 test('days without counts are missing, not zero, and add nothing to tokens per result', () => {
   const entries = [
     entry('laptop', '2026-12-01', [{ turns: 100, newTokens: 900_000 }]),

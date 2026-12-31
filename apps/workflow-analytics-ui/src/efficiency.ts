@@ -16,8 +16,11 @@ export const hostNames: Record<Host, string> = { claude: 'Claude', codex: 'Codex
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 const resultsOf = (rows: Work[]) => sum(rows.map(({ reliability }) => reliability?.results ?? 0))
 
-/** One model on one host, or with a null model everything on that host. Hosts never mix. */
-export type Choice = { id: string; host: Host; model: string | null; comparable: number; results: number }
+/**
+ * One model on one host, or with a null model everything on that host. Hosts never mix. `comparable` and `active` are
+ * the machines with enough results and enough turns.
+ */
+export type Choice = { id: string; host: Host; model: string | null; comparable: number; results: number; active: number; turns: number }
 const unnamed = new Set(['several', 'unknown'])
 /** Whether a choice is one model, so its machines ran the same one. */
 export const isNamed = ({ model }: Choice) => model !== null && !unnamed.has(model)
@@ -27,8 +30,14 @@ const rowsOf = (entries: Efficiency[], { host, model }: Pick<Choice, 'host' | 'm
 
 const choiceOf = (entries: Efficiency[], host: Host, model: string | null): Choice => {
   const rows = rowsOf(entries, { host, model })
-  const machines = [...new Set(rows.map(({ machine }) => machine))].map((label) => resultsOf(rows.filter(({ machine }) => machine === label).map(({ row }) => row)))
-  return { id: model === null ? host : `${host}.${model}`, host, model, comparable: machines.filter((results) => results >= minResults).length, results: sum(machines) }
+  const machines = [...new Set(rows.map(({ machine }) => machine))].map((label) => rows.filter(({ machine }) => machine === label).map(({ row }) => row))
+  const results = machines.map(resultsOf)
+  const turns = machines.map((own) => sum(own.map((row) => row.turns)))
+  return {
+    id: model === null ? host : `${host}.${model}`, host, model,
+    comparable: results.filter((count) => count >= minResults).length, results: sum(results),
+    active: turns.filter((count) => count >= minTurns).length, turns: sum(turns),
+  }
 }
 
 /** Each host's models by name, those that name no single model after them, then the whole host. */
@@ -40,9 +49,12 @@ export const choicesOf = (entries: Efficiency[]): Choice[] => (Object.keys(hostN
   return [...models, null].map((model) => choiceOf(entries, host, model))
 })
 
-/** The model that the most machines have enough results with, because machines that ran different models do not compare. */
+/**
+ * The model that the most machines have enough results with, because machines that ran different models do not compare.
+ * Before they count results, it is the one that the most machines have enough turns with.
+ */
 export const defaultChoice = (choices: Choice[]): Choice | undefined => choices.slice()
-  .sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || b.comparable - a.comparable || b.results - a.results)[0]
+  .sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || b.comparable - a.comparable || b.active - a.active || b.results - a.results || b.turns - a.turns)[0]
 
 /** A figure with its sample size, or why there is none. */
 export type Figure = { amount: number; of: number } | { amount: null; reason: string }

@@ -329,14 +329,14 @@ identifier.
 
 On **Overview**, **Machines compared** puts each machine's figures for one model
 side by side. It opens on the model that the most machines have enough results
-with. Pick another model, or everything on one host. Claude and Codex are never
-in the same comparison.
+with, or enough turns before they count results. Pick another model, or
+everything on one host. Claude and Codex are never in the same comparison.
 
 | Figure | How it is counted |
 | --- | --- |
 | Errors per 100 tool results | Command, file, MCP, refused and other errors, divided by `results`. Harmless and unknown results are listed apart and are not errors |
 | New tokens per tool result | Input, output and cache writes, divided by `results`, on days with counts only |
-| New tokens per turn | The same tokens divided by turns, on every reported day |
+| New tokens per turn | Input, output and cache writes, divided by turns, on every reported day |
 
 The sample size is beside each figure. A machine needs 100 results, or 20 turns,
 for one. Otherwise its row says why, and a dash is never a zero:
@@ -346,7 +346,7 @@ for one. Otherwise its row says why, and a dash is never a zero:
 | No reports | The machine sent nothing for these dates |
 | Not used here | It reported, but did not run this model |
 | No Claude sessions, No Codex sessions | It reported, but ran nothing on this host |
-| No counts yet | Its client is from before results were counted. Update it |
+| No counts yet | No session with counts has arrived. Update its client, or wait for its next report |
 | Not counted then | It ran this model only before it counted results |
 | Only 40 results | Too few to compare |
 
