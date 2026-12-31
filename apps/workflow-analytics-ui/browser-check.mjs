@@ -14,6 +14,7 @@ import { serializeEnvelope } from '../../plugins/workflow-analytics/scripts/drea
 import { serializeFieldGuideDay } from '../../plugins/workflow-analytics/scripts/field-guide-wire.mjs'
 import { storeFieldGuide, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
 import { DatabaseSync } from 'node:sqlite'
+import { checkMemories } from './memories-check.mjs'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const scripts = join(repo, 'plugins/workflow-analytics/scripts')
@@ -1094,8 +1095,11 @@ try {
   seedSoloFieldGuide(hub.stateDir)
   // Each pass only reads the hub, in its own browser context.
   const { url } = hub
-  await Promise.all([[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark'], [375, 'light']]
-    .map(([width, scheme]) => checkAnalytics({ browser, url, width, scheme })))
+  await Promise.all([
+    ...[[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark'], [375, 'light']]
+      .map(([width, scheme]) => checkAnalytics({ browser, url, width, scheme })),
+    checkMemories({ browser }),
+  ])
   await checkComparison({ browser, url: hub.url, stateDir })
   await checkIncompleteDays({ browser, url, stateDir })
   await checkComparisonGaps({ browser, url, stateDir })

@@ -1,0 +1,333 @@
+.memories {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.memories-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.memories-bar .fg-tabs__list {
+  margin-block-end: 0;
+}
+
+.memories-bar .fg-badge {
+  margin-inline-start: var(--space-1);
+}
+
+.memories-bar .fg-search {
+  flex: 0 1 18rem;
+  margin-inline-start: auto;
+}
+
+.memories-count {
+  color: var(--color-muted);
+  font-weight: var(--weight-regular);
+}
+
+.memories-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+  align-items: start;
+  gap: var(--space-6);
+}
+
+/* A hidden tab panel keeps the browser's own display. */
+.memories-panes[hidden] {
+  display: none;
+}
+
+.memories-list {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.memories-list:focus {
+  outline: none;
+}
+
+.memories-list > p {
+  margin: 0;
+}
+
+.memories-group h2 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.memories-group h2 button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-inline);
+  background: var(--color-well);
+  color: inherit;
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  text-align: start;
+  cursor: pointer;
+}
+
+.memories-group h2 span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memories-group h2 button::after {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  margin-inline: auto var(--space-1);
+  border: solid var(--color-muted);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+
+.memories-group h2 button[aria-expanded="false"]::after {
+  rotate: -45deg;
+}
+
+.memories-group ul {
+  padding: 0;
+  margin: var(--space-1) 0 0;
+  list-style: none;
+}
+
+/* One line for each memory. The columns keep their place in every group. */
+.memories-row {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) 5rem 2.5rem 4rem;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--row);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-inline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.memories-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memories-row > :not(.memories-text) {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.memories-row :is(.memories-source, .memories-shown, time) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.memories-row time {
+  grid-column: 5;
+}
+
+/* A subject shows once for its run of rows. Each row keeps it in its name. */
+.memories-row > .memories-subject[data-repeat] {
+  color: transparent;
+}
+
+.memories-row[aria-current],
+.memories-row[aria-current]:hover {
+  background: var(--color-nav-current);
+}
+
+.memories-row[aria-current] > * {
+  color: var(--color-text);
+}
+
+@media (hover: hover) {
+  .memories-row:hover {
+    background: var(--color-row-hover);
+  }
+}
+
+:is(.memories-row, .memories-group h2 button):focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  /* Inset, because the row next to it would cover the ring. */
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.memories-panel {
+  position: sticky;
+  top: var(--space-4);
+  max-height: calc(100dvh - 2 * var(--space-4));
+  padding: var(--space-5);
+  overflow: auto;
+  border: 1px solid transparent;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-surface);
+}
+
+.memories-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-5);
+  font-size: var(--text-sm);
+}
+
+.memories-detail :is(h2, p, blockquote, ul, dl, dd) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.memories-detail h2 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading);
+  letter-spacing: normal;
+}
+
+.memories-detail h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  letter-spacing: normal;
+}
+
+.memories-detail ul {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.memories-detail li span {
+  display: block;
+}
+
+.memories-detail pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius-inline);
+  background: var(--color-well);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.memories-facts {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.memories-facts > div {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--control-sm);
+}
+
+.memories-facts dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.memories-facts :is(dt, dd > span) {
+  color: var(--color-muted);
+}
+
+.memories-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.memories-sheet .fg-dialog__title {
+  overflow-wrap: anywhere;
+}
+
+/* The source gives way first, then the subject moves above its first row. */
+@container (width < 40rem) {
+  .memories-row {
+    grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) 2.5rem 4rem;
+  }
+
+  .memories-row > .memories-source {
+    display: none;
+  }
+
+  .memories-row time {
+    grid-column: 4;
+  }
+}
+
+@container (width < 30rem) {
+  .memories-row {
+    grid-template-columns: minmax(0, 1fr) 3.5rem;
+    row-gap: 0;
+    align-content: center;
+  }
+
+  .memories-row:has(> .memories-subject:not([data-repeat])) {
+    padding-block: var(--space-2) var(--space-1);
+  }
+
+  .memories-row > .memories-shown {
+    display: none;
+  }
+
+  .memories-row > .memories-subject {
+    grid-column: 1 / -1;
+  }
+
+  .memories-row > .memories-subject[data-repeat] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .memories-row time {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 800px) {
+  .memories-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .memories-row,
+  .memories-group h2 button {
+    min-height: var(--control-touch);
+  }
+}
+
+@media (max-width: 640px) {
+  .memories-bar .fg-search {
+    flex: 1 1 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .memories-row[aria-current] {
+    padding-inline-start: calc(var(--space-2) - 2px);
+    border-inline-start: 2px solid Highlight;
+  }
+}

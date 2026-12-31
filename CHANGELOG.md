@@ -1,3 +1,10 @@
+# [6.127.0](https://github.com/filipgutica/filip-stack/compare/v6.126.0...v6.127.0) (2026-12-31)
+
+
+### Features
+
+* **workflow-analytics:** browse, promote and remove memories on the hub ([#520](https://github.com/filipgutica/filip-stack/issues/520)) ([ec632fa](https://github.com/filipgutica/filip-stack/commit/ec632fa82055caa9be114b84bd22b63f93f447f7))
+
 # [6.126.0](https://github.com/filipgutica/filip-stack/compare/v6.125.0...v6.126.0) (2026-12-31)
 
 

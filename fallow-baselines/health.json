@@ -10,7 +10,7 @@
         "count": 1
       },
       "complexity_high": {
-        "count": 4
+        "count": 3
       },
       "complexity_moderate": {
         "count": 2
@@ -29,11 +29,6 @@
       }
     },
     "plugins/field-guide/skills/field-guide/scripts/field-guide.mjs\u0000submitObservationUnlocked": {
-      "complexity_high": {
-        "count": 1
-      }
-    },
-    "plugins/field-guide/skills/field-guide/scripts/field-guide.mjs\u0000transitionGuidanceUnlocked": {
       "complexity_high": {
         "count": 1
       }

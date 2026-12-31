@@ -124,6 +124,40 @@ target to `withdrawn`. When the target is the replacement of a superseded
 record, they also move that record back to `active`. Archive uses the maintenance dry-run path. Age never
 causes archive.
 
+### Review memories yourself
+
+`memories` is for a person, or a page such as the Workflow Analytics hub's
+**Memory**, and needs no checkout. `memories list` prints every record with its
+status, evidence summaries, history, how often a hook showed it on this
+machine, and the actions it allows. It writes nothing. Each write needs the
+`revision` that `list` printed:
+
+```sh
+field-guide.mjs memories list
+field-guide.mjs memories promote <guidance-id> --revision <n>
+field-guide.mjs memories remove <guidance-id> --revision <n>
+field-guide.mjs memories undo <guidance-id> --revision <n>
+```
+
+- `promote` activates a candidate. It confirms nothing.
+- `remove` withdraws a record and deletes nothing. A merged record is removed
+  by undoing its merge, within that merge's 90 days.
+- `undo` returns a removed record to the status it had, on the machine that
+  removed it, with no time limit. When it had replaced an older record, it
+  replaces that record again, whatever happened to that record since. An older
+  record whose replacement is active returns as `superseded`. The confirmation
+  that the removal revoked does not return.
+
+A refused write changes nothing, exits 1, and gives a `reason`:
+`stale-revision`, `not-allowed`, `busy` while another writer holds the lock, or
+`older-plugin`. The last covers `remove` and `undo` while an installed plugin
+copy lacks `schemas/withdrawal-restore.reader`, because that copy cannot read a
+record that returned to `candidate`.
+
+A project record changes at once on this machine. `reach` says who else gets
+the change: `synced`, `waiting` until a checkout of that repository is used
+here again, or `local`.
+
 ### Memory versions
 
 `memory.md` holds version 1 (`schemas/memory-v1.schema.json`) until the store
@@ -541,7 +575,9 @@ token from the same canonical store and cache state.
 `generic`, and examples. The export omits evidence, repository identities,
 relationships, and candidates. Retired shared records appear only as a
 fingerprint with two sets of retirement IDs: `retirements` and `acknowledged`.
-The IDs are random and carry no machine identity or time. When the output file
+The IDs carry no machine identity or readable time. A withdrawal's ID is derived
+from the fingerprint and the time of the withdrawal, so `memories undo` can find
+its own ID; the others are random unless a rule below derives them. When the output file
 already exists, export keeps the union of its sets and the local sets for each
 fingerprint. When the guide has a `sync-state.json` from hub sync, export also
 keeps the retirement sets it holds, so removing `hub.json` and exporting again
@@ -557,7 +593,18 @@ These rules order retirements and restores across machines:
 - A user `withdraw` or `undo` of a replacement acknowledges only the ID of the
   supersession it created. A superseded transition with no `retirementId`
   predates the sets and uses the fingerprint's baseline ID.
-- Import only copies IDs. It never adds an ID or an acknowledgment.
+- `memories undo` acknowledges only the ID of the withdrawal it reverses. The
+  record stays withdrawn while another machine's ID is outstanding.
+- A replacement that returns to `active` replaces its older record again under
+  an ID derived from the two records and the number of earlier returns. When
+  that record is `withdrawn` or `archived`, only its sets change, so undoing its
+  own removal does not make both active. A record that the replacement never
+  released, such as one archived while it was replaced, does not change. The
+  next user retirement of the replacement acknowledges that ID, and the record
+  returns once nothing else retires it.
+- Import only copies IDs. It never adds an ID or an acknowledgment. When it
+  restored a replacement, a second local write replaces the older record again,
+  and the next export carries that ID.
 
 Withdrawing a replacement, by the user or by import, moves the record it
 superseded back to `active` only when none of that record's IDs is
@@ -566,9 +613,10 @@ outstanding. Otherwise the record moves to `withdrawn` through
 named on the superseded transition has been withdrawn, and, while it is the
 latest transition, only when the record has an outstanding ID.
 
-So an undo reverses only its own supersession or archive. It never reverses a
-withdrawal or another machine's retirement of the same record, even one it has
-seen.
+So an undo reverses only its own supersession, archive or withdrawal. It never
+reverses another machine's retirement of the same record, even one it has seen,
+except for project guidance that two machines each removed before project sync
+was on. Both removals then count as one baseline ID, so undoing one reverses both.
 
 `import --input <json-file>` merges an export by fingerprint, into shared-scope
 records only. It accepts version 1 and version 2. Each version 1 retired
@@ -586,7 +634,9 @@ Import does these steps:
    supersession and nothing else retires it.
 4. It restores a withdrawn record that the sets no longer retire, through
    `withdrawn->active`. Shared guidance uses source `shared-sync` and project
-   guidance uses `project-sync`.
+   guidance uses `project-sync`. A record that was a candidate here when it was
+   withdrawn returns to `candidate` instead, unless the export holds it as
+   active. It waits, withdrawn, while an installed plugin copy cannot read that.
 
 Export merges the output file's sets with the local sets first. It then leaves
 out of `active` any record whose fingerprint has an outstanding ID, so a
@@ -629,8 +679,12 @@ Known limits:
 - A retirement or restore whose every copy a dotfile manager overwrote cannot
   be recovered.
 - The sets grow without bound.
-- Withdrawal IDs are never acknowledged, so a withdrawal is final across every
-  machine. A supersession can be reversed only by undoing its replacement on a
+- A withdrawal can be reversed only with `memories undo` on the machine that
+  made it. One made by an earlier plugin has a random ID that no record names,
+  so it stays final.
+- Update every machine before you use `memories undo`. A machine with an
+  earlier plugin makes a restored candidate active.
+- A supersession can be reversed only by undoing its replacement on a
   machine that holds the supersede relationship. Export does not carry
   relationships, so a machine that imported the replacement cannot. A manual
   archive of active shared guidance can be reversed only with `undo-operation`
