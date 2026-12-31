@@ -2,7 +2,7 @@ import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, InfoTip, S
 import { useState } from 'react'
 import { choicesOf, defaultChoice, errorKinds, figuresOf, hostNames, isNamed, minResults, minTurns } from './efficiency'
 import type { Choice, Figure, Host, MachineFigures } from './efficiency'
-import { DataRows, compact, machineName, numeric, quantity, showDate, whole } from './page-parts'
+import { DataRows, compact, machineName, numeric, quantity, whole } from './page-parts'
 import type { Names } from './page-parts'
 import type { OverviewData } from './overview-metrics'
 
@@ -35,13 +35,15 @@ const outcomeRows = (cell: (machine: MachineFigures, count: number) => string): 
   ['Unknown, not an error', (machine) => cell(machine, machine.unknown)],
 ]
 const rateRows = outcomeRows(({ results }, count) => perHundred((100 * count) / results))
-const counted = (read: (machine: MachineFigures) => number, format = whole.format) => (machine: MachineFigures) => (machine.counted ? format(read(machine)) : '—')
+const counted = (read: (machine: MachineFigures) => number) => (machine: MachineFigures) => (machine.counted ? whole.format(read(machine)) : '—')
+// No token record is not 0 tokens.
+const tokenTotal = (value: number) => (value ? tokenCount(value) : '—')
 const countRows: Row[] = [
   ['Tool results', counted(({ results }) => results)],
   ['Errors', counted(({ failed }) => failed)],
   ...outcomeRows((machine, count) => counted(() => count)(machine)),
-  ['New tokens, counted days', counted(({ countedTokens }) => countedTokens, tokenCount)],
-  ['New tokens', ({ ran, newTokens }) => (ran ? tokenCount(newTokens) : '—')],
+  ['New tokens, counted days', ({ countedTokens }) => tokenTotal(countedTokens)],
+  ['New tokens', ({ newTokens }) => tokenTotal(newTokens)],
   ['Turns', ({ ran, turns }) => (ran ? whole.format(turns) : '—')],
   ['Counted days, any model', ({ countedDays, days }) => (days ? `${countedDays} of ${days}` : '—')],
 ]
@@ -72,7 +74,7 @@ const Rates = ({ figures, names }: { figures: MachineFigures[]; names: Names }) 
         <MeasureList {...shared} title="New tokens per turn" how="Input, output and cache writes per turn, on every reported day." unit="turn" read={({ perTurn }) => perTurn} format={tokenCount} />
       </div>
     </div>
-    {partial.length > 0 && <p className="analytics-meta">Results counted from {new Intl.ListFormat(undefined).format(partial.map(({ label, start }) => `${showDate(start!)} on ${machineName(names, label)}`))}. Earlier days are missing, not zero.</p>}
+    {partial.length > 0 && <p className="analytics-meta">Results counted on {new Intl.ListFormat(undefined).format(partial.map(({ label, days, countedDays }) => `${countedDays} of ${quantity(days, 'day')} on ${machineName(names, label)}`))}. The other days are missing, not zero.</p>}
   </div>
 }
 
@@ -99,8 +101,9 @@ export const MachineCompare = ({ data, chosen, choose }: { data: OverviewData; c
         <div className="analytics-titled">
           <CardTitle asChild><h2>Machines compared</h2></CardTitle>
           <InfoTip label="About this comparison">
-            <p>Claude and Codex report errors differently, so compare machines within one of them only. A turn starts with a message to the agent.</p>
-            <p>A figure needs {minResults} results or {minTurns} turns, and a small gap can still be chance. Harmless is a search without a match, or a difference. Unknown has no recorded outcome, so it can hide an error.</p>
+            <p>Claude and Codex report errors differently, so compare machines within one of them only. A session that used several models is under Several models, not under each one.</p>
+            <p>A figure needs {minResults} results or {minTurns} turns, and a small gap can still be chance. A copied transcript can count its tokens twice and its results once, which raises tokens per result.</p>
+            <p>A turn starts with a message to the agent. Harmless is a search without a match, or a difference. Unknown has no recorded outcome, so it can hide an error.</p>
           </InfoTip>
         </div>
         <p className="analytics-meta">{!choice ? 'No sessions in this period.' : <>

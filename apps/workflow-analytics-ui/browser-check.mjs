@@ -899,9 +899,9 @@ const outcomes = ({ results, ...counts }) => ({
 const comparedSession = ({ date, id, host = 'claude', model = 'claude-opus-5-5', reliability }) => ({
   kind: 'session', date, host, session: key(id), sessionKind: 'interactive', source: 'personal', typedPrompts: 2, turns: 60,
   tools: { file: 0, shell: 7, search: 0, delegation: 0, connector: 0, other: 0 }, wallMinutes: 1, transcriptRows: 1,
-  models: [{ model, input: 120_000, output: 0, cacheRead: 0, cacheWrite: 0 }], ...(reliability && { reliability: outcomes(reliability) }),
+  models: model ? [{ model, input: 120_000, output: 0, cacheRead: 0, cacheWrite: 0 }] : [], ...(reliability && { reliability: outcomes(reliability) }),
 })
-// The laptop counts results from its second day on. The desktop measured zero errors, the tablet has too few
+// The laptop counted results on one of its two days, and one of its sessions has no token record. The desktop measured zero errors, the tablet has too few
 // results, the workshop has no counts yet, and the attic last reported before this week.
 const seedMachineCompare = (db) => {
   for (const table of ['ingest_ledger', 'ingest_metrics', 'ingest_machines', 'integration_field_guide']) db.exec(`DELETE FROM ${table}`)
@@ -911,7 +911,7 @@ const seedMachineCompare = (db) => {
   }
   const codex = { host: 'codex', model: 'gpt-6.2-sol' }
   store('laptop', 2, [{}])
-  store('laptop', 1, [{ reliability: { results: 200, unknown: 6, harmless: 20, errors: { command: 5, denied: 3 } } }, { ...codex, reliability: { results: 400, errors: { command: 100 } } }])
+  store('laptop', 1, [{ reliability: { results: 200, unknown: 6, harmless: 20, errors: { command: 5, denied: 3 } } }, { ...codex, reliability: { results: 400, errors: { command: 100 } } }, { model: null, reliability: { results: 300 } }])
   store('desktop', 1, [{ reliability: { results: 1000 } }])
   store('tablet', 1, [{ reliability: { results: 40, errors: { file: 20 } } }])
   store('workshop', 1, [{}])
@@ -937,23 +937,35 @@ const checkMachineCompare = async ({ browser, url, stateDir }) => {
       assert.deepEqual(await list('Errors per 100 tool results'), ['attic · No reports —', 'desktop · 1,000 results 0', 'laptop · 200 results 4.0', 'tablet · Only 40 results —', 'workshop · No counts yet —'])
       assert.deepEqual(await list('New tokens per tool result'), ['attic · No reports —', 'desktop · 1,000 results 120', 'laptop · 200 results 600', 'tablet · Only 40 results —', 'workshop · No counts yet —'])
       assert.deepEqual(await list('New tokens per turn'), ['attic · No reports —', ...['desktop · 60', 'laptop · 120', 'tablet · 60', 'workshop · 60'].map((label) => `${label} turns 2K`)])
-      await card.getByText('Results counted from Dec 8 on laptop. Earlier days are missing, not zero.').waitFor()
+      await card.getByText('Results counted on 1 of 2 days on laptop. The other days are missing, not zero.').waitFor()
       await card.getByText('Machines do different work, so this shows differences, not causes.').waitFor()
       assert.equal(await card.getByText(/can mix models/u).count(), 0)
       const kinds = await rows('By kind, per 100 results')
       assert.deepEqual([kinds.Command, kinds.Refused, kinds['Harmless, not an error'], kinds['Unknown, not an error']], [['0', '2.5'], ['0', '1.5'], ['0', '10.0'], ['0', '3.0']])
-      assert.match(await readNote(page, 'About this comparison'), /compare machines within one of them only/u)
+      const note = await readNote(page, 'About this comparison')
+      for (const text of [/compare machines within one of them only/u, /several models is under Several models/u, /copied transcript can count its tokens twice/u]) assert.match(note, text)
+      // Both views fit the page and pass the accessibility rules.
+      const checkView = async () => {
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+        const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+        assert.deepEqual(axe.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [])
+        assert.deepEqual(await repeatedLandmarks(page), [])
+      }
 
       await card.getByRole('button', { name: 'Counts', exact: true }).press('Enter')
       const counts = await rows('Counts by machine')
       assert.deepEqual([counts.Errors, counts['Tool results'], counts['Counted days, any model']], [['—', '0', '8', '20', '—'], ['—', '1,000', '200', '40', '—'], ['—', '1 of 1', '1 of 2', '1 of 1', '0 of 1']])
+      await checkView()
       if (capture) await card.screenshot({ path: join(capture, `machines-counts-${width}-${colorScheme}.png`) })
+      // No token record is a dash. The session's turns and results still count.
+      await model.selectOption('claude.unknown')
+      const silent = await rows('Counts by machine')
+      assert.deepEqual(['New tokens', 'New tokens, counted days', 'Turns', 'Tool results'].map((name) => silent[name][2]), ['—', '—', '60', '300'])
+      await page.goBack()
+      await page.waitForFunction(() => document.querySelector('select[aria-label="Model"]')?.value === 'claude.claude-opus-5-5')
       await card.getByRole('button', { name: 'Rates', exact: true }).press('Enter')
       if (capture) await card.screenshot({ path: join(capture, `machines-${width}-${colorScheme}.png`) })
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
-      const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-      assert.deepEqual(axe.violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [])
-      assert.deepEqual(await repeatedLandmarks(page), [])
+      await checkView()
 
       // Another host is another comparison. The choice is in the address beside the panel's own, and Back undoes it.
       await model.selectOption('codex')

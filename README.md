@@ -329,8 +329,9 @@ identifier.
 
 On **Overview**, **Machines compared** puts each machine's figures for one model
 side by side. It opens on the model that the most machines have enough results
-with, or enough turns before they count results. Pick another model, or
-everything on one host. Claude and Codex are never in the same comparison.
+with. Until two machines have those, it goes by enough turns. Pick another
+model, or everything on one host. Claude and Codex are never in the same
+comparison.
 
 | Figure | How it is counted |
 | --- | --- |
@@ -344,15 +345,18 @@ for one. Otherwise its row says why, and a dash is never a zero:
 | Row says | Meaning |
 | --- | --- |
 | No reports | The machine sent nothing for these dates |
-| Not used here | It reported, but did not run this model |
+| No sessions on this model alone | It reported, but no session used only this model. A session that used several models is under **Several models**, not under each one |
+| No such sessions | It reported no session of several models, or of an unknown model |
 | No Claude sessions, No Codex sessions | It reported, but ran nothing on this host |
 | No counts yet | No session with counts has arrived. Update its client, or wait for its next report |
-| Not counted then | It ran this model only before it counted results |
+| Not counted those days | It ran this only on days without counts |
+| No tokens recorded | Its sessions here have no token record, which is not the same as 0 tokens |
 | Only 40 results | Too few to compare |
 
-A machine's counts start when its client is updated, and the card names that
-day. **Counts** shows the numbers behind the rates. Machines do different work,
-so a gap shows a difference and not its cause.
+When only some of a machine's days have counts, the card says how many, such as
+"Results counted on 2 of 4 days on laptop". **Counts** shows the numbers behind
+the rates. Machines do different work, so a gap shows a difference and not its
+cause.
 
 The Overview page data has an `efficiency` entry for each machine, day and host
 (Claude or Codex), in total and by model. Each entry holds sessions, typed
@@ -392,6 +396,12 @@ Read these limits before you compare machines:
 - A result counts once, in the transcript that holds it earliest. A copy without
   a fork mark can count again when its original has not changed since three days
   before the measured day.
+- Tokens and turns have no such check. A copy without a fork mark adds its tokens
+  and turns again but not its results, so new tokens per tool result can double.
+- The token figures leave out sessions with no token record, but their turns and
+  results stay in **Counts**. The hub groups sessions by day and model, so on a
+  day when `unknown` also holds a session with tokens from an unlisted model,
+  those sessions stay in.
 
 Only these counts leave the machine. No command, path, tool name, output or error
 text is sent. Older reports have no `reliability`, which means not recorded, not

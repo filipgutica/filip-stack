@@ -62,6 +62,22 @@ test('before any machine has counts, the first choice is the model that most mac
     entry('desktop', '2026-12-01', [{ model: 'claude-haiku-5-5', turns: 1 }, {}]),
   ]
   assert.equal(defaultChoice(choicesOf(entries)).id, `claude.${opus}`)
+  // One machine with enough results has nothing to compare them with, so it does not outrank the shared model.
+  const updated = entry('laptop', '2026-12-02', [{ model: 'claude-haiku-5-5', reliability: { results: 500 } }])
+  assert.equal(defaultChoice(choicesOf([...entries, updated])).id, `claude.${opus}`)
+})
+
+test('sessions with no token record leave the token figures but stay in the totals', () => {
+  const silent = { model: 'unknown', turns: 300, newTokens: 0, reliability: { results: 400, command: 4 } }
+  const entries = [entry('laptop', '2026-12-01', [{ turns: 100, newTokens: 20_000, reliability: { results: 100 } }, silent]), entry('desktop', '2026-12-01', [silent])]
+  const unknown = compare({ entries, id: 'claude.unknown' }).get('laptop')
+  assert.deepEqual([unknown.perResult, unknown.perTurn], Array(2).fill({ amount: null, reason: 'No tokens recorded' }))
+  assert.deepEqual(unknown.errors, { amount: 1, of: 400 })
+  const everything = compare({ entries, id: 'claude' })
+  const laptop = everything.get('laptop')
+  assert.deepEqual([laptop.perResult, laptop.perTurn], [{ amount: 200, of: 100 }, { amount: 200, of: 100 }])
+  assert.deepEqual([laptop.errors, laptop.results, laptop.turns], [{ amount: 0.8, of: 500 }, 500, 400])
+  assert.deepEqual(everything.get('desktop').perTurn, { amount: null, reason: 'No tokens recorded' })
 })
 
 test('days without counts are missing, not zero, and add nothing to tokens per result', () => {
@@ -76,11 +92,11 @@ test('days without counts are missing, not zero, and add nothing to tokens per r
   assert.deepEqual(laptop.perResult, { amount: 200, of: 100 })
   // Turns need no tool results, so every day counts.
   assert.deepEqual(laptop.perTurn, { amount: 4600, of: 200 })
-  assert.deepEqual([laptop.days, laptop.countedDays, laptop.start], [2, 1, '2026-12-02'])
+  assert.deepEqual([laptop.days, laptop.countedDays], [2, 1])
   const desktop = figures.get('desktop')
   assert.deepEqual([desktop.errors, desktop.perResult], Array(2).fill({ amount: null, reason: 'No counts yet' }))
   assert.deepEqual(desktop.perTurn, { amount: 500, of: 100 })
-  assert.deepEqual([desktop.countedDays, desktop.start], [0, null])
+  assert.equal(desktop.countedDays, 0)
 })
 
 test('a machine that never ran the model has no counts, unlike one with none to count', () => {
@@ -95,11 +111,17 @@ test('each missing figure says why', () => {
   const reasonOf = (entries, options) => compare({ entries: [entry('desktop', '2026-12-01', [{}]), ...entries], ...options }).get('laptop').errors
   const none = (reason) => ({ amount: null, reason })
   assert.deepEqual(reasonOf([], { reported: ['desktop'] }), none('No reports'))
-  assert.deepEqual(reasonOf([]), none('Not used here'))
+  assert.deepEqual(reasonOf([]), none('No sessions on this model alone'))
+  // A session that also used another model is under several.
+  const mixed = entry('laptop', '2026-12-01', [{ model: 'several', reliability: { results: 500 } }])
+  assert.deepEqual(reasonOf([mixed]), none('No sessions on this model alone'))
+  assert.deepEqual(compare({ entries: [mixed, entry('desktop', '2026-12-01', [{}])], id: 'claude.several' }).get('desktop').errors, none('No such sessions'))
   assert.deepEqual(reasonOf([], { id: 'claude' }), none('No Claude sessions'))
-  // The machine counts results now, but it ran this model only before that.
-  assert.deepEqual(reasonOf([entry('laptop', '2026-12-01', [{}]), entry('laptop', '2026-12-02', [{ model: 'claude-sonnet-5-5', reliability: { results: 500 } }])]), none('Not counted then'))
+  // The machine counted results on another day only.
+  assert.deepEqual(reasonOf([entry('laptop', '2026-12-01', [{}]), entry('laptop', '2026-12-02', [{ model: 'claude-sonnet-5-5', reliability: { results: 500 } }])]), none('Not counted those days'))
   assert.deepEqual(reasonOf([entry('laptop', '2026-12-01', [{ reliability: { results: 99, command: 9 } }])]), none('Only 99 results'))
   assert.deepEqual(reasonOf([entry('laptop', '2026-12-01', [{ reliability: { results: 0 } }])]), none('Only 0 results'))
-  assert.deepEqual(compare({ entries: [entry('laptop', '2026-12-01', [{ turns: 1 }])] }).get('laptop').perTurn, none('Only 1 turn'))
+  const turnsOf = (turns) => compare({ entries: [entry('laptop', '2026-12-01', [{ turns }])] }).get('laptop').perTurn
+  assert.deepEqual([turnsOf(1), turnsOf(19)], [none('Only 1 turn'), none('Only 19 turns')])
+  assert.deepEqual(turnsOf(20), { amount: 50, of: 20 })
 })
