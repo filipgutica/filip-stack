@@ -58,6 +58,11 @@ const WorkflowAnalyticsPage = () => (
         The hub stores counts, fixed categories, and keyed identifiers formatted as <code>k:</code> followed
         by 64 hexadecimal characters. The pages omit those identifiers.
       </p>
+      <p>
+        Newer clients also send how many tool calls failed in each session, by kind. No command, path, tool name
+        or error text is sent. No chart shows these counts yet.{" "}
+        <a href={`${repository}#errors-and-efficiency-by-machine`}>See what each count means</a>.
+      </p>
     </section>
     <section aria-labelledby="try-the-demo">
       <h2 id="try-the-demo">Try the synthetic demo</h2>

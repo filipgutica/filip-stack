@@ -24,6 +24,7 @@
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs", "exports": ["eventIdFor", "agentHandback", "realSourceFor", "transcriptSessionHashes"]},
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-sessions.mjs", "exports": ["exact", "modelOf", "modelName", "toolClasses", "sessionRowFields", "assertSessionRow", "sessionRow", "sessionBlock", "modelTokenTotals"]},
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-tool-calls.mjs", "exports": ["t3", "argumentsOf"]},
+    {"file": "plugins/field-guide/skills/field-guide/scripts/dream-tool-outcomes.mjs", "exports": ["errorKinds"]},
     { "file": "commitlint.config.js", "exports": ["default"] },
     { "file": ".github/commitlint-pr-title.mjs", "exports": ["default"] },
     { "file": "docs/site/astro.config.mjs", "exports": ["default"] },
@@ -65,7 +66,7 @@
   "duplicates": {
     // These exact copies are required for independent plugin installs. The pair test checks drift.
     "ignore": [
-      "plugins/workflow-analytics/scripts/{dream-reader,dream-sessions,dream-text,dream-tool-calls,hub-gate,runner-files,runner-install,serve-route}.mjs",
+      "plugins/workflow-analytics/scripts/{dream-reader,dream-sessions,dream-text,dream-tool-calls,dream-tool-outcomes,hub-gate,runner-files,runner-install,serve-route}.mjs",
     ],
     // Fallow's default duplicate ignores omit tests; tests are part of this gate.
     "ignoreDefaults": false,
