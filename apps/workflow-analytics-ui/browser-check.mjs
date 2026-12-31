@@ -58,7 +58,7 @@ const requestsAt = (offset) => {
 const seedAnalytics = async (url) => {
   for (const offset of [8, 3, 1]) {
     const date = dateBefore({ date: localDate(Date.now()), days: offset })
-    const review = { kind: 'review-round', date, host: 'claude', session: key('a'), id: key('b'), reviewKind: 'review-loop',
+    const review = { kind: 'review-round', date, host: 'claude', session: key('a'), id: key(String(offset)), reviewKind: 'review-loop',
       run: key('c'), round: offset === 1 ? 2 : 1, pr: key('d'),
       findings: { blocker: 1, should: 1, nit: 0 }, newFindings: { blocker: 1, should: 1 },
       preventable: { 'docs-drift': 1, 'pr-claims': 0, 'viewport-a11y': 0, 'tests-without-fix': 0 }, verdict: 'changes' }
@@ -77,7 +77,7 @@ const seedAnalytics = async (url) => {
         typedPrompts: 0, turns: 3, tools: { file: 0, shell: 0, search: 0, delegation: 0, connector: 0, other: 0 },
         wallMinutes: 2, transcriptRows: 4, models: [{ model: 'claude-opus-5-5', input: 40000 * offset, output: 8000, cacheRead: 50000, cacheWrite: 2000 }] },
       loop,
-      ...(offset === 1 ? [{ ...review, id: key('8'), run: key('9'), reviewKind: 'review-panel', round: 1 },
+      ...(offset === 1 ? [{ ...review, id: key('b'), run: key('9'), reviewKind: 'review-panel', round: 1 },
         { kind: 'review-arbiter', date, host: 'claude', session: key('a'), id: key('6'), run: key('c'), model: 'gpt-6.3-astra' }] : []),
       { kind: 'delegate', date, host: 'claude', session: key('a'), id: key('e'), task: key('f'),
         role: 'implementation', group: 'work', provider: 'codex', native: false, remote: false, restart: false },
@@ -130,6 +130,7 @@ const openCard = async (page, label) => {
   await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => done()) }))
 }
 const showView = (page, label) => page.getByRole('group', { name: 'View' }).getByRole('button', { name: label, exact: true }).press('Enter')
+const machineRows = (page) => explorer(page).getByRole('list', { name: 'By machine' }).getByRole('listitem').allTextContents()
 const evidenceRows = async (page, name) => {
   await showView(page, 'Counts')
   const rows = explorer(page).getByRole('region', { name, exact: true }).locator('tbody tr')
@@ -301,6 +302,34 @@ const selectPeriod = async (page, days) => {
   assert.equal(await link.getAttribute('aria-current'), 'page')
 }
 
+// A row opens its details by keyboard and by a press anywhere on it. Escape closes them, back on the row.
+const checkLogPanel = async (page, activity) => {
+  const panel = page.getByRole('dialog')
+  const row = activity.getByRole('button', { name: 'Dec 8, Review round, dev: Round 2, 1 blocker, 1 should-fix', exact: true })
+  const closed = async () => {
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
+    assert.ok(await row.evaluate((element) => element === document.activeElement))
+  }
+  await row.focus()
+  assert.equal(await row.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+  await page.keyboard.press('Enter')
+  await panel.getByRole('heading', { name: 'Review loop, round 2', level: 2 }).waitFor()
+  assert.deepEqual(await panel.getByRole('listitem').allTextContents(), ['Round 1 · Dec 11 blocker, 1 should-fix', 'Round 1 · Dec 61 blocker, 1 should-fix', 'Round 2 · Dec 81 blocker, 1 should-fix'])
+  assert.match(await panel.locator('[aria-current]').innerText(), /^Round 2/u)
+  const pairs = new Map(await panel.locator('dl > div').evaluateAll((list) => list.map((pair) => [...pair.children].map(({ textContent }) => textContent))))
+  assert.deepEqual(['Built by', 'Reviewed by', 'Arbiter', 'Verdict', 'Blockers', 'Regressions'].map((name) => pairs.get(name)),
+    ['claude-opus-5-6, the lead', 'gpt-6.2-sol', 'gpt-6.3-astra', 'Changes requested', '1, 1 new', '1'])
+  const axe = await new AxeBuilder({ page }).include('dialog').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  assert.deepEqual(axe.violations.map(({ id }) => id), [])
+  await closed()
+  // The button's target covers the row, so the press goes to the place and not to the cell.
+  const cell = await row.locator('xpath=ancestor::tr').getByRole('cell').last().boundingBox()
+  await page.mouse.click(cell.x + cell.width / 2, cell.y + cell.height / 2)
+  await panel.waitFor()
+  await closed()
+}
+
 const pageChecks = {
   Overview: async ({ page }) => {
     for (const label of cards) await card(page, label).waitFor()
@@ -332,10 +361,24 @@ const pageChecks = {
 
     await openCard(page, 'Rounds per PR')
     assert.match(await card(page, 'Rounds per PR').innerText(), /4\.0/u)
-    await explorer(page).getByText(/across 1 PR\b/u).waitFor()
+    await explorer(page).getByText('4 reviewer passes across 1 PR.').waitFor()
+    // All four rounds are on the PR's last review day. The days without one are gaps, not zeroes.
+    const perPr = new Map((await plottedRows(page, 'Rounds per PR, by last review day')).map(([day, value]) => [day, value]))
+    assert.deepEqual([perPr.get('Dec 8'), perPr.get('Dec 6'), perPr.get('Dec 1')], ['4.0', '\u2013', '\u2013'])
+    assert.deepEqual(await machineRows(page), ['All machines 4.0', 'dev 4.0', 'solo · No PR reviews —'])
+    assert.deepEqual(await cellsOf((await evidenceRows(page, 'Rounds and guidance findings by machine')).filter({ hasText: 'dev' }).first()), ['Dec 8', 'dev', '4', '1', '2'])
+    await showView(page, 'Rounds per PR')
+    // The machine filter applies here too.
+    await explorer(page).getByRole('button', { name: /^solo/u }).press('Enter')
+    await explorer(page).getByText('No review rounds named a PR in this period.').waitFor()
+    await explorer(page).getByRole('button', { name: /^All machines/u }).press('Enter')
     await explorer(page).getByRole('link', { name: 'See what later rounds found' }).waitFor()
     await explorer(page).getByRole('button', { name: 'Guidance findings' }).press('Enter')
     await explorer(page).getByRole('heading', { name: 'Findings on guidance topics per day', level: 3 }).waitFor()
+
+    await openCard(page, 'No follow-up')
+    await showView(page, 'Launches')
+    assert.deepEqual((await plottedRows(page, 'Sub-agent launches per day')).at(-1), ['Dec 8', '0', '1', '1'])
 
     await openCard(page, 'New tokens')
     await explorer(page).getByText('Cache reads, not counted').waitFor()
@@ -375,6 +418,10 @@ const pageChecks = {
     await page.getByRole('region', { name: 'Machine coverage' }).getByRole('button', { name: 'dev', exact: true }).press('Enter')
     await sheet.getByRole('heading', { name: 'dev', level: 2 }).waitFor()
     assert.match(await sheet.innerText(), /3 of 8 expected days reported[\s\S]*6\.64\.0[\s\S]*Dec 7, Dec 5/u)
+    const ownRounds = sheet.locator('.analytics-list > div').filter({ hasText: 'Rounds per PR' })
+    assert.match(await ownRounds.innerText(), /4\.0/u)
+    // The figure leads, so it keeps the text colour and not the muted one.
+    assert.equal(...await ownRounds.locator('strong').evaluate((value) => [value, value.closest('dialog')].map((element) => getComputedStyle(element).color)))
     await sheet.getByRole('button', { name: 'Show only this machine' }).press('Enter')
     await sheet.waitFor({ state: 'hidden' })
     await page.waitForFunction(() => document.activeElement?.id === 'explorer')
@@ -431,10 +478,12 @@ const pageChecks = {
   },
   Log: async ({ page, selector }) => {
     const activity = page.getByRole('region', { name: 'Recent activity' }).getByRole('table')
-    await activity.getByText('Counts only').first().waitFor()
+    await activity.getByRole('cell', { name: '3 prompts, 150K tokens' }).waitFor()
+    await activity.getByRole('cell', { name: 'Implementation, no follow-up' }).first().waitFor()
     await selector.selectOption('review-round')
     await activity.getByRole('cell', { name: 'Review round', exact: true }).first().waitFor()
     assert.equal(await activity.getByRole('cell', { name: 'Session', exact: true }).count(), 0)
+    await checkLogPanel(page, activity)
     await selector.selectOption('all')
     assert.ok(await activity.locator('tbody tr').count() <= 25)
   },
@@ -573,6 +622,8 @@ const seedComparison = (stateDir) => {
   }
 }
 
+const comparison = (page) => page.locator('.analytics-row').getByRole('heading', { name: / vs prior /u })
+
 // Two complete weeks compare. A rate whose earlier week is the baseline does not, and neither does a range with gaps before it.
 const checkOverviewComparison = async ({ page, url }) => {
   const previous = (days) => explorer(page).locator('.analytics-facts > div').filter({ hasText: `Previous ${days} days` }).locator('dd')
@@ -621,10 +672,10 @@ const checkOverviewComparison = async ({ page, url }) => {
   assert.equal(await previous(7).textContent(), 'Not compared, it includes the baseline')
   await selectPeriod(page, 14)
   await openCard(page, 'New tokens')
-  assert.equal(await previous(14).textContent(), 'Not compared, reports are missing')
+  assert.equal(await previous(14).textContent(), 'Not compared, a machine joined later')
   await selectPeriod(page, 180)
   assert.equal(await previous(180).textContent(), 'Not kept')
-  await page.getByText('The hub does not keep the period before this one.').waitFor()
+  assert.equal(await comparison(page).count(), 0)
   await selectPeriod(page, 7)
   await openCard(page, 'Corrections per 100')
   await page.getByRole('button', { name: 'Explore', exact: true }).press('Enter')
@@ -677,7 +728,7 @@ const checkIncompleteDays = async ({ browser, url, stateDir }) => {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
   page.setDefaultTimeout(5000)
   try {
-    for (const view of ['metric=tokens', 'metric=tokens&view=models', 'metric=reviews']) {
+    for (const view of ['metric=tokens', 'metric=tokens&view=models', 'metric=follow-ups&view=launches']) {
       await page.goto('about:blank')
       await page.goto(`${url}/overview?days=7#${view}`)
       const figure = explorer(page).locator('figure')
@@ -730,7 +781,11 @@ const checkComparisonGaps = async ({ browser, url, stateDir }) => {
     store({ machine: 'solo', offset: 20 })
     await open('#metric=tokens')
     assert.doesNotMatch(await context('New tokens'), /vs prior/u)
-    await page.getByRole('heading', { name: 'Compared with the period before' }).waitFor()
+    // Nothing compares, so there is no card for it, and the other two share the row.
+    assert.equal(await comparison(page).count(), 0)
+    const row = await page.locator('.analytics-row').evaluate((element) => ({ end: element.getBoundingClientRect().right, cards: [...element.children].map((child) => child.getBoundingClientRect().right) }))
+    assert.equal(row.cards.length, 2)
+    assert.ok(Math.abs(row.end - row.cards[1]) < 1, JSON.stringify(row))
     // Its own figures are missing too, and not zero.
     await explorer(page).getByRole('button', { name: /^solo/u }).press('Enter')
     await explorer(page).getByText('This machine sent no reports for these dates.').waitFor()
@@ -748,12 +803,50 @@ const checkComparisonGaps = async ({ browser, url, stateDir }) => {
     store({ machine: 'late', offset: 0, t3: { t3: counts, t3Windows: counts } })
     await open('#metric=tokens')
     assert.match(await context('New tokens'), /vs prior 7d/u)
-    drop.run('late', dateAt(0))
+
+    // One that joined three days ago is missing only from its first report on. Totals still do not compare.
+    for (const offset of [3, 2, 1]) store({ machine: 'late', offset })
+    await open('#metric=tokens')
+    assert.doesNotMatch(await context('New tokens'), /vs prior/u)
+    await explorer(page).getByText('Not compared, a machine joined later').waitFor()
+    await page.getByText(/ late joined partway, so earlier days leave it out\.$/u).waitFor()
+    const days = async () => new Map((await plottedRows(page, 'New tokens vs prior 7 days')).map(([day, ...values]) => [day, values]))
+    const joined = await days()
+    assert.deepEqual([joined.get('Dec 5'), joined.get('Dec 7')], [['20K', '10K'], ['30K', '10K']])
+    // On its own it missed nothing either, until an earlier report leaves real gaps after it.
+    await open('#metric=tokens&machine=late')
+    await explorer(page).getByText('Not compared, a machine joined later').waitFor()
+    // A day in the week before that lines up with a missing one compares nothing.
+    store({ machine: 'late', offset: 14 })
+    await open('#metric=tokens&machine=late')
+    await explorer(page).getByText('Not compared, reports are missing').waitFor()
+    assert.equal(await comparison(page).count(), 0)
+    store({ machine: 'late', offset: 8 })
+    await open('#metric=tokens&machine=late')
+    await explorer(page).getByText('Not compared, reports are missing').waitFor()
+    await page.getByRole('heading', { name: 'New tokens vs prior 7 days, late' }).waitFor()
+    assert.equal(await page.getByText(/joined partway/u).count(), 0)
+    db.prepare('DELETE FROM ingest_ledger WHERE machine = ? AND date IN (?, ?, ?)').run('late', dateAt(2), dateAt(8), dateAt(14))
+    await open('#metric=tokens')
+    assert.deepEqual((await days()).get('Dec 7'), ['\u2013', '10K'])
+    drop.run('late', dateAt(3))
 
     // A machine can send its reports without Field Guide counts.
     db.exec("DELETE FROM integration_field_guide WHERE machine = 'solo'")
     await open('#metric=corrections&machine=solo')
-    await explorer(page).getByText('This machine sent no Field Guide counts for these dates.').waitFor()
+    await explorer(page).getByText('This machine has not sent Field Guide counts.').waitFor()
+    // Each kind of missing figure says why, and fits a small phone.
+    await page.setViewportSize({ width: 320, height: 700 })
+    const quiet = { ...fieldGuideCounts, corrections: 0, captures: 0, misses: { shown: 0, notShown: 0, unknown: 0 } }
+    for (const [reason, offset, day] of [['Not collected here'], ['No counts', 20, quiet], ['No eligible prompts', 1, { ...quiet, eligiblePrompts: 0, scoredPrompts: 0 }], ['Not scored yet', 1, { ...quiet, scoredPrompts: 0 }], ['Too few checked', 1, { ...quiet, scoredPrompts: 3 }]]) {
+      if (day) storeFieldGuide({ db, machine: 'solo', text: serializeFieldGuideDay({ date: dateAt(offset), day, sync: null }) })
+      await open('#metric=corrections')
+      const line = explorer(page).getByRole('list', { name: 'By machine' }).getByRole('listitem').filter({ hasText: 'solo' })
+      assert.equal(await line.textContent(), `solo · ${reason} —`)
+      assert.ok(await line.evaluate((element) => element.offsetHeight < 50 && document.documentElement.scrollWidth === 320), reason)
+    }
+    await page.setViewportSize({ width: 1200, height: 900 })
+    db.exec("DELETE FROM integration_field_guide WHERE machine = 'solo'")
 
     // A result for every machine clears the machine filter.
     store({ machine: 'dev', offset: 2, t3: { t3: null, t3Windows: counts } })

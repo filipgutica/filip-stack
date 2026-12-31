@@ -218,15 +218,23 @@ report date tells you how recent the data is. It can differ by machine.
 
 **Overview** opens on a row of metric cards. Press a card to see its daily
 trend, its breakdown and each machine's share below. Choose a machine in that
-panel to narrow it. Rounds per PR exist only for all machines, so they stay
-labelled that way. **Models** under **New tokens** splits the tokens by model.
+panel to narrow it. A machine without a figure says why, such as "Not collected
+here" or "Not scored yet". **Models** under **New tokens** splits the tokens by
+model, and **Launches** under **No follow-up** shows the sub-agents started.
 Your choice is part of the page address, so **Back** undoes it and a new date
 range keeps it. **Counts** swaps the chart for the numbers behind it, and the
 information icon beside the title explains how they are measured. The table icon
 on a chart shows its plotted values.
 
-Below the panel, one card compares the metric with the period before it, one
-ranks the models by tokens and one shows machine coverage.
+**Rounds per PR** counts each pull request once per machine, with all its rounds
+in the period, on the day of its last one. The days then add up to the headline.
+A day on which no pull request had its last review is a gap.
+
+Below the panel, one card compares the metric with the period before it day by
+day, one ranks the models by tokens and one shows machine coverage. The first
+card appears only when a day and the one it lines up with both have a figure. A
+machine counts as missing from its first report on, so one that joined later
+leaves the earlier days complete, and the card names it.
 
 A card compares its figure with the period before it only when every machine
 that sends that count sent it on every day of both. Otherwise the panel says why
@@ -294,7 +302,7 @@ reports remain unmeasured. Upgrade the hub before collectors.
 
 **Counts** shows the numbers behind the mean. Delegate follow-ups are
 a separate measure. No follow-up does not establish successful completion.
-Reviewer launches and other launches are counts, without a link between them.
+Review launches and other launches are counts, without a link between them.
 Token share describes usage, without telling you whether to change models.
 
 Press **days with missing reports** to see which machines lack daily reports in
@@ -305,6 +313,14 @@ A new push might have delivered an old report. Check `lastCollect` with
 cannot tell you why it is absent.
 The hub cannot attribute tokens to a PR or task, or measure the cost of
 individual guidance entries.
+
+**Log** lists recent sessions, review rounds and delegates, each with a short
+summary. Press a row for its details: a session's prompts, turns, tool calls and
+tokens by model, a round's findings, decisions, models and the other rounds of
+its loop, or a delegate's role, provider, restart and follow-ups. Rounds and
+follow-ups outside the selected dates are not included. The page gets counts,
+dates, fixed categories and listed model names, and no title, text, path or
+identifier.
 
 On **Review loops**, **Loops by model** groups loops by who built the change
 and who reviewed it. **Went to arbiter** is the share of those loops with at

@@ -22,7 +22,7 @@ export const CoverageCard = ({ data: { machines, names, collection }, open }: { 
         <InfoTip label="About machine coverage">A full bar is a day with a report, and a short bar is a missing one. A blank is before the machine’s first report.</InfoTip>
       </div>
     </CardHeader>
-    <CardBody className="analytics-coverage">
+    <CardBody className="analytics-coverage analytics-opens">
       {machines.length === 0 ? <p className="analytics-meta">Machines appear after they push nightly counts.</p> : <>
         <DataRows label="Machine coverage" columns={['Machine', 'Reports by day', 'Days']}>
           {machines.map((machine) => {
@@ -80,8 +80,7 @@ const MachineDetail = ({ machine, names, collection, metrics, explore }: {
       </section>
       <section aria-labelledby="machine-counts">
         <h3 id="machine-counts">This period</h3>
-        {/* Rounds per PR has no count for one machine. */}
-        <dl className="analytics-list">{metrics.filter(({ id }) => id !== 'reviews').map(({ id, label, value, change, context }) =>
+        <dl className="analytics-list">{metrics.map(({ id, label, value, change, context }) =>
           <div key={id}><dt>{label}</dt><dd><strong>{value}</strong> {change && <><Change direction={change.direction} tone={change.tone}>{change.text}</Change> </>}{context && <span className="analytics-meta">{context}</span>}</dd></div>)}</dl>
       </section>
       {explore && <Button variant="secondary" onClick={explore}>Show only this machine</Button>}

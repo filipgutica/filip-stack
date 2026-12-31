@@ -179,26 +179,21 @@ const overview = (db) => {
   }
 }
 
-/** The counts the Log page shows for one session, review round, or delegate row. */
+/** A machine's stored rows of these kinds for a range of dates, oldest first. */
+export const ledgerRows = ({ db, start, end, kinds }) => db.prepare(`
+  SELECT machine, value FROM ingest_ledger, json_each(rows)
+  WHERE date BETWEEN ? AND ? AND json_extract(value, '$.kind') IN (${kinds.map(() => '?').join(', ')})
+  ORDER BY date, machine, json_each.key
+`).all(start, end, ...kinds).map(({ machine, value }) => ({ machine, ...JSON.parse(value) }))
+
+// The parity text's own counts for one Log entry. Two releases compare that text, so it does not
+// follow what the Log page shows.
 const logCounts = (row) => {
   if (row.kind === 'session') return { prompts: row.typedPrompts, turns: row.turns }
   if (row.kind === 'review-round') return { round: row.round, blockers: row.findings.blocker, should: row.findings.should }
   return { restarts: Number(row.restart) }
 }
 const logKinds = new Set(['session', 'review-round', 'delegate'])
-
-// Project only the counts rendered in the log.
-const activity = (db, start, end) => db.prepare(`
-  WITH ranked AS (
-    SELECT date, machine, value, json_extract(value, '$.kind') AS kind, json_each.key AS position,
-      row_number() OVER (PARTITION BY machine, json_extract(value, '$.kind') ORDER BY date DESC, json_each.key DESC) AS rank
-    FROM ingest_ledger, json_each(rows)
-    WHERE date BETWEEN ? AND ? AND kind IN ('session', 'review-round', 'delegate')
-  )
-  SELECT date, machine, kind, value FROM ranked
-  WHERE rank <= 100
-  ORDER BY date DESC, machine, position DESC
-`).all(start, end).map(({ value, ...row }) => ({ ...row, counts: logCounts(JSON.parse(value)) }))
 
 const tally = (rows, keyOf) => Object.entries(Object.groupBy(rows, keyOf)).map(([key, group]) => `${key} ${group.length}`)
 const sumCounts = (objects) => objects.reduce((sum, value) => Object.fromEntries(Object.entries(value).map(([key, n]) => [key, (sum[key] ?? 0) + n])), {})
@@ -233,7 +228,7 @@ export const parityLines = (days) => [...weekLines(days), ...days.flatMap(({ dat
   ].map((line) => `${date} ${line}`)
 })].sort()
 
-const reports = ({ db, limit, start = '0000-00-00', end = '9999-12-31' }) => {
+export const reports = ({ db, limit, start = '0000-00-00', end = '9999-12-31' }) => {
   const nights = db.prepare('SELECT * FROM hub_reports WHERE activity_date BETWEEN ? AND ? ORDER BY night DESC LIMIT ?').all(start, end, limit)
   const days = db.prepare('SELECT * FROM ingest_metrics WHERE date = ? ORDER BY machine')
   return nights.map(({ night, activity_date: date, published_at: publishedAt }) => ({
@@ -244,16 +239,6 @@ const reports = ({ db, limit, start = '0000-00-00', end = '9999-12-31' }) => {
     })),
   }))
 }
-
-const log = (db, { start, end }) => ({
-  activity: activity(db, start, end),
-  nights: reports({ db, start, end, limit: ledgerDays }).map(({ night, machines }) => ({ night, machines: machines.length })),
-  exclusions: db.prepare(`
-    SELECT machine, sum(json_extract(metrics, '$.excluded.opening')) AS opening,
-      sum(json_extract(metrics, '$.excluded.outside-sources')) AS outsideSources
-    FROM ingest_metrics WHERE date BETWEEN ? AND ? GROUP BY machine ORDER BY machine
-  `).all(start, end),
-})
 
 /** Whether any machine sent Field Guide rows inside the retention window; the navigation follows it. */
 export const hasFieldGuide = (db) => Boolean(db.prepare('SELECT 1 FROM integration_field_guide WHERE date >= ? LIMIT 1')
@@ -282,7 +267,6 @@ const fieldGuide = (db, period) => {
 
 export const analyticsPages = {
   '/overview': overview,
-  '/log': log,
   '/reports': (db, period) => ({ reports: reports({ db, ...period, limit: ledgerDays }) }),
   '/field-guide': fieldGuide,
 }

@@ -1,6 +1,6 @@
-import { SectionHeader, Table } from '@filipgutica/react-ui'
+import { Field, SectionHeader, Select, Table } from '@filipgutica/react-ui'
 import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -11,6 +11,8 @@ export const compact = new Intl.NumberFormat(undefined, { notation: 'compact', m
 export const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
 export const showDate = (date: string) => shortDate.format(new Date(`${date}T12:00:00Z`))
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
+export const showDay = (date: string) => fullDate.format(new Date(`${date}T12:00:00Z`))
 export const percent = (part: number, all: number) => (all ? (100 * part) / all : null)
 /** How a card's number moved since the period before. */
 export type Shift = { text: string; direction: 'up' | 'down'; tone: 'good' | 'bad' | 'neutral' }
@@ -93,8 +95,19 @@ export const revealPanel = (id: string) => {
 }
 
 /** Opens something in place. Its chevron says so, so it needs no underline. */
-export const LinkButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
-  <button type="button" className="analytics-link" onClick={onClick}>{children}</button>
+export const LinkButton = (props: ComponentProps<'button'>) => <button type="button" className="analytics-link" {...props} />
+
+export const Filter = ({ label, value, choices, change }: {
+  label: string
+  value: string
+  choices: ReadonlyArray<readonly [string, string]>
+  change: (value: string) => void
+}) => (
+  <Field label={label}>
+    <Select value={value} onChange={(event) => change(event.target.value)}>
+      {choices.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+    </Select>
+  </Field>
 )
 
 /** A table in a panel. A long one scrolls in place, so the page around it stays short. */
@@ -127,14 +140,16 @@ export const DataRows = ({ label, columns, children }: { label: string; columns:
   </Table>
 )
 
-export const HubTable = ({ title, empty, columns, children }: {
+export const HubTable = ({ title, empty, columns, children, opens }: {
   title: string
+  /** Each row opens something, so the whole row is the target of its link button. */
+  opens?: boolean
   empty?: string
   columns: Column[]
   children: ReactNode
 }) => (
   // The table's own region carries the name, so this group has none.
-  <div className="analytics-table">
+  <div className={opens ? 'analytics-table analytics-opens' : 'analytics-table'}>
     <SectionHeader title={title} />
     {empty ? <p className="analytics-meta">{empty}</p> : <DataRows label={title} columns={columns}>{children}</DataRows>}
   </div>
