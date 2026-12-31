@@ -1,4 +1,4 @@
-import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
 import { LineChart, StackedBarChart } from '@filipgutica/react-ui/charts'
 import type { ChartRow } from '@filipgutica/react-ui/charts'
 import { useRef, useState } from 'react'
@@ -72,7 +72,7 @@ const Explorer = ({ data, metric, view, records, machine, choose }: {
             card?.focus({ preventScroll: true })
             card?.scrollIntoView({ block: 'center' })
           }}>Back to cards</LinkButton></span>
-          <SegmentedControl size="sm" label="View" value={records ? counts : view.id} onValueChange={(id) => choose({ view: id })}
+          <SegmentedControl variant="plain" size="sm" label="View" value={records ? counts : view.id} onValueChange={(id) => choose({ view: id })}
             items={[...metric.views.map(({ id, label }) => ({ value: id, label: metric.views.length > 1 ? label : 'Chart' })), { value: counts, label: 'Counts' }]} />
         </CardActions>
       </CardHeader>
@@ -173,9 +173,9 @@ export const Overview = ({ data }: { data: OverviewData }) => {
     </PageHeader>
     {metric && view && <>
       <StatTiles className="analytics-cards" role="group" aria-label="Metrics">
-        {everything.map(({ id, label, value, context, spark }) => <StatTile key={id} label={label} value={value} context={context}
+        {everything.map(({ id, label, value, change, context, spark, counted }) => <StatTile key={id} label={label} value={value} context={context} change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
           current={id === metric.id} onClick={() => show(id)}
-          trend={spark?.some((point) => point !== null) && <Sparkline label={`${label} by day, ${range}`} values={spark} />} />)}
+          trend={spark?.some((point) => point !== null) && <Sparkline hideLabel kind={counted ? 'bar' : 'line'} label={`${label} by day, ${range}`} values={spark} />} />)}
       </StatTiles>
       <Explorer {...{ data, metric, view, machine, choose }} records={selection.view === counts} />
     </>}

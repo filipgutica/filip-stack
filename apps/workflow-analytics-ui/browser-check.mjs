@@ -552,7 +552,9 @@ const checkOverviewComparison = async ({ page, url }) => {
   const previous = (days) => explorer(page).locator('.analytics-facts > div').filter({ hasText: `Previous ${days} days` }).locator('dd')
   await page.goto(`${url}/overview?days=7#metric=tokens&view=models`)
   assert.equal(await card(page, 'New tokens').locator('.fg-stat-tile__value').textContent(), '140K')
-  await card(page, 'New tokens').getByText('0% by sub-agents, +70K vs prior 7 days').waitFor({ timeout: 5000 })
+  // More tokens is neither good nor bad.
+  await card(page, 'New tokens').getByText('vs prior 7 days').waitFor({ timeout: 5000 })
+  assert.match(await card(page, 'New tokens').locator('.fg-change[data-tone="neutral"]').innerText(), /^up\s*70K$/u)
   assert.equal(await previous(7).textContent(), '70K')
   // The chart draws two models and groups the rest. The list names every one.
   assert.deepEqual((await plottedRows(page, 'New tokens by model')).at(-1).slice(1), ['8K', '6K', '6K', '20K'])
@@ -582,7 +584,8 @@ const checkComparison = async ({ browser, url, stateDir }) => {
     const page = await browser.newPage({ colorScheme, viewport: { width: 1200, height: 900 } })
     try {
       await page.goto(`${url}/field-guide`)
-      await page.getByText(/eligible, \+32 vs prior 7 days$/u).waitFor({ timeout: 5000 })
+      await page.getByText(/^vs prior 7 days, .* eligible$/u).waitFor({ timeout: 5000 })
+      assert.match(await card(page, 'Checked prompts').locator('.fg-change').innerText(), /^up\s*32$/u)
       const tile = card(page, 'Checked prompts')
       assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '144')
       await showView(page, 'Counts')

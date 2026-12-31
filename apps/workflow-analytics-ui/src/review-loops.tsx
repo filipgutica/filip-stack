@@ -69,7 +69,7 @@ export const ReviewLoops = ({ data: { kinds, period } }: { data: ReviewLoopsData
     <PageHeader title="Review loops" period={period} hash={hash}>
       {!shown && <StatusLine tone="warning">No recorded rounds in this period.</StatusLine>}
     </PageHeader>
-    {kinds.length > 1 && <SegmentedControl className="analytics-kind" label="Review type" value={shown.kind} onValueChange={(metric) => select({ metric })}
+    {kinds.length > 1 && <SegmentedControl variant="plain" className="analytics-kind" label="Review type" value={shown.kind} onValueChange={(metric) => select({ metric })}
       items={kinds.map(({ kind }) => ({ value: kind, label: titles[kind] }))} />}
     {shown && <KindPanel {...shown} />}
   </>
