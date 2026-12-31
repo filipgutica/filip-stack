@@ -10,25 +10,25 @@ Use this for a short launch or feature film that shows a product's interface. Th
 
 ## Plan on the beat
 
-- Give each feature one beat: a close-up, one visible change and a caption of two to four words. Name the benefit or the action, not the component.
+- Give each feature one clear action and enough time to see its consequence. Put a caption of a few words beside the action, at about the same height, so nobody has to choose where to look.
 - Choose the music first and note its tempo, bars and biggest hit. At 96 BPM a beat is 0.625 s and a four-beat bar is 2.5 s. Write times as beats in the timeline, so a new tempo moves everything.
-- Put the click on a downbeat and the largest reveal on the biggest hit. Start the camera move early enough to arrive before the hit. A short drop in the music just before it makes the hit larger.
-- Start the reveal on the hit. Let it finish within a beat or so, then hold long enough to read.
+- Put the click on a downbeat and the largest reveal on the biggest hit. Finish the camera move before the reveal begins. A short drop in the music just before it makes the hit larger.
+- Time the strongest visible moment of the reveal to the hit, not its first frame. A wipe starts early and crosses the middle of the window on the hit. Then hold long enough to read.
 - Use music the user has the rights to. For a test, synthesize a simple track and keep music and effects as separate files.
 
 ## Move one camera
 
 - Treat the interface as one object in a 3D scene. Describe each framing by the interface point it centers, where that point sits on screen, the scale and the tilt. Move between framings instead of cutting.
 - Nest two groups: one for planned moves and one for a slow drift that never stops. The frame then stays alive while people read.
-- Keep the subject and its destination in the same close-up. If a row moves into a group, show both.
+- Keep a moving subject readable. If a row moves to a group outside the close-up, keep the row nearly still on screen: give the camera and the row the same start, duration and easing, so the list slides past it and the group arrives. Then slide the row behind the group's solid edge. A fade leaves two labels on top of each other.
 - Tilt close-ups by about 10 to 15 degrees. Flatten to about 5 for the full window.
 - Build the interface large, about 2400 px wide for a 1080p film, and scale it down. Enlarging a small one blurs its text.
 
 ## Add depth and light
 
-- Put large, soft color shapes behind the window and drift them slower than it. A little static grain hides banding in dark gradients.
+- Choose one light source with a recognizable shape. Show it behind the window, along the nearest window edge and as a faint tint on the surface, and let it shift as the camera moves. A little static grain hides banding in dark gradients.
 - Blur the parts of the interface the beat is not about. Bring them into focus as the camera pulls back.
-- Leave clear space for the caption beside the window. A dark interface on a dark background needs a thin light edge.
+- Leave clear space around the caption and the window through the whole hold, including below the window. A dark interface on a dark background needs a thin light edge.
 - For a before and after, stack both versions and wipe between them with a bright edge. Give both versions an opaque background and their own stacking context (`isolation: isolate`), or the lower one shows through. Clip the upper one to make the wipe. Hide the lower one after the wipe.
 - Raise the cursor slightly toward the camera, or it sinks into a tilted window. Keep its tip on the control and off the label.
 
@@ -48,7 +48,7 @@ Inspect the fastest frame of each move. Separate copies of text mean too few sam
 
 ## Prove it, then extend
 
-First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the first changed frame in the picture. They should fall within two frames of each other.
+First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the strongest visible moment in the picture. For a wipe between dark and light, that is the frame where brightness changes fastest. They should fall within two frames of each other.
 
 Run HyperFrames' `check` before each render and read its report. It includes `lint` and catches script errors, which render a blank film. Small type is acceptable in the full-window view only when nobody needs to read it.
 
