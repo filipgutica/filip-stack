@@ -20,7 +20,7 @@ const longText = 'When a change touches a public function, update its documentat
 const seeds = [
   { subject: 'code-clarity', learning: 'Prefer named constants for thresholds.', shown: 34 },
   { subject: 'code-clarity', learning: 'Name each threshold instead of repeating a number.', shown: 6 },
-  { subject: 'code-clarity', learning: longText, shown: 2 },
+  { subject: 'code-clarity', learning: longText, shown: 2, examples: [{ kind: 'pattern', language: 'js', code: '/** Starts the job, and retries it until the limit that the caller gave. */\nstart({ retries })' }] },
   { subject: 'commit-style', learning: 'Write commit titles in the imperative.', shown: 21 },
   { subject: 'explanations', learning: 'Lead with the answer, then give the reasons.', shown: 12 },
   { subject: 'explanations', learning: 'Put the number beside the point it qualifies.', shown: 0 },
@@ -50,9 +50,9 @@ const createGuide = (root) => {
   symlinkSync(guideScripts, join(guideRoot, 'runner', 'scripts'))
   mkdirSync(join(guideRoot, 'hook-log'))
   const log = []
-  seeds.forEach(({ repo: name, subject, learning, shown = 0, candidate }, index) => {
+  seeds.forEach(({ repo: name, subject, learning, shown = 0, candidate, examples }, index) => {
     const { targetId } = cli(['submit', '--input-json', JSON.stringify({
-      schemaVersion: 1, decision: 'capture', confidence: 'high', scope: name ? 'project' : 'shared', subjectKey: subject, learning, explicitPreference: !candidate,
+      schemaVersion: 1, decision: 'capture', confidence: 'high', scope: name ? 'project' : 'shared', subjectKey: subject, learning, explicitPreference: !candidate, examples,
       evidence: { summary: candidate ? 'A reviewer asked for this once.' : 'The user stated this preference.', pointers: [{ kind: 'conversation', client: 'codex', threadId: 'thread-1', turnId: `turn-${index}` }] },
     })], repos[name ?? 'notes'])
     for (let time = 0; time < shown; time += 1) log.push({ at: new Date(Date.now() - 86400000 * (2 + time)).toISOString(), ids: [targetId] })
@@ -115,6 +115,8 @@ const checkLayout = async ({ browser, url, width, scheme }) => {
   await details.getByRole('heading', { name: longText }).waitFor()
   if (!wide) assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'DIALOG')
   await details.getByText('2 times').waitFor()
+  // A long line of code scrolls in its own box, and does not widen the details.
+  assert.equal(await details.evaluate((element) => [element, ...element.querySelectorAll('.memories-detail')].every((each) => each.scrollWidth <= each.clientWidth)), true, `details at ${width}`)
   await details.getByText('The user stated this preference.').waitFor()
   await page.waitForTimeout(250)
   await check('detail')
