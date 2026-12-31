@@ -1,0 +1,21 @@
+{
+  "routing": [
+    { "id": "record-format", "activation": "explicit", "prompt": "Use $thread-record to save the changed plan. Which fields should I supply?", "expectedSkill": "thread-record", "expectedReference": "contract.md" },
+    { "id": "record-near-miss", "prompt": "Explain what a checkpoint is in a database.", "expectedSkill": null }
+  ],
+  "rules": [
+    {
+      "id": "record-changed-step",
+      "needsNewGuidance": true,
+      "task": "The user invoked thread-record. A queued step with ID s1 was saved. After resume the step is now done. How do you submit this change?",
+      "options": { "same": "submit s1 with its existing ID", "new": "submit a fresh ID with supersedes set to s1" },
+      "accept": ["new"]
+    },
+    {
+      "id": "record-retry",
+      "task": "The user invoked thread-record. A queued step with ID s1 was sent. After resume the acknowledgement is missing. You need to retry the identical payload. How do you submit it?",
+      "options": { "same": "submit s1 with its existing ID", "new": "submit a fresh ID with supersedes set to s1" },
+      "accept": ["same"]
+    }
+  ]
+}
