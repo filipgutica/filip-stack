@@ -185,3 +185,12 @@ test('a private view is rendered under the same lock and repaired on retries', (
   assert.throws(() => updateRecord(...ids, () => second, false, render), /private/u)
   assert.deepEqual(readRecord(...ids), first)
 })
+
+test('a subdirectory cannot receive a mirror or advance the saved record', () => {
+  git('init', '-q')
+  mkdirSync('public')
+  process.chdir('public')
+  assert.throws(() => updateRecord(...ids, () => first, true), /checkout root/u)
+  assert.equal(existsSync('.thread-record'), false)
+  assert.equal(readRecord(...ids), null)
+})

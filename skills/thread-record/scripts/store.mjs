@@ -75,6 +75,10 @@ function git(args, input) {
 }
 
 function mirrorPath(file, record) {
+  // A site build can publish a nested public directory even when Git ignores it.
+  if (git(['rev-parse', '--is-inside-work-tree', '--show-prefix']) !== 'true\n\n') {
+    throw new Error('Run --mirror from the Git checkout root.')
+  }
   const target = join(folder, basename(file))
   const ignore = join(folder, '.gitignore')
   if (git(['ls-files', '--cached', '--', folder])) throw new Error('Git tracks the mirror path.')
