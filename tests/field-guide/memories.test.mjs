@@ -299,6 +299,19 @@ test('an older memory that another machine removed stays replaced after both rem
   requireOlderReturns({ ...machines, newer, statuses })
 })
 
+test('a sync adds nothing to a guide whose replaced memory was archived', async (t) => {
+  const machines = await twoGuides(t)
+  const { a, syncA } = machines
+  const { older, statuses } = replacementOn(a)
+  settle(machines)
+  const archive = { command: 'maintain', action: 'archive', targetIds: [older], reason: 'No longer used.' }
+  a.input({ ...archive, apply: true, previewToken: a.input(archive).previewToken })
+  const before = readFileSync(join(a.guideRoot, 'memory.md'), 'utf8')
+  syncA()
+  assert.equal(readFileSync(join(a.guideRoot, 'memory.md'), 'utf8'), before)
+  assert.deepEqual(statuses(a), ['archived', 'active'])
+})
+
 const twoProjectGuides = async (t) => {
   const connect = await devHub(t)
   const checkout = (root) => createGitRepo(join(root, 'app'))

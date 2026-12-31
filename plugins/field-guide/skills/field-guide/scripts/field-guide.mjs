@@ -1731,6 +1731,16 @@ const releaseReplaced = ({ memory, target, reason, now }) => {
   }
 }
 
+// Whether the record's last replacement let go of it: it returned to active, or it moved to
+// withdrawn with that supersession acknowledged, because something else retires it. One archived
+// while it was replaced, or withdrawn with the supersession outstanding, is still retired by it.
+const wasReleased = (guidance) => {
+  const { transitions, fingerprint } = guidance
+  const { to } = transitions[transitions.indexOf(lastSupersession(guidance)) + 1]
+  if (to !== 'withdrawn') return to === 'active'
+  return retirementSetsOf(guidance).acknowledged.includes(ownSupersessionId(guidance) ?? baselineRetirementId(fingerprint))
+}
+
 // Replaces again each record whose last replacement has returned to active, whatever happened to
 // that record since. A withdrawn or archived one keeps its status and gets the retirement back, so
 // undoing its own removal does not make both active. A record that itself replaces another stays,
@@ -1742,7 +1752,7 @@ const replaceAgain = ({ memory, replacement, ...transition }) => {
       supersede({ guidance, replacementId: replacement.id, returnId: returnedSupersessionId(guidance), ...transition })
       return true
     }
-    if (!['withdrawn', 'archived'].includes(guidance.status) || !tracksRetirements(guidance)) return false
+    if (!['withdrawn', 'archived'].includes(guidance.status) || !tracksRetirements(guidance) || !wasReleased(guidance)) return false
     const own = ownSupersessionId(guidance)
     if (own && !retirementSetsOf(guidance).acknowledged.includes(own)) return false
     addRetirement(guidance, returnedSupersessionId(guidance))
@@ -4090,7 +4100,7 @@ const mergedPredecessors = ({ memory, guidance, operations, now }) => {
   if (now - Date.parse(operation.at) > undoWindowDays * dayMs) return null
   const predecessors = memory.guidance.filter(({ fingerprint }) => operation.fingerprints.includes(fingerprint))
   const superseded = predecessors.filter(({ status }) => status === 'superseded')
-  return superseded.length > 0 && superseded.every(({ transitions }) => transitions.at(-1).operationId === operationId) 
+  return superseded.length > 0 && superseded.every(({ transitions }) => transitions.at(-1).operationId === operationId)
     ? { operationId, predecessors: returnsToActive({ memory, guidance }).filter((each) => superseded.includes(each)) }
     : null
 }

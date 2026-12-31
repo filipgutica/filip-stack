@@ -598,9 +598,10 @@ These rules order retirements and restores across machines:
 - A replacement that returns to `active` replaces its older record again under
   an ID derived from the two records and the number of earlier returns. When
   that record is `withdrawn` or `archived`, only its sets change, so undoing its
-  own removal does not make both active. The next user retirement of the
-  replacement acknowledges that ID, and the record returns once nothing else
-  retires it.
+  own removal does not make both active. A record that the replacement never
+  released, such as one archived while it was replaced, does not change. The
+  next user retirement of the replacement acknowledges that ID, and the record
+  returns once nothing else retires it.
 - Import only copies IDs. It never adds an ID or an acknowledgment. When it
   restored a replacement, a second local write replaces the older record again,
   and the next export carries that ID.
