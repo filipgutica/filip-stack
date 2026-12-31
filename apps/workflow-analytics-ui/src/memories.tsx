@@ -1,6 +1,7 @@
 import { Badge, SearchField, SectionHeader, Sheet, SheetContent, StatusLine, Tabs, TabsContent, TabsList, TabsTrigger, UndoBar } from '@filipgutica/react-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import './memories.css'
 import { Age, appliesTo, endings, sendChange, viewIds, viewOf, views } from './memories-data'
 import type { Action, List, Memory, View } from './memories-data'
@@ -217,9 +218,12 @@ const Dashboard = ({ initial }: { initial: List }) => {
   const unfold = (target: Memory) => setClosed((labels) => new Set([...labels].filter((label) => label !== appliesTo(target))))
   const openIt = (id: string) => {
     const target = list.memories.find((each) => each.id === id)!
-    unfold(target)
-    showView(viewOf(target), id)
-    requestAnimationFrame(() => focusRow(id))
+    // The row must exist before it can take focus.
+    flushSync(() => {
+      unfold(target)
+      showView(viewOf(target), id)
+    })
+    focusRow(id)
   }
 
   const { busy, notice, setNotice, run } = useChanges({
@@ -236,13 +240,15 @@ const Dashboard = ({ initial }: { initial: List }) => {
       const back = viewOf(changed) === view
       const elsewhere = memory && memory.id !== id ? memory.id : null
       const target = back ? id : elsewhere ?? neighbourOf(rows, id)
-      if (back) unfold(changed)
       returnTo.current = target
-      setList(next)
-      show(narrow ? null : target)
+      flushSync(() => {
+        if (back) unfold(changed)
+        setList(next)
+        show(narrow ? null : target)
+        setNotice({ action, id, merged, status })
+      })
       // A sheet returns focus itself when it closes.
-      if (!narrow || !memory) requestAnimationFrame(() => focusRow(target))
-      setNotice({ action, id, merged, status })
+      if (!narrow || !memory) focusRow(target)
     },
   })
 

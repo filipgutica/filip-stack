@@ -92,7 +92,9 @@ const startHub = async ({ guideRoot, env }) => {
   } }
 }
 
-const open = async ({ browser, url, width, scheme = 'light', path = '/memories' }) => {
+// `earlyFrames` runs each animation frame before React draws, as a busy machine can. Waits on such a page need `polling`,
+// because by default they use animation frames too.
+const open = async ({ browser, url, width, scheme = 'light', path = '/memories', earlyFrames = false }) => {
   const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme })
   const page = await context.newPage()
   page.setDefaultTimeout(5000)
@@ -104,6 +106,7 @@ const open = async ({ browser, url, width, scheme = 'light', path = '/memories' 
     window.policyViolations = []
     window.addEventListener('securitypolicyviolation', (event) => window.policyViolations.push(`${event.effectiveDirective} ${event.blockedURI}`))
   })
+  if (earlyFrames) await page.addInitScript(() => { window.requestAnimationFrame = (run) => { queueMicrotask(() => run(performance.now())); return 0 } })
   await page.goto(`${url}${path}`)
   await page.getByRole('heading', { name: /^Memory/u, level: 1 }).waitFor()
   return { page, errors, close: async () => {
@@ -115,7 +118,7 @@ const open = async ({ browser, url, width, scheme = 'light', path = '/memories' 
 const row = (page, learning) => page.getByRole('button', { name: learning })
 const tab = (page, name) => page.getByRole('tab', { name })
 const panel = (page) => page.getByRole('complementary', { name: 'Details' })
-const waitForFocus = (page, text) => page.waitForFunction((wanted) => document.activeElement?.matches('button') && document.activeElement.textContent.includes(wanted), text)
+const waitForFocus = (page, text) => page.waitForFunction((wanted) => document.activeElement?.matches('button') && document.activeElement.textContent.includes(wanted), text, { polling: 50 })
 
 // Every state a reader meets at this width: no page scroll, no WCAG or CSP problem.
 const checkLayout = async ({ browser, url, width, scheme }) => {
@@ -168,7 +171,7 @@ const checkLayout = async ({ browser, url, width, scheme }) => {
 
 // The keyboard alone: move down the list, promote, remove, undo, search, and fold a group.
 const checkKeyboard = async ({ browser, url, guide }) => {
-  const { page, errors, close } = await open({ browser, url, width: 1440 })
+  const { page, errors, close } = await open({ browser, url, width: 1440, earlyFrames: true })
   const { statusOf } = guide
   // The first memory is open before any press.
   const first = page.locator('.memories-row[aria-current]')
