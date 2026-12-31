@@ -14,6 +14,11 @@ to animate a 3D model of the product and [HyperFrames](https://github.com/heygen
 to add labels over the shot. You can then change a label without rendering
 the model again.
 
+If the product is an app, the agent can rebuild its interface and film it like
+an object. The camera glides from one feature to the next, each with a caption
+of a few words, and the biggest change lands on a beat of the music. Bring a
+track you have the rights to use.
+
 For a command-line tool, library or API, the agent records the tool doing a
 real task and builds the film from that recording. A bundled check compares
 every line on screen with the recorded one, so a reworded result or an invented
@@ -53,6 +58,11 @@ If viewers miss the wrong note, fix that first in the rough cut. In the
 approved take, she glances at the keys. Compare it with a take where she
 flinches, at normal speed with sound. If both show the moment equally
 well, keep the glance.
+
+For an app launch, name the features and the one you want people to remember.
+
+> Use $short-film to make a 30-second launch video for our redesigned sidebar.
+> End on the new light theme. Show me an eight-second test first.
 
 For a developer tool, name the task to show and where the film will play.
 

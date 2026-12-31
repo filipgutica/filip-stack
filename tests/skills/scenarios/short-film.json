@@ -32,6 +32,13 @@
       "expectedReference": "painted-cutouts.md"
     },
     {
+      "id": "short-film-product-launch",
+      "prompt": "Use $short-film to make a 30-second launch video for our redesigned sidebar. End on the new light theme. Show me an eight-second test first.",
+      "activation": "explicit",
+      "expectedSkill": "short-film",
+      "expectedReference": "product-launch.md"
+    },
+    {
       "id": "short-film-web-control",
       "prompt": "Turn this story into a scrolling web page with an illustration that moves as I scroll through each chapter.",
       "expectedSkill": "scroll-story"
@@ -370,6 +377,51 @@
         "none": "show the result in place at once, with no travel"
       },
       "accept": ["none"]
+    },
+    {
+      "id": "film-launch-follow-row",
+      "task": "In a launch film's close-up of a sidebar, a finished row moves down to a Settled group that sits below the frame. How do you show the move?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "follow": "move the camera down with the row, so the row stays in place on screen and the group comes up to it",
+        "widen": "frame the row and the group together, and let the row cross the still frame",
+        "cut": "cut to a second close-up of the group as the row arrives"
+      },
+      "accept": ["follow"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-launch-swap-control",
+      "task": "In a launch film's close-up of a sidebar, a row swaps places with the row directly below it. Both rows and both positions are already large, readable and near the middle of the frame. How do you show the move?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "hold": "hold the framing and let the two rows swap places in it",
+        "follow": "move the camera down with the row, so the row stays in place on screen",
+        "cut": "cut to a second close-up as the rows swap"
+      },
+      "accept": ["hold"]
+    },
+    {
+      "id": "film-launch-camera-blur",
+      "task": "This is the final render of a launch film made in HyperFrames. In its fastest move the camera zooms out and turns from a close-up to the full window, and each frame looks like a separate sharp still. How do you add motion blur?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "builtin": "turn on HyperFrames' data-motion-blur",
+        "average": "render extra in-between frames of a slowed copy and average them",
+        "none": "leave every frame sharp"
+      },
+      "accept": ["average"]
+    },
+    {
+      "id": "film-launch-caption-blur",
+      "task": "This is the final render of a launch film made in HyperFrames. The camera holds still while one flat caption slides quickly sideways, and each frame looks like a separate sharp still. What is the simplest way to add motion blur?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "builtin": "turn on HyperFrames' data-motion-blur",
+        "average": "render extra in-between frames of a slowed copy and average them",
+        "none": "leave every frame sharp"
+      },
+      "accept": ["builtin"]
     }
   ]
 }
