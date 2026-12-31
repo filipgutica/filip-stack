@@ -388,7 +388,6 @@ const checkRepeatedFailure = async ({ browser, url, guide }) => {
 // Each on its own guide, because each changes it.
 const refusalChecks = [checkAfterRefusal, checkOneMemory, checkFolded, checkNarrowUndo, checkRepeatedFailure]
 
-// A guide the hub cannot read.
 // With both optional pages on, the menu has seven links. A phone scrolls them, so each one must come into view.
 const checkMenu = async ({ browser, url }) => {
   const day = { eligiblePrompts: 2, scoredPrompts: 0, corrections: 0, captures: 0, misses: { shown: 0, notShown: 0, unknown: 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 } }
@@ -432,6 +431,7 @@ const checkMenu = async ({ browser, url }) => {
   }
 }
 
+// A guide the hub cannot read.
 const checkUnavailable = async ({ browser, url, guideRoot }) => {
   writeFileSync(join(guideRoot, 'memory.md'), '')
   const { page, close } = await open({ browser, url, width: 390 })

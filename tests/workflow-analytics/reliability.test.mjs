@@ -201,7 +201,7 @@ test('the wire accepts days without the counts and rejects any text, key or impo
   }
 })
 
-test('Overview compares machines by day and model, and leaves a day without counts unmeasured', (t) => {
+test('Machines compares machines by day and model, and leaves a day without counts unmeasured', (t) => {
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
   db.exec(analyticsSchema)
