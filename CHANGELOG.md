@@ -1,3 +1,15 @@
+# [6.126.0](https://github.com/filipgutica/filip-stack/compare/v6.125.0...v6.126.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **field-guide:** ask for classification so nightly scoring keeps up ([#516](https://github.com/filipgutica/filip-stack/issues/516)) ([64f658b](https://github.com/filipgutica/filip-stack/commit/64f658b5077e2882e468f6a29ed61ed9734cf1b2))
+
+
+### Features
+
+* **workflow-analytics:** compare tool errors and token use by machine ([#522](https://github.com/filipgutica/filip-stack/issues/522)) ([d293362](https://github.com/filipgutica/filip-stack/commit/d293362d1dd189ef3d4ba4f10cf9db7d37f2c223))
+
 # [6.125.0](https://github.com/filipgutica/filip-stack/compare/v6.124.0...v6.125.0) (2026-12-31)
 
 
