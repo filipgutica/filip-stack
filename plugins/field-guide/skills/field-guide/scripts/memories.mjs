@@ -1,6 +1,7 @@
 // field-guide.mjs memories: lists every record for a person to review, and promotes, removes, or
 // restores one. Like the sync client, it takes the store as an argument instead of importing the CLI.
 // The analytics hub runs it as a child process, so each refusal is a result, not an error text.
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseJsonLines } from './dream-reader.mjs'
@@ -34,10 +35,21 @@ const reachReader = ({ files, store }) => {
 }
 
 // A repository without a network remote is identified by its Git directory. Show only its name.
-const projectName = ({ kind, repositoryIdentity }) => {
+const nameOf = ({ kind, repositoryIdentity }) => {
   if (kind === 'shared') return undefined
   if (isProjectIdentity(repositoryIdentity)) return repositoryIdentity.replace(/^remote:[^/]+\//u, '')
   return repositoryIdentity.replace(/\/\.git$/u, '').split('/').at(-1)
+}
+
+// Names each project. When two have one name, each gets a short hash, which shows no path.
+const projectNamer = (guidance) => {
+  const identities = new Map()
+  for (const { scope } of guidance) identities.set(nameOf(scope), (identities.get(nameOf(scope)) ?? new Set()).add(scope.repositoryIdentity))
+  return (scope) => {
+    const name = nameOf(scope)
+    if (name === undefined || identities.get(name).size === 1) return name
+    return `${name} (${createHash('sha256').update(scope.repositoryIdentity).digest('hex').slice(0, 6)})`
+  }
 }
 
 // The journaled archive that undo-operation can still reverse, if any.
@@ -112,6 +124,7 @@ const listMemories = ({ files, store }) => {
   const confirmable = store.isMainThread({ env: process.env }) && store.watermarkCurrent({ paths: files, memory })
   const suppressed = store.suppressedFingerprints(files)
   const reachOf = reachReader({ files, store })
+  const projectName = projectNamer(memory.guidance)
   const shown = readShown(files.guideRoot)
   const evidenceById = new Map(memory.evidence.map(({ id, summary, createdAt, pointers }) => [id, { summary, at: createdAt, kind: pointers[0].kind }]))
   const project = (guidance) => {

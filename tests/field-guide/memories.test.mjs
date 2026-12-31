@@ -49,6 +49,7 @@ const guide = (t, options) => {
     },
     write: (action, id) => {
       const result = run(action, id, '--revision', String(list().revision))
+      assert.equal(result.stderr, '')
       return JSON.parse(result.stdout).result
     },
   }
@@ -215,12 +216,155 @@ test('removing a replacement names the memory it brings back, and undo replaces 
   validate(b)
 })
 
-test('project memories change without a checkout, and reach other machines once one is used', async (t) => {
+// "Indent with spaces." replaced "Indent with tabs." on this machine.
+const replacementOn = (machine, scope = 'shared') => {
+  const older = machine.capture({ learning: 'Indent with tabs.', scope })
+  const newer = machine.capture({ learning: 'Indent with spaces.', scope, active: false, relationship: { kind: 'contradicts', targetId: older } })
+  machine.input({ command: 'transition', action: 'supersede', targetId: older, replacementId: newer, confirmed: true, reason: 'The user corrected it.', source: 'user' })
+  return { older, newer, statuses: (each) => [older, newer].map((id) => each.find(id).status) }
+}
+// Syncs in turn until every machine has seen every change, then requires that one more round changes no memory.
+const settle = ({ a, b, syncA, syncB }) => {
+  const round = () => { syncA(); syncB() }
+  round()
+  round()
+  round()
+  const memories = () => [a, b].map((machine) => readFileSync(join(machine.guideRoot, 'memory.md'), 'utf8'))
+  const before = memories()
+  round()
+  assert.deepEqual(memories(), before)
+  validate(a)
+  validate(b)
+}
+
+test('on one machine a replacement that returns replaces the older memory again, in either order of undo', (t) => {
+  for (const [undoFirst, scope] of [['older', 'shared'], ['newer', 'shared'], ['older', 'project'], ['newer', 'project']]) {
+    const machine = guide(t)
+    const { older, newer, statuses } = replacementOn(machine, scope)
+    machine.write('remove', newer)
+    machine.write('remove', older)
+    assert.deepEqual(statuses(machine), ['withdrawn', 'withdrawn'])
+    const order = undoFirst === 'older' ? [older, newer] : [newer, older]
+    order.forEach((id) => machine.write('undo', id))
+    assert.deepEqual(statuses(machine), ['superseded', 'active'], `${scope} ${undoFirst}`)
+    validate(machine)
+    assert.deepEqual(machine.find(newer).actions, { remove: { returns: [older] } })
+    machine.write('remove', newer)
+    assert.deepEqual(statuses(machine), ['active', 'withdrawn'], `${scope} ${undoFirst}`)
+    validate(machine)
+  }
+})
+
+// Removing the replacement again still brings the older memory back everywhere.
+const requireOlderReturns = ({ newer, statuses, ...machines }) => {
+  machines.a.write('remove', newer)
+  settle(machines)
+  assert.deepEqual([machines.a, machines.b].map(statuses), [['active', 'withdrawn'], ['active', 'withdrawn']])
+}
+
+test('a replacement that two machines removed replaces the older memory again when sync restores it', async (t) => {
+  const machines = await twoGuides(t)
+  const { a, b } = machines
+  const { newer, statuses } = replacementOn(a)
+  settle(machines)
+  // B has never seen the older memory, because a replaced memory does not sync.
+  a.write('remove', newer)
+  b.write('remove', newer)
+  settle(machines)
+  assert.deepEqual(statuses(a), ['active', 'withdrawn'])
+  assert.equal(a.write('undo', newer).status, 'withdrawn')
+  settle(machines)
+  assert.equal(b.write('undo', newer).status, 'active')
+  settle(machines)
+  assert.deepEqual([a, b].map(statuses), [['superseded', 'active'], ['withdrawn', 'active']])
+  requireOlderReturns({ ...machines, newer, statuses })
+})
+
+test('an older memory that another machine removed stays replaced after both removals are undone', async (t) => {
+  const machines = await twoGuides(t)
+  const { a, b } = machines
+  const older = a.capture({ learning: 'Indent with tabs.' })
+  settle(machines)
+  b.write('remove', older)
+  const { newer, statuses } = replacementOn(a)
+  settle(machines)
+  a.write('remove', newer)
+  settle(machines)
+  assert.deepEqual(statuses(a), ['withdrawn', 'withdrawn'])
+  a.write('undo', newer)
+  settle(machines)
+  b.write('undo', older)
+  settle(machines)
+  assert.deepEqual([a, b].map(statuses), [['withdrawn', 'active'], ['withdrawn', 'active']])
+  requireOlderReturns({ ...machines, newer, statuses })
+})
+
+const twoProjectGuides = async (t) => {
   const connect = await devHub(t)
   const checkout = (root) => createGitRepo(join(root, 'app'))
   const [a, b] = [guide(t, { checkout }), guide(t, { checkout })]
-  const [syncA, syncB] = [connect(a, 'machine-a', { projects: true }), connect(b, 'machine-b', { projects: true })]
   for (const machine of [a, b]) rememberCheckout({ repoRoot: machine.repoRoot, guideRoot: machine.guideRoot })
+  return { a, b, syncA: connect(a, 'machine-a', { projects: true }), syncB: connect(b, 'machine-b', { projects: true }) }
+}
+
+test('a merge names only the memories that its undo brings back', async (t) => {
+  const machines = await twoProjectGuides(t)
+  const { a, b } = machines
+  const originals = ['Keep tests small.', 'Keep each test focused.'].map((learning) => a.capture({ learning, scope: 'project' }))
+  settle(machines)
+  const merge = { command: 'consolidate', targetIds: originals, replacement: { learning: 'Keep tests small and focused.', confidence: 'high' }, reason: 'Same rule.', source: 'user' }
+  a.input({ ...merge, apply: true, previewToken: a.input(merge).previewToken })
+  b.write('remove', originals[0])
+  settle(machines)
+  const merged = a.list().memories.find(({ learning }) => learning === 'Keep tests small and focused.')
+  assert.deepEqual(merged.actions.remove.returns, [originals[1]])
+  assert.equal(a.write('remove', merged.id).status, 'withdrawn')
+  assert.deepEqual(originals.map((id) => a.find(id).status), ['withdrawn', 'active'])
+  assert.deepEqual(a.find(originals[0]).actions, { blocked: 'removed-elsewhere' })
+  assert.deepEqual(a.find(merged.id).actions, { blocked: 'merge-undone' })
+})
+
+test('an undone archive that another machine still removes is blocked by that removal, not by a merge', async (t) => {
+  const machines = await twoGuides(t)
+  const { a, b } = machines
+  const id = a.capture({ learning: 'Prefer named constants.' })
+  settle(machines)
+  const archive = { command: 'maintain', action: 'archive', targetIds: [id], reason: 'No longer used.' }
+  a.input({ ...archive, apply: true, previewToken: a.input(archive).previewToken })
+  b.write('remove', id)
+  settle(machines)
+  assert.equal(a.write('undo', id).status, 'withdrawn')
+  assert.deepEqual(a.find(id).actions, { blocked: 'removed-elsewhere' })
+})
+
+test('two projects with one name are told apart without a path', (t) => {
+  const localRepo = (path) => {
+    mkdirSync(path, { recursive: true })
+    spawnSync('git', ['init', '-q', path])
+    return path
+  }
+  const machine = guide(t, { checkout: (root) => localRepo(join(root, 'first', 'notes')) })
+  const ids = [machine.capture({ learning: 'Keep notes short.', scope: 'project' })]
+  assert.equal(machine.find(ids[0]).project, 'notes')
+  const other = localRepo(join(machine.root, 'second', 'notes'))
+  const inOther = (...args) => {
+    const result = spawnSync(process.execPath, [fieldGuideScript, ...args, '--repo-root', other, '--guide-root', machine.guideRoot], { encoding: 'utf8', env: machine.env })
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout).result
+  }
+  inOther('init')
+  ids.push(inOther('submit', '--input-json', JSON.stringify({
+    schemaVersion: 1, decision: 'capture', confidence: 'high', scope: 'project', subjectKey: 'code-style', learning: 'Date each note.', explicitPreference: true,
+    evidence: { summary: 'The user stated a preference.', pointers: [{ kind: 'manual', sourceLabel: 'Test' }] },
+  })).targetId)
+  const labels = ids.map((id) => machine.find(id).project)
+  assert.equal(new Set(labels).size, 2)
+  for (const label of labels) assert.match(label, /^notes \([0-9a-f]{6}\)$/u)
+  assert.equal(JSON.stringify(machine.list()).includes(machine.root), false)
+})
+
+test('project memories change without a checkout, and reach other machines once one is used', async (t) => {
+  const { a, b, syncA, syncB } = await twoProjectGuides(t)
   const id = a.capture({ learning: 'Keep fixtures small.', scope: 'project' })
   syncA()
   syncB()

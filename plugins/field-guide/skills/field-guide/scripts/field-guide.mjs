@@ -1320,22 +1320,40 @@ const isOwnWithdrawal = ({ to, from, source, operationId }) => (
   to === 'withdrawn' && ['candidate', 'active'].includes(from) && !syncSources.includes(source) && operationId === undefined
 )
 
-const supersede = ({ guidance, replacementId, reason, source, now, operationId }) => {
-  const projectId = tracksProjectRetirements(guidance)
-    ? projectSupersessionId({ fingerprint: guidance.fingerprint, at: now, replacementId, operationId })
-    : undefined
-  const retirementId = addRetirement(guidance, projectId)
-  appendTransition({ guidance, to: 'superseded', reason, source, now, replacementId, operationId, retirementId: projectId ? undefined : retirementId })
+const supersede = ({ guidance, replacementId, reason, source, now, operationId, returnId }) => {
+  const project = tracksProjectRetirements(guidance)
+  const projectId = project ? projectSupersessionId({ fingerprint: guidance.fingerprint, at: now, replacementId, operationId }) : undefined
+  const retirementId = addRetirement(guidance, returnId ?? projectId)
+  appendTransition({ guidance, to: 'superseded', reason, source, now, replacementId, operationId, retirementId: project ? undefined : retirementId })
   return retirementId
 }
 
-// A supersession made before its transition stored an ID used the baseline ID. Undefined when the
+const lastSupersession = ({ transitions }) => transitions.findLast(({ to }) => to === 'superseded')
+
+// The retirement ID for a replacement that returns and replaces this record again. The record can
+// be withdrawn then, with no transition to store an ID on, and several machines can see the same
+// return. So the ID counts the returns that the record's sets have already acknowledged.
+const returnedSupersessionId = (guidance) => {
+  const { acknowledged } = retirementSetsOf(guidance)
+  const { replacementId } = lastSupersession(guidance)
+  const idAt = (turn) => hashIdentity({ prefix: 'retirement', values: ['returned-supersession', guidance.fingerprint, replacementId, turn] })
+  let turn = 0
+  while (acknowledged.includes(idAt(turn))) turn += 1
+  return idAt(turn)
+}
+
+// The ID of the record's last supersession. One made before its transition stored an ID used the
+// baseline ID, which on a withdrawn record can stand for the withdrawal instead. Undefined when the
 // record's sets do not hold the supersession, as for guidance that does not sync.
-const ownSupersessionId = (superseded) => {
-  const { retirements } = retirementSetsOf(superseded)
-  const transition = superseded.transitions.at(-1)
-  const projectId = projectSupersessionId({ ...transition, fingerprint: superseded.fingerprint })
-  const own = transition.retirementId ?? (retirements.includes(projectId) ? projectId : baselineRetirementId(superseded.fingerprint))
+const ownSupersessionId = (guidance) => {
+  const { retirements } = retirementSetsOf(guidance)
+  const returned = returnedSupersessionId(guidance)
+  if (retirements.includes(returned)) return returned
+  if (guidance.status === 'archived') return undefined
+  const transition = lastSupersession(guidance)
+  const projectId = projectSupersessionId({ ...transition, fingerprint: guidance.fingerprint })
+  const baseline = guidance.status === 'superseded' ? baselineRetirementId(guidance.fingerprint) : undefined
+  const own = transition.retirementId ?? (retirements.includes(projectId) ? projectId : baseline)
   return retirements.includes(own) ? own : undefined
 }
 
@@ -1349,12 +1367,20 @@ const acknowledgeOwnSupersession = (superseded) => {
   if (own) acknowledgeRetirement(superseded, own)
 }
 
-// The superseded records that withdrawing this record would make active again.
-const returnsToActive = ({ memory, guidance: { id } }) => memory.guidance.filter((guidance) => {
-  if (guidance.status !== 'superseded' || guidance.transitions.at(-1).replacementId !== id) return false
+const lastReplacedBy = ({ memory, id }) => memory.guidance.filter((guidance) => lastSupersession(guidance)?.replacementId === id)
+
+// Whether anything but the record's own supersession still retires it.
+const hasOtherRetirement = (guidance) => {
   const { retirements, acknowledged } = retirementSetsOf(guidance)
-  return !hasUnacknowledgedRetirement({ retirements, acknowledged: [...acknowledged, ownSupersessionId(guidance)] })
-})
+  return hasUnacknowledgedRetirement({ retirements, acknowledged: [...acknowledged, ownSupersessionId(guidance)] })
+}
+
+// The records that withdrawing this record would make active again, also a withdrawn one that only
+// this record still retires.
+const returnsToActive = ({ memory, guidance: { id } }) => lastReplacedBy({ memory, id }).filter((guidance) => (
+  (guidance.status === 'superseded' || (guidance.status === 'withdrawn' && hasUnacknowledgedRetirement(retirementSetsOf(guidance))))
+  && !hasOtherRetirement(guidance)
+))
 
 const appendTransition = ({ guidance, to, reason, source, now, replacementId, retirementId, operationId }) => {
   guidance.transitions.push({
@@ -1689,7 +1715,39 @@ const withdrawGuidance = ({ memory, target, input, now, byUser }) => {
     const to = hasUnacknowledgedRetirement(retirementSetsOf(guidance)) ? 'withdrawn' : 'active'
     appendTransition({ guidance, to, ...transition })
   }
+  if (byUser) releaseReplaced({ memory, target, reason: input.reason, now })
   return { superseded, retirementId }
+}
+
+// A record that was withdrawn or archived while this one replaced it is no longer retired by it. A
+// withdrawn one returns, by the rule that sync uses, once nothing else retires it either.
+const releaseReplaced = ({ memory, target, reason, now }) => {
+  for (const guidance of lastReplacedBy({ memory, id: target.id })) {
+    const own = ['withdrawn', 'archived'].includes(guidance.status) ? ownSupersessionId(guidance) : undefined
+    if (!own || retirementSetsOf(guidance).acknowledged.includes(own)) continue
+    acknowledgeRetirement(guidance, own)
+    if (guidance.status === 'archived' || hasUnacknowledgedRetirement(retirementSetsOf(guidance))) continue
+    appendTransition({ guidance, to: 'active', reason, source: `${guidance.scope.kind}-sync`, now })
+  }
+}
+
+// Replaces again each record whose last replacement has returned to active, whatever happened to
+// that record since. A withdrawn or archived one keeps its status and gets the retirement back, so
+// undoing its own removal does not make both active. A record that itself replaces another stays,
+// because its older record needs it active. Returns the records that it changed.
+const replaceAgain = ({ memory, replacement, ...transition }) => {
+  const superseding = supersedingIds(memory)
+  return lastReplacedBy({ memory, id: replacement.id }).filter((guidance) => {
+    if (guidance.status === 'active' && !superseding.has(guidance.id)) {
+      supersede({ guidance, replacementId: replacement.id, returnId: returnedSupersessionId(guidance), ...transition })
+      return true
+    }
+    if (!['withdrawn', 'archived'].includes(guidance.status) || !tracksRetirements(guidance)) return false
+    const own = ownSupersessionId(guidance)
+    if (own && !retirementSetsOf(guidance).acknowledged.includes(own)) return false
+    addRetirement(guidance, returnedSupersessionId(guidance))
+    return true
+  })
 }
 
 // The retirement ID that the user's withdrawal added. Project guidance withdrawn before its
@@ -1706,7 +1764,7 @@ const ownWithdrawalId = (guidance) => {
 const restoreProblem = (guidance) => {
   if (guidance.status !== 'withdrawn') return 'not-withdrawn'
   const withdrawal = guidance.transitions.at(-1)
-  if (withdrawal.operationId) return 'merge-undone'
+  if (withdrawal.operationId && guidance.consolidates) return 'merge-undone'
   if (!isOwnWithdrawal(withdrawal)) return 'removed-elsewhere'
   if (!tracksRetirements(guidance)) return null
   const own = ownWithdrawalId(guidance)
@@ -1714,24 +1772,27 @@ const restoreProblem = (guidance) => {
   return retirementSetsOf(guidance).acknowledged.includes(own) ? 'removed-elsewhere' : null
 }
 
-// Reverses the user's own withdrawal: the record returns to the status it had, and each record
-// that the withdrawal brought back is superseded again. It acknowledges only that withdrawal, so
-// the record stays withdrawn while another machine's retirement is outstanding; sync restores it later.
+// Reverses the user's own withdrawal: the record returns to the status it had, and replaces its
+// older records again. When its own replacement is active, it returns as superseded. It acknowledges
+// only that withdrawal, so the record stays withdrawn while another machine's retirement is
+// outstanding; sync restores it later.
 const restoreGuidance = ({ memory, target, now, reason }) => {
   const problem = restoreProblem(target)
   if (problem) fail(`restore is not possible: ${problem}`)
   const withdrawal = target.transitions.at(-1)
+  const replacedBy = lastSupersession(target)?.replacementId
+  const replacement = memory.guidance.find(({ id, status }) => id === replacedBy && status === 'active')
   if (tracksRetirements(target)) {
     if (tracksProjectRetirements(target)) requireProjectSyncReaders()
     acknowledgeRetirement(target, ownWithdrawalId(target))
-    if (hasUnacknowledgedRetirement(retirementSetsOf(target))) return
+    if (replacement ? hasOtherRetirement(target) : hasUnacknowledgedRetirement(retirementSetsOf(target))) return
   }
   const transition = { reason, source: restoreSource, now }
   appendTransition({ guidance: target, to: withdrawal.from, ...transition })
-  const broughtBack = memory.guidance.filter(({ status, transitions }) => (
-    status === 'active' && transitions.at(-1).from === 'superseded' && transitions.at(-1).at === withdrawal.at && transitions.at(-2).replacementId === target.id
-  ))
-  for (const guidance of broughtBack) supersede({ guidance, replacementId: target.id, ...transition })
+  if (replacement) {
+    acknowledgeOwnSupersession(target)
+    supersede({ guidance: target, replacementId: replacement.id, returnId: returnedSupersessionId(target), ...transition })
+  } else if (target.status === 'active') replaceAgain({ memory, replacement: target, ...transition })
 }
 
 const transitionGuidanceUnlocked = ({ paths, inputPath }) => {
@@ -2188,9 +2249,22 @@ const exportSharedGuidance = ({ paths, outputPath, annotationsPath }) => {
   ))
 }
 
-const importSharedGuidance = ({ paths, inputPath, annotationsPath }) => (
-  withMemoryLock({ paths, action: () => importSharedGuidanceUnlocked({ paths, inputPath, annotationsPath }) })
-)
+// An import can restore a replacement, but adds no retirement ID of its own. So this second write
+// replaces its older records again, and the next export carries the IDs. A second run changes nothing.
+const replaceReturnedUnlocked = (paths) => {
+  const memory = readInitializedMemory(paths)
+  const transition = { reason: 'replacement-restored-on-another-machine', source: 'sync', now: new Date().toISOString() }
+  const changed = memory.guidance.filter(({ status }) => status === 'active').flatMap((replacement) => replaceAgain({ memory, replacement, ...transition }))
+  if (changed.length === 0) return
+  revokeConfirmations({ annotationsFile: paths.annotationsFile, fingerprints: changed.map(({ fingerprint }) => fingerprint) })
+  writeMemoryViews({ paths, memory: { ...memory, revision: memory.revision + 1 } })
+}
+
+const importSharedGuidance = ({ paths, inputPath, annotationsPath }) => withMemoryLock({ paths, action: () => {
+  const result = importSharedGuidanceUnlocked({ paths, inputPath, annotationsPath })
+  replaceReturnedUnlocked(paths)
+  return result
+} })
 
 const fitWholeRecords = ({ records, maxRecords, maxBytes }) => {
   const included = []
@@ -4007,7 +4081,8 @@ const undoArchive = ({ memory, operation, operationId, now }) => {
 }
 
 // The records that a merge replaced, while its undo would still apply on this machine: the merge is
-// journaled here, still inside the undo window, and nothing else replaced one of them.
+// journaled here, still inside the undo window, and nothing else replaced one of them. It names only
+// the records that the undo brings back, not one that another machine also removed.
 const mergedPredecessors = ({ memory, guidance, operations, now }) => {
   const { operationId } = guidance.transitions[0]
   const operation = operations?.get(operationId)
@@ -4015,7 +4090,9 @@ const mergedPredecessors = ({ memory, guidance, operations, now }) => {
   if (now - Date.parse(operation.at) > undoWindowDays * dayMs) return null
   const predecessors = memory.guidance.filter(({ fingerprint }) => operation.fingerprints.includes(fingerprint))
   const superseded = predecessors.filter(({ status }) => status === 'superseded')
-  return superseded.length > 0 && superseded.every(({ transitions }) => transitions.at(-1).operationId === operationId) ? { operationId, predecessors: superseded } : null
+  return superseded.length > 0 && superseded.every(({ transitions }) => transitions.at(-1).operationId === operationId) 
+    ? { operationId, predecessors: returnsToActive({ memory, guidance }).filter((each) => superseded.includes(each)) }
+    : null
 }
 
 const undoers = { consolidate: undoConsolidation, archive: undoArchive }
@@ -5400,7 +5477,7 @@ const runNightlyReader = (argv) => {
 
 /** The store functions the sync client uses; it takes them as an argument instead of importing this CLI. */
 export const syncStore = {
-  acquireLock, releaseLock, guideFilesFor, guideRootFor, identityAt, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, countedSharedConfirmations, readAnnotations, requireProjectSyncReaders,
+  acquireLock, releaseLock, guideFilesFor, guideRootFor, identityAt, parseOptions, withMemoryLock, writeTextAtomically, localSharedState, importSharedState, replaceReturnedUnlocked, countedSharedConfirmations, readAnnotations, requireProjectSyncReaders,
 }
 
 // What the memories command uses, passed for the same reason.

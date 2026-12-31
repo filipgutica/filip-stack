@@ -143,8 +143,10 @@ field-guide.mjs memories undo <guidance-id> --revision <n>
 - `remove` withdraws a record and deletes nothing. A merged record is removed
   by undoing its merge, within that merge's 90 days.
 - `undo` returns a removed record to the status it had, on the machine that
-  removed it, with no time limit. A record that the removal brought back is
-  superseded again. The confirmation that the removal revoked does not return.
+  removed it, with no time limit. When it had replaced an older record, it
+  replaces that record again, whatever happened to that record since. An older
+  record whose replacement is active returns as `superseded`. The confirmation
+  that the removal revoked does not return.
 
 A refused write changes nothing, exits 1, and gives a `reason`:
 `stale-revision`, `not-allowed`, `busy` while another writer holds the lock, or
@@ -593,7 +595,15 @@ These rules order retirements and restores across machines:
   predates the sets and uses the fingerprint's baseline ID.
 - `memories undo` acknowledges only the ID of the withdrawal it reverses. The
   record stays withdrawn while another machine's ID is outstanding.
-- Import only copies IDs. It never adds an ID or an acknowledgment.
+- A replacement that returns to `active` replaces its older record again under
+  an ID derived from the two records and the number of earlier returns. When
+  that record is `withdrawn` or `archived`, only its sets change, so undoing its
+  own removal does not make both active. The next user retirement of the
+  replacement acknowledges that ID, and the record returns once nothing else
+  retires it.
+- Import only copies IDs. It never adds an ID or an acknowledgment. When it
+  restored a replacement, a second local write replaces the older record again,
+  and the next export carries that ID.
 
 Withdrawing a replacement, by the user or by import, moves the record it
 superseded back to `active` only when none of that record's IDs is
@@ -603,7 +613,9 @@ named on the superseded transition has been withdrawn, and, while it is the
 latest transition, only when the record has an outstanding ID.
 
 So an undo reverses only its own supersession, archive or withdrawal. It never
-reverses another machine's retirement of the same record, even one it has seen.
+reverses another machine's retirement of the same record, even one it has seen,
+except for project guidance that two machines each removed before project sync
+was on. Both removals then count as one baseline ID, so undoing one reverses both.
 
 `import --input <json-file>` merges an export by fingerprint, into shared-scope
 records only. It accepts version 1 and version 2. Each version 1 retired
