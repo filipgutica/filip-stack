@@ -413,12 +413,13 @@
   margin: 0;
 }
 
-.analytics-list dd,
-.analytics-list > li > span {
+/* An entry's own list: the names lead and the values are quiet. */
+.analytics-pairs dd,
+.analytics-pairs > li > span {
   color: var(--color-muted);
 }
 
-.analytics-list [aria-current] > * {
+.analytics-pairs [aria-current] > * {
   color: var(--color-text);
   font-weight: var(--weight-medium);
 }

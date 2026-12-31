@@ -121,7 +121,7 @@ const guideDays = (id: MetricId) => (id === 'corrections' ? 'fieldGuide' : 'days
  * reporting day on, and one that sent nothing in either period is missing throughout. A source that a machine started
  * later is missing before it did, because the machine did report then. `all` is stricter: totals compare only when
  * every reading was there on every day, because a machine that joined would look like a rise. `joined` is the machines
- * that did.
+ * that did, when the figures pool every machine.
  */
 const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<string>; all: boolean; joined: string[] } => {
   const ranges = [data.previous, data].filter((range) => range !== null)
@@ -138,7 +138,7 @@ const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<strin
   return {
     days: new Set(dates.filter((date) => complete(date, (label) => starts.get(label) ?? ''))),
     all: dates.every((date) => complete(date, () => '')),
-    joined: [...new Set(expected.map(([, label]) => label))].filter((label) => (starts.get(label) ?? '') > dates[0]),
+    joined: machine !== null ? [] : [...new Set(expected.map(([, label]) => label))].filter((label) => (starts.get(label) ?? '') > dates[0]),
   }
 }
 

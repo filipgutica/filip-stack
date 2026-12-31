@@ -71,7 +71,7 @@ const summaryOf = (entry: Entry) => {
 }
 
 const Pairs = ({ items }: { items: [label: string, value: ReactNode][] }) => (
-  <dl className="analytics-list">{items.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  <dl className="analytics-list analytics-pairs">{items.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
 )
 const Section = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
   <section aria-labelledby={id}><h3 id={id}>{title}</h3>{children}</section>
@@ -105,10 +105,11 @@ const ReviewDetail = ({ entry }: { entry: ReviewRow }) => {
   const topics = bars(themes, preventable)
   return <>
     <Pairs items={[['Verdict', verdict ? verdicts[verdict] : 'Not recorded'], ...reviewers(entry)]} />
-    {rounds.length > 1 && <Section id="entry-rounds" title={entry.reviewKind === 'review-loop' ? 'Rounds in this loop' : 'Rounds in this panel'}>
-      <ol className="analytics-list">{rounds.map((round, index) => <li key={index} aria-current={round.current || undefined}>
+    {(rounds.length > 1 || rounds[0].round > 1) && <Section id="entry-rounds" title={entry.reviewKind === 'review-loop' ? 'Rounds in this loop' : 'Rounds in this panel'}>
+      <ol className="analytics-list analytics-pairs">{rounds.map((round, index) => <li key={index} aria-current={round.current || undefined}>
         <div>Round {round.round} · {showDate(round.date)}</div><span>{roundResult(round)}{round.verdict === 'approve' && ', approved'}</span>
       </li>)}</ol>
+      {rounds[0].round > 1 && <p className="analytics-meta">These dates have no report of the earlier rounds.</p>}
     </Section>}
     <Section id="entry-findings" title="Findings">
       <Pairs items={[['Blockers', withNew(findings.blocker, newFindings.blocker)], ['Should-fix', withNew(findings.should, newFindings.should)],
