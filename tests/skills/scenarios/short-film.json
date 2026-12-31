@@ -422,6 +422,29 @@
         "none": "leave every frame sharp"
       },
       "accept": ["builtin"]
+    },
+    {
+      "id": "film-launch-full-window",
+      "task": "The last shot of a 16:9 launch film holds on the whole app window, with a two-word caption above it. The beat is about the app's new light theme. The window has the film's aspect ratio and now spans 67% of the frame's width. How do you frame the hold?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "thin": "zoom in until the window spans about 87% of the frame's width, leaving a thin margin and room for the caption",
+        "roomy": "keep the window at 67% of the frame's width, with clear space on every side",
+        "crop": "zoom in past the window's edges until the sidebar fills the frame"
+      },
+      "accept": ["thin"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "film-launch-detail-control",
+      "task": "A shot in a 16:9 launch film shows one sidebar row changing its label, with a two-word caption beside it. The beat is about that label, which is too small to read while the whole app window is in frame. The window has the film's aspect ratio and now spans 67% of the frame's width. How do you frame the beat?",
+      "files": ["skills/short-film/references/product-launch.md"],
+      "options": {
+        "thin": "zoom in until the window spans about 87% of the frame's width, leaving a thin margin and room for the caption",
+        "roomy": "keep the window at 67% of the frame's width, with clear space on every side",
+        "crop": "zoom in past the window's edges until the sidebar fills the frame"
+      },
+      "accept": ["crop"]
     }
   ]
 }

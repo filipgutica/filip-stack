@@ -48,7 +48,32 @@ and notes what worked, what failed and what to try next.
 
 ## When to use it
 
-Use it to test a difficult shot before committing to a full production.
+Name the type of video, who will watch and how long it should run. The type
+decides how the agent plans, films and checks it.
+
+| Type of video | Ask for it like this |
+| --- | --- |
+| Product launch | Use $short-film to make a 30-second launch video for our redesigned sidebar. End on the new light theme. |
+| Developer demo | Use $short-film to make a 15-second README demo of our CLI. Show it removing a stale branch, and use real output. |
+| 3D product film | Use $short-film to make a 20-second film of our synthesizer. Move the camera around a 3D model and label the rear ports. |
+| Painted storybook | Use $short-film to animate this watercolor scene. The painter can deliver the arms and bodies as separate layers. |
+| Character dialogue | Use $short-film to animate this illustrated close-up to my voice recording. Keep her smile restrained. |
+| Shorts and Reels | Use $short-film to cut this interview into three vertical videos. Each one should make sense on its own. |
+
+Then describe the style in plain words. Say what the camera does, how fast it
+moves, what the light and color feel like, and what the music does. For example,
+this asks for a fast, polished app launch:
+
+> Use $short-film to make a launch video for our app. Start close on one
+> feature with the camera tilted, follow the click, then pull back fast to
+> the whole window on the beat. Use dark backgrounds, colored light, short
+> captions and upbeat electronic music. Show me an eight-second test first.
+
+You can also share a video you like and say what you like about it, such as
+its pace or its camera moves. The agent uses those qualities in original
+scenes, with your own product and wording.
+
+Unsure about one shot? Test it before committing to a full production.
 
 > Use $short-film to test a ten-second shot of a pianist missing a note.
 > Use my recording. Can we tell when she realizes her mistake? Try one
@@ -58,16 +83,6 @@ If viewers miss the wrong note, fix that first in the rough cut. In the
 approved take, she glances at the keys. Compare it with a take where she
 flinches, at normal speed with sound. If both show the moment equally
 well, keep the glance.
-
-For an app launch, name the features and the one you want people to remember.
-
-> Use $short-film to make a 30-second launch video for our redesigned sidebar.
-> End on the new light theme. Show me an eight-second test first.
-
-For a developer tool, name the task to show and where the film will play.
-
-> Use $short-film to make a 15-second README demo of our CLI. Show it removing
-> a stale branch, and use real output.
 
 ## How it works
 
