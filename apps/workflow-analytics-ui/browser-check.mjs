@@ -124,6 +124,8 @@ const openCard = async (page, label) => {
   await card(page, label).press('Enter')
   await explorer(page).getByRole('heading', { name: label, level: 2 }).waitFor()
   assert.equal(await card(page, label).getAttribute('aria-pressed'), 'true')
+  // On a phone the page moves focus to the panel in the next frame.
+  await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => done()) }))
 }
 const showView = (page, label) => page.getByRole('group', { name: 'View' }).getByRole('button', { name: label, exact: true }).press('Enter')
 const evidenceRows = async (page, name) => {
@@ -606,6 +608,39 @@ const checkComparison = async ({ browser, url, stateDir }) => {
   }
 }
 
+// One of two machines did not report Dec 7. A bar from the other alone would read as a drop, so the day
+// is a gap in every bar chart, and the chart says why.
+const checkIncompleteDays = async ({ browser, url, stateDir }) => {
+  const db = new DatabaseSync(join(stateDir, 'hub.db'))
+  db.prepare('DELETE FROM ingest_ledger WHERE machine = ? AND date = ?').run('solo', dateBefore({ date: localDate(Date.now()), days: 2 }))
+  db.close()
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
+  page.setDefaultTimeout(5000)
+  try {
+    for (const view of ['metric=tokens', 'metric=tokens&view=models', 'metric=reviews']) {
+      await page.goto('about:blank')
+      await page.goto(`${url}/overview?days=7#${view}`)
+      const figure = explorer(page).locator('figure')
+      await figure.locator('.fg-chart__bar rect').first().waitFor()
+      const readout = figure.getByRole('status')
+      const barsOn = async (day) => {
+        for (let step = 0; step < 7 && !(await readout.textContent()).startsWith(`${day}:`); step++) await page.keyboard.press('ArrowRight')
+        assert.ok((await readout.textContent()).startsWith(`${day}:`), `${view}: the readout reaches ${day}`)
+        const column = await figure.locator('rect.fg-chart__cursor').boundingBox()
+        const centres = await figure.locator('.fg-chart__bar rect').evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect()).map(({ x, width }) => x + width / 2))
+        return centres.filter((x) => x > column.x && x < column.x + column.width).length
+      }
+      await figure.locator('.fg-chart__surface').focus()
+      assert.equal(await barsOn('Dec 7'), 0, `${view}: an incomplete day draws no bar`)
+      assert.doesNotMatch((await readout.textContent()).replace('Dec 7', ''), /\d[KM]?(?:,|$)/u)
+      assert.ok(await barsOn('Dec 8') > 0, `${view}: a complete day draws its bars`)
+      await figure.getByText('A gap means a machine did not report that day.').waitFor()
+    }
+  } finally {
+    await page.close()
+  }
+}
+
 let stateDir
 let browser
 try {
@@ -625,6 +660,7 @@ try {
   await Promise.all([[1200, 'light'], [1200, 'dark'], [390, 'light'], [390, 'dark'], [375, 'light']]
     .map(([width, scheme]) => checkAnalytics({ browser, url, width, scheme })))
   await checkComparison({ browser, url: hub.url, stateDir })
+  await checkIncompleteDays({ browser, url, stateDir })
 } finally {
   await browser?.close()
   child.kill()
