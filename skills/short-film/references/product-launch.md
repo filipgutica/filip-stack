@@ -22,13 +22,14 @@ Use this for a short launch or feature film that shows a product's interface. Th
 - Nest two groups: one for planned moves and one for a slow drift that never stops. The frame then stays alive while people read.
 - Keep a moving subject readable. If a row moves to a group outside the close-up, keep the row nearly still on screen: give the camera and the row the same start, duration and easing, so the list slides past it and the group arrives. Then slide the row behind the group's solid edge. A fade leaves two labels on top of each other.
 - Tilt close-ups by about 10 to 15 degrees. Flatten to about 5 for the full window.
+- When a shot shows the whole interface, zoom in until the window nearly fills the frame, about 85 to 90% of its width in a 16:9 film. Leave a thin, even margin, plus just enough room above or below the window for a short caption. Keep the caption and every window edge in frame while the camera drifts. Build the window at about the film's aspect ratio, or its height stops the zoom while the sides stay empty.
 - Build the interface large, about 2400 px wide for a 1080p film, and scale it down. Enlarging a small one blurs its text.
 
 ## Add depth and light
 
 - Choose one light source with a recognizable shape. Show it behind the window, along the nearest window edge and as a faint tint on the surface, and let it shift as the camera moves. A little static grain hides banding in dark gradients.
 - Blur the parts of the interface the beat is not about. Bring them into focus as the camera pulls back.
-- Leave clear space around the caption and the window through the whole hold, including below the window. A dark interface on a dark background needs a thin light edge.
+- A dark interface on a dark background needs a thin light edge.
 - For a before and after, stack both versions and wipe between them with a bright edge. Give both versions an opaque background and their own stacking context (`isolation: isolate`), or the lower one shows through. Clip the upper one to make the wipe. Hide the lower one after the wipe.
 - Raise the cursor slightly toward the camera, or it sinks into a tilted window. Keep its tip on the control and off the label.
 
