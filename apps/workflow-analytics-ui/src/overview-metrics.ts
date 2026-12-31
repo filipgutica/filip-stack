@@ -108,14 +108,14 @@ const readingsOf = (id: MetricId, { t3, t3Windows, ...day }: Day): [source: stri
 /**
  * The days of this period and the one before that have every expected reading, so their figures can be compared. A
  * machine or source that joined later is missing before it did. A machine that sent nothing in either period is missing
- * throughout, because its silence would hide a change.
+ * throughout, because its silence would hide a change. One that first reports after this period is not expected.
  */
 const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<string>; all: boolean } => {
   const ranges = [data.previous, data].filter((range) => range !== null)
   const rows = ranges.flatMap((range) => range[id === 'corrections' ? 'fieldGuide' : 'days']).filter((day) => machine === null || day.machine === machine)
   const readings = rows.flatMap((day) => readingsOf(id, day).map(([source, read]) => ({ date: day.date, key: `${day.machine} ${source}`, read })))
   const reporting = new Set(rows.filter(isCore).map((day) => day.machine))
-  const silent = id === 'corrections' || machine !== null ? [] : data.machines.filter(({ label, firstDay }) => firstDay && !reporting.has(label)).map(({ label }) => label)
+  const silent = id === 'corrections' || machine !== null ? [] : data.machines.filter(({ label, firstDay }) => firstDay && firstDay <= data.period.end && !reporting.has(label)).map(({ label }) => label)
   const expected = [...new Set([...readings.map(({ key }) => key), ...silent])]
   const read = new Set(readings.flatMap(({ date, key, read: sent }) => (sent ? `${date} ${key}` : [])))
   const dates = ranges.flatMap(({ collection }) => collection.map(({ date }) => date))
@@ -432,7 +432,10 @@ export const readMetrics = (scope: Scope): Metric[] => {
     if (machine === null || metric.id === 'reviews') return metric
     const reported = metric.id === 'corrections' ? data.fieldGuide.some((day) => day.machine === machine) : rows.some(isCore)
     // No report is not a measured zero.
-    return reported ? metric : { ...metric, value: '—', context: 'No reports', summary: 'This machine sent no reports for these dates.', facts: [] }
+    if (reported) return metric
+    const absent = metric.id === 'corrections' ? { context: 'No counts', summary: 'This machine sent no Field Guide counts for these dates.' }
+      : { context: 'No reports', summary: 'This machine sent no reports for these dates.' }
+    return { ...metric, ...absent, value: '—', facts: [] }
   })
 }
 export const rowsFor = (data: OverviewData, metric: Metric) => metric.id === 'corrections' ? data.fieldGuide : data.days.filter(isCore)

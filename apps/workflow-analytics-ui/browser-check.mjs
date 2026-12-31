@@ -685,6 +685,16 @@ const checkComparisonGaps = async ({ browser, url, stateDir }) => {
     for (let offset = 9; offset <= 14; offset++) for (const machine of ['dev', 'solo']) store({ machine, offset, t3: { t3: counts, t3Windows: counts } })
     await open('#metric=requests')
     assert.match(await context('T3 cards answered'), /No change vs prior 7 days/u)
+    // A machine that first reports after these dates is not missing from them.
+    store({ machine: 'late', offset: 0, t3: { t3: counts, t3Windows: counts } })
+    await open('#metric=tokens')
+    assert.match(await context('New tokens'), /vs prior 7 days/u)
+    drop.run('late', dateAt(0))
+
+    // A machine can send its reports without Field Guide counts.
+    db.exec("DELETE FROM integration_field_guide WHERE machine = 'solo'")
+    await open('#metric=corrections&machine=solo')
+    await explorer(page).getByText('This machine sent no Field Guide counts for these dates.').waitFor()
 
     // A result for every machine clears the machine filter.
     store({ machine: 'dev', offset: 2, t3: { t3: null, t3Windows: counts } })

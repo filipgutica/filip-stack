@@ -103,7 +103,7 @@ const CompareCard = ({ data, metrics, metric, machine }: { data: OverviewData; m
         <h2 className="analytics-card-title">Compared with the period before</h2>
         <p className="analytics-meta">{compared.reason}</p>
       </> : <LineChart title={`${compared.label} vs prior ${size} days${machine === null ? '' : `, ${machineName(data.names, machine)}`}`} unit={compared.unit} categoryLabel="Day"
-        formatValue={compared.format} data={compared.points} info="A gap is a day without a complete count." note="The key shows each period’s last complete day."
+        formatValue={compared.format} data={compared.points} info="A gap is a day without a complete count." note={`Each day lines up with the one ${size} days earlier. The key shows each line’s last point.`}
         series={[{ key: 'now', label: `These ${size} days` }, { key: 'before', label: `Prior ${size} days`, quiet: true }]} />}
     </CardBody>
   </Card>
