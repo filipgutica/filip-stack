@@ -206,10 +206,11 @@ const checkSelection = async (page) => {
   await selectPeriod(page, 14)
   await heading.waitFor()
   assert.equal(new URL(page.url()).hash, '#metric=tokens&view=share&machine=solo')
-  // The skip link's fragment is not a selection.
-  await page.evaluate(() => { window.location.hash = '#main' })
+  // The skip link leaves the selection alone.
+  await page.getByRole('link', { name: 'Skip to content' }).press('Enter')
+  await page.waitForFunction(() => document.activeElement?.closest('main, [role="main"]') || document.activeElement?.id === 'main')
   await heading.waitFor()
-  await page.goBack()
+  assert.equal(new URL(page.url()).hash, '#metric=tokens&view=share&machine=solo')
   await selectPeriod(page, 28)
   await explorer(page).getByRole('button', { name: /^All machines/u }).press('Enter')
   await explorer(page).getByRole('heading', { name: 'New tokens', level: 2, exact: true }).waitFor()
@@ -641,6 +642,94 @@ const checkIncompleteDays = async ({ browser, url, stateDir }) => {
   }
 }
 
+// Two periods compare only when every machine and T3 source was read on every day of both.
+const checkComparisonGaps = async ({ browser, url, stateDir }) => {
+  const db = new DatabaseSync(join(stateDir, 'hub.db'))
+  const dateAt = (offset) => dateBefore({ date: localDate(Date.now()), days: offset })
+  const counts = { evals: 0, reviews: 0, access: 0, delivery: 0, other: 1, accepted: 0, declined: 0 }
+  const store = ({ machine, offset, t3 = {} }) => storeIngest({ db, machine, now: Date.now(), text: serializeEnvelope({
+    date: dateAt(offset), rows: [{ ...comparisonDay(dateAt(offset)), ...t3 }, ...comparisonSessions({ date: dateAt(offset), offset, machine })],
+  }) })
+  const drop = db.prepare('DELETE FROM ingest_ledger WHERE machine = ? AND date >= ?')
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
+  page.setDefaultTimeout(5000)
+  const open = async (hash) => {
+    await page.goto('about:blank')
+    await page.goto(`${url}/overview?days=7${hash}`)
+    await page.getByRole('heading', { name: 'Overview', level: 1 }).waitFor()
+  }
+  const context = (label) => card(page, label).innerText()
+  try {
+    // One of two machines missed Dec 7. The total does not compare, and the chart leaves that day out.
+    await open('#metric=tokens')
+    assert.doesNotMatch(await context('New tokens'), /vs prior/u)
+    const compared = new Map((await plottedRows(page, 'New tokens vs prior 7 days')).map(([day, ...values]) => [day, values]))
+    assert.deepEqual([compared.get('Dec 7'), compared.get('Dec 8')], [['\u2013', '10K'], ['20K', '10K']])
+
+    // A known machine that sent nothing in either week is missing, not absent.
+    drop.run('solo', dateAt(14))
+    store({ machine: 'solo', offset: 20 })
+    await open('#metric=tokens')
+    assert.doesNotMatch(await context('New tokens'), /vs prior/u)
+    await page.getByRole('heading', { name: 'Compared with the period before' }).waitFor()
+    // Its own figures are missing too, and not zero.
+    await explorer(page).getByRole('button', { name: /^solo/u }).press('Enter')
+    await explorer(page).getByText('This machine sent no reports for these dates.').waitFor()
+    assert.equal(await explorer(page).locator('.analytics-facts').count(), 0)
+
+    // Windows readings that start on the last day of the week before would look like a rise.
+    for (let offset = 1; offset <= 14; offset++) for (const machine of ['dev', 'solo']) store({ machine, offset, t3: { t3: counts, ...(offset <= 8 ? { t3Windows: counts } : {}) } })
+    await open('#metric=requests')
+    assert.match(await context('T3 cards answered'), /28/u)
+    assert.doesNotMatch(await context('T3 cards answered'), /vs prior/u)
+    for (let offset = 9; offset <= 14; offset++) for (const machine of ['dev', 'solo']) store({ machine, offset, t3: { t3: counts, t3Windows: counts } })
+    await open('#metric=requests')
+    assert.match(await context('T3 cards answered'), /No change vs prior 7 days/u)
+
+    // A result for every machine clears the machine filter.
+    store({ machine: 'dev', offset: 2, t3: { t3: null, t3Windows: counts } })
+    await open('#metric=tokens&machine=solo')
+    const everyone = explorer(page).getByRole('button', { name: /^All machines/u })
+    assert.equal(await everyone.getAttribute('aria-pressed'), 'false')
+    await page.getByRole('button', { name: '1 T3 reading unavailable' }).press('Enter')
+    await explorer(page).getByText('Unavailable', { exact: true }).waitFor()
+    assert.equal(await everyone.getAttribute('aria-pressed'), 'true')
+    await open('#metric=requests&machine=solo')
+    await page.getByRole('button', { name: 'Explore', exact: true }).press('Enter')
+    await explorer(page).getByRole('list', { name: 'By model' }).waitFor()
+    assert.equal(await everyone.getAttribute('aria-pressed'), 'true')
+
+    // A fragment that names no selection opens the first card, as a reload of it does.
+    await page.evaluate(() => { window.location.hash = '#nothing' })
+    await explorer(page).getByRole('heading', { name: 'Corrections per 100', level: 2 }).waitFor()
+
+    // The last batch takes its button away, and focus moves to the rows it added.
+    await page.goto(`${url}/log?days=28`)
+    const more = page.getByRole('button', { name: /^Show \d+ more$/u })
+    await more.waitFor()
+    while (await more.count()) {
+      await more.press('Enter')
+      await page.waitForFunction(() => document.activeElement?.id.startsWith('entry-'))
+    }
+
+    // With no report at all, the gaps can still be opened, and nothing offers a panel that is not there.
+    for (const machine of ['dev', 'solo']) drop.run(machine, dateAt(7))
+    db.exec('DELETE FROM integration_field_guide')
+    await open('')
+    await page.getByText('No collection reports for these dates.').waitFor()
+    await page.getByRole('button', { name: '7 days with missing reports' }).press('Enter')
+    assert.equal(await page.getByRole('list', { name: 'Days with missing reports' }).getByRole('listitem').count(), 7)
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    await page.getByRole('region', { name: 'Machine coverage', exact: true }).getByRole('button', { name: 'solo', exact: true }).press('Enter')
+    await page.getByRole('dialog').getByRole('heading', { name: 'solo' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Show only this machine' }).count(), 0)
+  } finally {
+    db.close()
+    await page.close()
+  }
+}
+
 let stateDir
 let browser
 try {
@@ -661,6 +750,7 @@ try {
     .map(([width, scheme]) => checkAnalytics({ browser, url, width, scheme })))
   await checkComparison({ browser, url: hub.url, stateDir })
   await checkIncompleteDays({ browser, url, stateDir })
+  await checkComparisonGaps({ browser, url, stateDir })
 } finally {
   await browser?.close()
   child.kill()

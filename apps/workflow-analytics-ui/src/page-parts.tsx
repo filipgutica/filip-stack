@@ -38,12 +38,7 @@ export type Names = Record<string, string>
 export const machineName = (names: Names, label: string) => (Object.hasOwn(names, label) ? names[label] : label)
 
 type Selection = Partial<Record<'metric' | 'view' | 'machine', string>>
-const readSelection = (): Selection | null => {
-  const { hash } = window.location
-  const values = Object.fromEntries(new URLSearchParams(hash.slice(1)))
-  // Another fragment, such as the skip link's, is not a selection.
-  return !hash || values.metric ? values : null
-}
+const readSelection = (): Selection => Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))
 const writeSelection = (selection: Selection) => {
   const values = Object.entries(selection).filter((entry): entry is [string, string] => Boolean(entry[1]))
   return values.length ? `#${new URLSearchParams(values)}` : ''
@@ -54,12 +49,9 @@ const writeSelection = (selection: Selection) => {
  * Back undoes it. Callers check the values, because anyone can type them.
  */
 export const useSelection = () => {
-  const [selection, setSelection] = useState<Selection>(() => readSelection() ?? {})
+  const [selection, setSelection] = useState(readSelection)
   useEffect(() => {
-    const update = () => {
-      const next = readSelection()
-      if (next) setSelection(next)
-    }
+    const update = () => setSelection(readSelection())
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
   }, [])

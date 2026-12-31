@@ -126,7 +126,6 @@ const ModelsCard = ({ data, explore }: { data: OverviewData; explore: () => void
 
 // Only facts about the evidence. It never judges a metric as good or bad.
 const Exceptions = ({ data, hasCore, open, showRequests }: { data: OverviewData; hasCore: boolean; open: (panel: string) => void; showRequests: () => void }) => {
-  if (!hasCore) return <StatusLine tone="warning">No collection reports for these dates.</StatusLine>
   const gaps = data.collection.filter(({ missing }) => missing.length).length
   const stale = staleMachines(data)
   const unavailable = unavailableRequests(data)
@@ -135,10 +134,10 @@ const Exceptions = ({ data, hasCore, open, showRequests }: { data: OverviewData;
     ...(gaps ? [{ label: `${quantity(gaps, 'day')} with missing reports`, act: () => open(gapsPanel) }] : []),
     ...(unavailable ? [{ label: `${quantity(unavailable, 'T3 reading')} unavailable`, act: showRequests }] : []),
   ]
-  if (!items.length) return <StatusLine tone="info">No collection gaps after each machine’s first report.</StatusLine>
+  if (!items.length && hasCore) return <StatusLine tone="info">No collection gaps after each machine’s first report.</StatusLine>
   return <StatusLine tone="warning">
     <span className="analytics-exceptions">{items.map(({ label, act }) => <LinkButton key={label} onClick={act}>{label}</LinkButton>)}
-      <span className="analytics-meta">Totals use reported days.</span></span>
+      <span className="analytics-meta">{hasCore ? 'Totals use reported days.' : 'No collection reports for these dates.'}</span></span>
   </StatusLine>
 }
 
@@ -157,8 +156,8 @@ export const Overview = ({ data }: { data: OverviewData }) => {
     const target = next.machine === undefined ? machine : next.machine
     select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined })
   }
-  const show = (id: string, next?: string) => {
-    choose({ metric: id, view: next })
+  const show = (id: string, next?: string, scope = machine) => {
+    choose({ metric: id, view: next, machine: scope })
     requestAnimationFrame(() => revealPanel('explorer'))
   }
   const openSheet = (next: string) => {
@@ -170,7 +169,7 @@ export const Overview = ({ data }: { data: OverviewData }) => {
   const range = `${showDate(data.period.start)} to ${showDate(data.period.end)}`
   return <>
     <PageHeader title="Overview" period={data.period} hash={hash}>
-      <Exceptions data={data} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests', counts)} />
+      <Exceptions data={data} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests', counts, null)} />
     </PageHeader>
     {metric && view && <>
       <StatTiles className="analytics-cards" role="group" aria-label="Metrics">
@@ -183,17 +182,17 @@ export const Overview = ({ data }: { data: OverviewData }) => {
     <div className="analytics-row">
       {metric && <CompareCard {...{ data, metric, machine }} metrics={narrowed} />}
       {modelTotals(data.days).length > 0 && <ModelsCard data={data} explore={() => {
-        show('tokens', 'models')
+        show('tokens', 'models', null)
         requestAnimationFrame(() => document.getElementById('explorer')?.focus())
       }} />}
       <CoverageCard data={data} open={openSheet} />
     </div>
     <CoverageSheet {...{ data, panel, open }} close={closeSheet} finalFocusRef={afterSheet} metrics={readMetrics(scopeOf(data, panel))}
-      explore={(label) => {
+      explore={metric && ((label) => {
         afterSheet.current = document.getElementById('explorer')
         choose({ machine: label })
         closeSheet()
         afterSheet.current?.scrollIntoView({ block: 'start' })
-      }} />
+      })} />
   </>
 }

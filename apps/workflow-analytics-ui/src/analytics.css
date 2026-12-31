@@ -488,11 +488,6 @@
     width: 100%;
   }
 
-  /* The machine's own panel holds its release and last push. */
-  .analytics-coverage :is(th, td):nth-child(n + 5) {
-    display: none;
-  }
-
   .analytics-coverage td:nth-child(2) {
     min-width: 4rem;
   }

@@ -72,7 +72,7 @@ export type View = {
 }
 export type Evidence = { title: string; columns: string[]; rows: (string | number)[][]; note?: string }
 export type Metric = {
-  id: string
+  id: MetricId
   label: string
   value: string
   unit?: string
@@ -98,13 +98,36 @@ export const scopeOf = (data: OverviewData, machine: string | null): Scope => ({
 
 const isCore = (day: Day) => day.newTokens !== undefined
 
-/** The headline of the period before, or why there is none. A machine missing from either period would look like a change. */
+type MetricId = 'corrections' | 'handoffs' | 'follow-ups' | 'reviews' | 'requests' | 'tokens'
+/** The sources a day's row has for a metric, and whether each one was read. */
+const readingsOf = (id: MetricId, { t3, t3Windows, ...day }: Day): [source: string, read: boolean][] => {
+  if (id === 'requests') return [...(t3 === undefined ? [] : [['t3', t3 !== null] as [string, boolean]]), ...(t3Windows === undefined ? [] : [['windows', t3Windows !== null] as [string, boolean]])]
+  if (id === 'handoffs' && !day.handoffs) return []
+  return id === 'corrections' || isCore(day) ? [['', true]] : []
+}
+/**
+ * The days of this period and the one before that have every expected reading, so their figures can be compared. A
+ * machine or source that joined later is missing before it did. A machine that sent nothing in either period is missing
+ * throughout, because its silence would hide a change.
+ */
+const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<string>; all: boolean } => {
+  const ranges = [data.previous, data].filter((range) => range !== null)
+  const rows = ranges.flatMap((range) => range[id === 'corrections' ? 'fieldGuide' : 'days']).filter((day) => machine === null || day.machine === machine)
+  const readings = rows.flatMap((day) => readingsOf(id, day).map(([source, read]) => ({ date: day.date, key: `${day.machine} ${source}`, read })))
+  const reporting = new Set(rows.filter(isCore).map((day) => day.machine))
+  const silent = id === 'corrections' || machine !== null ? [] : data.machines.filter(({ label, firstDay }) => firstDay && !reporting.has(label)).map(({ label }) => label)
+  const expected = [...new Set([...readings.map(({ key }) => key), ...silent])]
+  const read = new Set(readings.flatMap(({ date, key, read: sent }) => (sent ? `${date} ${key}` : [])))
+  const dates = ranges.flatMap(({ collection }) => collection.map(({ date }) => date))
+  const days = new Set(dates.filter((date) => expected.length > 0 && expected.every((key) => read.has(`${date} ${key}`))))
+  return { days, all: days.size === dates.length }
+}
+
+/** The headline of the period before, or why there is none. */
 type Before = { value: string; change: string } | { reason: string }
-const before = (scope: Scope, { source = 'days', now, known, headline, format, digits, unit = '' }: {
-  source?: 'days' | 'fieldGuide'
+const before = (scope: Scope, { id, now, headline, format, digits, unit = '' }: {
+  id: MetricId
   now: Value
-  /** Whether a day's row holds this metric. */
-  known: (day: Day) => boolean
   headline: (range: Range, rows: Day[]) => Value
   format: (value: number) => string
   /** The decimals a rate prints with. Its change is between the two printed figures, so a reader can check it. */
@@ -112,16 +135,12 @@ const before = (scope: Scope, { source = 'days', now, known, headline, format, d
   /** Follows the change, such as the points between two percentages. */
   unit?: string
 }): Before => {
-  const { data, machine, dates } = scope
+  const { data, machine } = scope
   const { previous } = data
   if (!previous) return { reason: 'not kept' }
-  if (source === 'fieldGuide' && previous.start < themesFrozen && data.period.end >= themesFrozen) return { reason: 'not compared, it includes the baseline' }
-  const all = [...previous[source], ...data[source]].filter(known)
-  const expected = machine !== null ? [machine] : [...new Set(all.map((day) => day.machine))]
-  const sent = new Set(all.map((day) => `${day.date} ${day.machine}`))
-  const complete = [...previous.collection.map(({ date }) => date), ...dates].every((date) => expected.every((label) => sent.has(`${date} ${label}`)))
-  if (!complete) return { reason: 'not compared, reports are missing' }
-  const value = headline(previous, previous[source].filter((day) => known(day) && (machine === null || day.machine === machine)))
+  if (id === 'corrections' && previous.start < themesFrozen && data.period.end >= themesFrozen) return { reason: 'not compared, it includes the baseline' }
+  if (!completeDays(scope, id).all) return { reason: 'not compared, reports are missing' }
+  const value = headline(previous, previous[id === 'corrections' ? 'fieldGuide' : 'days'].filter((day) => readingsOf(id, day).length > 0 && (machine === null || day.machine === machine)))
   if (value === null || now === null) return { reason: 'no count' }
   const [then, current] = digits === undefined ? [value, now] : [Number(value.toFixed(digits)), Number(now.toFixed(digits))]
   const gap = Math.abs(current - then)
@@ -165,13 +184,9 @@ const requests = (scope: Scope): Metric | null => {
   const observed = new Set(read.map(({ date }) => date)).size
   const active = new Set(read.filter(({ counts }) => columns.some((key) => counts[key])).map(({ date }) => date)).size
   const cards = cardsOf(totals)
-  const windows = days.some((day) => day.t3Windows !== undefined)
   const earlier = before(scope, {
-    // The same sources have to answer on every day, and the Windows one is only on some machines.
-    known: (day) => Boolean(day.t3) && day.t3Windows !== null,
-    now: observed ? cards : null, format: (value) => whole.format(value),
-    headline: (range, found) => windows === range.days.some((day) => day.t3Windows !== undefined)
-      ? sourcesOf(found, names).reduce((sum, { counts }) => sum + (counts ? cardsOf(counts) : 0), 0) : null,
+    id: 'requests', now: observed ? cards : null, format: (value) => whole.format(value),
+    headline: (_, found) => sourcesOf(found, names).reduce((sum, { counts }) => sum + (counts ? cardsOf(counts) : 0), 0),
   })
   const permissions = totals.accepted + totals.declined
   const missing = rows.filter((day) => day.t3 === undefined && day.t3Windows === undefined).length
@@ -226,7 +241,7 @@ const handoffs = (scope: Scope): Metric => {
   const measured = rows.filter((day) => day.handoffs)
   const { sessions, onePrompt } = handoffTotals(measured)
   const points = daily(dates, measured, (found) => [promptsPerSession(found)])
-  const earlier = before(scope, { known: (day) => Boolean(day.handoffs), now: promptsPerSession(measured), headline: (_, found) => promptsPerSession(found), format: oneDecimal, digits: 1 })
+  const earlier = before(scope, { id: 'handoffs', now: promptsPerSession(measured), headline: (_, found) => promptsPerSession(found), format: oneDecimal, digits: 1 })
   return {
     id: 'handoffs', label: 'Prompts to handoff', spark: points.map(({ values: [value] }) => value),
     value: dash(promptsPerSession(measured), oneDecimal),
@@ -257,7 +272,7 @@ const followUps = (scope: Scope): Metric => {
   const first = total(rows, 'firstTime')
   const work = total(rows, 'workDelegates')
   const points = daily(dates, rows, (found) => [withoutFollowUp(found)])
-  const earlier = before(scope, { known: isCore, now: percent(first, work), headline: (_, found) => withoutFollowUp(found), format: wholePercent, digits: 0, unit: ' points' })
+  const earlier = before(scope, { id: 'follow-ups', now: percent(first, work), headline: (_, found) => withoutFollowUp(found), format: wholePercent, digits: 0, unit: ' points' })
   return {
     id: 'follow-ups', label: 'No follow-up', spark: points.map(({ values: [value] }) => value),
     value: dash(percent(first, work), wholePercent),
@@ -279,9 +294,9 @@ const followUps = (scope: Scope): Metric => {
 const reviews = (scope: Scope): Metric => {
   const { rows: all, dates, partial, machine, data: { names, reviews: { prs, prRounds }, period } } = scope
   const rows = all.filter(isCore)
-  const count = (field: 'reviewDelegates' | 'workDelegates' | 'preventable') => whole.format(total(rows, field))
+  const count = (field: 'reviewDelegates' | 'workDelegates' | 'preventable') => (rows.length ? whole.format(total(rows, field)) : '—')
   const note = partialCount(scope)
-  const earlier = before({ ...scope, machine: null }, { known: isCore, now: prs ? prRounds / prs : null, headline: ({ reviews: old }) => (old.prs ? old.prRounds / old.prs : null), format: oneDecimal, digits: 1 })
+  const earlier = before({ ...scope, machine: null }, { id: 'reviews', now: prs ? prRounds / prs : null, headline: ({ reviews: old }) => (old.prs ? old.prRounds / old.prs : null), format: oneDecimal, digits: 1 })
   const everywhere = machine === null ? '' : ', all machines'
   return {
     // The hub sends rounds and PRs for the whole period only, so this card has no daily shape.
@@ -335,7 +350,7 @@ const corrections = (scope: Scope): Metric | null => {
   // The chart starts at its first plotted day.
   const first = points.findIndex(({ values: [value] }) => value !== null)
   const plotted = first === -1 ? [] : points.slice(first)
-  const earlier = before(scope, { source: 'fieldGuide', known: () => true, now: rate, headline: (_, found) => correctionRate(found), format: oneDecimal, digits: 1 })
+  const earlier = before(scope, { id: 'corrections', now: rate, headline: (_, found) => correctionRate(found), format: oneDecimal, digits: 1 })
   const baseline = plotted.some(({ date }) => date < themesFrozen)
   return {
     id: 'corrections', label: 'Corrections per 100', spark: plotted.map(({ values: [value] }) => value),
@@ -371,7 +386,7 @@ const tokens = (scope: Scope): Metric => {
   const models = modelTotals(rows)
   const drawn = models.slice(0, models.length > 3 ? 2 : 3).map(({ label }) => label)
   const others = models.length > drawn.length
-  const earlier = before(scope, { known: isCore, now: fresh, headline: (_, found) => total(found, 'newTokens'), format: (value) => compact.format(value) })
+  const earlier = before(scope, { id: 'tokens', now: fresh, headline: (_, found) => total(found, 'newTokens'), format: (value) => compact.format(value) })
   const points = daily(dates, rows, (found, date) => partial.has(date) ? null : [total(found, 'newTokens') - total(found, 'subAgentTokens'), total(found, 'subAgentTokens')], 2)
   return {
     id: 'tokens', label: 'New tokens', spark: points.map(({ values: [main, child] }) => (main === null || child === null ? null : main + child)),
@@ -411,7 +426,14 @@ const tokens = (scope: Scope): Metric => {
 /** The metrics this data can show, in card order. An optional source that never reported has no card. */
 export const readMetrics = (scope: Scope): Metric[] => {
   const core = scope.data.days.some(isCore) ? [handoffs(scope), followUps(scope), reviews(scope), requests(scope), tokens(scope)] : []
-  return [corrections(scope), ...core].filter((metric) => metric !== null)
+  const { machine, rows, data } = scope
+  return [corrections(scope), ...core].filter((metric) => metric !== null).map((metric) => {
+    // The pass and PR counts cover every machine, so that card keeps them.
+    if (machine === null || metric.id === 'reviews') return metric
+    const reported = metric.id === 'corrections' ? data.fieldGuide.some((day) => day.machine === machine) : rows.some(isCore)
+    // No report is not a measured zero.
+    return reported ? metric : { ...metric, value: '—', context: 'No reports', summary: 'This machine sent no reports for these dates.', facts: [] }
+  })
 }
 export const rowsFor = (data: OverviewData, metric: Metric) => metric.id === 'corrections' ? data.fieldGuide : data.days.filter(isCore)
 
@@ -421,20 +443,20 @@ const dailyFigure = ({ id, views: [{ points }] }: Metric) => points.map(({ date,
   if (values.some((value) => value === null)) return { date, value: null }
   return { date, value: id === 'requests' ? values[0] : (values as number[]).reduce((sum, value) => sum + value, 0) }
 })
-/** A metric day by day against the period before. Each line keeps its own gaps. */
+/** A metric day by day against the period before. A day without every reading is a gap in its line. */
 const compareDays = (scope: Scope, metric: Metric): Comparison => {
   const { data, machine, dates } = scope
   const { previous } = data
   if (!previous) return { reason: 'The hub does not keep the period before this one.' }
   if (metric.id === 'corrections' && previous.start < themesFrozen && data.period.end >= themesFrozen) return { reason: `Days before ${frozenDay} are the baseline, so they are not compared.` }
+  const complete = completeDays(scope, metric.id)
+  // Each of these points pools seven days, so one missing report reaches many points.
+  if (metric.id === 'corrections' && !complete.all) return { reason: 'Reports are missing, so these rates are not compared.' }
   const earlier = scopeOf({ ...data, ...previous }, machine)
-  // A machine that started later would make these days look low.
-  const joined = machine === null ? data.machines.flatMap(({ firstDay }) => firstDay ?? []) : []
-  for (const date of earlier.dates) if (joined.some((firstDay) => firstDay > date)) earlier.partial.add(date)
   const found = readMetrics(earlier).find(({ id }) => id === metric.id)
-  const then = new Map(found ? dailyFigure(found).map(({ date, value }) => [date, value]) : [])
-  const now = new Map(dailyFigure(metric).map(({ date, value }) => [date, value]))
-  if (![...then.values()].some((value) => value !== null)) return { reason: 'The period before has no complete day to compare.' }
+  const byDate = (figure: Metric) => new Map(dailyFigure(figure).filter(({ date, value }) => value !== null && complete.days.has(date)).map(({ date, value }) => [date, value]))
+  const [then, now] = [found ? byDate(found) : new Map<string, Value>(), byDate(metric)]
+  if (!then.size || !now.size) return { reason: `${then.size ? 'This period' : 'The period before'} has no complete day to compare.` }
   const { unit, format, series } = metric.views[0]
   return {
     label: metric.id === 'reviews' ? 'Launches' : metric.id === 'requests' ? series[0] : metric.label, unit, format,

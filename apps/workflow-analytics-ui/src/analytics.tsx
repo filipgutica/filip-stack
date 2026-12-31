@@ -78,7 +78,7 @@ export const Log = ({ data }: { data: LogData }) => {
     <HubTable title="Recent activity" empty={rows.length ? undefined : 'No activity for this selection.'}
       columns={['When', 'Machine', 'Kind', 'Detail']}>
       {rows.slice(0, limit).map((row, index) => <tr key={index}>
-        <th scope="row"><time dateTime={row.date}>{showDay(row.date)}</time></th>
+        <th scope="row" id={`entry-${index}`} tabIndex={-1}><time dateTime={row.date}>{showDay(row.date)}</time></th>
         <td>{machineName(data.names, row.machine)}</td>
         <td>{kinds[row.kind]}</td>
         <td>{activityDetail(row)}<span className="analytics-meta analytics-counts-only">Counts only</span></td>
@@ -86,7 +86,11 @@ export const Log = ({ data }: { data: LogData }) => {
     </HubTable>
     {rows.length > pageRows && <div className="analytics-more">
       <span className="analytics-meta" role="status">Showing {whole.format(Math.min(limit, rows.length))} of {whole.format(rows.length)} entries</span>
-      {limit < rows.length && <Button variant="secondary" size="sm" onClick={() => setLimit(limit + 4 * pageRows)}>Show {whole.format(Math.min(4 * pageRows, rows.length - limit))} more</Button>}
+      {limit < rows.length && <Button variant="secondary" size="sm" onClick={() => {
+        setLimit(limit + 4 * pageRows)
+        // The button goes with the last rows, so focus moves to the first new one.
+        requestAnimationFrame(() => document.getElementById(`entry-${limit}`)?.focus())
+      }}>Show {whole.format(Math.min(4 * pageRows, rows.length - limit))} more</Button>}
     </div>}
     <HubTable title="Nightly runs" empty={data.nights.length ? undefined : 'No morning reports for these activity dates.'}
       columns={['Night', numeric('Machines reporting')]}>

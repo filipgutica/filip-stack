@@ -58,7 +58,7 @@ const Gaps = ({ names, collection, machines }: { names: Names; collection: Colle
 </>
 
 const MachineDetail = ({ machine, names, collection, metrics, explore }: {
-  machine: Machine; names: Names; collection: Collection; metrics: Metric[]; explore: () => void
+  machine: Machine; names: Names; collection: Collection; metrics: Metric[]; explore?: () => void
 }) => {
   const missing = missingDays(collection, machine.label)
   const expected = expectedDays(collection, machine)
@@ -84,19 +84,19 @@ const MachineDetail = ({ machine, names, collection, metrics, explore }: {
         <dl className="analytics-list">{metrics.filter(({ id }) => id !== 'reviews').map(({ id, label, value, context }) =>
           <div key={id}><dt>{label}</dt><dd><strong>{value}</strong> <span className="analytics-meta">{context}</span></dd></div>)}</dl>
       </section>
-      <Button variant="secondary" onClick={explore}>Show only this machine</Button>
+      {explore && <Button variant="secondary" onClick={explore}>Show only this machine</Button>}
     </SheetBody>
   </>
 }
 
 /** `panel` is a machine's label or the gaps list. Labels never hold a colon. */
 export const CoverageSheet = ({ data, panel, open, metrics, close, explore, finalFocusRef }: {
-  data: OverviewData; panel: string; open: boolean; finalFocusRef: RefObject<HTMLElement | null>; metrics: Metric[]; close: () => void; explore: (machine: string) => void
+  data: OverviewData; panel: string; open: boolean; finalFocusRef: RefObject<HTMLElement | null>; metrics: Metric[]; close: () => void; explore?: (machine: string) => void
 }) => {
   const machine = data.machines.find(({ label }) => label === panel)
   return <Sheet open={open} onOpenChange={(next) => { if (!next) close() }}>
     <SheetContent closeLabel="Close" finalFocusRef={finalFocusRef}>
-      {machine ? <MachineDetail {...{ machine, metrics }} names={data.names} collection={data.collection} explore={() => explore(machine.label)} />
+      {machine ? <MachineDetail {...{ machine, metrics }} names={data.names} collection={data.collection} explore={explore && (() => explore(machine.label))} />
         : <Gaps names={data.names} collection={data.collection} machines={data.machines} />}
     </SheetContent>
   </Sheet>
