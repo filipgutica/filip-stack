@@ -1,6 +1,6 @@
 # Product launch films
 
-Use this for a short launch or feature film built from a product's interface, with a moving camera, depth, short captions and music. For a tool whose viewers should repeat the commands, use [Developer demos](developer-demos.md) instead. Its fixed stage suits teaching. This one suits showing off a change.
+Use this for a short launch or feature film that shows a product's interface. The style is a moving camera, depth, short captions and music, adjusted to the brief. For a tool whose viewers should repeat the commands, use [Developer demos](developer-demos.md) instead. Its fixed stage suits teaching. This one suits showing off a change.
 
 ## Keep the claim true
 
@@ -29,14 +29,14 @@ Use this for a short launch or feature film built from a product's interface, wi
 - Put large, soft color shapes behind the window and drift them slower than it. A little static grain hides banding in dark gradients.
 - Blur the parts of the interface the beat is not about. Bring them into focus as the camera pulls back.
 - Leave clear space for the caption beside the window. A dark interface on a dark background needs a thin light edge.
-- For a before and after, stack both versions and wipe between them with a bright edge. Isolate each version's layers (`isolation: isolate`), or text from the lower one shows through. Hide the lower one after the wipe.
+- For a before and after, stack both versions and wipe between them with a bright edge. Give both versions an opaque background and their own stacking context (`isolation: isolate`), or the lower one shows through. Clip the upper one to make the wipe. Hide the lower one after the wipe.
 - Raise the cursor slightly toward the camera, or it sinks into a tilted window. Keep its tip on the control and off the label.
 
 ## Blur fast motion
 
-When the camera holds still and only flat elements slide, turn on HyperFrames' `data-motion-blur`, including for the final render. It only softens turns and zooms, so when the camera itself moves fast, average extra frames instead:
+When the camera holds still and only flat elements slide, set `data-motion-blur="on"` on the HyperFrames composition root, including for the final render. Its default filter only softens turns and zooms. The opt-in capture tier streaks them, but needs browser support and loses anything in front of a moving element. When the camera itself moves fast, average extra frames instead:
 
-1. Copy the composition without audio, make it four times longer and nest its timeline at `timeScale(1/4)`.
+1. Copy the composition without audio or `data-motion-blur` and make it four times longer. Add its timeline to a new paused one that you register instead: `gsap.timeline({ paused: true }).add(tl.paused(false).timeScale(1 / 4), 0)`. A nested timeline left paused renders frozen.
 2. Render the copy at 240 fps. A 60 fps film then has 16 samples for each frame.
 3. Average eight of each 16, which matches a 180-degree shutter, and add the sound at normal speed.
 
@@ -50,6 +50,6 @@ Inspect the fastest frame of each move. Separate copies of text mean too few sam
 
 First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the first changed frame in the picture. They should fall within two frames of each other.
 
-Run HyperFrames' `lint` before each render, because a script error renders a blank film. Read its `check` report too. Small type is acceptable in the full-window view only when nobody needs to read it.
+Run HyperFrames' `check` before each render and read its report. It includes `lint` and catches script errors, which render a blank film. Small type is acceptable in the full-window view only when nobody needs to read it.
 
 Watch once at normal speed with sound, then once muted on a phone-sized view. Can you name each feature without the captions? If you can only sample frames, say that nobody has watched the pacing.

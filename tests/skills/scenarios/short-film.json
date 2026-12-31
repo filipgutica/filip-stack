@@ -33,7 +33,7 @@
     },
     {
       "id": "short-film-product-launch",
-      "prompt": "Use $short-film to make a 30-second launch video for the redesigned sidebar in our desktop app. I want a moving camera, short captions and music.",
+      "prompt": "Use $short-film to make a 30-second launch video for our redesigned sidebar. End on the new light theme. Show me an eight-second test first.",
       "activation": "explicit",
       "expectedSkill": "short-film",
       "expectedReference": "product-launch.md"
