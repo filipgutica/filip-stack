@@ -6,6 +6,7 @@ import { CoverageCard, CoverageSheet, gapsPanel, staleMachines } from './coverag
 import { DataRows, Facts, LinkButton, PageHeader, Records, compact, machineName, quantity, revealPanel, showDate, useSelection } from './page-parts'
 import { comparisonOf, machineFigures, modelTotals, readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
 import type { Metric, OverviewData, View } from './overview-metrics'
+import { MachineCompare } from './machine-compare'
 
 const seriesKeys = ['first', 'second', 'third'] as const
 type SeriesKey = typeof seriesKeys[number]
@@ -160,7 +161,7 @@ export const Overview = ({ data }: { data: OverviewData }) => {
   const view = metric?.views.find(({ id }) => id === selection.view) ?? metric?.views[0]
   const choose = (next: { metric?: string; view?: string; machine?: string | null }) => {
     const target = next.machine === undefined ? machine : next.machine
-    select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined })
+    select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined, compare: selection.compare })
   }
   const show = (id: string, next?: string, scope = machine) => {
     choose({ metric: id, view: next, machine: scope })
@@ -186,6 +187,7 @@ export const Overview = ({ data }: { data: OverviewData }) => {
       </StatCards>
       <Explorer {...{ data, metric, view, machine, choose }} records={selection.view === counts} />
     </>}
+    {data.machines.length > 0 && <MachineCompare data={data} chosen={selection.compare} choose={(compare) => select({ ...selection, compare })} />}
     <div className="analytics-row">
       {metric && <CompareCard {...{ data, metric, machine }} metrics={narrowed} />}
       {modelTotals(data.days).length > 0 && <ModelsCard data={data} explore={() => {

@@ -13,9 +13,9 @@ import {
 } from './dream-state.mjs'
 import {
   batchBody, caps, createBatch, dispatch, dispatchesSentOn, dispatchLimit, fitRecords, nightSpend, packBatches, parseClassification, payloadItem, probeBody, probeReply,
-  recoverDispatches, splitBatch, storedResponse,
+  recoverDispatches, refreshRequest, splitBatch, storedResponse,
 } from './dream-model.mjs'
-import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, storeCounts } from './dream-metrics.mjs'
+import { auditRows, dailyRow, hookSessions, nextQueue, promptRow, readHookLog, rescoredRow, retainedLedger, scoringDaysBehind, storeCounts } from './dream-metrics.mjs'
 import { publishReport, reportText } from './dream-report.mjs'
 import { renderDashboard } from './dream-dashboard.mjs'
 import { refreshAnalyticsExport } from './analytics-export.mjs'
@@ -152,6 +152,7 @@ const dispatchOpen = async ({ paths, config, state, night, key, keyProblem, owns
         saveState({ paths, state })
         break
       }
+      refreshRequest({ paths, batch })
       const entry = await dispatch({ paths, state, batch, night, endpoint: config.endpoint, key })
       markOverCap({ state, host: batch.host, entry })
       saveState({ paths, state })
@@ -299,6 +300,7 @@ export const scoreNight = async ({ paths, config, state, reading, latest, skippe
   const reportNow = (failure = null) => {
     const current = readJsonl(paths.metrics)
     return reportText({
+      daysBehind: scoringDaysBehind({ state, date }),
       paths, night, row: latestRows(current.filter((entry) => entry.instrument === 'nightly' && entry.date === date))[0] ?? row, week: weekSoFar({ metrics: current, date }),
       queue, failure,
       problems: [...waitingNotes({ state, date, night }), ...providerNotes({ config, state, prompts: counts.prompts, keyProblem })], skipped,
