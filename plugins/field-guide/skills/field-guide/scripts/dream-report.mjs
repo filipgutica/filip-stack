@@ -28,8 +28,20 @@ const sourceNote = (row) => (row.by_source.work.prompts > 0
   ? ` (work ${row.by_source.work.corrections}, personal ${row.by_source.personal.corrections})`
   : '')
 
-const yesterdayLine = ({ row, week }) => `Yesterday: ${plural({ n: row.corrections, one: 'correction' })}, ${row.target_theme_corrections} on target themes${sourceNote(row)}. `
-  + `This week so far: ${week.target} on target themes in ${plural({ n: week.scored, one: 'scored prompt' })} (${week.eligible} eligible).`
+const weekText = (week) => (week.eligible > 0 && week.scored === 0
+  ? `This week so far: none of ${plural({ n: week.eligible, one: 'eligible prompt' })} scored.`
+  : `This week so far: ${week.target} on target themes in ${plural({ n: week.scored, one: 'scored prompt' })} (${week.eligible} eligible).`)
+
+// A day with eligible prompts and no scores has no correction count yet, so it never reads as zero.
+const yesterdayText = ({ row, daysBehind }) => {
+  if (row.eligible_prompts > 0 && row.scored_prompts === 0) return `Yesterday: ${daysBehind > 0 ? 'not scored yet' : 'not scored'}.`
+  return `Yesterday: ${plural({ n: row.corrections, one: 'correction' })}, ${row.target_theme_corrections} on target themes${sourceNote(row)}.`
+}
+
+/** How far scoring is behind, as a sentence, or null when nothing waits. */
+export const behindText = (daysBehind) => (daysBehind > 0 ? `Scoring is ${plural({ n: daysBehind, one: 'day' })} behind.` : null)
+
+const yesterdayLine = ({ row, week, daysBehind }) => [yesterdayText({ row, daysBehind }), behindText(daysBehind), weekText(week)].filter(Boolean).join(' ')
 
 const excludedLine = (row) => {
   const total = Object.values(row.excluded).reduce((sum, n) => sum + n, 0)
@@ -51,11 +63,11 @@ const modelLine = ({ row, problems }) => {
  * The morning report text. A failed or skipped run is reported even when nothing else happened,
  * and every report ends with the history path.
  */
-export const reportText = ({ paths, night, row, week, queue, problems = [], failure = null, skipped = [] }) => {
+export const reportText = ({ paths, night, row, week, queue, daysBehind = 0, problems = [], failure = null, skipped = [] }) => {
   const lines = [`Field Guide, night of ${dayLabel(night)}. Nothing was changed.`]
   if (failure) lines.push(`The run failed: ${failure}.`)
   if (row) {
-    lines.push(proposedLine(queue), yesterdayLine({ row, week }))
+    lines.push(proposedLine(queue), yesterdayLine({ row, week, daysBehind }))
     lines.push(...[excludedLine(row), modelLine({ row, problems })].filter(Boolean))
   }
   if (skipped.length) lines.push(`Skipped: ${skipped.map(dayLabel).join(', ')} (older than 3 days).`)

@@ -143,6 +143,17 @@ const scoredFields = (scored) => {
   }
 }
 
+/**
+ * How many days scoring is behind a date: from the oldest day up to it with prompts in an open
+ * batch, both days counted. 0 when none wait. A backfill's batches never count.
+ */
+export const scoringDaysBehind = ({ state, date }) => {
+  const waiting = Object.values(state.batches)
+    .filter((batch) => batch.kind === 'classify' && batch.status === 'open' && batch.purpose !== 'backfill' && batch.date <= date)
+    .map((batch) => batch.date).sort()
+  return waiting.length ? 1 + Math.round((Date.parse(date) - Date.parse(waiting[0])) / dayMs) : 0
+}
+
 /** A daily row again after late results for its date: the scored fields are recomputed, the rest kept. */
 export const rescoredRow = ({ row, scored }) => ({
   ...row,

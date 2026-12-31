@@ -250,7 +250,8 @@ export default function FieldGuidePage() {
           <p>
             An optional nightly job reads the day's sessions in folders you opt in, counts the corrections you
             made and the preferences you repeated, and leaves a short report for your next prompt. The report
-            lists preferences you can choose to save, and the local dashboard charts the counts by week.
+            lists preferences you can choose to save, and the local dashboard charts the counts by week. A day
+            with no scores yet shows as not scored yet, never as zero corrections.
             Review loops, delegates, and token use are counted by{" "}
             <a href="/filip-stack/workflow-analytics/">Workflow Analytics</a>.
           </p>
@@ -259,8 +260,8 @@ export default function FieldGuidePage() {
             sent, from sessions that start there and open with a message you typed, after the host's own setup
             such as <code>AGENTS.md</code>. A prompt may come with a short excerpt of the reply before it.
             Names you mark private, links, emails, and other identifiers are removed first. A small model
-            behind your own OpenAI-compatible endpoint on this machine classifies them, within a fixed daily
-            cap. See the{" "}
+            behind your own OpenAI-compatible endpoint on this machine, which must accept structured output,
+            classifies them within a fixed daily cap. See the{" "}
             <a href="https://github.com/filipgutica/filip-stack/blob/main/plugins/field-guide/skills/field-guide/references/nightly-report.md">
               nightly report reference
             </a>{" "}

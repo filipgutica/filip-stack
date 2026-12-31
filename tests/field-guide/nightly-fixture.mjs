@@ -157,10 +157,19 @@ const defaultClassify = ({ item }) => {
   }
 }
 
+/**
+ * The records, themes, and items of a parsed request, or null for a probe. The data is one line of
+ * the user message; in a request an earlier release stored, it is the whole message.
+ */
+export const requestData = (parsed) => {
+  const line = parsed.messages[1].content.split('\n').find((text) => text.startsWith('{'))
+  return line ? JSON.parse(line) : null
+}
+
 // A chat completion that classifies every item of a batch, or answers a probe with "ok".
 const classified = ({ parsed, classify }) => {
-  const content = parsed.messages[1].content
-  const reply = content.startsWith('{') ? JSON.stringify({ items: JSON.parse(content).items.map((item) => classify({ item })) }) : 'ok'
+  const data = requestData(parsed)
+  const reply = data ? JSON.stringify({ items: data.items.map((item) => classify({ item })) }) : 'ok'
   return { choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 12 } }
 }
 
