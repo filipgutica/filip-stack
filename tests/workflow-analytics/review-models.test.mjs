@@ -53,6 +53,9 @@ test('an issue number can point to a builder but never rules one out', async (t)
   // Issue 44 is not another pull request than 45.
   assert.deepEqual(await builders(build('Rows', 'Implement issue #44 in workspace/app.', sol), review('')), ['unknown'])
   assert.deepEqual(await builders(build('Rows', 'Implement #44 in workspace/app.', sol), review('It is part of #44.')), [sol])
+  // An older pull request in the brief does not rule out the one its reply opened.
+  const older = build('Rows', 'Follow-up to PR #40 in workspace/app.', sol)
+  assert.deepEqual(await builders(older, claude.result({ toolUseId: older.message.content[0].id, at, text: 'Opened example/app#45.' }), review('')), ['unknown'])
   // Two delegates share the issue, so the branch decides, and without one nobody can tell.
   const both = ['feat/a', 'feat/b'].map((branch, index) => build(branch, `Branch ${branch} in workspace/app. Part of #44.`, [sol, 'claude-sonnet-5-6'][index]))
   assert.deepEqual(await builders(...both, review('Part of #44. Branch feat/a.', 'review-loop round 1/2 rows')), [sol])
@@ -67,10 +70,12 @@ test('a brief without a title starts with one', async (t) => {
   const { rounds, arbiters } = await collected(t, [
     agent('review-loop round 1/2 arbiter\nReview workspace/app.', 'Review arbiter'),
     agent('review-loop round 1/2 export\nReview workspace/app.'),
-    agent('review-loop arbiter export\nSettle S1.', undefined, astra),
+    agent('review-loop arbiter export\nSettle S1: fix/decline.', undefined, astra),
+    claude.tool({ name: 'Agent', at, model: opus, input: { subagent_type: 'worker', prompt: 'Arbiter parsing fix' } }),
+    agent('Final arbiter for the row limit\nDecide S1: fix/decline.', undefined, astra),
   ])
   assert.deepEqual(rounds.map(({ round }) => round), [1, 1])
-  assert.deepEqual(arbiters.map(({ run, model }) => [run, model]), [[rounds[1].run, astra]])
+  assert.deepEqual(arbiters.map(({ run, model }) => [run, model]), [[rounds[1].run, astra], [rounds[1].run, astra]])
 })
 
 test('a call with fields that are not text, or an id missing, cannot stop the day or slow it down', async (t) => {

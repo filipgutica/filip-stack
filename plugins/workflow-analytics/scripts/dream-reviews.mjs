@@ -96,6 +96,8 @@ const isArbiter = ({ name, title, text }) => !loopTitle.test(title) && briefTool
 const loopNameOf = (title) => title.replace(/^(?:review|sol)-loop (?:round \d+\/\d+)?/iu, '').replace(/\b(?:final |independent )?arbiter\b/iu, '')
   .replace(/[^a-z0-9]+/giu, ' ').trim().toLowerCase()
 
+const builderRoles = new Set(['implementation', 'worker'])
+
 const arbiterCall = ({ index, event, text, title }) => {
   const titlePr = pullRequestOf(title)
   return { index, event, text, kind: 'review-loop', arbiter: true, name: loopNameOf(title), round: null, pr: titlePr ?? pullRequestOf(text), prInTitle: Boolean(titlePr), stem: stemOf(title) }
@@ -121,7 +123,7 @@ const reviewCalls = ({ session, classifiers }) => session.events.flatMap((event,
   // Without a title, a brief starts with one.
   const [opening] = text.split('\n')
   const title = textField(input?.title) ?? (loopTitle.test(opening) ? opening : textField(input?.description) ?? opening)
-  return isArbiter({ name, title, text }) ? [arbiterCall({ index, event, text, title })] : roundCalls({ session, classifiers, event, index, input, text })
+  return !builderRoles.has(input?.subagent_type ?? input?.agent_type) && isArbiter({ name, title, text }) ? [arbiterCall({ index, event, text, title })] : roundCalls({ session, classifiers, event, index, input, text })
 })
 
 // The keys that tie a round to its run, strongest first. A shared key names the run across
@@ -181,7 +183,8 @@ const otherWork = (a, b) => apart(a.repos, b.repos) || apart(a.branches, b.branc
 // branch, and the pull request its brief names. Otherwise it is the loop reviewed last, unless the
 // two name different work. It reads the open runs and never changes one.
 const settledRun = ({ call, keys, open, names, latest }) => {
-  const work = callKeysOf(call)
+  // Words such as "fix/decline" are no branch here, so only a named one tells two works apart.
+  const work = { ...callKeysOf(call), branches: new Set([branchOf(call.text)].filter(Boolean)) }
   const fits = (run) => run && !conflicts({ keys, run })
   const named = names.get(call.name)
   if (fits(named)) return named
@@ -252,15 +255,16 @@ const launchedModel = ({ session, event }) => {
   return modelOf(resultField({ text: own?.text ?? '', field: 'model' }))
 }
 
-const builderRoles = new Set(['implementation', 'worker'])
 // Whether a delegate built what a loop reviews. The branch says so first, then the pull request.
 // Different work is ruled out. An issue in common makes it likely, unless another delegate shares
-// it too. Anything else, such as the same repo alone, is unclear.
+// it too. Two pull requests with a number in common can still be one work, because a brief also
+// cites older ones. Anything else, such as the same repo alone, is unclear.
 const builtBy = ({ work, loop }) => {
   if (otherWork({ ...work, prs: new Set() }, loop)) return 'other'
   if (!work.branches.isDisjointFrom(loop.branches) || !work.prs.isDisjointFrom(loop.prs)) return 'same'
-  if (apart(work.prs, loop.prs)) return 'other'
-  return work.refs.isDisjointFrom(loop.refs) ? 'unclear' : 'likely'
+  const shared = !work.refs.isDisjointFrom(loop.refs.union(loop.prs))
+  if (apart(work.prs, loop.prs)) return shared ? 'unclear' : 'other'
+  return shared ? 'likely' : 'unclear'
 }
 
 const builderOf = ({ builders, loop, lead }) => {
