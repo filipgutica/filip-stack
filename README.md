@@ -324,32 +324,34 @@ identifier.
 
 #### Errors and efficiency by machine
 
-The Overview page data has an `efficiency` entry for each machine and day, in
-total and by model. No chart shows it yet. Each entry holds sessions, typed
+The Overview page data has an `efficiency` entry for each machine, day and host
+(Claude or Codex), in total and by model. No chart shows it yet. Each entry holds sessions, typed
 prompts, turns, tool calls, wall minutes and new tokens, with these counts under
 `reliability`:
 
 | Count | Claude | Codex |
 | --- | --- | --- |
 | `results` | A tool result | A completed item with a tool's status, or a failed script that none of its items explains |
-| `errors.command` | A failed Bash or PowerShell call | A command with status `failed` |
+| `errors.command` | A failed Bash or PowerShell call, or one where Claude Code flags a failure that the exit code hides | A command with status `failed` |
 | `errors.file` | A failed read, edit or write | A failed file change, or a patch that did not apply |
 | `errors.mcp` | A failed MCP call | A failed MCP call |
 | `errors.denied` | A call that a person, rule, hook or classifier refused | A declined item, or a fixed refusal message |
 | `errors.other` | Any other tool | Any other tool or script |
 | `harmless` | A nonzero exit that Claude Code reads as no match or a difference | A failed `rg`, `grep` or `git grep` with exit code 1 |
-| `unknown` | A command moved to the background or interrupted, or one whose failure the exit code hides | A result without a status or exit code, such as a viewed image or a web search |
+| `unknown` | A command moved to the background or interrupted | A result without a status or exit code, such as a viewed image or a web search |
 | `turnErrors` | An API error message | A turn that completed with an error |
 | `abortedTurns` | An interrupted request | An aborted turn |
 
 Read these limits before you compare machines:
 
-- Divide errors by `results`, not by tool calls. A Codex tool call can be a
-  script that runs several commands, and each command is a result.
+- Compare rates only within one host. A Claude Bash call is one result however
+  many commands it runs, while each command in a Codex script is a result.
+- Divide errors by `results`, not by tool calls, because one Codex tool call can
+  be a script with several results.
 - A nonzero exit can be harmless, and `harmless` is a minimum. A search inside a
   longer command still counts as a command error when that command fails.
-- A pipe can hide a failed command, so some failures count as successes.
-  Claude sub-agent transcripts often lack the field that reveals them.
+- A pipe can hide a failed command. Those that Claude Code does not flag count as
+  successes, and its sub-agent transcripts often lack the flag.
 - A missing file or a timeout is not a separate kind, because Codex has no
   dependable signal for either.
 - Claude Code leaves out the error flag when most tools succeed, so a result
@@ -663,8 +665,8 @@ finishes it. `status`
 shows the hold, the previous release, and the release of the last
 collection. The hub `setup` takes the same flags.
 
-Once the ledger contains T3 counts, rolling back to a client that predates
-them pauses all core uploads. The reports stay in the ledger. Run
+Once the ledger contains T3 counts or `reliability`, rolling back to a client
+that predates them pauses all core uploads. The reports stay in the ledger. Run
 `setup --resume` and upgrade the client to send them again.
 
 `setup --remove` on a client removes its timer, runners, config, and receipt,

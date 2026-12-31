@@ -55,7 +55,7 @@ test('a Claude result counts under how the host says it ended', async (t) => {
     claude.user({ text: '[Request interrupted by user]', at: at() }),
   ] })
   assert.deepEqual(await collected(cli), [counts({
-    results: 16, unknown: 5, harmless: 2, turnErrors: 1, abortedTurns: 1, errors: { command: 2, file: 1, mcp: 1, denied: 2, other: 1 },
+    results: 16, unknown: 4, harmless: 2, turnErrors: 1, abortedTurns: 1, errors: { command: 3, file: 1, mcp: 1, denied: 2, other: 1 },
   })])
 })
 
@@ -127,8 +127,11 @@ test('a forked, copied or resumed transcript does not count a result again', asy
   copyFileSync(original, original.replace(/original\.jsonl$/u, 'zz-copy.jsonl'))
   // Its name sorts first, and its copied rows carry the next day's time and no fork mark.
   writeClaudeSession({ machine, id: 'aa-resumed', cwd: machine.personal, rows: [start(), later(use, 'u1'), later(result, 'u2'), ...failed({ name: 'Write' })] })
+  const inherited = [start(), ...failed({ name: 'Bash' })]
   writeClaudeSession({ machine, id: 'forked', cwd: machine.personal, rows: [
-    ...[start(), ...failed({ name: 'Bash' })].map((row) => ({ ...row, forkedFrom: { sessionId: 'elsewhere' } })), start(),
+    ...inherited.map((row) => ({ ...row, forkedFrom: { sessionId: 'elsewhere' } })), start(),
+    // A saved request repeats earlier results with no fork mark, row ID or time.
+    { type: 'api-request-blob', hash: 'private', message: inherited.at(-1).message },
   ] })
   const seconds = Date.parse(at()) / 1000
   const rollout = writeRollout({ machine, id: 'codex-fork', meta: { forked_from_id: 'codex' }, rows: [
@@ -212,21 +215,24 @@ test('Overview compares machines by day and model, and leaves a day without coun
     { models: [opus], reliability: counts({ results: 2, turnErrors: 1, abortedTurns: 1, errors: { denied: 1 } }) },
     { models: [opus, usage('claude-sonnet-5-5', 20)], reliability: counts({ results: 5, errors: { mcp: 2 } }) },
     { models: [], reliability: counts() },
+    { host: 'codex', models: [usage('gpt-5.5', 30)], reliability: counts({ results: 9, errors: { command: 3 } }) },
   ])
   store('machine-b', newer, [{ models: [opus], reliability: counts() }])
   const each = { typedPrompts: 1, turns: 2, tools: 3, wallMinutes: 5 }
   const work = (sessions, newTokens) => ({ sessions, ...Object.fromEntries(Object.entries(each).map(([field, n]) => [field, n * sessions])), newTokens })
   const { efficiency, previous } = hubPages['/overview'](db)
   assert.deepEqual(efficiency, [
-    { machine: 'machine-a', date: older, ...work(1, 115), models: [{ model: 'claude-opus-5-5', ...work(1, 115) }] },
-    { machine: 'machine-a', date: newer, ...work(4, 380),
+    { machine: 'machine-a', date: older, host: 'claude', ...work(1, 115), models: [{ host: 'claude', model: 'claude-opus-5-5', ...work(1, 115) }] },
+    { machine: 'machine-a', date: newer, host: 'claude', ...work(4, 380),
       reliability: counts({ results: 11, unknown: 1, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 1, denied: 1, mcp: 2 } }),
       models: [
-        { model: 'claude-opus-5-5', ...work(2, 230), reliability: counts({ results: 6, unknown: 1, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 1, denied: 1 } }) },
-        { model: 'several', ...work(1, 150), reliability: counts({ results: 5, errors: { mcp: 2 } }) },
-        { model: 'unknown', ...work(1, 0), reliability: counts() },
+        { host: 'claude', model: 'claude-opus-5-5', ...work(2, 230), reliability: counts({ results: 6, unknown: 1, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 1, denied: 1 } }) },
+        { host: 'claude', model: 'several', ...work(1, 150), reliability: counts({ results: 5, errors: { mcp: 2 } }) },
+        { host: 'claude', model: 'unknown', ...work(1, 0), reliability: counts() },
       ] },
-    { machine: 'machine-b', date: newer, ...work(1, 115), reliability: counts(), models: [{ model: 'claude-opus-5-5', ...work(1, 115), reliability: counts() }] },
+    { machine: 'machine-a', date: newer, host: 'codex', ...work(1, 45), reliability: counts({ results: 9, errors: { command: 3 } }),
+      models: [{ host: 'codex', model: 'gpt-5.5', ...work(1, 45), reliability: counts({ results: 9, errors: { command: 3 } }) }] },
+    { machine: 'machine-b', date: newer, host: 'claude', ...work(1, 115), reliability: counts(), models: [{ host: 'claude', model: 'claude-opus-5-5', ...work(1, 115), reliability: counts() }] },
   ])
   assert.deepEqual(previous.efficiency, [])
 })

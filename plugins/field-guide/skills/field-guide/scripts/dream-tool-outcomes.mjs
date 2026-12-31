@@ -22,9 +22,8 @@ const claudeRefusal = /^(?:PreToolUse:\S+ hook |Permission to use |Permission fo
 const claudeBackground = /^Command (?:running in background with ID|did not complete within|was manually backgrounded)/u
 // A nonzero exit Claude Code itself reads as an answer: a search without a match, or a diff.
 const claudeAnswers = new Set(['no_match', 'files_differ', 'No matches found', 'Files differ'])
-// Structured results without a final success: the command moved to the background, or Claude Code
-// marked a failure that the exit code hides.
-const claudeOpenEnded = ['backgroundTaskId', 'backgroundOutputPath', 'timedOutAfterMs', 'hiddenRunFailure']
+// Structured results without a final outcome, because the command moved to the background.
+const claudeOpenEnded = ['backgroundTaskId', 'backgroundOutputPath', 'timedOutAfterMs']
 
 const claudeFailure = ({ row, block, name }) => {
   // A call the user interrupted neither failed nor was refused.
@@ -38,6 +37,8 @@ const claudeOutcome = ({ row, block, name }) => {
   // Claude Code leaves the flag out for most tools unless they fail, as the API's default allows.
   if (block.is_error !== undefined && block.is_error !== false) return 'unknown'
   const result = row.toolUseResult ?? {}
+  // Claude Code saw a failure that the command's exit code hides.
+  if (result.hiddenRunFailure) return 'command'
   if (claudeAnswers.has(result.exitMeaning ?? result.returnCodeInterpretation)) return 'harmless'
   const open = claudeOpenEnded.some((field) => result[field]) || (commandTools.has(name) && claudeBackground.test(textOf(block.content)))
   return open ? 'unknown' : 'ok'
@@ -76,7 +77,8 @@ export const claudeOutcomes = ({ rows, owned }) => {
     if (/tool_result$/u.test(block?.type)) add({ row, id: block.tool_use_id, outcome: claudeOutcome({ row, block, name: names.get(block.tool_use_id) }) })
     else if (row.type === 'user' && claudeInterrupt.test(block?.text)) add({ row, id: row.uuid, outcome: 'aborted' })
   }
-  for (const row of owned) {
+  // Other rows, such as a saved API request, repeat earlier results without a fork mark.
+  for (const row of owned.filter(({ type }) => type === 'user' || type === 'assistant')) {
     const content = row.message?.content
     if (row.isApiErrorMessage === true) add({ row, id: row.uuid, outcome: 'turnError' })
     else if (Array.isArray(content)) for (const block of content) addBlock(row, block)

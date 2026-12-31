@@ -1,4 +1,5 @@
-// What each machine's sessions did on a day and how their tool calls ended, in total and by model.
+// What each machine's sessions did on a day and how their tool calls ended, by host and model. Claude
+// and Codex record results in different units, so no entry mixes them.
 import { errorKinds } from './dream-tool-outcomes.mjs'
 
 const sum = (values) => values.reduce((total, value) => total + value, 0)
@@ -28,9 +29,9 @@ const counts = (sessions) => ({
   ...reliability(sessions),
 })
 
-/** One entry for each machine and day that has sessions, from ledger rows that carry their machine. */
-export const machineEfficiency = (rows) => [...Map.groupBy(rows.filter(({ kind }) => kind === 'session'), ({ machine, date }) => `${date} ${machine}`).values()]
+/** One entry for each machine, day and host that has sessions, from ledger rows that carry their machine. */
+export const machineEfficiency = (rows) => [...Map.groupBy(rows.filter(({ kind }) => kind === 'session'), ({ machine, date, host }) => `${date} ${machine} ${host}`).values()]
   .map((sessions) => ({
-    machine: sessions[0].machine, date: sessions[0].date, ...counts(sessions),
-    models: [...Map.groupBy(sessions, modelOf)].sort(([a], [b]) => a.localeCompare(b)).map(([model, group]) => ({ model, ...counts(group) })),
+    machine: sessions[0].machine, date: sessions[0].date, host: sessions[0].host, ...counts(sessions),
+    models: [...Map.groupBy(sessions, modelOf)].sort(([a], [b]) => a.localeCompare(b)).map(([model, group]) => ({ host: sessions[0].host, model, ...counts(group) })),
   }))
