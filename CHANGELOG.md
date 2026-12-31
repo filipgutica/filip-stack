@@ -1,3 +1,10 @@
+# [6.119.0](https://github.com/filipgutica/filip-stack/compare/v6.118.0...v6.119.0) (2026-12-31)
+
+
+### Features
+
+* **workflow-analytics:** show changes as chips and trends with a fill ([#509](https://github.com/filipgutica/filip-stack/issues/509)) ([66189e0](https://github.com/filipgutica/filip-stack/commit/66189e0b3b46ca7307024f306323ab2278d5e2f1))
+
 # [6.118.0](https://github.com/filipgutica/filip-stack/compare/v6.117.2...v6.118.0) (2026-12-31)
 
 
