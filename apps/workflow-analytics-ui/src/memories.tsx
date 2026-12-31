@@ -89,10 +89,11 @@ const Bar = ({ list, search, onSearch }: { list: List; search: string; onSearch:
 }
 
 // The change that the notice reports. Its button acts on the page as it is then, not as it was.
-type Notice = { action: Action; id: string; merged: boolean; kept: boolean }
-const messageFor = ({ action, merged, kept }: Notice) => {
+type Notice = { action: Action; id: string; merged: boolean; status: Memory['status'] }
+const undoMessages: Partial<Record<Memory['status'], string>> = { withdrawn: 'Still removed by another machine', superseded: 'Still replaced by a newer memory' }
+const messageFor = ({ action, merged, status }: Notice) => {
   if (action === 'promote') return 'Promoted'
-  if (action === 'undo') return kept ? 'Still removed by another machine' : 'Restored'
+  if (action === 'undo') return undoMessages[status] ?? 'Restored'
   return merged ? 'Merge undone' : 'Removed'
 }
 // A removal offers its undo. Every other change offers the memory it moved to another tab.
@@ -132,13 +133,16 @@ const useChanges = ({ revision, onError, onChanged }: {
 }) => {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  // The answer can arrive after the reader moved on, so it acts on the page as it is then.
+  const latest = useRef({ onError, onChanged })
+  useEffect(() => { latest.current = { onError, onChanged } })
   const run = async (action: Action, id: string) => {
     setBusy(true)
     setNotice(null)
     const result = await sendChange({ action, id, revision })
     setBusy(false)
-    if ('error' in result) onError(id, result.error)
-    else if (result.list) onChanged({ action, id, status: result.status, next: result.list })
+    if ('error' in result) latest.current.onError(id, result.error)
+    else if (result.list) latest.current.onChanged({ action, id, status: result.status, next: result.list })
     else window.location.reload()
   }
   return { busy, notice, setNotice, run }
@@ -152,17 +156,27 @@ const Listing = ({ words, ...groups }: GroupsProps & { words: string[] }) => <>
 </>
 const toggled = (labels: Set<string>, label: string) => new Set(labels.has(label) ? [...labels].filter((each) => each !== label) : [...labels, label])
 
-// The open memory, whether its removal is being confirmed, and why its last change failed.
+// The memory the reader chose, the one whose removal is being confirmed, and the one whose last
+// change failed. A question or an error keeps its memory's ID, because another memory can open in
+// its place, as when a group folds.
 const usePanel = () => {
   const [chosen, setChosen] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState<boolean | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [question, setQuestion] = useState<{ id: string; confirming: boolean } | null>(null)
+  const [failure, setFailure] = useState<{ id: string; text: string } | null>(null)
   const show = (id: string | null) => {
     setChosen(id)
-    setConfirming(null)
-    setError(null)
+    setQuestion(null)
+    setFailure(null)
   }
-  return { chosen, confirming, error, show, setConfirming, setError }
+  const stateOf = (id: string) => ({
+    confirming: question?.id === id ? question.confirming : null,
+    error: failure?.id === id ? failure.text : null,
+    setConfirming: (confirming: boolean) => {
+      setQuestion({ id, confirming })
+      setFailure(null)
+    },
+  })
+  return { chosen, show, stateOf, setFailure }
 }
 
 // Where focus goes after a change or a closed sheet: a row, or the list when that row is gone.
@@ -181,7 +195,7 @@ const Dashboard = ({ initial }: { initial: List }) => {
   const view = viewIds.find((id) => id === selection.view) ?? 'saved'
   const [search, setSearch] = useState('')
   const [closed, setClosed] = useState<Set<string>>(new Set())
-  const { chosen, confirming, error, show, setConfirming, setError } = usePanel()
+  const { chosen, show, stateOf, setFailure } = usePanel()
   const { listRef, returnTo, finalFocus, focusRow } = useRowFocus()
   const narrow = useNarrow()
   // The sheet takes focus itself, so it opens at its title and not on its first button.
@@ -200,8 +214,11 @@ const Dashboard = ({ initial }: { initial: List }) => {
     select({ view: next })
   }
 
-  const openIt = (id: string, { memories }: List) => {
-    showView(viewOf(memories.find((each) => each.id === id)!), id)
+  const unfold = (target: Memory) => setClosed((labels) => new Set([...labels].filter((label) => label !== appliesTo(target))))
+  const openIt = (id: string) => {
+    const target = list.memories.find((each) => each.id === id)!
+    unfold(target)
+    showView(viewOf(target), id)
     requestAnimationFrame(() => focusRow(id))
   }
 
@@ -209,19 +226,23 @@ const Dashboard = ({ initial }: { initial: List }) => {
     revision: list.revision,
     onError: (id, text) => {
       // An undo from the notice can fail while another memory, or none, is open.
-      if (memory?.id !== id) openIt(id, list)
-      setError(text)
+      if (memory?.id !== id) openIt(id)
+      setFailure({ id, text })
     },
     onChanged: ({ action, id, status, next }) => {
       const merged = Boolean(list.memories.find((each) => each.id === id)?.actions.remove?.merge)
+      const changed = next.memories.find((each) => each.id === id)!
       // An undo from the notice opens the memory it brought back to this tab.
-      const back = viewOf(next.memories.find((each) => each.id === id)!) === view
-      const target = back ? id : neighbourOf(rows, id)
+      const back = viewOf(changed) === view
+      const elsewhere = memory && memory.id !== id ? memory.id : null
+      const target = back ? id : elsewhere ?? neighbourOf(rows, id)
+      if (back) unfold(changed)
       returnTo.current = target
       setList(next)
       show(narrow ? null : target)
-      if (!narrow) requestAnimationFrame(() => focusRow(target))
-      setNotice({ action, id, merged, kept: status === 'withdrawn' })
+      // A sheet returns focus itself when it closes.
+      if (!narrow || !memory) requestAnimationFrame(() => focusRow(target))
+      setNotice({ action, id, merged, status })
     },
   })
 
@@ -232,7 +253,12 @@ const Dashboard = ({ initial }: { initial: List }) => {
     rowElement(next.id)?.focus()
   }
 
-  const panel = memory && <MemoryPanel key={memory.id} {...{ memory, list, busy, error, confirming, setConfirming }} sheet={narrow} run={(action) => { void run(action, memory.id) }} />
+  // A repeated failure is a new alert, so the last one goes before the change starts.
+  const change = (action: Action, id: string) => {
+    setFailure(null)
+    void run(action, id)
+  }
+  const panel = memory && <MemoryPanel key={memory.id} {...{ memory, list, busy }} {...stateOf(memory.id)} sheet={narrow} run={(action) => change(action, memory.id)} />
   return <Tabs className="memories" value={view} onValueChange={(next) => showView(next as View)}>
     <Bar list={list} search={search} onSearch={(text) => { setSearch(text); show(null) }} />
     {viewIds.map((id) => <TabsContent key={id} value={id} className="memories-panes">
@@ -241,7 +267,7 @@ const Dashboard = ({ initial }: { initial: List }) => {
       </div>
       {!narrow && panel && <aside className="memories-panel" aria-label="Details">{panel}</aside>}
     </TabsContent>)}
-    <ChangeNotice notice={notice} close={() => setNotice(null)} undo={(id) => { void run('undo', id) }} view={(id) => openIt(id, list)} />
+    <ChangeNotice notice={notice} close={() => setNotice(null)} undo={(id) => change('undo', id)} view={openIt} />
     {narrow && <Sheet open={Boolean(memory)} onOpenChange={(next) => { if (!next && !busy) show(null) }}>
       <SheetContent ref={sheetRef} tabIndex={-1} className="memories-sheet" initialFocusRef={sheetRef} finalFocusRef={finalFocus}>{panel}</SheetContent>
     </Sheet>}

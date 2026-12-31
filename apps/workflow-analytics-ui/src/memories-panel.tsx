@@ -22,7 +22,11 @@ const blockedReasons: Record<string, string> = {
 const agents = ({ reach }: Memory) => (reach === 'synced' ? 'Agents on all synced machines' : 'Agents on the hub machine')
 const removalEffect = (memory: Memory) => {
   const { status, reach, actions } = memory
-  if (actions.remove?.merge) return `The ${quantity(actions.remove.returns.length, 'memory', 'memories')} it merged are saved again. This cannot be undone.`
+  if (actions.remove?.merge) {
+    const count = actions.remove.returns.length
+    const outcome = count ? `${quantity(count, 'memory', 'memories')} it merged ${count === 1 ? 'is' : 'are'} saved again.` : 'The memories it merged stay removed, because another machine removed them.'
+    return `${outcome} This cannot be undone.`
+  }
   if (status === 'candidate') return 'It leaves the review list. You can undo this.'
   return `${agents(memory)} stop using it.${reach === 'waiting' ? ' Other machines follow after an agent next works in this project there.' : ''} You can undo this.`
 }
@@ -46,7 +50,8 @@ const Frame = ({ sheet, title, description, footer, children }: { sheet: boolean
 
 const Failure = ({ text }: { text: string }) => {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => ref.current?.scrollIntoView({ block: 'nearest' }), [text])
+  // A block body: React would call the promise that scrollIntoView can return as this effect's cleanup.
+  useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest' }) }, [text])
   return <Alert ref={ref} tone="danger" role="alert">
     <p>{text}</p>
     {text.includes('Reload') && <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>Reload</Button>}
@@ -66,7 +71,7 @@ const Confirm = ({ memory, list, sheet, busy, error, run, cancel }: PanelProps &
   const { returns = [], merge } = memory.actions.remove ?? {}
   const older = merge ? undefined : list.memories.find(({ id }) => id === returns[0])
   const cancelRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => cancelRef.current?.focus(), [])
+  useEffect(() => { cancelRef.current?.focus() }, [])
   return <Frame sheet={sheet} title={merge ? 'Undo this merge?' : 'Remove this memory?'} description={removalEffect(memory)} footer={<>
     <Button ref={cancelRef} variant="secondary" size="sm" onClick={cancel}>Cancel</Button>
     <Button variant="danger" size="sm" loading={busy} onClick={() => run('remove')}>{merge ? 'Undo merge' : 'Remove'}</Button>

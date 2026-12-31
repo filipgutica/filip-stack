@@ -67,7 +67,18 @@ const createGuide = (root) => {
     const { revision, memories } = list()
     cli(['memories', 'promote', memories.find(({ status }) => status === 'candidate').id, '--revision', String(revision)], null)
   }
-  return { guideRoot, env, list, changeElsewhere, cli }
+  const statusOf = (start) => list().memories.find(({ learning }) => learning.startsWith(start)).status
+  // Runs an action while another writer holds the guide, so that every change is refused.
+  const whileBusy = async (action) => {
+    const lock = join(guideRoot, 'memory.lock')
+    writeFileSync(lock, 'another writer')
+    try {
+      await action()
+    } finally {
+      rmSync(lock)
+    }
+  }
+  return { guideRoot, env, list, statusOf, changeElsewhere, whileBusy, cli }
 }
 
 const startHub = async ({ guideRoot, env }) => {
@@ -87,20 +98,24 @@ const open = async ({ browser, url, width, scheme = 'light', path = '/memories' 
   page.setDefaultTimeout(5000)
   const errors = []
   page.on('console', (entry) => { if (entry.type() === 'error') errors.push(entry.text()) })
-  page.on('pageerror', (error) => errors.push(error.message))
+  const crashes = []
+  page.on('pageerror', (error) => { errors.push(error.message); crashes.push(error.message) })
   await page.addInitScript(() => {
     window.policyViolations = []
     window.addEventListener('securitypolicyviolation', (event) => window.policyViolations.push(`${event.effectiveDirective} ${event.blockedURI}`))
   })
   await page.goto(`${url}${path}`)
   await page.getByRole('heading', { name: /^Memory/u, level: 1 }).waitFor()
-  return { page, errors, close: () => context.close() }
+  return { page, errors, close: async () => {
+    assert.deepEqual(crashes, [])
+    await context.close()
+  } }
 }
 
 const row = (page, learning) => page.getByRole('button', { name: learning })
 const tab = (page, name) => page.getByRole('tab', { name })
 const panel = (page) => page.getByRole('complementary', { name: 'Details' })
-const waitForFocus = (page, text) => page.waitForFunction((wanted) => document.activeElement?.textContent?.includes(wanted), text)
+const waitForFocus = (page, text) => page.waitForFunction((wanted) => document.activeElement?.matches('button') && document.activeElement.textContent.includes(wanted), text)
 
 // Every state a reader meets at this width: no page scroll, no WCAG or CSP problem.
 const checkLayout = async ({ browser, url, width, scheme }) => {
@@ -154,7 +169,7 @@ const checkLayout = async ({ browser, url, width, scheme }) => {
 // The keyboard alone: move down the list, promote, remove, undo, search, and fold a group.
 const checkKeyboard = async ({ browser, url, guide }) => {
   const { page, errors, close } = await open({ browser, url, width: 1440 })
-  const statusOf = (start) => guide.list().memories.find(({ learning }) => learning.startsWith(start)).status
+  const { statusOf } = guide
   // The first memory is open before any press.
   const first = page.locator('.memories-row[aria-current]')
   await first.focus()
@@ -239,6 +254,140 @@ const checkRefusedUndo = async ({ browser, url, guide, width, start }) => {
   await close()
 }
 
+const busyText = 'Nothing changed. Field Guide is busy'
+const undoButton = (page) => page.getByRole('button', { name: 'Undo', exact: true })
+const everywhere = (page) => page.getByRole('button', { name: /^Everywhere/u })
+const askToRemove = async (page, start) => {
+  await row(page, start).click()
+  await panel(page).getByRole('button', { name: 'Remove' }).click()
+  await panel(page).getByRole('heading', { name: 'Remove this memory?' }).waitFor()
+}
+const remove = async (page, start) => {
+  await askToRemove(page, start)
+  await panel(page).getByRole('button', { name: 'Remove' }).click()
+  await undoButton(page).waitFor()
+}
+const refuseRemoval = async ({ page, guide, start }) => {
+  await askToRemove(page, start)
+  await guide.whileBusy(async () => {
+    await panel(page).getByRole('button', { name: 'Remove' }).click()
+    await panel(page).getByRole('alert').getByText(busyText).waitFor()
+  })
+}
+
+// Every way on from a refused change leaves the page working.
+const checkAfterRefusal = async ({ browser, url, guide }) => {
+  const start = 'Write commit titles'
+  const ways = {
+    cancel: (page) => panel(page).getByRole('button', { name: 'Cancel' }).click(),
+    'another row': (page) => row(page, 'Prefer named constants').click(),
+    'another tab': (page) => tab(page, /^To review/u).click(),
+    retry: async (page) => {
+      await panel(page).getByRole('button', { name: 'Remove' }).click()
+      await undoButton(page).waitFor()
+    },
+  }
+  for (const [name, leave] of Object.entries(ways)) {
+    const { page, close } = await open({ browser, url, width: 1440 })
+    await refuseRemoval({ page, guide, start })
+    await leave(page)
+    await page.getByRole('alert').waitFor({ state: 'detached' })
+    assert.equal(await page.getByRole('heading', { name: /^Memory/u, level: 1 }).count(), 1, name)
+    assert.ok(await page.locator('.memories-row').count() > 0, name)
+    await close()
+  }
+  assert.equal(guide.statusOf(start), 'withdrawn')
+}
+
+// A question or an error belongs to one memory, and never moves to another that opens in its place.
+const checkOneMemory = async ({ browser, url, guide }) => {
+  const { page, close } = await open({ browser, url, width: 1440 })
+  const question = panel(page).getByRole('heading', { name: 'Remove this memory?' })
+  await askToRemove(page, 'Prefer named constants')
+  await everywhere(page).click()
+  await panel(page).getByRole('heading', { name: 'Keep fixtures small' }).waitFor()
+  assert.equal(await question.count(), 0, 'after a fold')
+  await everywhere(page).click()
+  await tab(page, /^To review/u).click()
+  await tab(page, 'Saved').click()
+  await askToRemove(page, 'Prefer named constants')
+  await page.goBack()
+  await panel(page).getByRole('heading', { name: 'Avoid flag arguments' }).waitFor()
+  assert.equal(await question.count(), 0, 'after Back')
+  await tab(page, 'Saved').click()
+  // The refusal arrives after the reader opened another memory: it returns them to the one it is about.
+  await askToRemove(page, 'Prefer named constants')
+  await guide.whileBusy(async () => {
+    await panel(page).getByRole('button', { name: 'Remove' }).click()
+    await row(page, 'Give each bug fix').click()
+    await panel(page).getByRole('heading', { name: 'Give each bug fix' }).waitFor()
+    assert.equal(await page.getByRole('alert').count(), 0)
+    await page.getByRole('alert').getByText(busyText).waitFor()
+  })
+  await panel(page).getByRole('heading', { name: 'Prefer named constants' }).waitFor()
+  await close()
+}
+
+// A folded group opens for the memory that a refused undo, View, or an undo is about.
+const checkFolded = async ({ browser, url, guide }) => {
+  const { page, close } = await open({ browser, url, width: 1440 })
+  const heading = panel(page).getByRole('heading', { name: 'Lead with the answer' })
+  await remove(page, 'Lead with the answer')
+  await everywhere(page).click()
+  await guide.whileBusy(async () => {
+    await undoButton(page).click()
+    await panel(page).getByRole('alert').getByText(busyText).waitFor()
+  })
+  await heading.waitFor()
+  await everywhere(page).click()
+  await panel(page).waitFor({ state: 'detached' })
+  await everywhere(page).click()
+  await panel(page).getByRole('button', { name: 'Undo removal' }).click()
+  await page.getByRole('status').getByText('Restored').waitFor({ state: 'attached' })
+  await tab(page, 'Saved').click()
+  await everywhere(page).click()
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await heading.waitFor()
+  await waitForFocus(page, 'Lead with the answer')
+  await remove(page, 'Lead with the answer')
+  await everywhere(page).click()
+  await undoButton(page).click()
+  await heading.waitFor()
+  await waitForFocus(page, 'Lead with the answer')
+  await close()
+}
+
+// With no sheet open, an undo from the notice moves focus to the memory it brought back.
+const checkNarrowUndo = async ({ browser, url }) => {
+  for (const width of [375, 320]) {
+    const { page, close } = await open({ browser, url, width })
+    await row(page, 'Put the number').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+    // The page takes no key press while the sheet closes.
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await undoButton(page).press('Enter')
+    await page.getByRole('status').getByText('Restored').waitFor({ state: 'attached' })
+    await waitForFocus(page, 'Put the number')
+    await close()
+  }
+}
+
+// The same failure twice is two alerts, so a screen reader announces both.
+const checkRepeatedFailure = async ({ browser, url, guide }) => {
+  const { page, close } = await open({ browser, url, width: 1440 })
+  await refuseRemoval({ page, guide, start: 'Name each threshold' })
+  await page.getByRole('alert').evaluate((element) => { element.id = 'first-alert' })
+  await guide.whileBusy(async () => {
+    await panel(page).getByRole('button', { name: 'Remove' }).click()
+    await page.locator('[role="alert"]:not(#first-alert)').getByText(busyText).waitFor()
+  })
+  await close()
+}
+
+// Each on its own guide, because each changes it.
+const refusalChecks = [checkAfterRefusal, checkOneMemory, checkFolded, checkNarrowUndo, checkRepeatedFailure]
+
 // A guide the hub cannot read.
 const checkUnavailable = async ({ browser, url, guideRoot }) => {
   writeFileSync(join(guideRoot, 'memory.md'), '')
@@ -247,14 +396,24 @@ const checkUnavailable = async ({ browser, url, guideRoot }) => {
   await close()
 }
 
-export const checkMemories = async ({ browser }) => {
+const onGuide = async (check) => {
   const root = mkdtempSync(join(tmpdir(), 'wa-memories-ui-'))
-  if (capture) mkdirSync(capture, { recursive: true })
   let hub
   try {
     const guide = createGuide(root)
     hub = await startHub(guide)
-    const { url } = hub
+    await check({ guide, url: hub.url })
+  } finally {
+    await hub?.stop()
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+const checkRefusals = ({ browser }) => Promise.all(refusalChecks.map((check) => onGuide(({ guide, url }) => check({ browser, url, guide }))))
+
+export const checkMemories = async ({ browser }) => {
+  if (capture) mkdirSync(capture, { recursive: true })
+  await Promise.all([checkRefusals({ browser }), onGuide(async ({ guide, url }) => {
     // The layout passes only read the guide.
     await Promise.all([[1440, 'light'], [1440, 'dark'], [820, 'light'], [375, 'light'], [375, 'dark'], [320, 'light']].map(([width, scheme]) => checkLayout({ browser, url, width, scheme })))
     await checkKeyboard({ browser, url, guide })
@@ -263,9 +422,6 @@ export const checkMemories = async ({ browser }) => {
     guide.cli(['submit', '--input-json', JSON.stringify(captureOf({ subject: 'testing', learning: 'Seed each random test.', candidate: true }, 99))])
     await checkRefusedUndo({ browser, url, guide, width: 375, start: 'Lead with the answer' })
     await checkUnavailable({ browser, url, guideRoot: guide.guideRoot })
-    console.log(JSON.stringify({ page: 'Memory', widths: [1440, 820, 375, 320], wcagViolations: 0, cspViolations: 0 }))
-  } finally {
-    await hub?.stop()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })])
+  console.log(JSON.stringify({ page: 'Memory', widths: [1440, 820, 375, 320], wcagViolations: 0, cspViolations: 0 }))
 }
