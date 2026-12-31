@@ -17,7 +17,7 @@
   "dependencies": {
     "@astrojs/react": "7.0.1",
     "@filipgutica/design-system": "1.0.78",
-    "@filipgutica/react-ui": "2.0.0",
+    "@filipgutica/react-ui": "2.2.0",
     "astro": "7.3.6",
     "marked": "18.1.2",
     "react": "19.3.1",
