@@ -88,17 +88,19 @@ const Bar = ({ list, search, onSearch }: { list: List; search: string; onSearch:
   </div>
 }
 
-type Notice = { message: string; action: string; run: () => void }
-const messageFor = ({ action, merged, kept }: { action: Action; merged: boolean; kept: boolean }) => {
+// The change that the notice reports. Its button acts on the page as it is then, not as it was.
+type Notice = { action: Action; id: string; merged: boolean; kept: boolean }
+const messageFor = ({ action, merged, kept }: Notice) => {
   if (action === 'promote') return 'Promoted'
   if (action === 'undo') return kept ? 'Still removed by another machine' : 'Restored'
   return merged ? 'Merge undone' : 'Removed'
 }
 // A removal offers its undo. Every other change offers the memory it moved to another tab.
-const noticeFor = ({ undo, view, ...change }: { action: Action; merged: boolean; kept: boolean; undo: () => void; view: () => void }): Notice => ({
-  message: messageFor(change),
-  ...(change.action === 'remove' && !change.merged ? { action: 'Undo', run: undo } : { action: 'View', run: view }),
-})
+const ChangeNotice = ({ notice, close, undo, view }: { notice: Notice | null; close: () => void; undo: (id: string) => void; view: (id: string) => void }) => {
+  const offersUndo = notice?.action === 'remove' && !notice.merged
+  return <UndoBar open={Boolean(notice)} onOpenChange={(next) => { if (!next) close() }} message={notice ? messageFor(notice) : ''}
+    undoLabel={offersUndo ? 'Undo' : 'View'} onUndo={() => { if (notice) (offersUndo ? undo : view)(notice.id) }} />
+}
 
 // The row that an arrow key moves to from the focused one.
 const steppedRow = (event: KeyboardEvent, rows: Memory[]) => {
@@ -130,10 +132,10 @@ const useChanges = ({ revision, onError, onChanged }: {
 }) => {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const run = async (action: Action, id: string, at = revision) => {
+  const run = async (action: Action, id: string) => {
     setBusy(true)
     setNotice(null)
-    const result = await sendChange({ action, id, revision: at })
+    const result = await sendChange({ action, id, revision })
     setBusy(false)
     if ('error' in result) onError(id, result.error)
     else if (result.list) onChanged({ action, id, status: result.status, next: result.list })
@@ -198,10 +200,16 @@ const Dashboard = ({ initial }: { initial: List }) => {
     select({ view: next })
   }
 
+  const openIt = (id: string, { memories }: List) => {
+    showView(viewOf(memories.find((each) => each.id === id)!), id)
+    requestAnimationFrame(() => focusRow(id))
+  }
+
   const { busy, notice, setNotice, run } = useChanges({
     revision: list.revision,
     onError: (id, text) => {
-      if (chosen !== id) show(id)
+      // An undo from the notice can fail while another memory, or none, is open.
+      if (memory?.id !== id) openIt(id, list)
       setError(text)
     },
     onChanged: ({ action, id, status, next }) => {
@@ -213,14 +221,7 @@ const Dashboard = ({ initial }: { initial: List }) => {
       setList(next)
       show(narrow ? null : target)
       if (!narrow) requestAnimationFrame(() => focusRow(target))
-      setNotice(noticeFor({
-        action, merged, kept: status === 'withdrawn',
-        undo: () => { void run('undo', id, next.revision) },
-        view: () => {
-          showView(viewOf(next.memories.find((each) => each.id === id)!), id)
-          requestAnimationFrame(() => focusRow(id))
-        },
-      }))
+      setNotice({ action, id, merged, kept: status === 'withdrawn' })
     },
   })
 
@@ -240,7 +241,7 @@ const Dashboard = ({ initial }: { initial: List }) => {
       </div>
       {!narrow && panel && <aside className="memories-panel" aria-label="Details">{panel}</aside>}
     </TabsContent>)}
-    <UndoBar open={Boolean(notice)} onOpenChange={(next) => { if (!next) setNotice(null) }} message={notice?.message ?? ''} undoLabel={notice?.action} onUndo={() => notice?.run()} />
+    <ChangeNotice notice={notice} close={() => setNotice(null)} undo={(id) => { void run('undo', id) }} view={(id) => openIt(id, list)} />
     {narrow && <Sheet open={Boolean(memory)} onOpenChange={(next) => { if (!next && !busy) show(null) }}>
       <SheetContent ref={sheetRef} tabIndex={-1} className="memories-sheet" initialFocusRef={sheetRef} finalFocusRef={finalFocus}>{panel}</SheetContent>
     </Sheet>}

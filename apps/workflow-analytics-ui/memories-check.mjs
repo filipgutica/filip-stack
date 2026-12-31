@@ -33,6 +33,11 @@ const seeds = [
   { repo: 'lantern', subject: 'fixtures', learning: 'Name fixtures after the case they cover.', candidate: true },
 ]
 
+const captureOf = ({ repo: project, subject, learning, candidate, examples }, turn) => ({
+  schemaVersion: 1, decision: 'capture', confidence: 'high', scope: project ? 'project' : 'shared', subjectKey: subject, learning, explicitPreference: !candidate, examples,
+  evidence: { summary: candidate ? 'A reviewer asked for this once.' : 'The user stated this preference.', pointers: [{ kind: 'conversation', client: 'codex', threadId: 'thread-1', turnId: `turn-${turn}` }] },
+})
+
 const createGuide = (root) => {
   const guideRoot = join(root, 'guide')
   const env = { ...process.env, HOME: root, CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, NODE_OPTIONS: `--import ${new URL('shifted-clock.mjs', import.meta.url)}` }
@@ -50,15 +55,19 @@ const createGuide = (root) => {
   symlinkSync(guideScripts, join(guideRoot, 'runner', 'scripts'))
   mkdirSync(join(guideRoot, 'hook-log'))
   const log = []
-  seeds.forEach(({ repo: name, subject, learning, shown = 0, candidate, examples }, index) => {
-    const { targetId } = cli(['submit', '--input-json', JSON.stringify({
-      schemaVersion: 1, decision: 'capture', confidence: 'high', scope: name ? 'project' : 'shared', subjectKey: subject, learning, explicitPreference: !candidate, examples,
-      evidence: { summary: candidate ? 'A reviewer asked for this once.' : 'The user stated this preference.', pointers: [{ kind: 'conversation', client: 'codex', threadId: 'thread-1', turnId: `turn-${index}` }] },
-    })], repos[name ?? 'notes'])
+  seeds.forEach((seed, index) => {
+    const { shown = 0 } = seed
+    const { targetId } = cli(['submit', '--input-json', JSON.stringify(captureOf(seed, index))], repos[seed.repo ?? 'notes'])
     for (let time = 0; time < shown; time += 1) log.push({ at: new Date(Date.now() - 86400000 * (2 + time)).toISOString(), ids: [targetId] })
   })
   writeFileSync(join(guideRoot, 'hook-log', `${new Date().toISOString().slice(0, 7)}.jsonl`), log.map((line) => `\n${JSON.stringify(line)}`).join(''))
-  return { guideRoot, env, list: () => cli(['memories', 'list'], null), cli }
+  const list = () => cli(['memories', 'list'], null)
+  // Another writer promotes a suggestion, so the revision that an open page holds is stale.
+  const changeElsewhere = () => {
+    const { revision, memories } = list()
+    cli(['memories', 'promote', memories.find(({ status }) => status === 'candidate').id, '--revision', String(revision)], null)
+  }
+  return { guideRoot, env, list, changeElsewhere, cli }
 }
 
 const startHub = async ({ guideRoot, env }) => {
@@ -195,8 +204,7 @@ const checkKeyboard = async ({ browser, url, guide }) => {
 // Another writer changes the guide while the page is open.
 const checkStale = async ({ browser, url, guide }) => {
   const { page, close } = await open({ browser, url, width: 1440 })
-  const { revision, memories } = guide.list()
-  guide.cli(['memories', 'promote', memories.find(({ status }) => status === 'candidate').id, '--revision', String(revision)], null)
+  guide.changeElsewhere()
   await row(page, 'Write commit titles').click()
   await panel(page).getByRole('button', { name: 'Remove' }).click()
   await panel(page).getByRole('button', { name: 'Remove' }).click()
@@ -209,6 +217,24 @@ const checkStale = async ({ browser, url, guide }) => {
   await page.goto(`${url}/overview?days=14`)
   await page.getByRole('link', { name: 'Memory', exact: true }).click()
   await page.getByRole('heading', { name: /^Memory/u, level: 1 }).waitFor()
+  await close()
+}
+
+// An undo from the notice that the guide refuses says so on the removed memory, not on another one.
+const checkRefusedUndo = async ({ browser, url, guide, width, start }) => {
+  const { page, close } = await open({ browser, url, width })
+  const details = width > 800 ? panel(page) : page.getByRole('dialog')
+  await row(page, start).click()
+  await details.getByRole('button', { name: 'Remove' }).click()
+  await details.getByRole('button', { name: 'Remove' }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor()
+  guide.changeElsewhere()
+  // The reader has moved to another tab, so the undo cannot rely on the list it was offered from.
+  await tab(page, /^To review/u).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await details.getByRole('heading', { name: start }).waitFor()
+  await details.getByRole('alert').getByText('The memories changed after you opened this page.').waitFor()
+  assert.equal(guide.list().memories.find(({ learning }) => learning.startsWith(start)).status, 'withdrawn')
   await close()
 }
 
@@ -232,6 +258,9 @@ export const checkMemories = async ({ browser }) => {
     await Promise.all([[1440, 'light'], [1440, 'dark'], [820, 'light'], [375, 'light'], [375, 'dark'], [320, 'light']].map(([width, scheme]) => checkLayout({ browser, url, width, scheme })))
     await checkKeyboard({ browser, url, guide })
     await checkStale({ browser, url, guide })
+    await checkRefusedUndo({ browser, url, guide, width: 1440, start: 'Give each bug fix' })
+    guide.cli(['submit', '--input-json', JSON.stringify(captureOf({ subject: 'testing', learning: 'Seed each random test.', candidate: true }, 99))])
+    await checkRefusedUndo({ browser, url, guide, width: 375, start: 'Lead with the answer' })
     await checkUnavailable({ browser, url, guideRoot: guide.guideRoot })
     console.log(JSON.stringify({ page: 'Memory', widths: [1440, 820, 375, 320], wcagViolations: 0, cspViolations: 0 }))
   } finally {
