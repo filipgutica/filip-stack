@@ -1,7 +1,8 @@
 // The Log page's entries. Rows are joined here by their keyed identifiers, and only counts, enums,
-// dates and listed model names go to the page.
+// dates and listed model names go to the page. Nested objects pass by named field too.
 import { ledgerRows, reports } from './hub-analytics.mjs'
-import { ledgerDays, pick } from './dream-wire-schema.mjs'
+import { toolClasses } from './dream-sessions.mjs'
+import { ledgerDays, outcomeKeys, pick, preventableThemes } from './dream-wire-schema.mjs'
 
 const recentRows = ({ db, start, end }) => db.prepare(`
   WITH ranked AS (
@@ -15,10 +16,10 @@ const recentRows = ({ db, start, end }) => db.prepare(`
   ORDER BY date DESC, machine, position DESC
 `).all(start, end).map(({ machine, value }) => ({ machine, ...JSON.parse(value) }))
 
-const counted = (counts) => Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0))
+const counted = (counts, keys) => pick(counts, keys.filter((key) => counts[key] > 0))
 
 const sessionEntry = (row) => ({
-  ...pick(row, ['host', 'sessionKind', 'source', 'typedPrompts', 'turns', 'wallMinutes']), tools: counted(row.tools),
+  ...pick(row, ['host', 'sessionKind', 'source', 'typedPrompts', 'turns', 'wallMinutes']), tools: counted(row.tools, toolClasses),
   models: row.models.map((usage) => pick(usage, ['model', 'input', 'output', 'cacheRead', 'cacheWrite'])),
 })
 
@@ -32,9 +33,10 @@ const arbitersOf = ({ rounds, arbiters }) => (rounds.every(({ models }) => model
 
 // `outcomes` is absent for an untitled round and null when the lead reported no decisions.
 const reviewEntry = (row, { rounds, arbiters }) => ({
-  ...pick(row, ['host', 'reviewKind', 'round', 'verdict', 'findings', 'newFindings']), preventable: counted(row.preventable),
-  ...(Object.hasOwn(row, 'outcomes') && { outcomes: row.outcomes }),
-  ...(row.models && { models: row.models }),
+  ...pick(row, ['host', 'reviewKind', 'round', 'verdict']), findings: pick(row.findings, ['blocker', 'should', 'nit']), newFindings: pick(row.newFindings, ['blocker', 'should']),
+  preventable: counted(row.preventable, preventableThemes),
+  ...(Object.hasOwn(row, 'outcomes') && { outcomes: row.outcomes && pick(row.outcomes, outcomeKeys) }),
+  ...(row.models && { models: pick(row.models, ['lead', 'builder', 'reviewer']) }),
   ...(row.reviewKind === 'review-loop' && { arbiters: arbitersOf({ rounds, arbiters }) }),
   rounds: rounds.map((other) => ({ ...loopRound(other), current: other.id === row.id })),
 })

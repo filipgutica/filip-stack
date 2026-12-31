@@ -12,7 +12,7 @@ const hash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(valu
 const revision = (value) => typeof value === 'string' && /^[a-f0-9]{7,64}(?:\+dirty)?$/u.test(value)
 const date = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value)
 const sessionKinds = ['interactive', 'delegate', 'scheduled', 'agent-launched', 'notice', 'empty']
-const toolClasses = ['file', 'shell', 'search', 'delegation', 'connector', 'other']
+export const toolClasses = ['file', 'shell', 'search', 'delegation', 'connector', 'other']
 const fieldsOf = (fields, value) => Object.fromEntries(fields.map((field) => [field, value]))
 const tokenFields = ['input', 'output', 'cacheRead', 'cacheWrite']
 const tokens = () => fieldsOf(tokenFields, 0)

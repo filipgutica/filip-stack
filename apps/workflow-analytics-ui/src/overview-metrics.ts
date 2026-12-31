@@ -120,10 +120,10 @@ const guideDays = (id: MetricId) => (id === 'corrections' ? 'fieldGuide' : 'days
  * The days of this period and the one before that have every expected reading. A machine is expected from its first
  * reporting day on, and one that sent nothing in either period is missing throughout. A source that a machine started
  * later is missing before it did, because the machine did report then. `all` is stricter: totals compare only when
- * every reading was there on every day, because a machine that joined would look like a rise. `joined` is the machines
- * that did, when the figures pool every machine.
+ * every reading was there on every day, because a machine that joined would look like a rise. `gaps` is whether one is
+ * absent after its machine's start. `joined` is the machines that did, when the figures pool every machine.
  */
-const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<string>; all: boolean; joined: string[] } => {
+const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<string>; all: boolean; gaps: boolean; joined: string[] } => {
   const ranges = [data.previous, data].filter((range) => range !== null)
   const starts = new Map(id === 'corrections' ? Object.entries(data.guideStarts) : data.machines.map(({ label, firstDay }) => [label, firstDay]))
   const rows = ranges.flatMap((range) => range[guideDays(id)]).filter((day) => machine === null || day.machine === machine)
@@ -138,6 +138,7 @@ const completeDays = ({ data, machine }: Scope, id: MetricId): { days: Set<strin
   return {
     days: new Set(dates.filter((date) => complete(date, (label) => starts.get(label) ?? ''))),
     all: dates.every((date) => complete(date, () => '')),
+    gaps: dates.some((date) => expected.some(([key, label]) => date >= (starts.get(label) ?? '') && !read.has(`${date} ${key}`))),
     joined: machine !== null ? [] : [...new Set(expected.map(([, label]) => label))].filter((label) => (starts.get(label) ?? '') > dates[0]),
   }
 }
@@ -161,8 +162,8 @@ const before = (scope: Scope, { id, now, headline, format, digits, points }: {
   const { previous } = data
   if (!previous) return { reason: 'not kept' }
   if (id === 'corrections' && previous.start < themesFrozen && data.period.end >= themesFrozen) return { reason: 'not compared, it includes the baseline' }
-  const { days, all } = completeDays(scope, id)
-  if (!all) return { reason: days.size === data.collection.length + previous.collection.length ? 'not compared, a machine joined later' : 'not compared, reports are missing' }
+  const { all, gaps } = completeDays(scope, id)
+  if (!all) return { reason: gaps ? 'not compared, reports are missing' : 'not compared, a machine joined later' }
   const value = headline(previous[guideDays(id)].filter((day) => readingsOf(id, day).length > 0 && (machine === null || day.machine === machine)))
   if (value === null || now === null) return { reason: 'no count' }
   const [then, current] = digits === undefined ? [value, now] : [Number(value.toFixed(digits)), Number(now.toFixed(digits))]
@@ -507,11 +508,11 @@ const compareDays = (scope: Scope, metric: Metric): Comparison | null => {
   const found = readMetrics(earlier).find(({ id }) => id === metric.id)
   const byDate = (figure: Metric) => new Map(dailyFigure(figure).filter(({ date, value }) => value !== null && complete.days.has(date)).map(({ date, value }) => [date, value]))
   const [then, now] = [found ? byDate(found) : new Map<string, Value>(), byDate(metric)]
-  if (!then.size || !now.size) return null
+  const points = dates.map((date, index) => ({ label: showDate(date), now: now.get(date) ?? null, before: then.get(earlier.dates[index]) ?? null }))
+  if (!points.some((point) => point.now !== null && point.before !== null)) return null
   const { unit, format, series } = metric.views[0]
   return {
-    label: metric.id === 'requests' ? series[0] : metric.label, unit, format, joined: complete.joined,
-    points: dates.map((date, index) => ({ label: showDate(date), now: now.get(date) ?? null, before: then.get(earlier.dates[index]) ?? null })),
+    label: metric.id === 'requests' ? series[0] : metric.label, unit, format, joined: complete.joined, points,
   }
 }
 /** The selected metric's comparison, or the last card's that has one, so the page shows a change when it can. */

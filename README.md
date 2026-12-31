@@ -232,9 +232,9 @@ A day on which no pull request had its last review is a gap.
 
 Below the panel, one card compares the metric with the period before it day by
 day, one ranks the models by tokens and one shows machine coverage. The first
-card appears only when both periods have a complete day. A machine counts as
-missing from its first report on, so one that joined later leaves the earlier
-days complete, and the card names it.
+card appears only when a day and the one it lines up with both have a figure. A
+machine counts as missing from its first report on, so one that joined later
+leaves the earlier days complete, and the card names it.
 
 A card compares its figure with the period before it only when every machine
 that sends that count sent it on every day of both. Otherwise the panel says why

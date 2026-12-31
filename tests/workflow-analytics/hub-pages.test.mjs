@@ -144,7 +144,15 @@ test('Log entries carry their counts and their loop\'s rounds, and no identifier
   ])
   // Another machine's loop and task can share a key.
   store('machine-b', second, [{ ...round({ date: second, round: 1 }), models }, delegate({ date: second, task: 'f' })])
+  // The wire refuses unknown nested fields, so these rows skip it. None of the fields may reach the page.
+  const extra = (counts) => ({ ...counts, privateField: 1 })
+  const stored = { ...round({ date: first, round: 1 }), models: extra(models), outcomes: extra(outcomes) }
+  db.prepare('INSERT INTO ingest_ledger VALUES (?, ?, ?)').run('machine-c', first, JSON.stringify([
+    { ...stored, findings: extra(stored.findings), newFindings: extra(stored.newFindings), preventable: extra(stored.preventable) },
+    { ...session({ date: first, id: '1', sessionKind: 'interactive', model: 'claude-opus-5-5', input: 1, cacheRead: 0, cacheWrite: 0 }), tools: extra(tools) },
+  ]))
   const { activity } = hubPages['/log'](db)
+  assert.deepEqual(activity.filter(({ machine }) => machine === 'machine-c').flatMap((entry) => Object.keys(entry).filter((field) => fieldsIn(entry[field]).includes('privateField'))), [])
   const of = (machine, kind) => activity.filter((entry) => entry.machine === machine && entry.kind === kind)
   assert.deepEqual(of('machine-a', 'session'), [{
     date: first, machine: 'machine-a', kind: 'session', host: 'claude', sessionKind: 'interactive', source: 'personal', typedPrompts: 3, turns: 1, wallMinutes: 1, tools: { shell: 4 },
