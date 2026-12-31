@@ -231,11 +231,13 @@ on a chart shows its plotted values.
 in the period, on the day of its last one. The days then add up to the headline.
 A day on which no pull request had its last review is a gap.
 
-Below the panel, one card compares the metric with the period before it day by
-day, one ranks the models by tokens and one shows machine coverage. The first
-card appears only when a day and the one it lines up with both have a figure. A
-machine counts as missing from its first report on, so one that joined later
-leaves the earlier days complete, and the card names it.
+Below the panel, **Machines compared** shows [tool errors and token use by
+machine](#errors-and-efficiency-by-machine). Under it, one card compares the
+metric with the period before it day by day, one ranks the models by tokens and
+one shows machine coverage. The first card appears only when a day and the one
+it lines up with both have a figure. A machine counts as missing from its first
+report on, so one that joined later leaves the earlier days complete, and the
+card names it.
 
 A card compares its figure with the period before it only when every machine
 that sends that count sent it on every day of both. Otherwise the panel says why
@@ -325,8 +327,35 @@ identifier.
 
 #### Errors and efficiency by machine
 
+On **Overview**, **Machines compared** puts each machine's figures for one model
+side by side. It opens on the model that the most machines have enough results
+with. Pick another model, or everything on one host. Claude and Codex are never
+in the same comparison.
+
+| Figure | How it is counted |
+| --- | --- |
+| Errors per 100 tool results | Command, file, MCP, refused and other errors, divided by `results`. Harmless and unknown results are listed apart and are not errors |
+| New tokens per tool result | Input, output and cache writes, divided by `results`, on days with counts only |
+| New tokens per turn | The same tokens divided by turns, on every reported day |
+
+The sample size is beside each figure. A machine needs 100 results, or 20 turns,
+for one. Otherwise its row says why, and a dash is never a zero:
+
+| Row says | Meaning |
+| --- | --- |
+| No reports | The machine sent nothing for these dates |
+| Not used here | It reported, but did not run this model |
+| No Claude sessions, No Codex sessions | It reported, but ran nothing on this host |
+| No counts yet | Its client is from before results were counted. Update it |
+| Not counted then | It ran this model only before it counted results |
+| Only 40 results | Too few to compare |
+
+A machine's counts start when its client is updated, and the card names that
+day. **Counts** shows the numbers behind the rates. Machines do different work,
+so a gap shows a difference and not its cause.
+
 The Overview page data has an `efficiency` entry for each machine, day and host
-(Claude or Codex), in total and by model. No chart shows it yet. Each entry holds sessions, typed
+(Claude or Codex), in total and by model. Each entry holds sessions, typed
 prompts, turns, tool calls, wall minutes and new tokens, with these counts under
 `reliability`:
 

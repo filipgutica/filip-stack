@@ -41,6 +41,13 @@ const WorkflowAnalyticsPage = () => (
         assign tokens to a PR or task.
       </p>
       <p>
+        Machines compared, on Overview, shows tool errors per 100 results and new tokens per result and per
+        turn, for the same model on each machine. Claude and Codex are compared apart, because they report
+        errors differently. A machine without enough counts says why. Machines do different work, so a gap
+        shows a difference and not its cause.{" "}
+        <a href={`${repository}#errors-and-efficiency-by-machine`}>See what each count means</a>.
+      </p>
+      <p>
         On Review loops, compare loop and panel findings by round. The table shows how many review attempts
         have a recorded decision from the lead, including a delegated implementer who started a review.
         A Claude continuation can complete the original round.
@@ -60,8 +67,7 @@ const WorkflowAnalyticsPage = () => (
       </p>
       <p>
         Newer clients also send how many tool calls failed in each session, by kind. No command, path, tool name
-        or error text is sent. No chart shows these counts yet.{" "}
-        <a href={`${repository}#errors-and-efficiency-by-machine`}>See what each count means</a>.
+        or error text is sent.
       </p>
     </section>
     <section aria-labelledby="try-the-demo">

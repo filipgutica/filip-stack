@@ -211,6 +211,12 @@
   min-width: 0;
 }
 
+/* As wide as its longest model, so the control beside it stays on the line. */
+.fg-card__actions > .fg-select {
+  flex: 0 1 auto;
+  width: auto;
+}
+
 .analytics-facts {
   display: flex;
   flex-wrap: wrap;

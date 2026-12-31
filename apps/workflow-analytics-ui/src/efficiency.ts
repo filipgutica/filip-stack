@@ -1,0 +1,105 @@
+// Tool errors and token use by machine, within one host. It imports no code, so Node's tests can load it alone.
+export const errorKinds = ['command', 'file', 'mcp', 'denied', 'other'] as const
+type Errors = Record<typeof errorKinds[number], number>
+/** Absent on a day from before the machine counted results. That is missing, not zero. */
+type Reliability = { results: number; unknown: number; harmless: number; errors: Errors }
+type Work = { turns: number; newTokens: number; reliability?: Reliability }
+export type Host = 'claude' | 'codex'
+/** One machine's sessions on one host and day, in total and by model. */
+export type Efficiency = Work & { machine: string; date: string; host: Host; models: (Work & { model: string })[] }
+
+/** The fewest results or turns that give a figure. Below 100 results, one error moves the rate by more than a point. */
+export const minResults = 100
+export const minTurns = 20
+export const hostNames: Record<Host, string> = { claude: 'Claude', codex: 'Codex' }
+
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+const resultsOf = (rows: Work[]) => sum(rows.map(({ reliability }) => reliability?.results ?? 0))
+
+/** One model on one host, or with a null model everything on that host. Hosts never mix. */
+export type Choice = { id: string; host: Host; model: string | null; comparable: number; results: number }
+const unnamed = new Set(['several', 'unknown'])
+const isNamed = ({ model }: Choice) => model !== null && !unnamed.has(model)
+
+const rowsOf = (entries: Efficiency[], { host, model }: Pick<Choice, 'host' | 'model'>) => entries.filter((entry) => entry.host === host)
+  .flatMap((entry) => (model === null ? [entry] : entry.models.filter((row) => row.model === model)).map((row) => ({ machine: entry.machine, row })))
+
+const choiceOf = (entries: Efficiency[], host: Host, model: string | null): Choice => {
+  const rows = rowsOf(entries, { host, model })
+  const machines = [...new Set(rows.map(({ machine }) => machine))].map((label) => resultsOf(rows.filter(({ machine }) => machine === label).map(({ row }) => row)))
+  return { id: model === null ? host : `${host}.${model}`, host, model, comparable: machines.filter((results) => results >= minResults).length, results: sum(machines) }
+}
+
+/** Each host's models by name, those that name no single model after them, then the whole host. */
+export const choicesOf = (entries: Efficiency[]): Choice[] => (Object.keys(hostNames) as Host[]).flatMap((host) => {
+  const own = entries.filter((entry) => entry.host === host)
+  if (!own.length) return []
+  const models = [...new Set(own.flatMap((entry) => entry.models.map(({ model }) => model)))]
+    .sort((a, b) => Number(unnamed.has(a)) - Number(unnamed.has(b)) || a.localeCompare(b))
+  return [...models, null].map((model) => choiceOf(entries, host, model))
+})
+
+/** The model that the most machines have enough results with, because machines that ran different models do not compare. */
+export const defaultChoice = (choices: Choice[]): Choice | undefined => choices.slice()
+  .sort((a, b) => Number(isNamed(b)) - Number(isNamed(a)) || b.comparable - a.comparable || b.results - a.results)[0]
+
+/** A figure with its sample size, or why there is none. */
+export type Figure = { amount: number; of: number } | { amount: null; reason: string }
+const none = (reason: string): Figure => ({ amount: null, reason })
+const ratio = ({ part, of, scale = 1, min, unit }: { part: number; of: number; scale?: number; min: number; unit: string }): Figure =>
+  of < min ? none(`Only ${of} ${unit}${of === 1 ? '' : 's'}`) : { amount: (scale * part) / of, of }
+
+export type MachineFigures = {
+  label: string
+  /** Errors per 100 tool results. */
+  errors: Figure
+  /** New tokens per tool result, on the days with counts only. */
+  perResult: Figure
+  /** New tokens per turn, on every day, because turns need no tool results. */
+  perTurn: Figure
+  /** The machine has sessions for this choice, and some of them have counts. Without them a total of 0 is not a measured one. */
+  ran: boolean
+  counted: boolean
+  results: number
+  failed: number
+  kinds: Errors
+  harmless: number
+  unknown: number
+  turns: number
+  newTokens: number
+  countedTokens: number
+  /** The days this machine ran any session, and how many of them have counts. */
+  days: number
+  countedDays: number
+  /** The first day with counts, or null before there is one. */
+  start: string | null
+}
+
+/** Every machine for one choice, in the order given. `reported` holds the machines with a report in the period. */
+export const figuresOf = ({ entries, choice, machines, reported }: {
+  entries: Efficiency[]; choice: Choice; machines: string[]; reported: string[]
+}): MachineFigures[] => {
+  const chosen = rowsOf(entries, choice)
+  return machines.map((label) => {
+    const own = entries.filter(({ machine }) => machine === label)
+    const countedDates = [...new Set(own.filter(({ reliability }) => reliability).map(({ date }) => date))].sort()
+    const start = countedDates[0] ?? null
+    const rows = chosen.filter(({ machine }) => machine === label).map(({ row }) => row)
+    const counted = rows.filter(({ reliability }) => reliability)
+    const counts = counted.flatMap(({ reliability }) => reliability ?? [])
+    const kinds = Object.fromEntries(errorKinds.map((kind) => [kind, sum(counts.map(({ errors }) => errors[kind]))])) as Errors
+    const [results, failed] = [resultsOf(counted), sum(Object.values(kinds))]
+    const [turns, newTokens, countedTokens] = [sum(rows.map((row) => row.turns)), sum(rows.map((row) => row.newTokens)), sum(counted.map((row) => row.newTokens))]
+    const absent = !reported.includes(label) ? 'No reports' : choice.model === null ? `No ${hostNames[choice.host]} sessions` : 'Not used here'
+    const ofResults = (part: number, scale?: number) => {
+      if (!rows.length) return none(absent)
+      return counted.length ? ratio({ part, of: results, scale, min: minResults, unit: 'result' }) : none(start ? 'Not counted then' : 'No counts yet')
+    }
+    return {
+      label, errors: ofResults(failed, 100), perResult: ofResults(countedTokens),
+      perTurn: rows.length ? ratio({ part: newTokens, of: turns, min: minTurns, unit: 'turn' }) : none(absent),
+      ran: rows.length > 0, counted: counted.length > 0, results, failed, kinds, harmless: sum(counts.map(({ harmless }) => harmless)), unknown: sum(counts.map(({ unknown }) => unknown)),
+      turns, newTokens, countedTokens, days: new Set(own.map(({ date }) => date)).size, countedDays: countedDates.length, start,
+    }
+  })
+}

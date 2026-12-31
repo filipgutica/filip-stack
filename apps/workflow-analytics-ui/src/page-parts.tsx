@@ -61,7 +61,7 @@ export const PageHeader = ({ title, period, hash = '', children }: { title: stri
 export type Names = Record<string, string>
 export const machineName = (names: Names, label: string) => (Object.hasOwn(names, label) ? names[label] : label)
 
-type Selection = Partial<Record<'metric' | 'view' | 'machine', string>>
+type Selection = Partial<Record<'metric' | 'view' | 'machine' | 'compare', string>>
 const readSelection = (): Selection => Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))
 const writeSelection = (selection: Selection) => {
   const values = Object.entries(selection).filter((entry): entry is [string, string] => Boolean(entry[1]))

@@ -1,5 +1,6 @@
 import { compact, compared, machineName, percent, quantity, shiftOf, showDate, whole } from './page-parts'
 import type { Names, Period, Shift } from './page-parts'
+import type { Efficiency } from './efficiency'
 
 const reasons = { evals: 'Evals', reviews: 'Review passes', access: 'Access', delivery: 'Delivery', other: 'Other' }
 const decisions = { accepted: 'Allowed', declined: 'Declined' }
@@ -33,6 +34,7 @@ type Range = {
   collection: { date: string; missing: string[] }[]
   days: Day[]
   fieldGuide: Day[]
+  efficiency: Efficiency[]
 }
 export type OverviewData = Range & {
   period: Period
