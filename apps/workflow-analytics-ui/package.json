@@ -8,11 +8,10 @@
     "test:browser": "node browser-check.mjs"
   },
   "dependencies": {
-    "@filipgutica/design-system": "1.0.71",
-    "@filipgutica/react-ui": "1.8.0",
+    "@filipgutica/design-system": "1.0.74",
+    "@filipgutica/react-ui": "1.10.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "recharts": "3.11.3"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

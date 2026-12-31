@@ -51,11 +51,14 @@ const dayCounts = ({ rows, later }) => {
   const models = sessions.flatMap(({ models }) => models)
   const delegates = of('delegate')
   const work = delegates.filter(({ group }) => group === 'work')
+  const byModel = Map.groupBy(models, ({ model }) => model)
   return {
     ...(day && Object.hasOwn(day, 't3') && { t3: day.t3 }),
     ...(day && Object.hasOwn(day, 't3Windows') && { t3Windows: day.t3Windows }),
     ...(day?.handoffs && { handoffs: day.handoffs }),
     newTokens: sum(models.map(newTokens)),
+    models: [...byModel].map(([model, usage]) => ({ model, newTokens: sum(usage.map(newTokens)) })),
+    cacheRead: sum(models.map(({ cacheRead }) => cacheRead)),
     subAgentTokens: sum(sessions.filter(({ sessionKind }) => childKinds.has(sessionKind)).flatMap(({ models }) => models).map(newTokens)),
     workDelegates: work.length,
     reviewDelegates: delegates.length - work.length,
@@ -79,12 +82,11 @@ const fieldGuideCounts = ({ db, start, end }) => db.prepare('SELECT machine, dat
 
 const guideFields = (day) => ({ scoredPrompts: day.scoredPrompts, corrections: day.corrections, fieldGuidePrompts: day.eligiblePrompts })
 
-const overview = (db, { start, end }) => {
+const measuredRange = ({ db, machines, start, end }) => {
   const rows = ledgerRows({ db, start, end, kinds: ['day', 'session', 'review-round', 'delegate', 'follow-up', 'delegate-cancel'] })
   const fieldGuide = fieldGuideCounts({ db, start, end })
   const key = ({ machine, date }) => `${date} ${machine}`
   const core = new Set(db.prepare('SELECT machine, date FROM ingest_ledger WHERE date BETWEEN ? AND ?').all(start, end).map(key))
-  const machines = machineList(db, end)
   const collection = datesBetween({ from: start, to: end }).map((date) => ({
     date, missing: machines.filter(({ label, firstDay }) => firstDay && date >= firstDay && !core.has(key({ date, machine: label }))).map(({ label }) => label),
   }))
@@ -101,17 +103,23 @@ const overview = (db, { start, end }) => {
       ...(guide ? guideFields(guide) : {}),
     }
   })
-  const models = Map.groupBy(rows.filter(({ kind }) => kind === 'session').flatMap(({ models }) => models), ({ model }) => model)
   return {
-    machines, collection,
+    collection,
     days,
     fieldGuide: fieldGuide.map(({ machine, date, day }) => ({ machine, date, ...guideFields(day) })),
     reviews: prReviews(rows),
-    tokens: {
-      cacheRead: sum([...models.values()].flat().map(({ cacheRead }) => cacheRead)),
-      models: [...models].map(([model, usage]) => ({ model, newTokens: sum(usage.map(newTokens)) }))
-        .sort((a, b) => b.newTokens - a.newTokens || a.model.localeCompare(b.model)),
-    },
+  }
+}
+
+// The period before this one, of the same length, or null when the ledger does not keep that far back.
+// The page decides whether the two are complete enough to compare.
+const overview = (db, { start, end, size }) => {
+  const machines = machineList(db, end)
+  const before = { start: dateBefore({ date: start, days: size }), end: dateBefore({ date: start, days: 1 }) }
+  return {
+    machines,
+    ...measuredRange({ db, machines, start, end }),
+    previous: size * 2 <= ledgerDays ? { ...before, ...measuredRange({ db, machines, ...before }) } : null,
   }
 }
 

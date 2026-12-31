@@ -1,8 +1,7 @@
 import { useId, useState } from 'react'
-import { SectionHeader, StatusLine } from '@filipgutica/react-ui'
-import { PageHeader, HubTable, Timestamp, machineName, whole } from './page-parts'
+import { Button, SectionHeader, StatusLine } from '@filipgutica/react-ui'
+import { PageHeader, HubTable, Timestamp, machineName, numeric, quantity as countLabel, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
-import './analytics.css'
 
 type Excluded = { opening: number; 'outside-sources': number }
 type Activity = {
@@ -35,8 +34,6 @@ export type ReportData = { period: Period; names: Names; reports: Report[] }
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 const showDay = (date: string) => day.format(new Date(`${date}T12:00:00Z`))
 const weekLabel = (week: string) => week.slice(5)
-const countLabel = (count: number, label: string) => `${whole.format(count)} ${label}${count === 1 ? '' : 's'}`
-const numeric = (label: string) => ({ label, numeric: true as const })
 
 const Filter = ({ label, value, choices, change }: {
   label: string
@@ -65,25 +62,36 @@ const activityDetail = ({ kind, counts }: Activity) => {
   }
 }
 
+const pageRows = 25
+
 export const Log = ({ data }: { data: LogData }) => {
   const [kind, setKind] = useState('all')
+  const [limit, setLimit] = useState(pageRows)
   const rows = data.activity.filter((row) => kind === 'all' || kind === row.kind)
   return <>
     <PageHeader title="Log" period={data.period}>
       <StatusLine tone="info">Up to 100 recent entries per machine and activity type.</StatusLine>
     </PageHeader>
     <div className="analytics-filters">
-      <Filter label="Show" value={kind} change={setKind} choices={[['all', 'All activity'], ...Object.entries(kinds)]} />
+      <Filter label="Show" value={kind} change={(value) => { setKind(value); setLimit(pageRows) }} choices={[['all', 'All activity'], ...Object.entries(kinds)]} />
     </div>
     <HubTable title="Recent activity" empty={rows.length ? undefined : 'No activity for this selection.'}
       columns={['When', 'Machine', 'Kind', 'Detail']}>
-      {rows.map((row, index) => <tr key={index}>
-        <th scope="row"><time dateTime={row.date}>{showDay(row.date)}</time></th>
+      {rows.slice(0, limit).map((row, index) => <tr key={index}>
+        <th scope="row" id={`entry-${index}`} tabIndex={-1}><time dateTime={row.date}>{showDay(row.date)}</time></th>
         <td>{machineName(data.names, row.machine)}</td>
         <td>{kinds[row.kind]}</td>
         <td>{activityDetail(row)}<span className="analytics-meta analytics-counts-only">Counts only</span></td>
       </tr>)}
     </HubTable>
+    {rows.length > pageRows && <div className="analytics-more">
+      <span className="analytics-meta" role="status">Showing {whole.format(Math.min(limit, rows.length))} of {whole.format(rows.length)} entries</span>
+      {limit < rows.length && <Button variant="secondary" size="sm" onClick={() => {
+        setLimit(limit + 4 * pageRows)
+        // The button goes with the last rows, so focus moves to the first new one.
+        requestAnimationFrame(() => document.getElementById(`entry-${limit}`)?.focus())
+      }}>Show {whole.format(Math.min(4 * pageRows, rows.length - limit))} more</Button>}
+    </div>}
     <HubTable title="Nightly runs" empty={data.nights.length ? undefined : 'No morning reports for these activity dates.'}
       columns={['Night', numeric('Machines reporting')]}>
       {data.nights.map(({ night, machines }) => <tr key={night}>

@@ -1,4 +1,5 @@
 import { SectionHeader, Table } from '@filipgutica/react-ui'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
@@ -10,19 +11,22 @@ export const compact = new Intl.NumberFormat(undefined, { notation: 'compact', m
 export const whole = new Intl.NumberFormat()
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
 export const showDate = (date: string) => shortDate.format(new Date(`${date}T12:00:00Z`))
+export const quantity = (n: number, unit: string, plural = `${unit}s`) => `${whole.format(n)} ${n === 1 ? unit : plural}`
+export const numeric = (label: string) => ({ label, numeric: true as const })
 
 export type Period = { size: number; start: string; end: string; asOf: string; latest: string | null; zone: string }
 
-export const PageHeader = ({ title, period, children }: { title: string; period: Period; children?: ReactNode }) => {
+/** `hash` is the page's current selection, so a new period opens on the same view. */
+export const PageHeader = ({ title, period, hash = '', children }: { title: string; period: Period; hash?: string; children?: ReactNode }) => {
   const { size, start, end, asOf, latest, zone } = period
   const updated = new Intl.DateTimeFormat(undefined, {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: zone,
   }).format(new Date(asOf))
-  const coverage = !latest ? 'No reports yet' : latest < end ? `Stale · last activity report ${latest}` : `Latest report covers ${showDate(latest)}`
+  const coverage = !latest ? 'No reports yet' : latest < end ? `Stale, last activity report ${showDate(latest)}` : `Reports through ${showDate(latest)}`
   return <SectionHeader level={1} title={title}
     actions={<nav className="analytics-period" aria-label="Date range">
       {[7, 14, 28, 90, 180].map((days) => <a key={days}
-        href={`?days=${days}`} aria-current={days === size ? 'page' : undefined}>{days} days</a>)}
+        href={`?days=${days}${hash}`} aria-current={days === size ? 'page' : undefined}>{days} days</a>)}
     </nav>}
     meta={<>{showDate(start)}–{showDate(end)} · {coverage} · Page updated <time dateTime={asOf}>{updated}</time></>}>
     {children}
@@ -33,53 +37,83 @@ export const PageHeader = ({ title, period, children }: { title: string; period:
 export type Names = Record<string, string>
 export const machineName = (names: Names, label: string) => (Object.hasOwn(names, label) ? names[label] : label)
 
-const slug = (title: string) => title.toLowerCase().replaceAll(/[^a-z0-9]+/gu, '-').replace(/-$/u, '')
-
-/** One question on a page: its answer in a sentence, its charts, what to do, and a closed note on the method. */
-export const Question = ({ title, answer, todo, how, children }: {
-  title: string
-  answer: ReactNode
-  todo?: ReactNode
-  how: string
-  children?: ReactNode
-}) => {
-  const id = slug(title)
-  return (
-    <section className="analytics-question" aria-labelledby={id}>
-      <SectionHeader id={id} title={title} />
-      <p className="analytics-answer">{answer}</p>
-      {children && <div className="analytics-grid">{children}</div>}
-      {todo && <p className="analytics-todo">{todo}</p>}
-      <details className="analytics-how">
-        <summary>How it's measured</summary>
-        <p>{how}</p>
-      </details>
-    </section>
-  )
+type Selection = Partial<Record<'metric' | 'view' | 'machine', string>>
+const readSelection = (): Selection => Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)))
+const writeSelection = (selection: Selection) => {
+  const values = Object.entries(selection).filter((entry): entry is [string, string] => Boolean(entry[1]))
+  return values.length ? `#${new URLSearchParams(values)}` : ''
 }
+
+/**
+ * The page's selection lives in the URL fragment, which the hub never receives. Each choice is a history entry, so
+ * Back undoes it. Callers check the values, because anyone can type them.
+ */
+export const useSelection = () => {
+  const [selection, setSelection] = useState(readSelection)
+  useEffect(() => {
+    const update = () => setSelection(readSelection())
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  const select = (next: Selection) => {
+    setSelection(next)
+    window.location.hash = writeSelection(next)
+  }
+  return { selection, select, hash: writeSelection(selection) }
+}
+
+/** Moves to a panel that a press changed out of sight, as on a phone. A panel in view keeps focus on the control. */
+export const revealPanel = (id: string) => {
+  const panel = document.getElementById(id)
+  if (!panel || panel.getBoundingClientRect().top < window.innerHeight * 0.6) return
+  panel.focus({ preventScroll: true })
+  panel.scrollIntoView({ block: 'start' })
+}
+
+/** Opens something in place. Its chevron says so, so it needs no underline. */
+export const LinkButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <button type="button" className="analytics-link" onClick={onClick}>{children}</button>
+)
+
+/** A table in a panel. A long one scrolls in place, so the page around it stays short. */
+export const Records = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="analytics-records">
+    <h3>{title}</h3>
+    {children}
+  </section>
+)
+
+/** Short named values in one row, such as the parts of a total. */
+export const Facts = ({ label, items }: { label: string; items: { label: string; value: ReactNode }[] }) => (
+  <dl className="analytics-facts" aria-label={label}>
+    {items.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
+  </dl>
+)
+
+type Column = string | { label: string; numeric: true }
+/** A table on its own. `label` names its region, so place it under a visible title that says the same. */
+export const DataRows = ({ label, columns, children }: { label: string; columns: Column[]; children: ReactNode }) => (
+  <Table label={label}>
+    <thead>
+      <tr>
+        {columns.map((column) => typeof column === 'string'
+          ? <th key={column} scope="col">{column}</th>
+          : <th key={column.label} scope="col" data-numeric>{column.label}</th>)}
+      </tr>
+    </thead>
+    <tbody>{children}</tbody>
+  </Table>
+)
 
 export const HubTable = ({ title, empty, columns, children }: {
   title: string
   empty?: string
-  columns: Array<string | { label: string; numeric: true }>
+  columns: Column[]
   children: ReactNode
-}) => {
-  return (
-    // The table's own region carries the name, so this group has none.
-    <div className="analytics-table">
-      <SectionHeader title={title} />
-      {empty ? <p className="analytics-meta">{empty}</p> : (
-        <Table label={title}>
-          <thead>
-            <tr>
-              {columns.map((column) => typeof column === 'string'
-                ? <th key={column} scope="col">{column}</th>
-                : <th key={column.label} scope="col" data-numeric>{column.label}</th>)}
-            </tr>
-          </thead>
-          <tbody>{children}</tbody>
-        </Table>
-      )}
-    </div>
-  )
-}
+}) => (
+  // The table's own region carries the name, so this group has none.
+  <div className="analytics-table">
+    <SectionHeader title={title} />
+    {empty ? <p className="analytics-meta">{empty}</p> : <DataRows label={title} columns={columns}>{children}</DataRows>}
+  </div>
+)

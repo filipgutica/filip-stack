@@ -96,7 +96,7 @@ export const syntheticUi = (root) => {
   writeFileSync(join(uiDirectory, 'index.html'), shell)
   writeFileSync(join(uiDirectory, 'assets', 'app.js'), asset)
   writeFileSync(join(uiDirectory, 'manifest.json'), JSON.stringify({
-    dataVersion: 2, sourceTree: 'a'.repeat(40),
+    dataVersion: 3, sourceTree: 'a'.repeat(40),
     files: {
       'index.html': { contentType: 'text/html; charset=utf-8', sha256: createHash('sha256').update(shell).digest('hex') },
       'assets/app.js': { contentType: 'text/javascript; charset=utf-8', sha256: createHash('sha256').update(asset).digest('hex') },

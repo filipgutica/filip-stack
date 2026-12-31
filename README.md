@@ -216,7 +216,31 @@ pages and limits weekly downloads. **Page updated** is the time the hub
 calculated the page and its suggestions. Reload for a new snapshot. The latest
 report date tells you how recent the data is. It can differ by machine.
 
-**How often did T3 ask for input?** on Overview counts answered question cards
+**Overview** opens on a row of metric cards. Press a card to see its daily
+trend, its breakdown and each machine's share below. Choose a machine in that
+panel to narrow it. Rounds per PR exist only for all machines, so they stay
+labelled that way. **Models** under **New tokens** splits the tokens by model.
+Your choice is part of the page address, so **Back** undoes it and a new date
+range keeps it. **Counts** swaps the chart for the numbers behind it, and the
+information icon beside the title explains how they are measured. The table icon
+on a chart shows its plotted values.
+
+Below the panel, one card compares the metric with the period before it, one
+ranks the models by tokens and one shows machine coverage.
+
+A card compares its figure with the period before it only when every machine
+that sends that count sent it on every day of both. Otherwise the panel says why
+there is no comparison. Corrections from before the baseline date are never
+compared with later ones, and 180 days has no earlier period.
+
+The line under the title lists stale machines, days with missing reports and
+unavailable T3 readings. Press one to see the evidence. A card's total uses the
+reported days. A daily count leaves a gap when any expected machine is missing,
+because fewer machines would look like a drop. A daily rate pools the machines
+that did report. **Machine coverage** shows each machine's days. Press a row
+for its missing days and its own counts.
+
+**T3 cards answered** counts answered question cards
 and permission decisions across all projects, including archived threads.
 One reply to a bundle counts once. A local wording match assigns the first
 applicable topic in this order — evals, review passes, access, delivery,
@@ -246,11 +270,11 @@ added to the report. Dates follow the client's calendar at resolution time.
 
    Repeat with `--save` to fill gaps. The next enabled push sends updated
    reports. Imported dates and existing readings stay unchanged. A missing,
-   locked or incompatible database is unavailable. Check **Daily requests**
+   locked or incompatible database is unavailable. Check **Counts**
    and retry the range after recovery. Days before the earliest retained
    thread have no reading. T3 can prune history, so past counts may be low.
 
-**Overview** counts typed prompts through each interactive session’s first
+**Prompts to handoff** counts typed prompts through each interactive session’s first
 reply ending in `Ready to close: Yes`. The mean divides the total prompts
 by the sessions that reached that point during the period. It includes the
 opening request and earlier prompts even across midnight. Sessions whose
@@ -261,13 +285,13 @@ a useful clarification from rework or added scope. The client sends only
 three new daily counts (sessions, prompts and one-prompt sessions). Older
 reports remain unmeasured. Upgrade the hub before collectors.
 
-**Daily handoffs** shows the counts behind the mean. Delegate follow-ups are
+**Counts** shows the numbers behind the mean. Delegate follow-ups are
 a separate measure. No follow-up does not establish successful completion.
 Reviewer launches and other launches are counts, without a link between them.
 Token share describes usage, without telling you whether to change models.
 
-Open **Collection gaps** to see which machines lack daily reports in the
-selected range after each machine’s first report.
+Press **days with missing reports** to see which machines lack daily reports in
+the selected range after each machine’s first report.
 Yesterday can appear missing on Overview and Field Guide until the nightly runs finish.
 A new push might have delivered an old report. Check `lastCollect` with
 `node "$client" status` on the machine with the gap. A missing row alone
@@ -279,7 +303,8 @@ On **Review loops**, the charts estimate new findings from reviewer text
 within the selected dates. When Claude marks a review call as copied into a
 fork, later rounds can still refer to its findings. Only the original session
 counts that call. Previously saved days keep their counts until collected again.
-The hub distinguishes loops from panels.
+The hub distinguishes loops from panels. When both have rounds, switch between
+them above the tiles.
 It cannot identify critics separately or split councils from other panels.
 
 A loop hits its budget if it uses all allowed rounds without approval
@@ -471,7 +496,8 @@ acknowledgement followed by an export that reverted to earlier counts.
 The hub keeps the rows in their own table and shows a Field Guide page, linked
 from the navigation only while a machine has sent rows inside the 180-day
 window. Choose a range to see checked prompts, captures and
-misses through yesterday by the hub clock. Open a tile for its daily counts.
+misses through yesterday by the hub clock. Press a tile to chart it. The daily
+counts, previous period, weekly misses and machines open below the chart.
 Scoring means checking eligible prompts for corrections to the agent. Its
 coverage percentage tells you how many were checked. The 180-day view uses
 the entire retention window, so there is no earlier period to compare.

@@ -64,16 +64,34 @@ test('Overview counts new tokens without cache reads, charges later follow-ups a
   // A Field Guide date with no core rows still gets an entry, and old dates fall outside the window.
   storeFieldGuide({ db, machine: 'machine-b', text: JSON.stringify({ date: second, day: guide, sync: null }) })
   store('machine-a', dateBefore({ date: today, days: 40 }), [session({ date: dateBefore({ date: today, days: 40 }), id: '3', sessionKind: 'interactive', model: 'claude-haiku-5-5', input: 5, cacheRead: 5, cacheWrite: 5 })])
-  const { days, tokens, reviews, period } = hubPages['/overview'](db)
+  const { days, reviews, period, previous } = hubPages['/overview'](db)
   assert.deepEqual(days, [
-    { machine: 'machine-a', date: first, newTokens: 560, subAgentTokens: 450, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3 },
-    { machine: 'machine-a', date: second, newTokens: 0, subAgentTokens: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1 },
+    { machine: 'machine-a', date: first, newTokens: 560, models: [{ model: 'claude-opus-5-5', newTokens: 110 }, { model: 'claude-sonnet-5-5', newTokens: 450 }], cacheRead: 1500, subAgentTokens: 450, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3 },
+    { machine: 'machine-a', date: second, newTokens: 0, models: [], cacheRead: 0, subAgentTokens: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1 },
     { machine: 'machine-b', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
   ])
-  assert.deepEqual(tokens, { cacheRead: 1500, models: [{ model: 'claude-sonnet-5-5', newTokens: 450 }, { model: 'claude-opus-5-5', newTokens: 110 }] })
   // Three rounds over two dates on one PR: 3 rounds per PR, not 2 and 1.
   assert.deepEqual(reviews, { prRounds: 3, prs: 1 })
   assert.equal(period.start, dateBefore({ date: today, days: 28 }))
+  // The day 40 days back is in the 28 days before this period, and only there.
+  assert.deepEqual(previous.days.map(({ date, newTokens }) => [date, newTokens]), [[dateBefore({ date: today, days: 40 }), 20]])
+})
+
+test('Overview sends the period before, with its own gaps, and none when the ledger does not reach that far', (t) => {
+  t.mock.method(Date, 'now', () => now)
+  const { db, store } = hubDb(t)
+  const ago = (days) => dateBefore({ date: today, days })
+  store('machine-a', ago(14), [delegate({ date: ago(14), task: 'f' })])
+  store('machine-a', ago(8), [round({ date: ago(8), round: 1 })])
+  // A cancel sent after the earlier period ended does not reach back into it, as with a cancel sent after today.
+  store('machine-a', ago(7), [{ kind: 'delegate-cancel', id: key('b'), date: ago(7), task: key('f') }])
+  const { previous } = hubPages['/overview'](db, 7)
+  assert.deepEqual([previous.start, previous.end], [ago(14), ago(8)])
+  assert.deepEqual(previous.days.map(({ date, firstTime }) => [date, firstTime]), [[ago(14), 1], [ago(8), 0]])
+  assert.deepEqual(previous.collection.filter(({ missing }) => missing.length).map(({ date }) => date), [13, 12, 11, 10, 9].map(ago))
+  assert.deepEqual(previous.reviews, { prRounds: 1, prs: 1 })
+  assert.equal(hubPages['/overview'](db, 90).previous.start, ago(180))
+  assert.equal(hubPages['/overview'](db, 180).previous, null)
 })
 
 test('Review loops groups new findings by kind and round, with the sixth round on in one bucket', (t) => {
@@ -212,7 +230,7 @@ test('page ranges share closed activity dates, actual freshness and private sess
     assert.doesNotMatch(JSON.stringify(page), /k:[0-9a-f]{64}/u)
   }
   assert.deepEqual(data['/overview'].days.map(({ date }) => date), [ago(7), ago(1)])
-  assert.equal(data['/overview'].tokens.models[0].newTokens, 22)
+  assert.deepEqual(data['/overview'].days.map(({ models: [model] }) => model.newTokens), [11, 11])
   assert.equal(data['/review-loops'].kinds[0].rounds[0].rounds, 2)
   assert.equal(data['/log'].activity.length, 4)
   assert.equal(data['/log'].nights.length, 2)
