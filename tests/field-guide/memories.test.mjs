@@ -89,8 +89,20 @@ test('memories list shows every record with what can be done, and writes nothing
     { id: candidate, status: 'candidate', reach: 'local', actions: { promote: true, remove: { returns: [] } } },
   ])
   assert.equal(memories[1].project, 'filipgutica/filip-stack')
-  assert.deepEqual(memories[0].evidence, { total: 1, independent: 1 })
+  assert.deepEqual(memories[0].evidence.map(({ summary, kind }) => ({ summary, kind })), [{ summary: 'The user stated a preference.', kind: 'conversation' }])
+  assert.deepEqual([memories[0].learnedFrom, memories[0].shown], ['conversation', undefined])
   assert.deepEqual(files(machine.guideRoot), before)
+})
+
+test('memories list counts how often a hook showed a memory, from the hook log alone', (t) => {
+  const machine = guide(t)
+  const [shown, never] = ['Prefer named constants.', 'Prefer short functions.'].map((learning) => machine.capture({ learning }))
+  mkdirSync(join(machine.guideRoot, 'hook-log'))
+  const line = (at, ids) => `\n${JSON.stringify({ at, session: 'a'.repeat(64), event: 'UserPromptSubmit', ids })}`
+  writeFileSync(join(machine.guideRoot, 'hook-log', '2026-10.jsonl'), line('2026-10-02T10:00:00.000Z', []) + line('2026-10-03T10:00:00.000Z', [shown]))
+  writeFileSync(join(machine.guideRoot, 'hook-log', '2026-11.jsonl'), `${line('2026-11-01T10:00:00.000Z', [shown])}\n{"cut short`)
+  assert.equal(machine.list().shownSince, '2026-10-02T10:00:00.000Z')
+  assert.deepEqual([shown, never].map((id) => machine.find(id).shown), [{ times: 2, last: '2026-11-01T10:00:00.000Z' }, { times: 0 }])
 })
 
 test('promote never confirms, and a removed memory returns to its former status without its confirmation', (t) => {
@@ -117,16 +129,20 @@ test('promote never confirms, and a removed memory returns to its former status 
   validate(machine)
 })
 
-test('a removal and its undo reach another machine, and an undone candidate stays a candidate there', async (t) => {
+const twoGuides = async (t) => {
   const connect = await devHub(t)
   const [a, b] = [guide(t), guide(t)]
-  const [syncA, syncB] = [connect(a, 'machine-a'), connect(b, 'machine-b')]
+  return { a, b, syncA: connect(a, 'machine-a'), syncB: connect(b, 'machine-b') }
+}
+
+test('a removal and its undo reach another machine, and an undone candidate stays a candidate there', async (t) => {
+  const { a, b, syncA, syncB } = await twoGuides(t)
   const active = a.capture({ learning: 'Prefer named constants.' })
   const candidate = a.capture({ learning: 'Prefer short functions.', active: false })
   assert.equal(b.capture({ learning: 'Prefer short functions.', active: false }), candidate)
   syncA()
   syncB()
-  assert.equal(b.find(active).status, 'active')
+  assert.deepEqual([b.find(active).status, b.find(active).learnedFrom, b.find(active).evidence], ['active', 'sync', []])
   assert.equal(a.find(active).reach, 'synced')
 
   a.write('remove', active)
@@ -153,9 +169,7 @@ test('a removal and its undo reach another machine, and an undone candidate stay
 })
 
 test('an undo stays removed while another machine also removed the memory', async (t) => {
-  const connect = await devHub(t)
-  const [a, b] = [guide(t), guide(t)]
-  const [syncA, syncB] = [connect(a, 'machine-a'), connect(b, 'machine-b')]
+  const { a, b, syncA, syncB } = await twoGuides(t)
   const id = a.capture({ learning: 'Prefer named constants.' })
   syncA()
   syncB()
@@ -177,9 +191,7 @@ test('an undo stays removed while another machine also removed the memory', asyn
 })
 
 test('removing a replacement names the memory it brings back, and undo replaces that memory again', async (t) => {
-  const connect = await devHub(t)
-  const [a, b] = [guide(t), guide(t)]
-  const [syncA, syncB] = [connect(a, 'machine-a'), connect(b, 'machine-b')]
+  const { a, b, syncA, syncB } = await twoGuides(t)
   const older = a.capture({ learning: 'Indent with tabs.' })
   const newer = a.capture({ learning: 'Indent with spaces.', active: false, relationship: { kind: 'contradicts', targetId: older } })
   a.input({ command: 'transition', action: 'supersede', targetId: older, replacementId: newer, confirmed: true, reason: 'The user corrected it.', source: 'user' })

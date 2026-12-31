@@ -54,6 +54,11 @@ export const checkDevRequest = ({ headers, port }) => {
 // Rules 2 and 3: a machine route refuses browsers, then names the machine from its stable node ID.
 export const machineLabel = async ({ headers, config, whois }) => {
   if (browserHeaders.some((name) => headers.has(name))) refuse(403, 'machine routes refuse browser requests')
+  return nodeLabel({ headers, config, whois })
+}
+
+/** The enrolled machine that tailscaled names for the caller. A page that needs it checks the browser itself. */
+export const nodeLabel = async ({ headers, config, whois }) => {
   if (!config) return devLabel
   const address = single({ headers, name: 'x-forwarded-for' })
   if (isIP(address) === 0) refuse(403, 'x-forwarded-for must be one address')

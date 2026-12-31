@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { analyticsSchema, dreamOnHub, dropMachine, hasFieldGuide, parityLines, reportStatus, storeFieldGuide, storeIngest } from './hub-analytics.mjs'
 import { serializeFieldGuideDay } from './field-guide-wire.mjs'
+import { readJsonBody } from './hub-body.mjs'
+import { createMemories, memoriesPath, memoryChangePath } from './hub-memories.mjs'
 import { hubPages } from './hub-pages.mjs'
 import { backupHub, setupHub } from './hub-setup.mjs'
 import { loadAnalyticsUi, renderAnalyticsPage } from './hub-ui.mjs'
@@ -18,7 +20,6 @@ import { checkDevRequest, checkServedRequest, defaultTailscaleSocket, machineLab
 
 const hubDataVersion = 4
 const machineLabelPattern = /^[a-z0-9-]{1,32}$/u
-const jsonMediaTypes = new Set(['application/json', 'application/json;charset=utf-8'])
 const fail = (message) => { throw new Error(message) }
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -29,26 +30,6 @@ const checkBody = (validate) => {
   } catch (error) {
     if (error instanceof Refusal) throw error
     return refuse(400, error.message)
-  }
-}
-
-const readJsonBody = async ({ request, response, headers }) => {
-  const types = headers.get('content-type') ?? []
-  if (types.length !== 1 || !jsonMediaTypes.has(types[0].toLowerCase().replace(/\s+/gu, ''))) refuse(415, 'the body must be application/json')
-  const declared = Number(headers.get('content-length')?.[0] ?? 0)
-  if (declared > maxIngestBytes) refuse(413, 'the body is too large')
-  if (headers.get('expect')?.[0]?.toLowerCase() === '100-continue') response.writeContinue()
-  const chunks = []
-  let size = 0
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    size += chunk.length
-    if (size > maxIngestBytes) refuse(413, 'the body is too large')
-    chunks.push(chunk)
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  } catch {
-    return refuse(400, 'the body must be valid JSON')
   }
 }
 
@@ -102,6 +83,8 @@ const pageHeaders = {
   'cross-origin-opener-policy': 'same-origin',
 }
 const pageCsp = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+// Only the Memories page sends requests, and only for a machine that may change them.
+const memoriesCsp = pageCsp.replace("connect-src 'none'", "connect-src 'self'")
 
 const checkBodyless = (headers) => {
   if (headers.has('transfer-encoding') || Number(headers.get('content-length')?.[0] ?? 0) !== 0) refuse(400, 'GET requests must be bodyless')
@@ -164,18 +147,42 @@ const sendAsset = ({ response, headers, asset }) => {
 }
 
 // `names` maps machine labels to the display names the hub config gives; pages fall back to the label.
-const sendDocument = ({ response, ui, db, path, size, names }) => {
+const sendDocument = ({ response, ui, db, data, config, status = 200, csp = pageCsp }) => {
   const compatible = ui?.manifest.dataVersion === hubDataVersion
   const text = compatible
-    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, nav: { fieldGuide: hasFieldGuide(db) }, names, ...hubPages[path](db, size) } })
+    ? renderAnalyticsPage({ shell: ui.shell, data: { dataVersion: hubDataVersion, nav: { fieldGuide: hasFieldGuide(db), ...(config?.memories && { memories: true }) }, names: config?.labels ?? {}, ...data } })
     : '<!doctype html><html lang="en"><meta charset="utf-8"><title>Page unavailable</title><p>This page is unavailable.</p></html>'
-  response.writeHead(compatible ? 200 : 503, {
+  response.writeHead(compatible ? status : 503, {
     ...pageHeaders,
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': pageCsp,
+    'content-security-policy': csp,
     'content-length': Buffer.byteLength(text),
   }).end(text)
+}
+
+// The page's preset range, undefined without one, or null for any other query.
+const rangeOf = ({ url, path }) => {
+  if (url === path) return undefined
+  const size = Number(url.slice(path.length + '?days='.length))
+  return [7, 14, 28, 90, 180].includes(size) && url === `${path}?days=${size}` ? size : null
+}
+
+// The Memories routes exist only while the hub config turns them on. The page takes a range like
+// every page, because links between pages keep it, and ignores it.
+const serveMemories = async ({ request, response, headers, ui, db, origin, config, memories }) => {
+  if (!memories) return false
+  if (request.url === memoryChangePath) {
+    send({ response, ...await memories.change({ request, response, headers, origin }) })
+    return true
+  }
+  const [path] = request.url.split('?')
+  if (path !== memoriesPath || rangeOf({ url: request.url, path }) === null) return false
+  checkPageRead({ request, headers, origin })
+  const data = await memories.pageData(headers)
+  const limited = data.state === 'limited'
+  sendDocument({ response, ui, db, config, data: { memories: data }, ...(limited ? { status: 403 } : { csp: memoriesCsp }) })
+  return true
 }
 
 const servePage = ({ request, response, headers, ui, db, origin, config }) => {
@@ -186,10 +193,10 @@ const servePage = ({ request, response, headers, ui, db, origin, config }) => {
   }
   const asset = request.url.startsWith('/') ? ui?.assets.get(request.url.slice(1)) : undefined
   // Only the page routes accept these exact presets. Keep the original URL for access checks.
-  const [path, query] = request.url.split('?')
+  const [path] = request.url.split('?')
   if (!asset && !pagePaths.has(path)) return false
-  const size = query === undefined ? undefined : Number(query.slice(5))
-  if (query !== undefined && (asset || ![7, 14, 28, 90, 180].includes(size) || request.url !== `${path}?days=${size}`)) return false
+  const size = asset ? undefined : rangeOf({ url: request.url, path })
+  if (size === null) return false
   const access = checkPageRead({ request, headers, origin, directoryPort: config?.directoryPort })
   if (access === 'confirm') {
     response.writeHead(403, {
@@ -200,7 +207,7 @@ const servePage = ({ request, response, headers, ui, db, origin, config }) => {
       'content-length': Buffer.byteLength(confirmationPage),
     }).end(confirmationPage)
   } else if (asset) sendAsset({ response, headers, asset })
-  else sendDocument({ response, ui, db, path, size, names: config?.labels ?? {} })
+  else sendDocument({ response, ui, db, config, data: hubPages[path](db, size) })
   return true
 }
 
@@ -223,13 +230,16 @@ const send = ({ response, status, body }) => {
  */
 const createHubHandler = ({ config = null, db, ui, whois = null, dev = null }) => {
   const checkRate = ingestRateLimit()
+  const settings = dev ?? config
+  const memories = settings.memories ? createMemories({ ...settings.memories, config, whois }) : null
   return async (request, response) => {
     try {
       const headers = receivedHeaders(request.rawHeaders)
       if (dev) checkDevRequest({ headers, port: dev.port })
       else checkServedRequest({ headers, config })
       const origin = dev ? `http://${single({ headers, name: 'host' })}` : `https://${config.host}`
-      if (servePage({ request, response, headers, ui, db, origin, config })) return
+      if (await serveMemories({ request, response, headers, ui, db, origin, config: settings, memories })
+        || servePage({ request, response, headers, ui, db, origin, config: settings })) return
       const route = Object.hasOwn(routes, request.url) ? routes[request.url] : null
       if (!route) refuse(404, 'not found')
       const handle = Object.hasOwn(route, request.method) ? route[request.method] : null
@@ -239,7 +249,7 @@ const createHubHandler = ({ config = null, db, ui, whois = null, dev = null }) =
       if (request.url === ingestPath) checkRate({ machine, now: Date.now() })
       if (request.url === fieldGuidePath) checkRate({ machine: `${machine}/field-guide`, now: Date.now() })
       const body = request.method === 'POST'
-        ? await readJsonBody({ request, response, headers })
+        ? await readJsonBody({ request, response, headers, maxBytes: maxIngestBytes })
         : checkBodyless(headers)
       send({ response, status: 200, body: handle({ body, machine, db }) })
     } catch (error) {
@@ -301,22 +311,28 @@ export const startHub = async ({ config, whois = tailscaleWhois(config.tailscale
   return { server, db }
 }
 
-/** Starts a dev hub on loopback with a scratch database. */
-const startDevHub = async ({ port = 0, uiDirectory }) => {
+/**
+ * Starts a dev hub on loopback with a scratch database. `memories` names a scratch guide root: any
+ * program on this computer can reach a dev hub, so it must not be a guide in use.
+ */
+const startDevHub = async ({ port = 0, uiDirectory, memories }) => {
   const ui = loadAnalyticsUi(uiDirectory)
   const stateDir = mkdtempSync(join(tmpdir(), 'workflow-analytics-dev-'))
   const database = join(stateDir, 'hub.db')
   const db = openDatabase(database)
   dreamOnHub({ db, now: Date.now(), reportHour: 0, ifDue: false })
-  const dev = { port }
+  const dev = { port, ...(memories && { memories: { guideRoot: memories, machines: ['dev'] } }) }
   const server = hubServer({ db, ui, dev })
   await listen(server, { host: '127.0.0.1', port })
   dev.port = server.address().port
   return { server, db, stateDir, url: `http://127.0.0.1:${dev.port}` }
 }
 
-const requireAbsolute = ({ value, label }) => {
+const requirePath = ({ value, label }) => {
   if (typeof value !== 'string' || !isAbsolute(value)) fail(`hub config ${label} must be an absolute path`)
+  if (/[\x00-\x1f\x7f]/u.test(value)) fail(`hub config ${label} must not contain control characters`)
+  // A `..` after a link resolves through the link's target, not lexically, so none is allowed.
+  if (value.split('/').includes('..')) fail(`hub config ${label} must not contain a .. segment`)
 }
 
 // Paths go into systemd units and onto a unix socket, so they hold no control characters and the
@@ -324,10 +340,7 @@ const requireAbsolute = ({ value, label }) => {
 const requireConfigPaths = (config) => {
   for (const label of ['socket', 'database', 'tailscaleSocket']) {
     if (config[label] === undefined && label === 'tailscaleSocket') continue
-    requireAbsolute({ value: config[label], label })
-    if (/[\x00-\x1f\x7f]/u.test(config[label])) fail(`hub config ${label} must not contain control characters`)
-    // A `..` after a link resolves through the link's target, not lexically, so none is allowed.
-    if (config[label].split('/').includes('..')) fail(`hub config ${label} must not contain a .. segment`)
+    requirePath({ value: config[label], label })
   }
   if (Buffer.byteLength(config.socket) > 107) fail('hub config socket must be at most 107 bytes')
 }
@@ -344,6 +357,19 @@ const requireLabels = ({ machines, labels }) => {
   }
 }
 
+// Off without the block. `machines` lists every enrolled machine that may read and change the
+// guide; a machine that sends analytics is not one of them by default.
+const requireMemories = ({ machines, memories }) => {
+  if (memories === undefined) return
+  if (!isObject(memories) || Object.keys(memories).sort().join() !== 'guideRoot,machines') fail('hub config memories must hold only guideRoot and machines')
+  requirePath({ value: memories.guideRoot, label: 'memories guideRoot' })
+  const known = Object.values(machines)
+  const listed = memories.machines
+  if (!Array.isArray(listed) || listed.length === 0 || listed.some((label) => !known.includes(label)) || new Set(listed).size !== listed.length) {
+    fail('hub config memories machines must list at least one machine label from machines, each once')
+  }
+}
+
 const requireHubHost = ({ host, directoryPort }) => {
   const match = typeof host === 'string' && /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::([1-9]\d{0,4}))?$/u.exec(host)
   if (!match || Number(match[1] ?? 0) > 65535) fail('hub config host must be a host name with an optional port (1–65535)')
@@ -353,10 +379,10 @@ const requireHubHost = ({ host, directoryPort }) => {
   }
 }
 
-/** Reads the hub config: the hub host, the allowed logins, the machine map, display names, and its two paths. */
+/** Reads the hub config: the hub host, the allowed logins, the machine map, display names, its two paths, and who may open Memories. */
 const readHubConfig = (path) => {
   const config = JSON.parse(readFileSync(path, 'utf8'))
-  const fields = ['host', 'directoryPort', 'logins', 'machines', 'labels', 'socket', 'database', 'tailscaleSocket', 'reportHour']
+  const fields = ['host', 'directoryPort', 'logins', 'machines', 'labels', 'socket', 'database', 'tailscaleSocket', 'reportHour', 'memories']
   if (!isObject(config) || Object.keys(config).some((field) => !fields.includes(field))) fail('invalid hub config fields')
   requireHubHost(config)
   if (!Array.isArray(config.logins) || config.logins.length === 0 || config.logins.some((login) => typeof login !== 'string' || !/^[^\s,]{1,256}$/u.test(login))) {
@@ -368,6 +394,7 @@ const readHubConfig = (path) => {
     fail('hub config machines must map node IDs to unique labels of lowercase letters, digits, and hyphens')
   }
   requireLabels(config)
+  requireMemories(config)
   requireConfigPaths(config)
   const reportHour = config.reportHour === undefined ? 7 : config.reportHour
   if (!Number.isInteger(reportHour) || reportHour < 0 || reportHour > 23) fail('hub config reportHour must be an hour from 0 to 23')
@@ -375,7 +402,7 @@ const readHubConfig = (path) => {
 }
 
 const usage = [
-  'Usage: workflow-analytics-hub.mjs serve (--config <file> | --dev [--port <n>]) [--ui-dir <dir>]',
+  'Usage: workflow-analytics-hub.mjs serve (--config <file> | --dev [--port <n>] [--memories <scratch-guide-root>]) [--ui-dir <dir>]',
   '       workflow-analytics-hub.mjs setup --config <file> [--dry-run] [--remove | --rollback | --resume]',
   '       workflow-analytics-hub.mjs backup --config <file>',
   '       workflow-analytics-hub.mjs drop --config <file> --machine <label> [--integration field-guide]',
@@ -398,14 +425,15 @@ const scheduleHubDream = ({ server, db, reportHour }) => {
 const serve = async (args) => {
   const { values } = parseArgs({
     args,
-    options: { config: { type: 'string' }, dev: { type: 'boolean' }, port: { type: 'string' }, 'ui-dir': { type: 'string' } },
+    options: { config: { type: 'string' }, dev: { type: 'boolean' }, port: { type: 'string' }, memories: { type: 'string' }, 'ui-dir': { type: 'string' } },
   })
-  if (values.dev ? values.config !== undefined : values.config === undefined || values.port !== undefined) fail(usage)
+  if (values.dev ? values.config !== undefined : values.config === undefined || values.port !== undefined || values.memories !== undefined) fail(usage)
+  if (values.memories !== undefined) requirePath({ value: values.memories, label: 'memories guideRoot' })
   const port = values.port === undefined ? 0 : Number(values.port)
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail('--port must be a port number')
   const uiDirectory = values['ui-dir']
   const config = values.dev ? null : readHubConfig(values.config)
-  const hub = config ? await startHub({ config, uiDirectory }) : await startDevHub({ port, uiDirectory })
+  const hub = config ? await startHub({ config, uiDirectory }) : await startDevHub({ port, uiDirectory, memories: values.memories })
   if (config) scheduleHubDream({ ...hub, reportHour: config.reportHour })
   process.stdout.write(`${JSON.stringify(values.dev ? { url: hub.url, stateDir: hub.stateDir } : { socket: hub.server.address() })}\n`)
   const stop = () => hub.server.close(() => hub.db.close())

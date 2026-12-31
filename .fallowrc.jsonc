@@ -24,6 +24,7 @@
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-reader.mjs", "exports": ["eventIdFor", "agentHandback", "realSourceFor", "transcriptSessionHashes"]},
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-sessions.mjs", "exports": ["exact", "modelOf", "modelName", "toolClasses", "sessionRowFields", "assertSessionRow", "sessionRow", "sessionBlock", "modelTokenTotals"]},
     {"file": "plugins/field-guide/skills/field-guide/scripts/dream-tool-calls.mjs", "exports": ["t3", "argumentsOf"]},
+    {"file": "plugins/field-guide/skills/field-guide/scripts/hub-gate.mjs", "exports": ["nodeLabel"]},
     { "file": "commitlint.config.js", "exports": ["default"] },
     { "file": ".github/commitlint-pr-title.mjs", "exports": ["default"] },
     { "file": "docs/site/astro.config.mjs", "exports": ["default"] },

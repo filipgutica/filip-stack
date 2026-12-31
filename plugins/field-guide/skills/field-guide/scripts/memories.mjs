@@ -1,7 +1,9 @@
 // field-guide.mjs memories: lists every record for a person to review, and promotes, removes, or
 // restores one. Like the sync client, it takes the store as an argument instead of importing the CLI.
 // The analytics hub runs it as a child process, so each refusal is a result, not an error text.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parseJsonLines } from './dream-reader.mjs'
 import { fail, isProjectIdentity } from './portable-schema.mjs'
 import { currentSubscriptions, readHubConfig } from './project-sync.mjs'
 
@@ -68,6 +70,35 @@ const actionsFor = ({ memory, guidance, operations, now, store }) => {
   return operation ? { undo: { operation } } : { blocked: 'archive-final' }
 }
 
+// How this guide got a memory: a merge, another machine, or what its first evidence points to.
+const learnedFrom = ({ guidance, evidence }) => {
+  if (guidance.consolidates) return 'merge'
+  if (evidence.length === 0) return 'sync'
+  return evidence[0].kind
+}
+
+/**
+ * How often a hook gave each memory to an agent on this machine, and since when, from the hook
+ * log. The log keeps the current month and the two before it, and it cannot show that an agent used
+ * what it was given. Null without a log.
+ */
+const readShown = (guideRoot) => {
+  const log = join(guideRoot, 'hook-log')
+  const months = existsSync(log) ? readdirSync(log).filter((name) => /^\d{4}-\d{2}\.jsonl$/u.test(name)) : []
+  const lines = months.flatMap((name) => parseJsonLines(readFileSync(join(log, name), 'utf8'))).filter(({ at, ids }) => Number.isFinite(Date.parse(at)) && Array.isArray(ids))
+  if (lines.length === 0) return null
+  const counts = new Map()
+  let since = lines[0].at
+  for (const { at, ids } of lines) {
+    if (at < since) since = at
+    for (const id of ids) {
+      const { times, last } = counts.get(id) ?? { times: 0, last: at }
+      counts.set(id, { times: times + 1, last: at > last ? at : last })
+    }
+  }
+  return { since, counts }
+}
+
 const contextOf = ({ files, store }) => {
   const memory = store.readInitializedMemory(files)
   return { memory, operations: store.journalForDisplay(files).operations, now: Date.now(), store }
@@ -81,9 +112,11 @@ const listMemories = ({ files, store }) => {
   const confirmable = store.isMainThread({ env: process.env }) && store.watermarkCurrent({ paths: files, memory })
   const suppressed = store.suppressedFingerprints(files)
   const reachOf = reachReader({ files, store })
-  return {
-    revision: memory.revision,
-    memories: memory.guidance.map((guidance) => ({
+  const shown = readShown(files.guideRoot)
+  const evidenceById = new Map(memory.evidence.map(({ id, summary, createdAt, pointers }) => [id, { summary, at: createdAt, kind: pointers[0].kind }]))
+  const project = (guidance) => {
+    const evidence = guidance.evidenceIds.map((id) => evidenceById.get(id))
+    return {
       id: guidance.id,
       status: guidance.status,
       scope: guidance.scope.kind,
@@ -93,14 +126,17 @@ const listMemories = ({ files, store }) => {
       learning: guidance.learning,
       examples: guidance.examples ?? [],
       relationship: guidance.relationship,
-      evidence: { total: guidance.evidenceIds.length, independent: guidance.independentEvidenceCount },
+      evidence,
+      learnedFrom: learnedFrom({ guidance, evidence }),
+      shown: shown ? shown.counts.get(guidance.id) ?? { times: 0 } : undefined,
       confirmed: confirmable && guidance.status === 'active' && store.annotationMarkers({ annotations, guidance }).confirmed,
       underReview: suppressed.has(guidance.fingerprint),
       createdAt: guidance.createdAt,
-      history: guidance.transitions.map(({ to, at, reason, replacementId }) => ({ to, at, reason, replacementId })),
+      history: guidance.transitions.map(({ to, at, replacementId }) => ({ to, at, replacementId })),
       actions: actionsFor({ ...context, guidance }),
-    })),
+    }
   }
+  return { revision: memory.revision, shownSince: shown?.since, memories: memory.guidance.map(project) }
 }
 
 const transitions = {

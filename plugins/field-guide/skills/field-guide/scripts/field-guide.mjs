@@ -1739,6 +1739,32 @@ const transitionGuidanceUnlocked = ({ paths, inputPath }) => {
   return applyTransition({ paths, memory, input: validateTransitionInput(readJsonInput(inputPath)) })
 }
 
+const supersedeTarget = ({ memory, target, input, now }) => {
+  if (target.status !== 'active') fail('supersede requires an active target')
+  const replacement = memory.guidance.find(({ id }) => id === input.replacementId)
+  if (!replacement) fail('supersede replacement does not exist')
+  if (replacement.id === target.id) fail('guidance cannot supersede itself')
+  if (!['candidate', 'active'].includes(replacement.status)) fail('supersede replacement must be candidate or active')
+  if (!sameScope(target.scope, replacement.scope) || target.subjectKey !== replacement.subjectKey) {
+    fail('supersede replacement must use the same scope and subjectKey')
+  }
+  if (!replacement.relationship
+    || !['refines', 'contradicts'].includes(replacement.relationship.kind)
+    || replacement.relationship.targetId !== target.id) {
+    fail('supersede replacement must be a linked refinement or contradiction')
+  }
+  if (replacement.status === 'candidate') {
+    appendTransition({ guidance: replacement, to: 'active', reason: input.reason, source: input.source, now })
+  }
+  supersede({
+    guidance: target,
+    reason: input.reason,
+    source: input.source,
+    now,
+    replacementId: replacement.id,
+  })
+}
+
 // The caller holds the memory lock. `restore` is not an input of the transition command; only
 // `memories undo` uses it, after it checks that every installed copy reads the restore.
 const applyTransition = ({ paths, memory, input }) => {
@@ -1760,31 +1786,7 @@ const applyTransition = ({ paths, memory, input }) => {
     withdrawGuidance({ memory, target, input, now, byUser: true })
   }
 
-  if (input.action === 'supersede') {
-    if (target.status !== 'active') fail('supersede requires an active target')
-    const replacement = memory.guidance.find(({ id }) => id === input.replacementId)
-    if (!replacement) fail('supersede replacement does not exist')
-    if (replacement.id === target.id) fail('guidance cannot supersede itself')
-    if (!['candidate', 'active'].includes(replacement.status)) fail('supersede replacement must be candidate or active')
-    if (!sameScope(target.scope, replacement.scope) || target.subjectKey !== replacement.subjectKey) {
-      fail('supersede replacement must use the same scope and subjectKey')
-    }
-    if (!replacement.relationship
-      || !['refines', 'contradicts'].includes(replacement.relationship.kind)
-      || replacement.relationship.targetId !== target.id) {
-      fail('supersede replacement must be a linked refinement or contradiction')
-    }
-    if (replacement.status === 'candidate') {
-      appendTransition({ guidance: replacement, to: 'active', reason: input.reason, source: input.source, now })
-    }
-    supersede({
-      guidance: target,
-      reason: input.reason,
-      source: input.source,
-      now,
-      replacementId: replacement.id,
-    })
-  }
+  if (input.action === 'supersede') supersedeTarget({ memory, target, input, now })
 
   const nextMemory = { ...memory, revision: memory.revision + 1 }
   // Retirement and restore both change authority, so each record whose status changed is revoked.
@@ -2081,22 +2083,27 @@ const addActiveRecords = ({ memory, input, local, now, result, scope, source }) 
   }
 }
 
-// Withdraws each candidate or active record that its sets retire, and restores withdrawn
-// guidance once every retirement in its set has been acknowledged.
 // A withdrawn candidate returns as a candidate unless another machine holds it as active, so an
 // undo elsewhere never activates it. It waits, withdrawn, until every installed copy reads that.
+const restoreSynced = ({ guidance, activeIds, now, result, source }) => {
+  if (guidance.status !== 'withdrawn') return
+  const to = guidance.transitions.at(-1).from === 'candidate' && !activeIds.has(guidance.fingerprint) ? 'candidate' : 'active'
+  if (to === 'candidate' && !currentRestoreReaders()) return
+  appendTransition({ guidance, to, reason: 'restored-on-another-machine', source, now })
+  result.restored.push(guidance.id)
+}
+
+// Withdraws each candidate or active record that its sets retire, and restores withdrawn
+// guidance once every retirement in its set has been acknowledged.
 const reconcileSyncedStatus = ({ memory, local, activeIds, now, result, source }) => {
   const input = { action: 'import', reason: 'retired-on-another-machine', source }
   for (const guidance of local.values()) {
     const sets = retirementSetsOf(guidance)
-    const retired = hasUnacknowledgedRetirement(sets)
-    if (!retired && sets.retirements.length > 0 && guidance.status === 'withdrawn') {
-      const to = guidance.transitions.at(-1).from === 'candidate' && !activeIds.has(guidance.fingerprint) ? 'candidate' : 'active'
-      if (to === 'candidate' && !currentRestoreReaders()) continue
-      appendTransition({ guidance, to, reason: 'restored-on-another-machine', source, now })
-      result.restored.push(guidance.id)
+    if (!hasUnacknowledgedRetirement(sets)) {
+      if (sets.retirements.length > 0) restoreSynced({ guidance, activeIds, now, result, source })
+      continue
     }
-    if (!retired || !['candidate', 'active'].includes(guidance.status)) continue
+    if (!['candidate', 'active'].includes(guidance.status)) continue
     const { superseded } = withdrawGuidance({ memory, target: guidance, input, now, byUser: false })
     result.retired.push(guidance.id)
     for (const each of superseded) result[each.status === 'active' ? 'restored' : 'retired'].push(each.id)
@@ -5421,7 +5428,7 @@ const main = async () => {
   const { command, action, ids, options } = parseArgs(process.argv.slice(2))
   if (action !== undefined) {
     const guideRoot = guideRootFor(options['guide-root'])
-    const result = guideCommands[command].run({ files: { ...guideFilesFor(guideRoot), guideRoot, rootIndex: join(guideRoot, 'init.md') }, action, ids, options })
+    const result = await guideCommands[command].run({ files: { ...guideFilesFor(guideRoot), guideRoot, rootIndex: join(guideRoot, 'init.md') }, action, ids, options })
     if (result.outcome === 'refused') process.exitCode = 1
     process.stdout.write(`${JSON.stringify({ guideRoot, result }, null, 2)}\n`)
     return undefined
