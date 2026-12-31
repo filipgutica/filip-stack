@@ -17,9 +17,11 @@ import { ReviewLoops } from './review-loops'
 import type { ReviewLoopsData } from './review-loops'
 import { FieldGuide } from './field-guide'
 import type { FieldGuideData } from './field-guide'
+import { Memories } from './memories'
+import type { MemoriesData } from './memories'
 
-type Pages = { Overview: OverviewData; 'Review loops': ReviewLoopsData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData }
-type Nav = { nav?: { fieldGuide?: boolean } }
+type Pages = { Overview: OverviewData; 'Review loops': ReviewLoopsData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData; Memory: MemoriesData }
+type Nav = { nav?: { fieldGuide?: boolean; memories?: boolean } }
 
 const readPageData = <Data,>(): Data | null => {
   try {
@@ -32,13 +34,16 @@ const readPageData = <Data,>(): Data | null => {
   }
 }
 
-// The Field Guide link appears only while a machine has sent rows inside the retention window.
+// The Field Guide link appears only while a machine has sent rows inside the retention window, and
+// the Memory link only when the hub config turns that page on.
+const nav = readPageData<Nav>()?.nav
 const links = [
   { href: '/overview', label: 'Overview' },
   { href: '/review-loops', label: 'Review loops' },
   { href: '/log', label: 'Log' },
   { href: '/reports', label: 'Reports' },
-  ...(readPageData<Nav>()?.nav?.fieldGuide ? [{ href: '/field-guide', label: 'Field Guide' }] : []),
+  ...(nav?.fieldGuide ? [{ href: '/field-guide', label: 'Field Guide' }] : []),
+  ...(nav?.memories ? [{ href: '/memories', label: 'Memory' }] : []),
 ] as const
 const path = window.location.pathname
 const title = path === '/field-guide' ? 'Field Guide' : links.find(({ href }) => href === path)?.label ?? 'Overview'
@@ -64,6 +69,7 @@ if (root) createRoot(root).render(
       {title === 'Log' && <Page name="Log" View={Log} />}
       {title === 'Reports' && <Page name="Reports" View={Reports} />}
       {title === 'Field Guide' && <Page name="Field Guide" View={FieldGuide} />}
+      {title === 'Memory' && <Page name="Memory" View={Memories} />}
     </main>
   </>,
 )

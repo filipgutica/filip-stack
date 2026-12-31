@@ -405,6 +405,8 @@ export const runSync = ({ guideRoot, post, store, projects = false }) => {
       writeSeed({ store, seedFile: files.seedFile, verified: true, manifest: seed.manifest })
     }
     saveAnswer({ store, files, answer: kept })
+    // Only after the store matched the answer: this local change adds retirements that the next sync sends.
+    store.withMemoryLock({ paths: files, action: () => store.replaceReturnedUnlocked(files) })
     await post('/sync/v1/receipt', { revision: answer.revision, digest: answer.digest })
     // A hub from before the status route answers 404; the exchange has succeeded either way.
     const status = await Promise.resolve().then(async () => validateStatus(await post('/sync/v1/status'))).catch(() => null)
