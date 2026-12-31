@@ -159,9 +159,8 @@ const before = (scope: Scope, { id, now, headline, format, digits, unit = '' }: 
   return { value: format(value), change: { text: `${digits === undefined ? format(gap) : gap.toFixed(digits)}${unit}`, direction, tone } }
 }
 const beforeFact = ({ data: { period } }: Scope, found: Before) => ({ label: `Previous ${period.size} days`, value: 'value' in found ? found.value : found.reason[0].toUpperCase() + found.reason.slice(1) })
-// The panel repeats what a card's context says, so a comparison takes its place.
 const withBefore = ({ data: { period } }: Scope, context: string, found: Before) => 'value' in found
-  ? { change: found.change, context: `${found.change ? '' : 'No change '}vs prior ${period.size} days` } : { change: null, context }
+  ? { change: found.change, context: `${found.change ? '' : 'No change '}vs prior ${period.size} days, ${context}` } : { change: null, context }
 const daily = (dates: string[], rows: Day[], read: (rows: Day[], date: string) => Value[] | null, series = 1) => {
   return dates.map((date) => {
     const found = rows.filter((day) => day.date === date)
