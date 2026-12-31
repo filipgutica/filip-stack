@@ -34,7 +34,7 @@ Use this for a short launch or feature film that shows a product's interface. Th
 
 ## Blur fast motion
 
-When the camera holds still and only flat elements slide, set `data-motion-blur="on"` on the HyperFrames composition root, including for the final render. Its default filter only softens turns and zooms. The opt-in capture tier streaks them, but needs browser support and loses anything in front of a moving element. When the camera itself moves fast, average extra frames instead:
+When the camera holds still and only flat elements slide, set `data-motion-blur="on"` on the HyperFrames composition root, including for the final render. Its default filter streaks sliding elements but merely softens turns and zooms. The opt-in capture tier streaks those too, but needs browser support and loses anything in front of a moving element. When the camera itself moves fast, average extra frames instead:
 
 1. Copy the composition without audio or `data-motion-blur` and make it four times longer. Add its timeline to a new paused one that you register instead: `gsap.timeline({ paused: true }).add(tl.paused(false).timeScale(1 / 4), 0)`. A nested timeline left paused renders frozen.
 2. Render the copy at 240 fps. A 60 fps film then has 16 samples for each frame.
