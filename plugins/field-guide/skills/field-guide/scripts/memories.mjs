@@ -1,0 +1,139 @@
+// field-guide.mjs memories: lists every record for a person to review, and promotes, removes, or
+// restores one. Like the sync client, it takes the store as an argument instead of importing the CLI.
+// The analytics hub runs it as a child process, so each refusal is a result, not an error text.
+import { join } from 'node:path'
+import { fail, isProjectIdentity } from './portable-schema.mjs'
+import { currentSubscriptions, readHubConfig } from './project-sync.mjs'
+
+export const memoryWrites = ['promote', 'remove', 'undo']
+
+const dayMs = 24 * 60 * 60 * 1000
+const refused = (reason) => ({ outcome: 'refused', reason })
+
+const readHub = (guideRoot) => {
+  try {
+    return readHubConfig(join(guideRoot, 'hub.json'))
+  } catch {
+    // `sync` reports invalid settings. Until they are fixed, nothing leaves this machine.
+    return null
+  }
+}
+
+// Who else a change reaches: `synced` machines, `waiting` until a checkout of the repository is
+// used here, because project sync covers only current checkouts, or `local` to this machine.
+const reachReader = ({ files, store }) => {
+  const hub = readHub(files.guideRoot)
+  const subscribed = hub?.projects ? currentSubscriptions({ guideRoot: files.guideRoot, identityAt: store.identityAt }) : []
+  return ({ kind, repositoryIdentity }) => {
+    if (kind === 'shared') return hub ? 'synced' : 'local'
+    if (!hub?.projects || !isProjectIdentity(repositoryIdentity)) return 'local'
+    return subscribed.includes(repositoryIdentity) ? 'synced' : 'waiting'
+  }
+}
+
+// A repository without a network remote is identified by its Git directory. Show only its name.
+const projectName = ({ kind, repositoryIdentity }) => {
+  if (kind === 'shared') return undefined
+  if (isProjectIdentity(repositoryIdentity)) return repositoryIdentity.replace(/^remote:[^/]+\//u, '')
+  return repositoryIdentity.replace(/\/\.git$/u, '').split('/').at(-1)
+}
+
+// The journaled archive that undo-operation can still reverse, if any.
+const undoableArchive = ({ guidance, operations, now, store }) => {
+  const operation = operations?.get(guidance.transitions.at(-1).operationId)
+  if (operation?.action !== 'archive' || operation.state === 'aborted' || now - Date.parse(operation.at) > store.undoWindowDays * dayMs) return undefined
+  if (!store.tracksRetirements(guidance)) return operation.operationId
+  const own = store.journaledArchiveRetirementId(operation)
+  return own && store.retirementSetsOf(guidance).retirements.includes(own) ? operation.operationId : undefined
+}
+
+/**
+ * What a person can do with a record here, or `blocked`, the reason that nothing can. `returns`
+ * lists the records that a removal makes active again. A merged record is removed by undoing its
+ * merge, which cannot itself be undone.
+ */
+const actionsFor = ({ memory, guidance, operations, now, store }) => {
+  if (guidance.status === 'candidate') return { promote: true, remove: { returns: [] } }
+  if (guidance.status === 'active') {
+    if (!guidance.consolidates) return { remove: { returns: store.returnsToActive({ memory, guidance }).map(({ id }) => id) } }
+    const merge = store.mergedPredecessors({ memory, guidance, operations, now })
+    return merge ? { remove: { returns: merge.predecessors.map(({ id }) => id), merge: merge.operationId } } : { blocked: 'merge-final' }
+  }
+  if (guidance.status === 'withdrawn') {
+    const problem = store.restoreProblem(guidance)
+    return problem ? { blocked: problem } : { undo: {} }
+  }
+  if (guidance.status === 'superseded') return { blocked: 'replaced' }
+  const operation = undoableArchive({ guidance, operations, now, store })
+  return operation ? { undo: { operation } } : { blocked: 'archive-final' }
+}
+
+const contextOf = ({ files, store }) => {
+  const memory = store.readInitializedMemory(files)
+  return { memory, operations: store.journalForDisplay(files).operations, now: Date.now(), store }
+}
+
+const listMemories = ({ files, store }) => {
+  const context = contextOf({ files, store })
+  const { memory } = context
+  const annotations = store.readAnnotationsForDisplay(files.annotationsFile)
+  // A stale watermark voids every confirmation at the next write, so none is reported now.
+  const confirmable = store.isMainThread({ env: process.env }) && store.watermarkCurrent({ paths: files, memory })
+  const suppressed = store.suppressedFingerprints(files)
+  const reachOf = reachReader({ files, store })
+  return {
+    revision: memory.revision,
+    memories: memory.guidance.map((guidance) => ({
+      id: guidance.id,
+      status: guidance.status,
+      scope: guidance.scope.kind,
+      project: projectName(guidance.scope),
+      reach: reachOf(guidance.scope),
+      subject: guidance.subjectKey,
+      learning: guidance.learning,
+      examples: guidance.examples ?? [],
+      relationship: guidance.relationship,
+      evidence: { total: guidance.evidenceIds.length, independent: guidance.independentEvidenceCount },
+      confirmed: confirmable && guidance.status === 'active' && store.annotationMarkers({ annotations, guidance }).confirmed,
+      underReview: suppressed.has(guidance.fingerprint),
+      createdAt: guidance.createdAt,
+      history: guidance.transitions.map(({ to, at, reason, replacementId }) => ({ to, at, reason, replacementId })),
+      actions: actionsFor({ ...context, guidance }),
+    })),
+  }
+}
+
+const transitions = {
+  promote: { action: 'activate', reason: 'The user promoted this memory.', source: 'user' },
+  remove: { action: 'withdraw', reason: 'The user removed this memory.', source: 'user' },
+  undo: { action: 'restore', reason: 'The user restored this memory.', source: 'user' },
+}
+
+const writeMemory = ({ files, action, id, revision, store }) => {
+  const context = contextOf({ files, store })
+  const { memory } = context
+  if (memory.revision !== revision) return refused('stale-revision')
+  const guidance = memory.guidance.find((each) => each.id === id)
+  const allowed = guidance && actionsFor({ ...context, guidance })[action]
+  if (!allowed) return refused('not-allowed')
+  // A removal promises an undo, so it is refused too while another copy could not read that undo.
+  if (action !== 'promote' && !store.currentRestoreReaders()) return refused('older-plugin')
+  const operation = allowed.merge ?? allowed.operation
+  if (operation) store.undoOperationUnlocked({ paths: files, reference: operation })
+  else store.applyTransition({ paths: files, memory, input: { ...transitions[action], targetId: id } })
+  const after = store.readInitializedMemory(files)
+  return { outcome: action, targetId: id, status: after.guidance.find((each) => each.id === id).status, revision: after.revision }
+}
+
+/** Runs one memories action. A write needs the revision that the caller last read. */
+export const memoriesCommand = ({ files, action, ids, options, store }) => {
+  if (action === 'list') return listMemories({ files, store })
+  if (ids.length !== 1 || !store.guidanceIdPattern.test(ids[0])) fail(`memories ${action} takes one full guidance ID`)
+  if (!/^\d{1,15}$/u.test(options.revision ?? '')) fail(`memories ${action} requires --revision <n> from memories list`)
+  try {
+    return store.withMemoryLock({ paths: files, action: () => writeMemory({ files, action, id: ids[0], revision: Number(options.revision), store }) })
+  } catch (error) {
+    if (error.code === 'guide-locked') return refused('busy')
+    throw error
+  }
+}
