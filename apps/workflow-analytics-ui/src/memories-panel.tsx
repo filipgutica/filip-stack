@@ -78,10 +78,10 @@ const Confirm = ({ memory, list, sheet, busy, error, run, cancel }: PanelProps &
   </Frame>
 }
 
-const Origin = ({ memory: { evidence, learnedFrom }, asOf }: { memory: Memory; asOf: string }) => <section>
+const Origin = ({ memory: { evidence, learnedFrom, createdAt }, asOf }: { memory: Memory; asOf: string }) => <section>
   <h3>Where it came from</h3>
   {evidence.length ? <ul>
-    {evidence.map(({ summary, at, kind }, index) => <li key={index}>{summary}<span className="analytics-meta">{sources[kind]} · <Age at={at} asOf={asOf} /></span></li>)}
+    {evidence.map(({ summary, at, kind }, index) => <li key={index}>{summary}{(kind !== learnedFrom || at !== createdAt) && <span className="analytics-meta">{sources[kind]} · <Age at={at} asOf={asOf} /></span>}</li>)}
   </ul> : <p>{learnedFrom === 'sync' ? 'The machine that learned it keeps the evidence.' : 'No evidence is stored.'}</p>}
 </section>
 

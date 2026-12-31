@@ -127,6 +127,7 @@ const checkLayout = async ({ browser, url, width, scheme }) => {
   // A long line of code scrolls in its own box, and does not widen the details.
   assert.equal(await details.evaluate((element) => [element, ...element.querySelectorAll('.memories-detail')].every((each) => each.scrollWidth <= each.clientWidth)), true, `details at ${width}`)
   await details.getByText('The user stated this preference.').waitFor()
+  assert.equal(await details.getByText('From a conversation').count(), 1, 'the evidence does not repeat the Learned line')
   await page.waitForTimeout(250)
   await check('detail')
   await details.getByRole('button', { name: 'Remove' }).click()
