@@ -1,6 +1,6 @@
 import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, InfoTip, SegmentedControl, Select } from '@filipgutica/react-ui'
 import { useState } from 'react'
-import { choicesOf, defaultChoice, errorKinds, figuresOf, hostNames, minResults, minTurns } from './efficiency'
+import { choicesOf, defaultChoice, errorKinds, figuresOf, hostNames, isNamed, minResults, minTurns } from './efficiency'
 import type { Choice, Figure, Host, MachineFigures } from './efficiency'
 import { DataRows, compact, machineName, numeric, quantity, showDate, whole } from './page-parts'
 import type { Names } from './page-parts'
@@ -106,6 +106,7 @@ export const MachineCompare = ({ data, chosen, choose }: { data: OverviewData; c
         </div>
         <p className="analytics-meta">{!choice ? 'No sessions in this period.' : <>
           Machines do different work, so this shows differences, not causes.
+          {!isNamed(choice) && ' This choice can mix models.'}
           {choice.comparable < 2 && ' Fewer than two machines have enough results to compare errors here.'}
         </>}</p>
       </div>

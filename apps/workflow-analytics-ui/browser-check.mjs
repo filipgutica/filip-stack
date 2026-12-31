@@ -939,6 +939,7 @@ const checkMachineCompare = async ({ browser, url, stateDir }) => {
       assert.deepEqual(await list('New tokens per turn'), ['attic · No reports —', ...['desktop · 60', 'laptop · 120', 'tablet · 60', 'workshop · 60'].map((label) => `${label} turns 2K`)])
       await card.getByText('Results counted from Dec 8 on laptop. Earlier days are missing, not zero.').waitFor()
       await card.getByText('Machines do different work, so this shows differences, not causes.').waitFor()
+      assert.equal(await card.getByText(/can mix models/u).count(), 0)
       const kinds = await rows('By kind, per 100 results')
       assert.deepEqual([kinds.Command, kinds.Refused, kinds['Harmless, not an error'], kinds['Unknown, not an error']], [['0', '2.5'], ['0', '1.5'], ['0', '10.0'], ['0', '3.0']])
       assert.match(await readNote(page, 'About this comparison'), /compare machines within one of them only/u)
@@ -957,7 +958,7 @@ const checkMachineCompare = async ({ browser, url, stateDir }) => {
       // Another host is another comparison. The choice is in the address beside the panel's own, and Back undoes it.
       await model.selectOption('codex')
       assert.deepEqual((await list('Errors per 100 tool results')).slice(1, 3), ['desktop · No Codex sessions —', 'laptop · 400 results 25.0'])
-      await card.getByText(/Fewer than two machines have enough results to compare errors here\./u).waitFor()
+      await card.getByText(/This choice can mix models\. Fewer than two machines have enough results to compare errors here\./u).waitFor()
       await openCard(page, 'New tokens')
       assert.equal(new URL(page.url()).hash, '#metric=tokens&compare=codex')
       await selectPeriod(page, 14)

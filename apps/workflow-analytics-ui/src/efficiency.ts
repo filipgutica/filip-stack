@@ -19,7 +19,8 @@ const resultsOf = (rows: Work[]) => sum(rows.map(({ reliability }) => reliabilit
 /** One model on one host, or with a null model everything on that host. Hosts never mix. */
 export type Choice = { id: string; host: Host; model: string | null; comparable: number; results: number }
 const unnamed = new Set(['several', 'unknown'])
-const isNamed = ({ model }: Choice) => model !== null && !unnamed.has(model)
+/** Whether a choice is one model, so its machines ran the same one. */
+export const isNamed = ({ model }: Choice) => model !== null && !unnamed.has(model)
 
 const rowsOf = (entries: Efficiency[], { host, model }: Pick<Choice, 'host' | 'model'>) => entries.filter((entry) => entry.host === host)
   .flatMap((entry) => (model === null ? [entry] : entry.models.filter((row) => row.model === model)).map((row) => ({ machine: entry.machine, row })))
