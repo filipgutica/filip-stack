@@ -1,3 +1,10 @@
+# [6.120.0](https://github.com/filipgutica/filip-stack/compare/v6.119.0...v6.120.0) (2026-12-31)
+
+
+### Features
+
+* **workflow-analytics:** split review loops by model and trim stat cards to one line ([#510](https://github.com/filipgutica/filip-stack/issues/510)) ([3bfaa0d](https://github.com/filipgutica/filip-stack/commit/3bfaa0ddc86b567b06743e710f1b05d599aa70bf))
+
 # [6.119.0](https://github.com/filipgutica/filip-stack/compare/v6.118.0...v6.119.0) (2026-12-31)
 
 
