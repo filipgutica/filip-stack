@@ -1,3 +1,12 @@
+# [6.125.0](https://github.com/filipgutica/filip-stack/compare/v6.124.0...v6.125.0) (2026-12-31)
+
+
+### Features
+
+* keep a private thread record with an explorable plan and history ([#521](https://github.com/filipgutica/filip-stack/issues/521)) ([497ef5c](https://github.com/filipgutica/filip-stack/commit/497ef5cbccdac8c6420d9ac570c2103578c8ee4b))
+* **short-film:** fill the frame in full-window shots and show how to ask for each video type ([#518](https://github.com/filipgutica/filip-stack/issues/518)) ([6b3e766](https://github.com/filipgutica/filip-stack/commit/6b3e76684b3b5bba7bd119a3b9fce7aa14cab728))
+* **workflow-analytics:** count tool errors by machine and model ([#519](https://github.com/filipgutica/filip-stack/issues/519)) ([95d252d](https://github.com/filipgutica/filip-stack/commit/95d252dd25d8135bcf075c096cb4c847c1ebcaf9))
+
 # [6.124.0](https://github.com/filipgutica/filip-stack/compare/v6.123.0...v6.124.0) (2026-12-31)
 
 
