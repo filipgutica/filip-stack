@@ -1,5 +1,6 @@
 {
   "outputStyle": "Brief",
+  "autoMemoryEnabled": false,
   "autoMode": {
     "allow": [
       "CI status only. The user approves the standalone command \"{{NODE}}\" \"{{HOME}}/.agents/scripts/ci-status.mjs\" followed by one filipgutica repository basename and optionally a full lowercase commit SHA, including outside the sandbox. Only that installed reader, including in delegates. No copies, script edited in this session, environment changes, Node flags, wrappers, extra arguments, redirects or chained commands. This covers no other GitHub or shell operation.",
