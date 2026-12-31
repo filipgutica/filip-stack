@@ -1,4 +1,4 @@
-import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { BarList, Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, StatCard, StatCards, StatusLine } from '@filipgutica/react-ui'
 import { LineChart, StackedBarChart } from '@filipgutica/react-ui/charts'
 import type { ChartRow } from '@filipgutica/react-ui/charts'
 import { useRef, useState } from 'react'
@@ -175,11 +175,11 @@ export const Overview = ({ data }: { data: OverviewData }) => {
       <Exceptions data={data} metrics={everything} hasCore={data.days.some((day) => day.newTokens !== undefined)} open={openSheet} showRequests={() => show('requests', counts, null)} />
     </PageHeader>
     {metric && view && <>
-      <StatTiles className="analytics-cards" role="group" aria-label="Metrics">
-        {everything.map(({ id, label, value, change, context, spark, counted, views: [{ format }] }) => <StatTile key={id} label={label} value={value} context={context} change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
+      <StatCards className="analytics-cards" role="group" aria-label="Metrics">
+        {everything.map(({ id, label, value, change, context, spark, counted, views: [{ format }] }) => <StatCard key={id} label={label} value={value} context={context} change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
           current={id === metric.id} onClick={() => show(id)}
-          trend={spark?.some((point) => point !== null) && <Sparkline hideLabel kind={counted ? 'bar' : 'line'} label={`${label} by day, ${range}`} values={spark} labels={days} formatValue={format} />} />)}
-      </StatTiles>
+          sparkline={spark ? { kind: counted ? 'bar' : 'line', label: `${label} by day, ${range}`, values: spark, labels: days, formatValue: format } : undefined} />)}
+      </StatCards>
       <Explorer {...{ data, metric, view, machine, choose }} records={selection.view === counts} />
     </>}
     <div className="analytics-row">

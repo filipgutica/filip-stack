@@ -1,4 +1,4 @@
-import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, StatCard, StatCards, StatusLine } from '@filipgutica/react-ui'
 import { LineChart } from '@filipgutica/react-ui/charts'
 import { DataRows, LinkButton, PageHeader, Records, Timestamp, compared, machineName, numeric, quantity, revealPanel, shiftOf, showDate, useSelection, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
@@ -141,14 +141,14 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
     <PageHeader title="Field Guide" period={period} hash={hash}>
       <Reported {...{ size, full, measured, prior, compare }} />
     </PageHeader>
-    {measured.length > 0 && <StatTiles className="analytics-tiles" role="group" aria-label="Metrics">
-      {keys.map((key) => <StatTile key={key} label={metrics[key].label} value={count(total(measured, key))} {...contextOf(key, measured, compare ? prior : null)}
+    {measured.length > 0 && <StatCards className="analytics-tiles" role="group" aria-label="Metrics">
+      {keys.map((key) => <StatCard key={key} label={metrics[key].label} value={count(total(measured, key))} {...contextOf(key, measured, compare ? prior : null)}
         current={key === selected} onClick={() => {
           select({ metric: key })
           requestAnimationFrame(() => revealPanel('trend'))
         }}
-        trend={full > 0 && <Sparkline hideLabel kind="bar" label={`Daily, ${range(days)}`} values={days.map((day) => point(day, key))} labels={days.map(({ date }) => showDate(date))} formatValue={count} />} />)}
-    </StatTiles>}
+        sparkline={full > 0 ? { kind: 'bar', label: `Daily, ${range(days)}`, values: days.map((day) => point(day, key)), labels: days.map(({ date }) => showDate(date)), formatValue: count } : undefined} />)}
+    </StatCards>}
     <section id="trend" tabIndex={-1} aria-labelledby="trend-title">
       <Card>
         <CardHeader>

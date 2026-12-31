@@ -1,6 +1,6 @@
 import type { Period, Shift } from './page-parts'
 import { useState } from 'react'
-import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, Sparkline, StatTile, StatTiles, StatusLine } from '@filipgutica/react-ui'
+import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, StatCard, StatCards, StatusLine } from '@filipgutica/react-ui'
 import { StackedBarChart } from '@filipgutica/react-ui/charts'
 import { DataRows, PageHeader, compared, numeric, percent, quantity, shiftOf, showDate, useSelection, whole } from './page-parts'
 
@@ -113,10 +113,10 @@ type TileProps = { label: string; now: number | null; then: number | null | unde
 const Tile = ({ label, now, then, format, size, daily, kind = 'bar', days, empty, points }: TileProps) => {
   const comparable = now !== null && typeof then === 'number'
   const change: Shift | null = comparable ? shiftOf({ now, then, format, points }) : null
-  return <StatTile label={label} value={now === null ? '—' : format(now)}
+  return <StatCard label={label} value={now === null ? '—' : format(now)}
     change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
     context={comparable ? compared(size, change) : now === null ? empty : undefined}
-    trend={daily.some((value) => value !== null) && <Sparkline hideLabel kind={kind} label={`${label} by day, ${days[0]} to ${days.at(-1)}`} values={daily} labels={days} formatValue={format} />} />
+    sparkline={{ kind, label: `${label} by day, ${days[0]} to ${days.at(-1)}`, values: daily, labels: days, formatValue: format }} />
 }
 
 // The badge is the gap between the two printed figures.
@@ -152,13 +152,13 @@ const KindPanel = ({ period, kind, rounds, daily, before, models, grouping, choo
   })
   const shared = { size: period.size, days: daily.map(({ date }) => showDate(date)) }
   return <>
-    <StatTiles className="analytics-tiles" role="group" aria-label={titles[kind]}>
+    <StatCards className="analytics-tiles" role="group" aria-label={titles[kind]}>
       <Tile {...shared} {...count('blocker')} label="New blockers" />
       <Tile {...shared} {...count('should')} label="Should-fix findings" />
       <Tile {...shared} {...count('rounds')} label="Reviews" />
       {models && <Tile {...shared} label="Went to arbiter" kind="line" points empty="Not recorded yet" format={share}
         now={rounded(arbiterShare(models))} then={models.untracked || before?.untracked ? null : rounded(arbiterShare(before))} daily={daily.map(arbiterShare)} />}
-    </StatTiles>
+    </StatCards>
     {models && <ByModel {...{ models, grouping, choose }} />}
     <div className="analytics-pair">
       <Card><CardBody>
