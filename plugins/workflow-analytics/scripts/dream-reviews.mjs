@@ -32,9 +32,7 @@ const repoOf = (text) => (text.match(/\bworkspace\/([\w-]+(?:\.[\w-]+)*)/u)
   ?? text.match(/(?<![\w.-])[\w.-]+\/([\w-]+(?:\.[\w-]+)*)#\d+\b/u)
   ?? text.match(/github\.com\/[\w.-]+\/([\w.-]+)\/pull\//u))?.[1] ?? null
 
-// The branches a text calls a branch. One on a remote, such as origin/main, is what the work is compared with.
-const branchesOf = (text) => [...text.matchAll(/\bbranch:?\s+`?(?!(?:origin|upstream)\/)([\w.-]+\/[\w./-]*[\w-])/giu)].map((match) => match[1])
-const branchOf = (text) => branchesOf(text)[0] ?? null
+const branchOf = (text) => text.match(/\bbranch:?\s+`?([\w.-]+\/[\w./-]*[\w-])`?/iu)?.[1] ?? null
 
 const councilRunOf = (text) => text.match(/\bcouncil run(?: id)?[:\s]+`?([\w-]+)/iu)?.[1] ?? null
 
@@ -164,14 +162,12 @@ const openRunFor = ({ keys, open, call }) => {
   return run && !conflicts({ keys, run }) && !restarts({ call, run }) ? run : null
 }
 
-// The repos, branches, and pull requests a text names, and every #n in `refs`. `named` has only what it
-// calls a branch, because words such as "fix/decline" also look like one. A bare #n is often an
+// The repos, branches, and pull requests a text names, and every #n in `refs`. A bare #n is often an
 // issue, so it is a pull request only after "PR". `pr` is the one a review's title names.
 const workKeysOf = (text, pr = null) => ({
   repos: new Set([repoOf(pr?.includes('/') ? pr : text)].filter(Boolean)),
-  named: new Set(branchesOf(text)),
   branches: new Set([
-    ...branchesOf(text),
+    ...[...text.matchAll(/\bbranch:?\s+`?([\w.-]+\/[\w./-]*[\w-])/giu)].map((match) => match[1]),
     // Prefixes that are not also folder names, as `docs/` and `test/` are.
     ...(text.match(/\b(?:feat|fix|chore|refactor|perf)\/[\w./-]*[\w-]/gu) ?? []),
   ]),
@@ -259,14 +255,13 @@ const launchedModel = ({ session, event }) => {
   return modelOf(resultField({ text: own?.text ?? '', field: 'model' }))
 }
 
-// Whether a delegate built what a loop reviews. A named branch says so first, then the pull request.
+// Whether a delegate built what a loop reviews. The branch says so first, then the pull request.
 // Different work is ruled out. An issue in common makes it likely, unless another delegate shares
 // it too. Two pull requests with a number in common can still be one work, because a brief also
 // cites older ones. Anything else, such as the same repo alone, is unclear.
 const builtBy = ({ work, loop }) => {
-  if (apart(work.repos, loop.repos) || apart(work.named, loop.named)) return 'other'
+  if (otherWork({ ...work, prs: new Set() }, loop)) return 'other'
   if (!work.branches.isDisjointFrom(loop.branches) || !work.prs.isDisjointFrom(loop.prs)) return 'same'
-  if (apart(work.branches, loop.branches)) return 'other'
   const shared = !work.refs.isDisjointFrom(loop.refs.union(loop.prs))
   if (apart(work.prs, loop.prs)) return shared ? 'unclear' : 'other'
   return shared ? 'likely' : 'unclear'
