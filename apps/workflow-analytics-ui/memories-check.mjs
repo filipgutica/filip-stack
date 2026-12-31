@@ -389,6 +389,49 @@ const checkRepeatedFailure = async ({ browser, url, guide }) => {
 const refusalChecks = [checkAfterRefusal, checkOneMemory, checkFolded, checkNarrowUndo, checkRepeatedFailure]
 
 // A guide the hub cannot read.
+// With both optional pages on, the menu has seven links. A phone scrolls them, so each one must come into view.
+const checkMenu = async ({ browser, url }) => {
+  const day = { eligiblePrompts: 2, scoredPrompts: 0, corrections: 0, captures: 0, misses: { shown: 0, notShown: 0, unknown: 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 } }
+  const body = JSON.stringify({ date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), day, sync: null })
+  const stored = await fetch(`${url}/ingest/v1/integrations/field-guide`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+  assert.equal(stored.status, 200, await stored.text())
+  const names = ['Overview', 'Machines', 'Review loops', 'Log', 'Reports', 'Field Guide', 'Memory']
+  for (const width of [1200, 375, 320]) {
+    const { page, errors, close } = await open({ browser, url, width })
+    const menu = page.getByRole('navigation', { name: 'Hub' })
+    const inView = (link) => link.evaluate((element) => {
+      const [own, strip] = [element, element.parentElement].map((each) => each.getBoundingClientRect())
+      return own.left >= strip.left - 1 && own.right <= Math.min(strip.right, window.innerWidth) + 1
+    })
+    assert.deepEqual(await menu.getByRole('link').allTextContents(), names)
+    // The open page is the last link, so the strip starts at its end.
+    assert.ok(await inView(menu.locator('[aria-current]')), `Memory at ${width}`)
+    // Past the skip link and the app's name.
+    for (let press = 0; press < 2; press += 1) await page.keyboard.press('Tab')
+    for (const name of names) {
+      await page.keyboard.press('Tab')
+      const link = menu.getByRole('link', { name, exact: true })
+      assert.ok(await link.evaluate((element) => element === document.activeElement), `${name} has focus at ${width}`)
+      assert.ok(await inView(link), `${name} at ${width}`)
+    }
+    await menu.getByRole('link', { name: 'Machines', exact: true }).press('Enter')
+    await page.getByRole('heading', { name: 'Machines', level: 1, exact: true }).waitFor()
+    assert.ok(await inView(menu.locator('[aria-current]')), `Machines at ${width}`)
+    // On a phone the edge cuts a name, which shows that there are more.
+    const cut = await menu.evaluate((strip) => [...strip.children].filter((link) => {
+      const [text, edge] = [document.createRange(), strip.getBoundingClientRect().right]
+      text.selectNodeContents(link)
+      const { left, right } = text.getBoundingClientRect()
+      return left < edge - 8 && right > edge
+    }).length)
+    assert.equal(cut, width < 640 ? 1 : 0, `a name is cut at ${width}`)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    if (capture) await page.locator('header').first().screenshot({ path: join(capture, `menu-${width}.png`) })
+    assert.deepEqual(errors, [])
+    await close()
+  }
+}
+
 const checkUnavailable = async ({ browser, url, guideRoot }) => {
   writeFileSync(join(guideRoot, 'memory.md'), '')
   const { page, close } = await open({ browser, url, width: 390 })
@@ -413,7 +456,7 @@ const checkRefusals = ({ browser }) => Promise.all(refusalChecks.map((check) => 
 
 export const checkMemories = async ({ browser }) => {
   if (capture) mkdirSync(capture, { recursive: true })
-  await Promise.all([checkRefusals({ browser }), onGuide(async ({ guide, url }) => {
+  await Promise.all([checkRefusals({ browser }), onGuide(({ url }) => checkMenu({ browser, url })), onGuide(async ({ guide, url }) => {
     // The layout passes only read the guide.
     await Promise.all([[1440, 'light'], [1440, 'dark'], [820, 'light'], [375, 'light'], [375, 'dark'], [320, 'light']].map(([width, scheme]) => checkLayout({ browser, url, width, scheme })))
     await checkKeyboard({ browser, url, guide })

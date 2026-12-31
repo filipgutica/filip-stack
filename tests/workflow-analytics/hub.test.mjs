@@ -176,14 +176,14 @@ test('the analytics hub gates exact routes and keeps private values out of stora
   const ledger = db.prepare('SELECT * FROM ingest_ledger').all()
   assert.equal(ledger.length, 1)
   assert.equal(ledger[0].machine, 'machine-a')
-  for (const path of ['/overview', '/review-loops', '/log', '/reports']) {
+  for (const path of ['/overview', '/machines', '/review-loops', '/log', '/reports']) {
     const page = await get(path)
     assert.equal(page.status, 200)
     assert.match(page.headers['content-security-policy'], /style-src-attr 'none'/u)
     // Pages keep the stored label and carry the configured display name beside it.
     assert.match(page.text, /"names":\{"machine-a":"Desk A"\}/u)
     const data = JSON.parse(/<script type="application\/json" id="hub-page-data">(.*?)<\/script>/su.exec(page.text)[1])
-    const rows = { '/overview': data.machines, '/review-loops': null, '/log': data.activity, '/reports': data.reports?.[0]?.machines }[path]
+    const rows = { '/overview': data.machines, '/machines': data.machines, '/review-loops': null, '/log': data.activity, '/reports': data.reports?.[0]?.machines }[path]
     if (rows) assert.ok(rows.some(({ machine, label }) => (machine ?? label) === 'machine-a'), path)
     assert.doesNotMatch(page.text, /k:[0-9a-f]{64}/u)
     for (const value of privateStrings) assert.ok(!page.text.includes(value))
@@ -211,7 +211,7 @@ test('only an authenticated directory click can open Overview across ports', asy
   assert.equal(allowed.headers['cross-origin-resource-policy'], 'same-origin')
   assert.equal(allowed.headers['referrer-policy'], 'no-referrer')
 
-  for (const path of ['/', '/review-loops', '/log', '/reports', '/assets/app.js', '/report/v1/status']) {
+  for (const path of ['/', '/machines', '/review-loops', '/log', '/reports', '/assets/app.js', '/report/v1/status']) {
     assert.equal((await get(path)).status, 403, path)
   }
   assert.equal((await get('/overview?from=directory')).status, 404)
@@ -282,7 +282,7 @@ test('a directory navigation without a click signal offers a second tap without 
     assert.equal(rejected.status, 403)
     assert.match(rejected.headers['content-type'], /^application\/json/u)
   }
-  for (const path of ['/', '/review-loops', '/assets/app.js', '/report/v1/status']) {
+  for (const path of ['/', '/machines', '/review-loops', '/assets/app.js', '/report/v1/status']) {
     assert.match((await get(nav, path)).headers['content-type'], /^application\/json/u, path)
   }
 })

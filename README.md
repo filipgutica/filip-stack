@@ -197,7 +197,7 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
 ## Workflow Analytics
 
 Try the hub with synthetic data from a source checkout. The browser check
-starts the hub, sends the fixture, exercises the six pages, and exits.
+starts the hub, sends the fixture, exercises the seven pages, and exits.
 
 ```sh
 pnpm --dir apps/workflow-analytics-ui install --frozen-lockfile
@@ -232,11 +232,9 @@ on a chart shows its plotted values.
 in the period, on the day of its last one. The days then add up to the headline.
 A day on which no pull request had its last review is a gap.
 
-Below the panel, **Machines compared** shows [tool errors and token use by
-machine](#errors-and-efficiency-by-machine). Under it, one card compares the
-metric with the period before it day by day, one shows [how tool calls
-ended](#tool-results-on-all-machines) and one shows machine coverage. The first card appears only when a day and the one
-it lines up with both have a figure. A machine counts as missing from its first
+Below the panel, one card compares the metric with the period before it day by
+day, one ranks the models by tokens and one shows machine coverage. The first
+card appears only when a day and the one it lines up with both have a figure. A machine counts as missing from its first
 report on, so one that joined later leaves the earlier days complete, and the
 card names it.
 
@@ -318,6 +316,10 @@ cannot tell you why it is absent.
 The hub cannot attribute tokens to a PR or task, or measure the cost of
 individual guidance entries.
 
+**Machines** compares [tool errors and token use by
+machine](#errors-and-efficiency-by-machine), for one model at a time. Open it from
+the menu, or press **Compare** beside **By machine** on Overview.
+
 **Log** lists recent sessions, review rounds and delegates, each with a short
 summary. Press a row for its details: a session's prompts, turns, tool calls and
 tokens by model, a round's findings, decisions, models and the other rounds of
@@ -341,28 +343,17 @@ A machine says "No data" when it sent no report, or when its sessions have no
 token record. One that reported and ran nothing shows 0. Tab to the drawing and
 use the arrow keys to read it, or press the table icon for its values.
 
-#### Tool results on all machines
-
-Each gauge is a share of all `results` in the period, over every machine and
-model:
-
-| Gauge | Share of results |
-| --- | --- |
-| Outcome known | Not counted under `unknown` |
-| No recorded error | Not counted under `errors`. Harmless and unknown results are in this share, and an unknown one can hide an error |
-
-Claude and Codex have gauges of their own, because they record results
-differently. Do not compare the two. Below 100 results the gauge has no share and
-says why. When only some days have counts, the card says how many. The gauges do
-not say what a good share is.
-
 #### Errors and efficiency by machine
 
-On **Overview**, **Machines compared** puts each machine's figures for one model
-side by side. It opens on the model that the most machines have enough results
-with. Until two machines have those, it goes by enough turns. Pick another
-model, or everything on one host. Claude and Codex are never in the same
-comparison.
+**Machines** puts each machine's figures for one model side by side. **Model**
+sets what every number on the page is for: one model, or everything on one host.
+Each host lists all of its models together first, then each one by new tokens.
+Claude and Codex are never in the same comparison.
+
+The page opens on the model with the most new tokens, of those that at least two
+machines used for 100 results or 20 turns. `codex-auto-review`, which Codex starts
+by itself to check its own requests, comes first only when no other model can be
+compared. The choice is in the page address, so you can link to it.
 
 | Figure | How it is counted |
 | --- | --- |
@@ -384,12 +375,14 @@ for one. Otherwise its row says why, and a dash is never a zero:
 | No tokens recorded | Its sessions here have no token record, which is not the same as 0 tokens |
 | Only 40 results | Too few to compare |
 
-When only some of a machine's days have counts, the card says how many, such as
+When no machine has counts for the choice, one line says so in place of the error
+and per-result figures, and tokens per turn is all there is to compare. When only
+some of a machine's days have counts, the card says how many, such as
 "Results counted on 2 of 4 days on laptop". **Counts** shows the numbers behind
 the rates. Machines do different work, so a gap shows a difference and not its
 cause.
 
-The Overview page data has an `efficiency` entry for each machine, day and host
+The Machines page data has an `efficiency` entry for each machine, day and host
 (Claude or Codex), in total and by model. Each entry holds sessions, typed
 prompts, turns, tool calls, wall minutes and new tokens, with these counts under
 `reliability`:

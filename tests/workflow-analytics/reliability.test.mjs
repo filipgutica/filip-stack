@@ -220,7 +220,8 @@ test('Overview compares machines by day and model, and leaves a day without coun
   store('machine-b', newer, [{ models: [opus], reliability: counts() }])
   const each = { typedPrompts: 1, turns: 2, tools: 3, wallMinutes: 5 }
   const work = (sessions, newTokens) => ({ sessions, ...Object.fromEntries(Object.entries(each).map(([field, n]) => [field, n * sessions])), newTokens })
-  const { efficiency, previous } = hubPages['/overview'](db)
+  store('machine-c', newer, [])
+  const { efficiency, machines } = hubPages['/machines'](db, 7)
   assert.deepEqual(efficiency, [
     { machine: 'machine-a', date: older, host: 'claude', ...work(1, 115), models: [{ host: 'claude', model: 'claude-opus-5-5', ...work(1, 115) }] },
     { machine: 'machine-a', date: newer, host: 'claude', ...work(4, 380),
@@ -234,5 +235,7 @@ test('Overview compares machines by day and model, and leaves a day without coun
       models: [{ host: 'codex', model: 'gpt-5.5', ...work(1, 45), reliability: counts({ results: 9, errors: { command: 3 } }) }] },
     { machine: 'machine-b', date: newer, host: 'claude', ...work(1, 115), reliability: counts(), models: [{ host: 'claude', model: 'claude-opus-5-5', ...work(1, 115), reliability: counts() }] },
   ])
-  assert.deepEqual(previous.efficiency, [])
+  // A machine whose last report is before the period is listed as one that did not report.
+  store('machine-d', dateBefore({ date: newer, days: 20 }), [])
+  assert.deepEqual([machines, hubPages['/machines'](db, 7).machines.at(-1)], [['machine-a', 'machine-b', 'machine-c'].map((label) => ({ label, reported: true })), { label: 'machine-d', reported: false }])
 })

@@ -66,8 +66,8 @@ test('Overview counts new tokens without cache reads, charges later follow-ups a
   store('machine-a', dateBefore({ date: today, days: 40 }), [session({ date: dateBefore({ date: today, days: 40 }), id: '3', sessionKind: 'interactive', model: 'claude-haiku-5-5', input: 5, cacheRead: 5, cacheWrite: 5 })])
   const { days, period, previous, guideStarts } = hubPages['/overview'](db)
   assert.deepEqual(days, [
-    { machine: 'machine-a', date: first, newTokens: 560, models: [{ model: 'claude-opus-5-5', newTokens: 110, subAgentTokens: 0 }, { model: 'claude-sonnet-5-5', newTokens: 450, subAgentTokens: 450 }], cacheRead: 1500, subAgentTokens: 450, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3, prRounds: 0, prs: 0 },
-    { machine: 'machine-a', date: second, newTokens: 0, models: [], cacheRead: 0, subAgentTokens: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1, prRounds: 3, prs: 1 },
+    { machine: 'machine-a', date: first, newTokens: 560, models: [{ model: 'claude-opus-5-5', newTokens: 110, subAgentTokens: 0 }, { model: 'claude-sonnet-5-5', newTokens: 450, subAgentTokens: 450 }], cacheRead: 1500, subAgentTokens: 450, sessions: 3, workDelegates: 4, reviewDelegates: 1, firstTime: 1, preventable: 3, prRounds: 0, prs: 0 },
+    { machine: 'machine-a', date: second, newTokens: 0, models: [], cacheRead: 0, subAgentTokens: 0, sessions: 0, workDelegates: 0, reviewDelegates: 0, firstTime: 0, preventable: 1, prRounds: 3, prs: 1 },
     { machine: 'machine-b', date: second, scoredPrompts: 16, corrections: 4, fieldGuidePrompts: 20 },
   ])
   assert.deepEqual({ ...guideStarts }, { 'machine-b': second })

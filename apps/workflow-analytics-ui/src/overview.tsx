@@ -3,11 +3,9 @@ import { FlowDiagram, LineChart, StackedBarChart } from '@filipgutica/react-ui/c
 import type { ChartRow } from '@filipgutica/react-ui/charts'
 import { useRef, useState } from 'react'
 import { CoverageCard, CoverageSheet, gapsPanel, staleMachines } from './coverage'
-import { DataRows, Facts, LinkButton, PageHeader, Records, machineName, quantity, revealPanel, showDate, useSelection } from './page-parts'
-import { comparisonOf, machineFigures, readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
+import { DataRows, Facts, LinkButton, PageHeader, Records, compact, machineName, quantity, revealPanel, showDate, useSelection } from './page-parts'
+import { comparisonOf, machineFigures, modelTotals, readMetrics, rowsFor, scopeOf, unavailableRequests } from './overview-metrics'
 import type { Evidence as EvidenceTable, Metric, OverviewData, Trend, View } from './overview-metrics'
-import { MachineCompare } from './machine-compare'
-import { VitalsCard } from './vitals'
 
 const seriesKeys = ['first', 'second', 'third'] as const
 type SeriesKey = typeof seriesKeys[number]
@@ -38,7 +36,10 @@ const MachineFilter = ({ data, metric, view, machine, choose }: {
   // A label never holds a space, so this cannot be one.
   const everyone = 'all machines'
   return <section className="analytics-machines" aria-labelledby="by-machine">
-    <h3 id="by-machine">By machine</h3>
+    <div className="analytics-beside">
+      <h3 id="by-machine">By machine</h3>
+      <a className="analytics-link" href={`/machines?days=${data.period.size}`}>Compare</a>
+    </div>
     <BarList label="By machine" formatValue={view.format} value={machine ?? everyone} onValueChange={(next) => choose(next === everyone ? null : next)}
       total={{ value: everyone, label: 'All machines', amount: rows.length ? view.measure(rows) : null }}
       items={machines} emptyLabel="—" />
@@ -122,6 +123,21 @@ const CompareCard = ({ data, metrics, metric, machine }: { data: OverviewData; m
   </Card>
 }
 
+const topModels = 5
+const ModelsCard = ({ data, explore }: { data: OverviewData; explore: () => void }) => {
+  const models = modelTotals(data.days)
+  return <Card>
+    <CardHeader>
+      <CardTitle asChild><h2>Tokens by model</h2></CardTitle>
+      <CardActions><LinkButton onClick={explore}>Explore</LinkButton></CardActions>
+    </CardHeader>
+    <CardBody>
+      <BarList label="Tokens by model" formatValue={(value) => compact.format(value)} items={models.slice(0, topModels).map((item) => ({ ...item, value: item.label }))} />
+      {models.length > topModels && <p className="analytics-meta">{quantity(models.length - topModels, 'more model')}</p>}
+    </CardBody>
+  </Card>
+}
+
 // Only facts about the evidence. It never judges a metric as good or bad.
 const Exceptions = ({ data, metrics, hasCore, open, showRequests }: { data: OverviewData; metrics: Metric[]; hasCore: boolean; open: (panel: string) => void; showRequests: () => void }) => {
   const comparison = <span className="analytics-meta">{!data.previous ? 'No earlier period retained.'
@@ -154,7 +170,7 @@ export const Overview = ({ data }: { data: OverviewData }) => {
   const view = metric?.views.find(({ id }) => id === selection.view) ?? metric?.views[0]
   const choose = (next: { metric?: string; view?: string; machine?: string | null }) => {
     const target = next.machine === undefined ? machine : next.machine
-    select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined, compare: selection.compare })
+    select({ metric: next.metric ?? metric?.id, view: next.view ?? (next.metric ? undefined : selection.view), machine: target ?? undefined })
   }
   const show = (id: string, next?: string, scope = machine) => {
     choose({ metric: id, view: next, machine: scope })
@@ -180,10 +196,12 @@ export const Overview = ({ data }: { data: OverviewData }) => {
       </StatCards>
       <Explorer {...{ data, metric, view, machine, choose }} records={selection.view === counts} />
     </>}
-    {data.machines.length > 0 && <MachineCompare data={data} chosen={selection.compare} choose={(compare) => select({ ...selection, compare })} />}
     <div className="analytics-row">
       {metric && <CompareCard {...{ data, metric, machine }} metrics={narrowed} />}
-      {data.efficiency.length > 0 && <VitalsCard entries={data.efficiency} />}
+      {modelTotals(data.days).length > 0 && <ModelsCard data={data} explore={() => {
+        show('tokens', 'models', null)
+        requestAnimationFrame(() => document.getElementById('explorer')?.focus())
+      }} />}
       <CoverageCard data={data} open={openSheet} />
     </div>
     <CoverageSheet {...{ data, panel, open }} close={closeSheet} finalFocusRef={afterSheet} metrics={readMetrics(scopeOf(data, panel))}

@@ -192,7 +192,7 @@
 }
 
 /* Machine list: each row narrows the panel. */
-:is(.analytics-machines, .analytics-attention, .analytics-sheet) h3 {
+:is(.analytics-machines, .analytics-attention, .analytics-sheet) :is(h2, h3) {
   margin: 0;
   color: var(--color-muted);
   font-size: var(--text-sm);
@@ -211,11 +211,10 @@
   min-width: 0;
 }
 
-.analytics-gauges {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin-top: var(--space-2);
+.analytics-beside {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 /* As wide as its longest model, so the control beside it stays on the line. */
@@ -503,6 +502,11 @@
 @media (max-width: 640px) {
   .analytics-cards {
     grid-template-columns: repeat(auto-fit, minmax(max(9.5rem, 33%), 1fr));
+  }
+
+  /* Seven links scroll here. This puts the edge on a name and not between two, so the rest are not missed. */
+  .fg-app-header__links a {
+    padding-inline: var(--space-2);
   }
 
   .fg-section-header__actions:has(.analytics-period),

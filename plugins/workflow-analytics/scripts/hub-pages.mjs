@@ -58,6 +58,7 @@ const dayCounts = ({ rows, later }) => {
     models: [...Map.groupBy(usage, ({ model }) => model)].map(([model, own]) => ({ model, newTokens: spent(own), subAgentTokens: byChild(own) })),
     cacheRead: sum(usage.map(({ cacheRead }) => cacheRead)),
     subAgentTokens: byChild(usage),
+    sessions: sessions.length,
     workDelegates: work.length,
     reviewDelegates: delegates.length - work.length,
     firstTime: work.filter(({ task, restart }) => !restart && !later.has(task)).length,
@@ -119,7 +120,6 @@ const measuredRange = ({ db, machines, start, end }) => {
     collection,
     days,
     fieldGuide: fieldGuide.map(({ machine, date, day }) => ({ machine, date, ...guideFields(day) })),
-    efficiency: machineEfficiency(rows),
   }
 }
 
@@ -133,6 +133,14 @@ const overview = (db, { start, end, size }) => {
     guideStarts: guideStarts({ db, end }),
     ...measuredRange({ db, machines, start, end }),
     previous: size * 2 <= ledgerDays ? { ...before, ...measuredRange({ db, machines, ...before }) } : null,
+  }
+}
+
+const machines = (db, { start, end }) => {
+  const reported = new Set(db.prepare('SELECT machine FROM ingest_ledger WHERE date BETWEEN ? AND ?').all(start, end).map(({ machine }) => machine))
+  return {
+    machines: machineList(db, end).map(({ label }) => ({ label, reported: reported.has(label) })),
+    efficiency: machineEfficiency(ledgerRows({ db, start, end, kinds: ['session'] })),
   }
 }
 
@@ -254,5 +262,5 @@ const fieldGuidePage = (db, period) => {
   return { ...page, machines, daily }
 }
 
-const pages = { ...analyticsPages, '/overview': overview, '/review-loops': reviewLoops, '/field-guide': fieldGuidePage, '/log': log }
+const pages = { ...analyticsPages, '/overview': overview, '/machines': machines, '/review-loops': reviewLoops, '/field-guide': fieldGuidePage, '/log': log }
 export const hubPages = Object.fromEntries(Object.entries(pages).map(([path, read]) => [path, ranged(path, read)]))

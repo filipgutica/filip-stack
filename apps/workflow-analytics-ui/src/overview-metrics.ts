@@ -1,6 +1,5 @@
 import { compact, compared, machineName, percent, quantity, shiftOf, showDate, whole } from './page-parts'
 import type { Names, Period, Shift } from './page-parts'
-import type { Efficiency } from './efficiency'
 import { tokenFlow, tokenSplits } from './token-flow'
 import type { Flow } from './token-flow'
 
@@ -20,6 +19,7 @@ export type Day = {
   models?: { model: string; newTokens: number; subAgentTokens: number }[]
   cacheRead?: number
   subAgentTokens?: number
+  sessions?: number
   workDelegates?: number
   reviewDelegates?: number
   firstTime?: number
@@ -36,7 +36,6 @@ type Range = {
   collection: { date: string; missing: string[] }[]
   days: Day[]
   fieldGuide: Day[]
-  efficiency: Efficiency[]
 }
 export type OverviewData = Range & {
   period: Period
@@ -419,7 +418,7 @@ const corrections = (scope: Scope): Metric | null => {
 }
 
 // The chart draws three parts at most, so the smaller models share the last one.
-const modelTotals = (rows: Day[]) => {
+export const modelTotals = (rows: Day[]) => {
   const totals = new Map<string, number>()
   for (const { model, newTokens } of rows.flatMap(({ models = [] }) => models)) totals.set(model, (totals.get(model) ?? 0) + newTokens)
   return [...totals].map(([label, amount]) => ({ label, amount })).sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label))
@@ -432,7 +431,7 @@ const flowOf = ({ data, machine: only }: Scope, rows: Day[]) => {
   const splits = tokenSplits(rows)
   // Every machine with tokens has a place, or the columns would not add up to the headline.
   const machines = [...new Set([...data.machines.map(({ label }) => label), ...rows.map(({ machine }) => machine)])].filter((label) => only === null || label === only)
-  const [reported, ran] = [rows, data.efficiency].map((found) => new Set(found.map(({ machine }) => machine)))
+  const [reported, ran] = [rows, rows.filter(({ sessions }) => sessions)].map((found) => new Set(found.map(({ machine }) => machine)))
   const idle = machines.filter((label) => reported.has(label) && !ran.has(label))
   const flow = tokenFlow({ splits, machines: machines.map((id) => ({ id, label: machineName(data.names, id) })), idle })
   const blank = (label: string) => idle.includes(label) ? ['No sessions', 0, 0, 0] : [reported.has(label) ? 'No token record' : 'No reports', '—', '—', '—']
