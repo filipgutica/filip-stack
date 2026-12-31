@@ -238,9 +238,11 @@ test('memory text is on the Memories page alone, and a failing guide puts none i
   }
   const logged = []
   t.mock.method(process.stderr, 'write', (text) => logged.push(text))
-  // A JSON error quotes the text around it.
-  const file = join(hub.guide.guideRoot, 'memory.md')
-  writeFileSync(file, readFileSync(file, 'utf8').replace(`"learning": "${learnings.active}"`, `"learning": ${learnings.active}`))
+  // A command that quotes the memory everywhere it can, and gives no result.
+  const runner = join(hub.guide.guideRoot, 'runner', 'scripts')
+  rmSync(runner)
+  mkdirSync(runner)
+  writeFileSync(join(runner, 'field-guide.mjs'), `for (const out of [process.stdout, process.stderr]) out.write(${JSON.stringify(learnings.active)})\nprocess.exitCode = 1\n`)
   const page = await hub.get()
   assert.deepEqual([page.status, pageData(page).memories], [200, { state: 'unavailable' }])
   const write = await hub.post({ action: 'remove', id: hub.guide.ids.active, revision: 2 })
