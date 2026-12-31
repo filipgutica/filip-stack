@@ -85,7 +85,7 @@ export type Metric = {
   how: string
   link?: { href: string; label: string }
   evidence: Evidence
-  /** The headline's own daily shape, or null when the hub sends no daily count for it. */
+  /** The headline's own value for each day of the period, or null when the hub sends no daily count for it. */
   spark: Value[] | null
   /** The headline is a count, so its days are bars. */
   counted?: boolean
@@ -359,7 +359,7 @@ const corrections = (scope: Scope): Metric | null => {
   const earlier = before(scope, { id: 'corrections', now: rate, headline: (_, found) => correctionRate(found), format: oneDecimal, digits: 1 })
   const baseline = plotted.some(({ date }) => date < themesFrozen)
   return {
-    id: 'corrections', label: 'Corrections per 100', spark: plotted.map(({ values: [value] }) => value),
+    id: 'corrections', label: 'Corrections per 100', spark: points.map(({ values: [value] }) => value),
     value: dash(rate, oneDecimal),
     ...(checked === null ? { change: null, context: 'No eligible prompts' } : withBefore(scope, earlier)),
     summary: rate === null ? `No machine reported ${minScored} checked prompts on a single day.` : 'Prompts where you corrected the agent, per 100 that Field Guide checked.',

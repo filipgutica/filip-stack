@@ -49,34 +49,10 @@
   gap: var(--space-3);
 }
 
-.analytics-filter,
 .analytics-reports {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-}
-
-.analytics-filter {
-  font-size: var(--text-sm);
-  gap: var(--space-1);
-}
-
-.analytics-filter select,
-.analytics-control {
-  min-height: 44px;
-  max-width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-field);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  font: inherit;
-}
-
-.analytics-filter select:focus-visible,
-.analytics-control:focus-visible {
-  outline: var(--focus-width) solid var(--color-focus);
-  outline-offset: var(--focus-offset);
 }
 
 .analytics-report-list {
@@ -115,8 +91,17 @@
 }
 
 /* Cards */
+/* Six to a row keep the first chart on a desktop screen. The tight padding fits "vs prior 28d" beside a change. */
 .analytics-cards {
   grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.analytics-cards > .fg-stat-card {
+  padding: var(--space-3);
+}
+
+.analytics-cards .fg-change {
+  padding-inline: var(--space-1);
 }
 
 .analytics-tiles {
@@ -134,21 +119,15 @@
 }
 
 /* A change and its period stay on one line, at any card width. */
-:is(.analytics-cards, .analytics-tiles) .fg-stat-tile__context {
+:is(.analytics-cards, .analytics-tiles) .fg-stat-card__context {
   flex-wrap: nowrap;
   column-gap: var(--space-1);
   white-space: nowrap;
 }
 
-:is(.analytics-cards, .analytics-tiles) .fg-stat-tile__context > span:last-child:not(.fg-change) {
+:is(.analytics-cards, .analytics-tiles) .fg-stat-card__context > span:last-child:not(.fg-change) {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-@container (width < 60rem) {
-  .analytics-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 
 #explorer,
@@ -495,9 +474,15 @@
   }
 }
 
+@container (width < 66rem) {
+  .analytics-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 640px) {
   .analytics-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(max(9.5rem, 33%), 1fr));
   }
 
   .fg-section-header__actions:has(.analytics-period),

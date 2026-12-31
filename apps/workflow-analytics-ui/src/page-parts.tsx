@@ -27,7 +27,7 @@ export const shiftOf = ({ now, then, format, better, points = false }: {
   if (now === then) return null
   const direction = now > then ? 'up' : 'down'
   const gap = Math.abs(now - then)
-  const text = points ? `${share(gap)} pts` : then ? `${share((100 * gap) / Math.abs(then))}%` : format(gap)
+  const text = points ? `${share(gap)} ${share(gap) === '1' ? 'pt' : 'pts'}` : then ? `${share((100 * gap) / Math.abs(then))}%` : format(gap)
   return { text, direction, tone: better ? (better === direction ? 'good' : 'bad') : 'neutral' }
 }
 /** The one line under a card's number. Detail belongs in the page's status or in the panel. */

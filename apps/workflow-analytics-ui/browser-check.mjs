@@ -392,7 +392,7 @@ const pageChecks = {
   },
   'Review loops': async ({ page }) => {
     const tiles = page.getByRole('group', { name: 'Review loops' })
-    const tile = (label) => tiles.locator('.fg-stat-tile').filter({ hasText: label })
+    const tile = (label) => tiles.locator('.fg-stat-card').filter({ hasText: label })
     // Without a complete period before, a card is its label, number and trend.
     assert.match(await tile('New blockers').innerText(), /^New blockers\s+3\s*$/u)
     assert.match(await tile('Went to arbiter').innerText(), /^Went to arbiter\s+100%\s*$/u)
@@ -412,6 +412,12 @@ const pageChecks = {
     assert.deepEqual(await cells('Regressions'), ['—', '1'])
     assert.deepEqual(await cells('Accepted'), ['—', '0'])
     assert.equal(await page.getByText(/Stop after round 2/u).count(), 0)
+    // The table by day has what the cards show under a pointer. This loop has a round on each of three days.
+    await page.getByRole('button', { name: 'Day', exact: true }).press('Enter')
+    const daily = page.getByRole('region', { name: 'Daily counts' }).getByRole('table')
+    const shown = await daily.getByRole('row').filter({ hasText: '1 of 1' }).getByRole('cell').allTextContents()
+    await page.getByRole('button', { name: 'Round', exact: true }).press('Enter')
+    assert.deepEqual(shown, Array(3).fill(['1', '1', '1', '1 of 1']).flat())
     assert.match(await readNote(page, 'About these decisions'), /include timeouts and retries/u)
     await page.locator('.fg-chart__bar rect').first().waitFor({ timeout: 5000 })
     await page.getByRole('button', { name: 'Review panels' }).press('Enter')
@@ -495,8 +501,11 @@ const checkAnalytics = async ({ browser, url, width, scheme }) => {
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Skip to content')
       const selector = selectors[name] && page.getByLabel(selectors[name], { exact: true })
       if (selector) {
+        // The library's select shows focus with its edge, not a ring.
+        const edge = () => selector.evaluate((element) => getComputedStyle(element).borderColor)
+        const rest = await edge()
         await selector.focus()
-        assert.equal(await selector.evaluate((element) => getComputedStyle(element).outlineStyle), 'solid')
+        assert.notEqual(await edge(), rest)
       }
       const periods = page.getByRole('navigation', { name: 'Date range' })
       assert.equal(await periods.getByRole('link').count(), 5)
@@ -568,17 +577,30 @@ const seedComparison = (stateDir) => {
 const checkOverviewComparison = async ({ page, url }) => {
   const previous = (days) => explorer(page).locator('.analytics-facts > div').filter({ hasText: `Previous ${days} days` }).locator('dd')
   await page.goto(`${url}/overview?days=7#metric=tokens&view=models`)
-  assert.equal(await card(page, 'New tokens').locator('.fg-stat-tile__value').textContent(), '140K')
+  assert.equal(await card(page, 'New tokens').locator('.fg-stat-card__value').textContent(), '140K')
   // More tokens is neither good nor bad.
   await card(page, 'New tokens').getByText(/^vs prior 7d$/u).waitFor({ timeout: 5000 })
   assert.match(await card(page, 'New tokens').locator('.fg-change[data-tone="neutral"]').innerText(), /^up\s*100%$/u)
   assert.equal(await previous(7).textContent(), '70K')
-  // The change and its period share one line in a card of a small phone.
+  // Under a pointer, every card reads the same day.
+  await card(page, 'New tokens').locator('.fg-sparkline svg').scrollIntoViewIfNeeded()
+  const trend = await card(page, 'New tokens').locator('.fg-sparkline svg').boundingBox()
+  await page.mouse.move(trend.x + trend.width - 2, trend.y + trend.height / 2)
+  const readouts = page.locator('.analytics-cards .fg-stat-card__readout')
+  await readouts.first().waitFor({ timeout: 5000 })
+  assert.equal(await card(page, 'New tokens').locator('.fg-stat-card__read').textContent(), '20K')
+  assert.equal(await readouts.count(), await page.locator('.analytics-cards .fg-sparkline').count())
+  assert.equal(new Set(await page.locator('.analytics-cards .fg-stat-card__date').allTextContents()).size, 1)
+  await page.keyboard.press('Escape')
+  await readouts.first().waitFor({ state: 'detached', timeout: 5000 })
+  // The change and its period share one line in a card of a small phone and of a narrow desktop window.
   const wide = page.viewportSize()
-  await page.setViewportSize({ width: 360, height: 800 })
-  const lines = await page.locator('.analytics-cards .fg-stat-tile__context').evaluateAll((found) => found.map((line) => ({ text: line.innerText, fits: [line, line.lastElementChild].every((part) => part.scrollWidth <= part.clientWidth || getComputedStyle(part).display === 'inline'), height: line.offsetHeight })))
-  assert.ok(lines.length > 1)
-  assert.ok(lines.every(({ fits, height }) => fits && height < 30), JSON.stringify(lines))
+  for (const width of [360, 1040]) {
+    await page.setViewportSize({ width, height: 800 })
+    const lines = await page.locator('.analytics-cards .fg-stat-card__context').evaluateAll((found) => found.map((line) => ({ text: line.innerText, fits: [line, line.lastElementChild].every((part) => part.scrollWidth <= part.clientWidth || getComputedStyle(part).display === 'inline'), height: line.offsetHeight })))
+    assert.ok(lines.length > 1)
+    assert.ok(lines.every(({ fits, height }) => fits && height < 30), JSON.stringify(lines))
+  }
   await page.setViewportSize(wide)
   // The chart draws two models and groups the rest. The list names every one.
   assert.deepEqual((await plottedRows(page, 'New tokens by model')).at(-1).slice(1), ['8K', '6K', '6K', '20K'])
@@ -621,7 +643,7 @@ const checkComparison = async ({ browser, url, stateDir }) => {
       // The share that a card leaves out is in the page's status.
       await page.getByText(/^\d+% of \d+ eligible prompts checked\. Compared with/u).waitFor({ timeout: 5000 })
       const tile = card(page, 'Checked prompts')
-      assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '144')
+      assert.equal(await tile.locator('.fg-stat-card__value').textContent(), '144')
       await showView(page, 'Counts')
       const table = (name) => page.getByRole('region', { name, exact: true }).locator('tbody tr')
       await table('Previous period').first().waitFor()
@@ -637,7 +659,7 @@ const checkComparison = async ({ browser, url, stateDir }) => {
       if (capture) await page.screenshot({ path: join(capture, `comparison-${colorScheme}.png`), fullPage: true })
       await selectPeriod(page, 14)
       assert.equal(await page.getByText(/vs prior/u).count(), 0)
-      assert.equal(await tile.locator('.fg-stat-tile__value').textContent(), '256')
+      assert.equal(await tile.locator('.fg-stat-card__value').textContent(), '256')
       await checkOverviewComparison({ page, url })
       if (capture) await page.screenshot({ path: join(capture, `overview-comparison-${colorScheme}.png`), fullPage: true })
     } finally {

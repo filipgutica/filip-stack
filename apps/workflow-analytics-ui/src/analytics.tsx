@@ -1,5 +1,5 @@
-import { useId, useState } from 'react'
-import { Button, SectionHeader, StatusLine } from '@filipgutica/react-ui'
+import { useState } from 'react'
+import { Button, Field, SectionHeader, Select, StatusLine } from '@filipgutica/react-ui'
 import { PageHeader, HubTable, Timestamp, machineName, numeric, quantity as countLabel, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
 
@@ -40,14 +40,13 @@ const Filter = ({ label, value, choices, change }: {
   value: string
   choices: ReadonlyArray<readonly [string, string]>
   change: (value: string) => void
-}) => {
-  const id = useId()
-  return <div className="analytics-filter"><label htmlFor={id}>{label}</label>
-    <select id={id} value={value} onChange={(event) => change(event.target.value)}>
+}) => (
+  <Field label={label}>
+    <Select value={value} onChange={(event) => change(event.target.value)}>
       {choices.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-    </select>
-  </div>
-}
+    </Select>
+  </Field>
+)
 
 const kinds = {
   session: 'Session',
@@ -167,8 +166,8 @@ export const Reports = ({ data: { names, reports, period } }: { data: ReportData
       <div className="analytics-filters">
         <Filter label="Week" value={week} change={(value) => { setWeek(value); setCopy('') }}
           choices={weeks.map((key) => [key, `${key.slice(0, 4)} · ${weekLabel(key)}`])} />
-        <button className="analytics-control" type="button" onClick={copyReport}>Copy report text</button>
-        <button className="analytics-control" type="button" onClick={() => downloadReports(visible, week)}>Download JSON</button>
+        <Button variant="secondary" onClick={copyReport}>Copy report text</Button>
+        <Button variant="secondary" onClick={() => downloadReports(visible, week)}>Download JSON</Button>
       </div>
       {copy && <p className="analytics-meta" role="status">{copy}</p>}
       <div className="analytics-reports">{visible.map((report) => <ReportEntry key={report.night} report={report} names={names} />)}</div>
