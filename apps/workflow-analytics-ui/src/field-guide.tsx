@@ -98,6 +98,10 @@ const Coverage = ({ machines, days, full, missing, partial, open }: {
 }
 
 const total = (list: Day[], key: Field) => list.reduce((sum, day) => sum + day[key]!, 0)
+const checkedShare = (measured: Day[]) => {
+  const eligible = total(measured, 'eligible')
+  return eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible` : 'No eligible prompts'
+}
 // `prior` is null when the two periods cannot be compared.
 const contextOf = (key: typeof keys[number], measured: Day[], prior: Day[] | null) => {
   const change = prior && total(measured, key) - total(prior, key)
@@ -105,10 +109,7 @@ const contextOf = (key: typeof keys[number], measured: Day[], prior: Day[] | nul
   const direction = change && change > 0 ? 'up' : 'down'
   // Fewer misses is better. More checks or captures is neither.
   const shift = change ? <Change direction={direction} tone={key !== 'misses' ? 'neutral' : direction === 'down' ? 'good' : 'bad'}>{count(Math.abs(change))}</Change> : undefined
-  if (key !== 'scored') return { change: shift, context: comparison || undefined }
-  const eligible = total(measured, 'eligible')
-  const share = eligible ? `${Math.round((100 * total(measured, 'scored')) / eligible)}% of ${count(eligible)} eligible` : 'No eligible prompts'
-  return { change: shift, context: comparison ? `${comparison}, ${share}` : share }
+  return { change: shift, context: [comparison, key === 'scored' && checkedShare(measured)].filter(Boolean).join(', ') || undefined }
 }
 
 const Reported = ({ size, full, received, prior, compare }: { size: number; full: number; received: number; prior: Day[]; compare: boolean }) => (
