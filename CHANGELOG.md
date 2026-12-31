@@ -1,3 +1,10 @@
+# [6.118.0](https://github.com/filipgutica/filip-stack/compare/v6.117.2...v6.118.0) (2026-12-31)
+
+
+### Features
+
+* **workflow-analytics:** make the hub an explorable card dashboard ([#508](https://github.com/filipgutica/filip-stack/issues/508)) ([2fdd64d](https://github.com/filipgutica/filip-stack/commit/2fdd64dc4b420a90445ee03d853d539ece40b5b0))
+
 ## [6.117.2](https://github.com/filipgutica/filip-stack/compare/v6.117.1...v6.117.2) (2026-12-29)
 
 
