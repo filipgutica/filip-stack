@@ -48,7 +48,7 @@ Inspect the fastest frame of each move. Separate copies of text mean too few sam
 
 ## Prove it, then extend
 
-First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the strongest visible moment in the picture. For a wipe from dark to light across the whole window, that is the frame where brightness changes fastest. Otherwise use the frame where the feature is uncovered. They should fall within two frames of each other.
+First make about eight seconds with one close-up, one change and one reveal on a hit. Look at stills from the close-up, mid-move, the hit and the hold. Then measure the hit in the sound and the strongest visible moment in the picture. For a wipe between dark and light across the whole window, that is the frame where brightness changes fastest. Otherwise use the frame where the feature is uncovered. They should fall within two frames of each other.
 
 Run HyperFrames' `check` before each render and read its report. It includes `lint` and catches script errors, which render a blank film. Small type is acceptable in the full-window view only when nobody needs to read it.
 
