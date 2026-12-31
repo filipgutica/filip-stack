@@ -251,7 +251,7 @@ export default function FieldGuidePage() {
             An optional nightly job reads the day's sessions in folders you opt in, counts the corrections you
             made and the preferences you repeated, and leaves a short report for your next prompt. The report
             lists preferences you can choose to save, and the local dashboard charts the counts by week. A day
-            whose prompts still wait shows as not scored yet, never as zero corrections.
+            with no scores yet shows as not scored yet, never as zero corrections.
             Review loops, delegates, and token use are counted by{" "}
             <a href="/filip-stack/workflow-analytics/">Workflow Analytics</a>.
           </p>
