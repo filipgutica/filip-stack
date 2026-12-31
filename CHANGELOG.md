@@ -1,3 +1,10 @@
+# [6.128.0](https://github.com/filipgutica/filip-stack/compare/v6.127.0...v6.128.0) (2026-12-31)
+
+
+### Features
+
+* **workflow-analytics:** give machine comparison its own page and chart where tokens go ([#523](https://github.com/filipgutica/filip-stack/issues/523)) ([c7413d5](https://github.com/filipgutica/filip-stack/commit/c7413d5cb2dce03335a857a8c590dee702eecb9e))
+
 # [6.127.0](https://github.com/filipgutica/filip-stack/compare/v6.126.0...v6.127.0) (2026-12-31)
 
 
