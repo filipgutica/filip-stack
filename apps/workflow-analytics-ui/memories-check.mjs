@@ -91,7 +91,6 @@ const open = async ({ browser, url, width, scheme = 'light', path = '/memories' 
 const row = (page, learning) => page.getByRole('button', { name: learning })
 const tab = (page, name) => page.getByRole('tab', { name })
 const panel = (page) => page.getByRole('complementary', { name: 'Details' })
-const focused = (page) => page.evaluate(() => document.activeElement?.textContent ?? '')
 const waitForFocus = (page, text) => page.waitForFunction((wanted) => document.activeElement?.textContent?.includes(wanted), text)
 
 // Every state a reader meets at this width: no page scroll, no WCAG or CSP problem.
@@ -174,7 +173,8 @@ const checkKeyboard = async ({ browser, url, guide }) => {
   assert.equal(statusOf('Avoid flag'), 'withdrawn')
   assert.equal(await row(page, 'Avoid flag arguments').count(), 0)
   await page.getByRole('button', { name: 'Undo', exact: true }).press('Enter')
-  await row(page, 'Avoid flag arguments').waitFor()
+  await waitForFocus(page, 'Avoid flag arguments')
+  await panel(page).getByRole('heading', { name: 'Avoid flag arguments' }).waitFor()
   assert.equal(statusOf('Avoid flag'), 'active')
 
   await page.getByRole('searchbox', { name: 'Search memories' }).fill('threshold clarity')

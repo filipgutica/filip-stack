@@ -206,7 +206,9 @@ const Dashboard = ({ initial }: { initial: List }) => {
     },
     onChanged: ({ action, id, status, next }) => {
       const merged = Boolean(list.memories.find((each) => each.id === id)?.actions.remove?.merge)
-      const target = neighbourOf(rows, id)
+      // An undo from the notice opens the memory it brought back to this tab.
+      const back = viewOf(next.memories.find((each) => each.id === id)!) === view
+      const target = back ? id : neighbourOf(rows, id)
       returnTo.current = target
       setList(next)
       show(narrow ? null : target)
