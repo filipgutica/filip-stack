@@ -1,0 +1,120 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Thread record v1",
+  "description": "An ordered, private checkpoint history. Readers must also check identity, ID uniqueness, earlier supersession targets, valid dates, safe text and parsed links.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "environmentId", "threadId", "revision", "updatedAt", "entries"],
+  "properties": {
+    "schema": { "const": 1 },
+    "environmentId": { "$ref": "#/definitions/id" },
+    "threadId": { "$ref": "#/definitions/id" },
+    "revision": { "$ref": "#/definitions/positive" },
+    "updatedAt": { "$ref": "#/definitions/timestamp" },
+    "entries": { "type": "array", "minItems": 1, "maxItems": 10000, "items": { "$ref": "#/definitions/entry" } }
+  },
+  "definitions": {
+    "id": { "type": "string", "maxLength": 512, "pattern": "^[A-Za-z0-9_:.%/@+-]+$" },
+    "positive": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "timestamp": { "type": "string", "maxLength": 24, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },
+    "label": { "type": "string", "maxLength": 240, "pattern": "\\S" },
+    "detail": { "type": "string", "maxLength": 2000, "pattern": "\\S" },
+    "url": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^(?:https?://[^/?#@\\\\\\s]+(?:/[^?#\\\\\\s]*)?|t3-thread://v2/[a-zA-Z0-9_.:-]+/[a-zA-Z0-9_.:%+-]+)$"
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "at", "title"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["goal", "prompt", "plan-change", "agent", "handoff", "decision", "review-round", "council", "delivery", "note", "result"] },
+        "at": { "$ref": "#/definitions/timestamp" },
+        "title": { "$ref": "#/definitions/label" },
+        "detail": { "$ref": "#/definitions/detail" },
+        "refs": { "$ref": "#/definitions/refs" },
+        "supersedes": { "$ref": "#/definitions/id" },
+        "status": { "enum": ["queued", "running", "blocked", "done", "failed", "cancelled"] },
+        "review": { "$ref": "#/definitions/review" },
+        "council": { "$ref": "#/definitions/council" },
+        "agent": { "$ref": "#/definitions/agent" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "review-round" } } }, "then": { "required": ["review"] }, "else": { "not": { "required": ["review"] } } },
+        { "if": { "properties": { "kind": { "const": "council" } } }, "then": { "required": ["council"] }, "else": { "not": { "required": ["council"] } } },
+        { "if": { "required": ["agent"] }, "then": { "properties": { "kind": { "const": "agent" } } } }
+      ]
+    },
+    "refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "messageId": { "$ref": "#/definitions/id" },
+        "runId": { "$ref": "#/definitions/id" },
+        "planId": { "$ref": "#/definitions/id" },
+        "subagentId": { "$ref": "#/definitions/id" },
+        "parentId": { "$ref": "#/definitions/id" },
+        "forkOf": { "$ref": "#/definitions/id" },
+        "url": { "$ref": "#/definitions/url" }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round", "verdict", "findings"],
+      "properties": {
+        "round": { "$ref": "#/definitions/positive" },
+        "verdict": { "$ref": "#/definitions/label" },
+        "findings": {
+          "type": "array", "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title"],
+            "properties": {
+              "title": { "$ref": "#/definitions/label" },
+              "severity": { "enum": ["blocker", "should", "nit"] },
+            "outcome": { "enum": ["accepted", "rejected", "duplicate", "unrelated", "regression"] },
+            "resolution": { "$ref": "#/definitions/detail" }
+            }
+          }
+        }
+      }
+    },
+    "council": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["votes"],
+      "properties": {
+        "decision": { "$ref": "#/definitions/detail" },
+        "dissent": { "$ref": "#/definitions/detail" },
+        "votes": {
+          "type": "array", "minItems": 1, "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["voter", "choice"],
+            "properties": {
+              "voter": { "$ref": "#/definitions/label" },
+              "choice": { "$ref": "#/definitions/label" },
+              "reason": { "$ref": "#/definitions/detail" }
+            }
+          }
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "role": { "$ref": "#/definitions/label" },
+        "model": { "$ref": "#/definitions/label" },
+        "startedAt": { "$ref": "#/definitions/timestamp" },
+        "endedAt": { "$ref": "#/definitions/timestamp" },
+        "tokens": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      }
+    }
+  }
+}

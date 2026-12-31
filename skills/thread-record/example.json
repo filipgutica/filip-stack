@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "environmentId": "demo",
+  "threadId": "export",
+  "revision": 3,
+  "updatedAt": "2026-10-15T09:24:00.000Z",
+  "entries": [
+    { "id": "goal", "kind": "goal", "at": "2026-10-15T09:00:00.000Z", "title": "Export a report as CSV" },
+    { "id": "export", "kind": "prompt", "at": "2026-10-15T09:00:00.000Z", "title": "Export the whole report as CSV" },
+    { "id": "all", "kind": "plan-change", "at": "2026-10-15T09:01:00.000Z", "title": "Include every column", "refs": { "messageId": "export" } },
+    { "id": "visible", "kind": "prompt", "at": "2026-10-15T09:05:00.000Z", "title": "Keep only the visible columns", "supersedes": "export" },
+    { "id": "columns", "kind": "plan-change", "at": "2026-10-15T09:06:00.000Z", "title": "Read the table’s column selection", "status": "done", "supersedes": "all", "refs": { "messageId": "visible" } },
+    { "id": "choice", "kind": "council", "at": "2026-10-15T09:08:00.000Z", "title": "Which order should the CSV use?", "refs": { "messageId": "visible" }, "council": { "votes": [{ "voter": "Design", "choice": "Screen order" }, { "voter": "Data", "choice": "Schema order", "reason": "Keeps imports stable" }, { "voter": "Support", "choice": "Screen order" }], "dissent": "Data prefers stable imports.", "decision": "Match the table on screen." } },
+    { "id": "build", "kind": "agent", "at": "2026-10-15T09:10:00.000Z", "title": "Build the export", "status": "done", "agent": { "role": "Developer", "model": "Sol", "startedAt": "2026-10-15T09:06:00.000Z", "endedAt": "2026-10-15T09:10:00.000Z" }, "refs": { "messageId": "visible", "subagentId": "dev" } },
+    { "id": "format", "kind": "plan-change", "at": "2026-10-15T09:11:00.000Z", "title": "Format the CSV", "detail": "Match the column order on screen", "status": "done", "refs": { "messageId": "visible" } },
+    { "id": "check", "kind": "agent", "at": "2026-10-15T09:12:00.000Z", "title": "Check hidden fields", "detail": "Found an empty trailing column.", "status": "done", "agent": { "role": "Reviewer", "model": "Opus" }, "refs": { "messageId": "visible", "parentId": "dev", "subagentId": "test" } },
+    { "id": "review", "kind": "review-round", "at": "2026-10-15T09:15:00.000Z", "title": "Review the CSV", "refs": { "messageId": "visible", "subagentId": "test" }, "review": { "round": 1, "verdict": "changes", "findings": [{ "title": "Hidden field left a delimiter", "severity": "should", "outcome": "accepted", "resolution": "Filter before joining columns." }] } },
+    { "id": "pass", "kind": "review-round", "at": "2026-10-15T09:20:00.000Z", "title": "Recheck the delimiter", "refs": { "messageId": "visible", "subagentId": "test" }, "review": { "round": 2, "verdict": "approve", "findings": [] } },
+    { "id": "test", "kind": "plan-change", "at": "2026-10-15T09:21:00.000Z", "title": "Check hidden fields", "detail": "Six export cases passed", "status": "done", "refs": { "messageId": "visible" } },
+    { "id": "preview", "kind": "plan-change", "at": "2026-10-15T09:22:00.000Z", "title": "Verify the preview", "detail": "Compare the download with the table", "status": "running", "refs": { "messageId": "visible" } },
+    { "id": "publish", "kind": "plan-change", "at": "2026-10-15T09:23:00.000Z", "title": "Hand off the report", "status": "queued", "refs": { "messageId": "visible" } },
+    { "id": "csv", "kind": "result", "at": "2026-10-15T09:24:00.000Z", "title": "Visible columns match the table", "detail": "All six export cases passed.", "status": "done", "refs": { "messageId": "visible", "url": "https://example.org/reports/export" } }
+  ]
+}
