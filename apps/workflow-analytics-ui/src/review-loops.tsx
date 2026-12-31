@@ -8,9 +8,10 @@ type Outcome = keyof typeof labels
 type Outcomes = Record<Outcome, number> & { tracked: number; recorded: number }
 type Findings = { rounds: number; blocker: number; should: number }
 type Round = Findings & { round: string; outcomes?: Outcomes }
-type Totals = Findings & { loops: number; arbitrated: number }
-type Pair = Totals & { implementer: string; reviewer: string }
-type Models = { pairs: Pair[]; loops: number; arbitrated: number; unmatched: number }
+/** `untracked` loops have a round from before models and arbiters were recorded. */
+type Totals = Findings & { loops: number; arbitrated: number; untracked: number }
+type Pair = Omit<Totals, 'untracked'> & { implementer: string; reviewer: string }
+type Models = { pairs: Pair[]; loops: number; arbitrated: number; untracked: number; unmatched: number }
 type Kind = { kind: 'review-loop' | 'review-panel'; runs: number; rounds: Round[]; daily: ({ date: string } & Partial<Totals>)[]; before: Totals | null; models?: Models }
 export type ReviewLoopsData = { period: Period; kinds: Kind[] }
 
@@ -65,20 +66,20 @@ const groupPairs = (pairs: Pair[], grouping: Grouping) => {
 const perRound = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const ByModel = ({ models, grouping, choose }: { models: Models; grouping: Grouping; choose: (grouping: Grouping) => void }) => {
   const { sides, rows } = groupPairs(models.pairs, grouping)
-  const { loops, arbitrated, unmatched } = models
+  const { loops, arbitrated, untracked, unmatched } = models
   return <Card>
     <CardHeader>
       <div className="analytics-heading">
         <div className="analytics-titled">
           <CardTitle asChild><h2>Loops by model</h2></CardTitle>
           <InfoTip label="About these models">
-            <p>The implementer is the delegate that built the change, when its brief or reply names the loop’s branch or pull request. Otherwise it is the model that ran the session. Unknown means a delegate in the same repo may have built it, or the model is not on the list.</p>
+            <p>The implementer is the delegate that built the change, when its brief or reply names the loop’s branch, pull request or issue. Otherwise it is the model that ran the session. Unknown means a delegate of another model may have built it, or the model is not on the list.</p>
             <p>A loop counts once. When its rounds had different models, it is under Several models. Loops with rounds from before models were recorded are left out.</p>
             <p>Findings are new blockers and should-fix findings, estimated from the reviewers’ replies. A high count can mean a stricter reviewer or a weaker change.</p>
           </InfoTip>
         </div>
         <p className="analytics-meta">{!loops ? 'No loops with recorded models in this period.'
-          : `${whole.format(arbitrated)} of ${quantity(loops, 'loop')} went to an arbiter.${unmatched ? ` ${quantity(unmatched, 'more arbiter call')} named no loop.` : ''}`}</p>
+          : `${whole.format(arbitrated)} of ${quantity(loops, 'loop')} went to an arbiter.${untracked ? ` ${quantity(untracked, 'earlier loop')} recorded no models.` : ''}${unmatched ? ` ${quantity(unmatched, 'more arbiter call')} named no loop.` : ''}`}</p>
       </div>
       {loops > 0 && <CardActions>
         <SegmentedControl variant="plain" size="sm" label="Group by" value={grouping} onValueChange={choose}
@@ -97,16 +98,18 @@ const ByModel = ({ models, grouping, choose }: { models: Models; grouping: Group
   </Card>
 }
 
-type TileProps = { label: string; now: number | null; then: number | null | undefined; format: (value: number) => string; size: number; daily: (number | null)[]; kind?: 'line' | 'bar'; days: string; empty?: string }
-const Tile = ({ label, now, then, format, size, daily, kind = 'bar', days, empty }: TileProps) => {
+type TileProps = { label: string; now: number | null; then: number | null | undefined; format: (value: number) => string; size: number; daily: (number | null)[]; kind?: 'line' | 'bar'; days: string; empty?: string; points?: boolean }
+const Tile = ({ label, now, then, format, size, daily, kind = 'bar', days, empty, points }: TileProps) => {
   const comparable = now !== null && typeof then === 'number'
-  const change: Shift | null = comparable ? shiftOf({ now, then, format }) : null
+  const change: Shift | null = comparable ? shiftOf({ now, then, format, points }) : null
   return <StatTile label={label} value={now === null ? '—' : format(now)}
     change={change && <Change direction={change.direction} tone={change.tone}>{change.text}</Change>}
     context={comparable ? compared(size, change) : now === null ? empty : undefined}
     trend={daily.some((value) => value !== null) && <Sparkline hideLabel kind={kind} label={`${label} by day, ${days}`} values={daily} />} />
 }
 
+// The badge is the gap between the two printed figures.
+const rounded = (value: number | null) => (value === null ? null : Math.round(value))
 const arbiterShare = (totals?: Partial<Totals> | null) => percent(totals?.arbitrated ?? 0, totals?.loops ?? 0)
 
 const KindPanel = ({ period, kind, rounds, daily, before, models, grouping, choose }: Kind & { period: Period; grouping: Grouping; choose: (grouping: Grouping) => void }) => {
@@ -122,8 +125,8 @@ const KindPanel = ({ period, kind, rounds, daily, before, models, grouping, choo
       <Tile {...shared} {...count('blocker')} label="New blockers" />
       <Tile {...shared} {...count('should')} label="Should-fix findings" />
       <Tile {...shared} {...count('rounds')} label="Reviews" />
-      {models && <Tile {...shared} label="Went to arbiter" kind="line" empty="Not recorded yet" format={share}
-        now={arbiterShare(models)} then={arbiterShare(before)} daily={daily.map(arbiterShare)} />}
+      {models && <Tile {...shared} label="Went to arbiter" kind="line" points empty="Not recorded yet" format={share}
+        now={rounded(arbiterShare(models))} then={models.untracked || before?.untracked ? null : rounded(arbiterShare(before))} daily={daily.map(arbiterShare)} />}
     </StatTiles>
     {models && <ByModel {...{ models, grouping, choose }} />}
     <div className="analytics-pair">

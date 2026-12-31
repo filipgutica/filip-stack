@@ -19,8 +19,8 @@ const inlineReports = (text, thread, task) => {
 // attribute combined output to one of several calls.
 const statusTask = (event) => {
   const { name, input } = unwrapToolCall(event)
-  if (name === t3('task_status')) return input.taskId
-  if (name !== 'exec' || typeof input.command !== 'string') return null
+  if (name === t3('task_status')) return input?.taskId
+  if (name !== 'exec' || typeof input?.command !== 'string') return null
   const code = input.command
   if (code.indexOf('tools.') !== code.lastIndexOf('tools.')) return null
   return code.match(/tools\.mcp__t3_code__task_status\(\s*\{\s*["']?taskId["']?\s*:\s*["']([^"']+)["']/u)?.[1]

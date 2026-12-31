@@ -15,14 +15,20 @@ export const percent = (part: number, all: number) => (all ? (100 * part) / all 
 /** How a card's number moved since the period before. */
 export type Shift = { text: string; direction: 'up' | 'down'; tone: 'good' | 'bad' | 'neutral' }
 // A decimal helps only a small change. The badge and its period share one line of a phone's card.
-const share = (value: number) => (value < 10 ? tenths : whole).format(Math.round(value * 10) / 10)
+const share = (value: number) => (value < 0.1 ? '<0.1' : (value < 10 ? tenths : whole).format(Math.round(value * 10) / 10))
 const tenths = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
-/** The move as a percentage. From zero there is none, so it is the difference. Null when nothing moved. */
-export const shiftOf = ({ now, then, format, better }: { now: number; then: number; format: (value: number) => string; better?: Shift['direction'] }): Shift | null => {
+/**
+ * The move as a percentage. From zero there is none, so it is the difference. A figure that is itself a percentage
+ * moves in points, because a percentage of one reads as the difference. Null when nothing moved.
+ */
+export const shiftOf = ({ now, then, format, better, points = false }: {
+  now: number; then: number; format: (value: number) => string; better?: Shift['direction']; points?: boolean
+}): Shift | null => {
   if (now === then) return null
   const direction = now > then ? 'up' : 'down'
   const gap = Math.abs(now - then)
-  return { text: then ? `${share((100 * gap) / Math.abs(then))}%` : format(gap), direction, tone: better ? (better === direction ? 'good' : 'bad') : 'neutral' }
+  const text = points ? `${share(gap)} pts` : then ? `${share((100 * gap) / Math.abs(then))}%` : format(gap)
+  return { text, direction, tone: better ? (better === direction ? 'good' : 'bad') : 'neutral' }
 }
 /** The one line under a card's number. Detail belongs in the page's status or in the panel. */
 export const compared = (size: number, change: Shift | null) => `${change ? 'vs' : 'Same as'} prior ${size}d`

@@ -233,7 +233,8 @@ that sends that count sent it on every day of both. Otherwise the panel says why
 there is no comparison. Corrections from before the baseline date are never
 compared with later ones, and 180 days has no earlier period.
 The change is a percentage of the earlier figure. From zero there is no
-percentage, so the chip shows the plain difference. A card with no chip or
+percentage, so the chip shows the plain difference. A figure that is itself a
+percentage changes in points, such as "3 pts". A card with no chip or
 period has nothing complete to compare with. Green is better and red is worse,
 for the metrics where one direction is better: fewer corrections, fewer rounds
 per PR, more launches with no follow-up, and fewer misses. Other changes stay
@@ -310,14 +311,16 @@ and who reviewed it. **Went to arbiter** is the share of those loops with at
 least one arbiter call, so a retried arbiter counts once.
 
 - The implementer is an implementation delegate whose brief or reply names the
-  loop's branch or pull request. Without one it is the model that ran the
-  session. When a delegate in the same repo may have built it, it is Unknown.
+  loop's branch or pull request, or the only one that shares an issue with it.
+  Without one it is the model that ran the session. When a delegate of another
+  model may have built it, it is Unknown.
 - The reviewer is the model that the review launch asked for.
 - A loop whose rounds used different models is under Several models.
 - An arbiter joins the loop that its title, pull request or branch names.
   Otherwise it joins the loop reviewed last in that session, unless they name
-  different repos. The page counts the rest apart.
-- A loop with a round from before models were recorded is left out.
+  different work. The page counts the rest apart.
+- A loop with a round from before models were recorded is left out. The card
+  compares two periods only when neither has one.
 
 Only listed model names leave the machine, and any other name is sent as
 `unknown`. No title or brief text is sent. Upgrade the hub before collectors,

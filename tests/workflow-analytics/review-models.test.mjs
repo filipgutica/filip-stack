@@ -36,6 +36,7 @@ test('a round names who led, who built the reviewed branch or pull request, and 
     // Nothing says whether a delegate in this repo built it.
     launch({ title: 'review-loop round 1/2 unclear', task: 'Review workspace/app.', model: sol }),
   ])
+  assert.equal(new Set(rounds.slice(0, 2).map(({ run }) => run)).size, 1)
   assert.deepEqual(rounds.map(({ models }) => models), [
     { lead: opus, builder: sol, reviewer: 'gemini-4-neon' },
     { lead: opus, builder: sol, reviewer: 'gemini-4-neon' },
@@ -43,6 +44,46 @@ test('a round names who led, who built the reviewed branch or pull request, and 
     { lead: opus, builder: null, reviewer: sol },
     { lead: opus, builder: 'unknown', reviewer: sol },
   ])
+})
+
+test('an issue number can point to a builder but never rules one out', async (t) => {
+  const build = (title, task, model) => launch({ role: 'implementation', title, task, model })
+  const builders = async (...rows) => (await collected(t, rows)).rounds.map(({ models }) => models.builder)
+  const review = (task, title = 'review-loop round 1/2 example/app#45') => launch({ title, task, model: sol })
+  // Issue 44 is not another pull request than 45.
+  assert.deepEqual(await builders(build('Rows', 'Implement issue #44 in workspace/app.', sol), review('')), ['unknown'])
+  assert.deepEqual(await builders(build('Rows', 'Implement #44 in workspace/app.', sol), review('It is part of #44.')), [sol])
+  // Two delegates share the issue, so the branch decides, and without one nobody can tell.
+  const both = ['feat/a', 'feat/b'].map((branch, index) => build(branch, `Branch ${branch} in workspace/app. Part of #44.`, [sol, 'claude-sonnet-5-6'][index]))
+  assert.deepEqual(await builders(...both, review('Part of #44. Branch feat/a.', 'review-loop round 1/2 rows')), [sol])
+  assert.deepEqual(await builders(...both, review('Part of #44.', 'review-loop round 1/2 rows')), ['unknown'])
+  // A brief that names nothing may be this work, unless the lead has the same model anyway.
+  assert.deepEqual(await builders(build('Build the export', '', sol), review('In workspace/app.')), ['unknown'])
+  assert.deepEqual(await builders(build('Build the export', '', opus), review('In workspace/app.')), [null])
+})
+
+test('a brief without a title starts with one', async (t) => {
+  const agent = (prompt, description, model = sol) => claude.tool({ name: 'Agent', at, model: opus, input: { subagent_type: 'reviewer', prompt, description, model } })
+  const { rounds, arbiters } = await collected(t, [
+    agent('review-loop round 1/2 arbiter\nReview workspace/app.', 'Review arbiter'),
+    agent('review-loop round 1/2 export\nReview workspace/app.'),
+    agent('review-loop arbiter export\nSettle S1.', undefined, astra),
+  ])
+  assert.deepEqual(rounds.map(({ round }) => round), [1, 1])
+  assert.deepEqual(arbiters.map(({ run, model }) => [run, model]), [[rounds[1].run, astra]])
+})
+
+test('a call with fields that are not text, or an id missing, cannot stop the day or slow it down', async (t) => {
+  const build = launch({ role: 'implementation', title: 'Rows', model: sol })
+  const status = claude.tool({ name: 'mcp__t3-code__tool_call', at, input: { name: 'task_status', arguments: 'null' } })
+  const started = performance.now()
+  const { rounds } = await collected(t, [
+    build, claude.result({ toolUseId: build.message.content[0].id, at, text: `{"taskId":"t-1"}${'a.'.repeat(100_000)}` }), status,
+    launch({ title: { toString: null }, task: 'review-loop round 1/2 export' }),
+    launch({ title: 'review-loop round 1/2 export', model: { toString: null } }),
+  ])
+  assert.deepEqual(rounds.at(-1).models, { lead: opus, builder: 'unknown', reviewer: 'unknown' })
+  assert.ok(performance.now() - started < 5_000)
 })
 
 test('a delegate names the pull request in its reply, and a model outside the list never leaves the machine', async (t) => {
@@ -75,15 +116,16 @@ test('an arbiter joins its own loop and changes no round', async (t) => {
 
 test('council arbiters, fixes to arbiter code, and rounds about arbiters are not a loop\'s arbiter', async (t) => {
   const { rounds, arbiters } = await collected(t, [
-    launch({ title: 'review-loop round 1/2 arbiter', task: 'Review workspace/app.', model: sol }),
+    launch({ title: 'review-loop round 1/2 arbiter', task: 'Review workspace/app, branch feat/arbiter.', model: sol }),
     launch({ title: 'Council arbiter', model: astra }),
     launch({ title: 'Arbiter: storage choice', task: 'Council run ID: abc-1', model: astra }),
     launch({ role: 'implementation', title: 'Arbiter parsing fix', model: sol }),
-    // It names a repo that no loop here reviewed.
+    // Each names work that no loop here reviewed.
+    launch({ title: 'review-loop arbiter paging', task: 'In workspace/app, branch feat/paging.', model: astra }),
     launch({ title: 'review-loop arbiter example/site#9', task: 'In workspace/site.', model: astra }),
   ])
   assert.equal(rounds.length, 1)
-  assert.deepEqual(arbiters.map(({ run }) => run), [null])
+  assert.deepEqual(arbiters.map(({ run }) => run), [null, null])
 })
 
 test('a Codex lead has the model of the turn that launched the review', async (t) => {

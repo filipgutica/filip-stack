@@ -132,13 +132,15 @@ const better: Partial<Record<MetricId, Shift['direction']>> = { corrections: 'do
 
 /** The headline of the period before, or why there is none. */
 type Before = { value: string; change: Shift | null } | { reason: string }
-const before = (scope: Scope, { id, now, headline, format, digits }: {
+const before = (scope: Scope, { id, now, headline, format, digits, points }: {
   id: MetricId
   now: Value
   headline: (range: Range, rows: Day[]) => Value
   format: (value: number) => string
   /** The decimals a rate prints with. Its change is between the two printed figures, so a reader can check it. */
   digits?: number
+  /** The headline is a percentage. */
+  points?: boolean
 }): Before => {
   const { data, machine } = scope
   const { previous } = data
@@ -148,7 +150,7 @@ const before = (scope: Scope, { id, now, headline, format, digits }: {
   const value = headline(previous, previous[id === 'corrections' ? 'fieldGuide' : 'days'].filter((day) => readingsOf(id, day).length > 0 && (machine === null || day.machine === machine)))
   if (value === null || now === null) return { reason: 'no count' }
   const [then, current] = digits === undefined ? [value, now] : [Number(value.toFixed(digits)), Number(now.toFixed(digits))]
-  return { value: format(value), change: shiftOf({ now: current, then, format, better: better[id] }) }
+  return { value: format(value), change: shiftOf({ now: current, then, format, better: better[id], points }) }
 }
 const beforeFact = ({ data: { period } }: Scope, found: Before) => ({ label: `Previous ${period.size} days`, value: 'value' in found ? found.value : found.reason[0].toUpperCase() + found.reason.slice(1) })
 const withBefore = ({ data: { period } }: Scope, found: Before) => 'value' in found
@@ -276,7 +278,7 @@ const followUps = (scope: Scope): Metric => {
   const first = total(rows, 'firstTime')
   const work = total(rows, 'workDelegates')
   const points = daily(dates, rows, (found) => [withoutFollowUp(found)])
-  const earlier = before(scope, { id: 'follow-ups', now: percent(first, work), headline: (_, found) => withoutFollowUp(found), format: wholePercent, digits: 0 })
+  const earlier = before(scope, { id: 'follow-ups', now: percent(first, work), headline: (_, found) => withoutFollowUp(found), format: wholePercent, digits: 0, points: true })
   return {
     id: 'follow-ups', label: 'No follow-up', spark: points.map(({ values: [value] }) => value),
     value: dash(percent(first, work), wholePercent),

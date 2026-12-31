@@ -151,11 +151,13 @@ const findingTotals = (rows) => ({
 /**
  * The loops by who built and who reviewed them, and which went to an arbiter. A loop with any round
  * from before models were recorded is left out, because its arbiter would be missing too. A loop
- * whose rounds differ is one of "several", so each loop counts once.
+ * whose rounds differ is one of "several", so each loop counts once. An arbiter belongs to its
+ * loop's dates, because it can run after midnight.
  */
 const loopModels = (rounds, arbiters) => {
   const settled = new Set(arbiters.filter(({ run }) => run).map(runOf))
-  const loops = [...Map.groupBy(rounds, runOf)].filter(([, rows]) => rows.every(({ models }) => models)).map(([run, rows]) => ({
+  const runs = [...Map.groupBy(rounds, runOf)]
+  const loops = runs.filter(([, rows]) => rows.every(({ models }) => models)).map(([run, rows]) => ({
     // The lead built it unless a delegate did.
     implementer: one(rows.map(({ models }) => models.builder ?? models.lead)),
     reviewer: one(rows.map(({ models }) => models.reviewer)),
@@ -167,15 +169,13 @@ const loopModels = (rounds, arbiters) => {
   }))
   return {
     pairs: pairs.sort((a, b) => b.loops - a.loops || `${a.implementer} ${a.reviewer}`.localeCompare(`${b.implementer} ${b.reviewer}`)),
-    loops: loops.length, arbitrated: sum(loops.map(({ arbitrated }) => arbitrated)),
-    // An arbiter whose brief names no loop still ran.
-    unmatched: arbiters.filter(({ run }) => !run).length,
+    loops: loops.length, arbitrated: sum(loops.map(({ arbitrated }) => arbitrated)), untracked: runs.length - loops.length,
   }
 }
 
 const loopTotals = (rounds, arbiters) => {
-  const { loops, arbitrated } = loopModels(rounds, arbiters)
-  return { rounds: rounds.length, ...findingTotals(rounds), loops, arbitrated }
+  const { loops, arbitrated, untracked } = loopModels(rounds, arbiters)
+  return { rounds: rounds.length, ...findingTotals(rounds), loops, arbitrated, untracked }
 }
 
 /**
@@ -197,7 +197,7 @@ const reviewLoops = (db, { start, end, size }) => {
       const loop = kind === 'review-loop'
       const arbiters = loop ? rows.filter((row) => row.kind === 'review-arbiter') : []
       const within = (list, first, last) => list.filter(({ date }) => date >= first && date <= last)
-      const [all, currentArbiters] = [rounds.filter(({ reviewKind }) => reviewKind === kind), within(arbiters, start, end)]
+      const all = rounds.filter(({ reviewKind }) => reviewKind === kind)
       const priorEnd = dateBefore({ date: start, days: 1 })
       return {
         kind,
@@ -210,10 +210,11 @@ const reviewLoops = (db, { start, end, size }) => {
         })),
         // A count from fewer machines would look like a drop, so that day is a gap.
         daily: datesBetween({ from: start, to: end }).map((date) => ({
-          date, ...(!missing.has(date) && loopTotals(within(now, date, date), within(currentArbiters, date, date))),
+          date, ...(!missing.has(date) && loopTotals(within(now, date, date), arbiters)),
         })),
-        before: compared ? loopTotals(within(all, from, priorEnd), within(arbiters, from, priorEnd)) : null,
-        ...(loop && { models: loopModels(now, currentArbiters) }),
+        before: compared ? loopTotals(within(all, from, priorEnd), arbiters) : null,
+        // An arbiter whose brief names no loop still ran.
+        ...(loop && { models: { ...loopModels(now, arbiters), unmatched: within(arbiters, start, end).filter(({ run }) => !run).length } }),
       }
     }),
   }
