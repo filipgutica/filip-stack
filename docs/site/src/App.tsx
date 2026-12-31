@@ -56,7 +56,8 @@ const WorkflowAnalyticsPage = () => (
       <h2 id="stored-data">What the hub stores</h2>
       <p>
         The hub stores counts, fixed categories, and keyed identifiers formatted as <code>k:</code> followed
-        by 64 hexadecimal characters. The pages omit those identifiers.
+        by 64 hexadecimal characters. The pages omit those identifiers. It never stores memory text: the
+        Memory page reads it from Field Guide each time you open it.
       </p>
     </section>
     <section aria-labelledby="try-the-demo">
@@ -80,6 +81,14 @@ const WorkflowAnalyticsPage = () => (
         Set up the hub on one always-on Linux machine. Setup prints the Tailscale Serve command for you to
         run, and refuses while Funnel is on. Rerun it after an update, and roll back to the previous release
         if the update misbehaves. <a href={`${repository}#set-up-the-hub`}>Read the hub setup steps</a>.
+      </p>
+    </section>
+    <section aria-labelledby="review-memories">
+      <h2 id="review-memories">Review what agents remember</h2>
+      <p>
+        The Memory page lists the Field Guide memories on the hub machine. Promote a suggestion so agents
+        start using it, or remove a memory and undo that later. It is off by default, and only the machines
+        you list can open it. <a href={`${repository}#review-memories-on-the-hub`}>Turn on the page</a>.
       </p>
     </section>
     <section aria-labelledby="collect-counts">

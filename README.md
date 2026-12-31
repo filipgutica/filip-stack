@@ -196,7 +196,7 @@ codex plugin add field-guide@filip-stack        # Codex, then restart Codex
 ## Workflow Analytics
 
 Try the hub with synthetic data from a source checkout. The browser check
-starts the hub, sends the fixture, exercises the five pages, and exits.
+starts the hub, sends the fixture, exercises the six pages, and exits.
 
 ```sh
 pnpm --dir apps/workflow-analytics-ui install --frozen-lockfile
@@ -440,6 +440,35 @@ The reader still needs an allowed login. In Safari and other browsers that
 confirmation page that contains no dashboard data. The second tap opens
 Overview from the hub itself. If the browser also hides the referrer, paste
 the Overview address into the address bar.
+
+### Review memories on the hub
+
+The **Memory** page lists the memories of the Field Guide on the hub machine.
+You can promote a suggestion, remove a memory, and undo a removal. The page is
+off until you add this block to the hub config and rerun `setup`:
+
+```json
+"memories": { "guideRoot": "/home/user/.field-guide", "machines": ["machine-a"] }
+```
+
+- `guideRoot` is the absolute guide root on the hub machine. The hub runs the
+  Field Guide command installed in its `runner/` folder, so set up Field
+  Guide's nightly report or hub sync there first.
+- `machines` lists the labels, from the `machines` map, that may open the page.
+  An allowed login on any other machine sees that access is limited, and no
+  memory, count or subject.
+- Update Field Guide on every synced machine first. A machine with an earlier
+  version makes a suggestion active when you undo its removal.
+
+Changes reach your other machines through Field Guide's own sync. Suggestions
+that only another machine holds are not listed. **Shown** counts how often Field
+Guide gave a memory to an agent on the hub machine in the last three months, not
+whether the agent used it. A removal keeps the memory's history. See
+[Review memories yourself](plugins/field-guide/skills/field-guide/references/storage.md#review-memories-yourself)
+for the rules and the same actions on the command line.
+
+To try the page on a scratch guide, run
+`node "$server" serve --dev --memories <guide-root>`.
 
 ### Set up a client
 

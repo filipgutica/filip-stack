@@ -60,6 +60,7 @@ export const pageContents: Partial<Record<string, readonly SiteNavGroup[]>> = {
         { href: "#stored-data", label: "What the hub stores" },
         { href: "#try-the-demo", label: "Try the synthetic demo" },
         { href: "#run-a-hub", label: "Run your own hub" },
+        { href: "#review-memories", label: "Review what agents remember" },
         { href: "#collect-counts", label: "Collect your counts" },
         { href: "#keep-history", label: "Keep your Field Guide history" },
         { href: "#field-guide-section", label: "Show Field Guide counts" },

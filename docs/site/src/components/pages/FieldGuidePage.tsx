@@ -18,6 +18,10 @@ const management = [
     description: "Reverses the last saved learning.",
   },
   {
+    command: "Open Memory on the Workflow Analytics hub",
+    description: "Lists every memory, and lets you promote, remove or restore one yourself (off by default).",
+  },
+  {
     command: "Ask the agent to consolidate overlapping guidance",
     description: "Merges overlapping project records into one and gives an undo command.",
   },
@@ -298,8 +302,8 @@ export default function FieldGuidePage() {
             </li>
             <li>
               Undoing a replacement or an archive reaches other machines after repeated syncs. It reverses
-              only its own change, while withdrawals or other retirements of the same record still win. Only
-              an archive of active shared guidance, undone on the machine that made it within 90 days, can be
+              only its own change, while another machine's removal of the same record still wins. A removal can
+              be undone on the machine that made it, at any time. Only an archive of active shared guidance, undone on the machine that made it within 90 days, can be
               reversed; other archives stay final.
             </li>
             <li>
