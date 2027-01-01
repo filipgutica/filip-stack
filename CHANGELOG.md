@@ -1,3 +1,10 @@
+## [6.131.1](https://github.com/filipgutica/filip-stack/compare/v6.131.0...v6.131.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **pr:** make artifact recordings viewable ([#527](https://github.com/filipgutica/filip-stack/issues/527)) ([e444a3b](https://github.com/filipgutica/filip-stack/commit/e444a3bec4124118a5c165d542b4244dc4525253))
+
 # [6.131.0](https://github.com/filipgutica/filip-stack/compare/v6.130.0...v6.131.0) (2027-01-01)
 
 
