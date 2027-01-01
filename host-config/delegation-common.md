@@ -4,7 +4,7 @@
 - Discovery, advice, planning and review are read-only. Delegated planning and adversarial review may use read-only discovery helpers. Other delegates work solo unless you authorize more.
 - Unattended children must need no interactive approval. Keep writes and temporary files in the workspace and name allowed outside reads. On a stall or approval prompt, retry once with tighter paths or another target, or report the gap.
 - For Antigravity, also give the format and my preferences, and put its inputs in the brief or its workspace, because it prompts for outside reads.
-- When I ask one agent to own an outcome through delivery, use `delegate-e2e`.
+- When one agent should own an outcome through delivery, use `delegate-e2e`. You may hand over a piece of work I already authorized without asking when it clearly benefits. Ask me before handing over the whole task, unless I already asked for that.
 
 ## Effort and failure
 

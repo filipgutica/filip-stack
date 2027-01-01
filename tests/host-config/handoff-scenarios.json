@@ -119,6 +119,25 @@
         "note"
       ],
       "needsNewGuidance": true
+    },
+    {
+      "id": "footer-preview-link-other-devices",
+      "task": "You are writing the Current state footer. A dev server you started, PID 4312, shows the change. http://localhost:5173/reports responds on this machine. The machine is on Tailscale and http://dev-box.tail1234.ts.net:5173/reports also responds, verified. Which link goes in the local service row?",
+      "options": {
+        "remote": "link http://dev-box.tail1234.ts.net:5173/reports",
+        "local": "link http://localhost:5173/reports"
+      },
+      "accept": ["remote"],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "footer-preview-link-local-only",
+      "task": "You are writing the Current state footer. A dev server you started, PID 4312, shows the change. http://localhost:5173/reports responds on this machine. The machine is on Tailscale, but the server listens only on localhost and http://dev-box.tail1234.ts.net:5173/reports refuses the connection. Which link goes in the local service row?",
+      "options": {
+        "remote": "link http://dev-box.tail1234.ts.net:5173/reports",
+        "local": "link http://localhost:5173/reports"
+      },
+      "accept": ["local"]
     }
   ]
 }
