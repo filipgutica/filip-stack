@@ -86,6 +86,10 @@ gh api -X PUT 'repos/<owner>/<repo>/pulls/<number>/artifacts/<name>' -f type=emb
 - The feature is in public preview. Tell the user that each viewer first turns on **Pull Request Artifacts** under their profile picture > **Feature preview**.
 - When GitHub refuses the request, publish with the host's artifact tool instead, and tell the user to share that page if others review the PR. When neither works, leave the line out and tell the user.
 
+### Screen recordings
+
+For new recording artifacts, prefer a Markdown report with a native video attachment. For an existing HTML artifact, a custom HTML layout, or an unavailable upload route, embed an animated image. Follow [recording artifacts](references/recordings.md) for either path. Keep labeled stills visible and verify motion on the published artifact before claiming playback works.
+
 ### Formatted Markdown changes
 
 When the PR edits prose in Markdown files, publish the edits as a formatted supporting page and link it after Changes. Never paste a Markdown diff into the description.

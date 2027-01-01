@@ -48,6 +48,11 @@ that can use the GitHub CLI. GitHub is still previewing that tab. To see it,
 select your profile picture, then **Feature preview**, and turn on **Pull
 Request Artifacts**.
 
+For a screen recording, use GitHub's native video player in a Markdown
+artifact, or an animated image in a self-contained HTML artifact. Labeled
+screenshots show the key states even if playback is unavailable. See the
+[publishing steps](https://github.com/filipgutica/filip-stack/blob/main/skills/pr/references/recordings.md).
+
 [SKILL.md](https://github.com/filipgutica/filip-stack/blob/main/skills/pr/SKILL.md)
 has the rules for each part, and
 [visual shapes](https://github.com/filipgutica/filip-stack/blob/main/skills/pr/references/visuals.md)
