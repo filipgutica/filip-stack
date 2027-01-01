@@ -1,6 +1,6 @@
 ---
 name: delegate-e2e
-description: Use only when the user explicitly asks another agent to own an outcome end to end, or asks you to choose work for another agent to take through delivery. Exclude requests for advice, review, ordinary parallel implementation, or a summary to resume later.
+description: Use when the user asks another agent to own an outcome end to end or asks you to choose such work, or when an independent piece of work the user already authorized would clearly benefit from its own owner through delivery. Exclude requests for advice, review, ordinary parallel implementation, or a summary to resume later.
 ---
 
 # Delegate end to end
@@ -14,6 +14,9 @@ of the work, integration and communication with the user.
 - Honor the named task, including a whole issue. When invited to choose, pick
   a substantial independent outcome with its own acceptance check and no
   competing writes. If nothing fits, say why and keep the work here.
+- Without a request, hand over only a piece that meets that same test inside
+  work the user already authorized, and tell the user who owns it. Ask before
+  handing over the whole task or anything outside that authorization.
 - Use the requested model. Otherwise follow the host's routing rules. Verify
   availability and permissions before launch. Report a missing requested model instead
   of silently substituting.
