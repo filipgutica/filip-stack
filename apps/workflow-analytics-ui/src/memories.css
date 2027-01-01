@@ -25,6 +25,7 @@
 }
 
 .memories-count {
+  margin-inline-start: var(--space-1);
   color: var(--color-muted);
   font-weight: var(--weight-regular);
 }

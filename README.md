@@ -555,9 +555,10 @@ the Overview address into the address bar.
 
 ### Review memories on the hub
 
-The **Memory** page lists the memories of the Field Guide on the hub machine.
-You can promote a suggestion, remove a memory, and undo a removal. The page is
-off until you add this block to the hub config and rerun `setup`:
+Open **Field Guide** in the menu and choose **Memories** to list the memories of
+the Field Guide on the hub machine. You can promote a suggestion, remove a
+memory, and undo a removal. Memories is off until you add this block to the hub
+config and rerun `setup`:
 
 ```json
 "memories": { "guideRoot": "/home/user/.field-guide", "machines": ["machine-a"] }
@@ -676,9 +677,10 @@ every date in the export again, for example after `drop --integration
 field-guide` on the hub. It also repairs stale hub counts after a lost
 acknowledgement followed by an export that reverted to earlier counts.
 
-The hub keeps the rows in their own table and shows a Field Guide page, linked
-from the navigation only while a machine has sent rows inside the 180-day
-window. Choose a range to see checked prompts, captures and
+The hub keeps the rows in their own table and shows them under **Field Guide**
+in the menu, as **Activity**, only while a machine has sent rows inside the
+180-day window. With [Memories](#review-memories-on-the-hub) on too, a switch
+under the title moves between the two. Choose a range to see checked prompts, captures and
 misses through yesterday by the hub clock. Press a tile to chart it. The daily
 counts, previous period, weekly misses and machines open below the chart.
 Scoring means checking eligible prompts for corrections to the agent. Its

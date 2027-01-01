@@ -1,4 +1,4 @@
-// The Memory page in a browser, on its own dev hub and a scratch guide with synthetic memories.
+// Field Guide's Memories page in a browser, on its own dev hub and a scratch guide with synthetic memories.
 import './shifted-clock.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -108,7 +108,7 @@ const open = async ({ browser, url, width, scheme = 'light', path = '/memories',
   })
   if (earlyFrames) await page.addInitScript(() => { window.requestAnimationFrame = (run) => { queueMicrotask(() => run(performance.now())); return 0 } })
   await page.goto(`${url}${path}`)
-  await page.getByRole('heading', { name: /^Memory/u, level: 1 }).waitFor()
+  await page.getByRole('heading', { name: 'Field Guide', level: 1, exact: true }).waitFor()
   return { page, errors, close: async () => {
     assert.deepEqual(crashes, [])
     await context.close()
@@ -131,6 +131,7 @@ const checkLayout = async ({ browser, url, width, scheme }) => {
     if (capture) await page.screenshot({ path: join(capture, `memories-${name}-${width}-${scheme}.png`) })
   }
   await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  await tab(page, /^Saved\s*10$/u).waitFor()
   await check('saved')
   if (width === 320) {
     await page.evaluate(() => document.documentElement.style.setProperty('font-size', '200%', 'important'))
@@ -232,10 +233,6 @@ const checkStale = async ({ browser, url, guide }) => {
   await page.getByRole('button', { name: 'Reload' }).click()
   await page.getByRole('alert').waitFor({ state: 'detached' })
   assert.equal(guide.list().memories.find(({ learning }) => learning.startsWith('Write commit')).status, 'active')
-  // The link to this page keeps another page's range.
-  await page.goto(`${url}/overview?days=14`)
-  await page.getByRole('link', { name: 'Memory', exact: true }).click()
-  await page.getByRole('heading', { name: /^Memory/u, level: 1 }).waitFor()
   await close()
 }
 
@@ -295,7 +292,7 @@ const checkAfterRefusal = async ({ browser, url, guide }) => {
     await refuseRemoval({ page, guide, start })
     await leave(page)
     await page.getByRole('alert').waitFor({ state: 'detached' })
-    assert.equal(await page.getByRole('heading', { name: /^Memory/u, level: 1 }).count(), 1, name)
+    assert.equal(await page.getByRole('heading', { name: 'Field Guide', level: 1, exact: true }).count(), 1, name)
     assert.ok(await page.locator('.memories-row').count() > 0, name)
     await close()
   }
@@ -391,47 +388,98 @@ const checkRepeatedFailure = async ({ browser, url, guide }) => {
 // Each on its own guide, because each changes it.
 const refusalChecks = [checkAfterRefusal, checkOneMemory, checkFolded, checkNarrowUndo, checkRepeatedFailure]
 
-// With both optional pages on, the menu has seven links. A phone scrolls them, so each one must come into view.
-const checkMenu = async ({ browser, url }) => {
+const menu = (page) => page.getByRole('navigation', { name: 'Hub' })
+const places = (page) => page.getByRole('navigation', { name: 'Field Guide', exact: true })
+const currentPlace = (page) => places(page).locator('[aria-current="page"]')
+const sendCounts = async (url) => {
   const day = { eligiblePrompts: 2, scoredPrompts: 0, corrections: 0, captures: 0, misses: { shown: 0, notShown: 0, unknown: 0 }, store: { active: 1, candidate: 0, standing: 0, suppressed: 0 } }
   const body = JSON.stringify({ date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), day, sync: null })
   const stored = await fetch(`${url}/ingest/v1/integrations/field-guide`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
   assert.equal(stored.status, 200, await stored.text())
-  const names = ['Overview', 'Machines', 'Review loops', 'Log', 'Reports', 'Field Guide', 'Memory']
-  for (const width of [1200, 375, 320]) {
-    const { page, errors, close } = await open({ browser, url, width })
-    const menu = page.getByRole('navigation', { name: 'Hub' })
-    const inView = (link) => link.evaluate((element) => {
+}
+
+// A phone scrolls the menu, so each link must come into view when it takes focus.
+const checkMenuFocus = async (page) => {
+  const links = await menu(page).getByRole('link').all()
+  await links[0].focus()
+  for (const [index, link] of links.entries()) {
+    if (index) await page.keyboard.press('Tab')
+    assert.ok(await link.evaluate((element) => {
       const [own, strip] = [element, element.parentElement].map((each) => each.getBoundingClientRect())
-      return own.left >= strip.left - 1 && own.right <= Math.min(strip.right, window.innerWidth) + 1
-    })
-    assert.deepEqual(await menu.getByRole('link').allTextContents(), names)
-    // The open page is the last link, so the strip starts at its end.
-    assert.ok(await inView(menu.locator('[aria-current]')), `Memory at ${width}`)
-    // Past the skip link and the app's name.
-    for (let press = 0; press < 2; press += 1) await page.keyboard.press('Tab')
-    for (const name of names) {
-      await page.keyboard.press('Tab')
-      const link = menu.getByRole('link', { name, exact: true })
-      assert.ok(await link.evaluate((element) => element === document.activeElement), `${name} has focus at ${width}`)
-      assert.ok(await inView(link), `${name} at ${width}`)
+      return element === document.activeElement && own.left >= strip.left - 1 && own.right <= Math.min(strip.right, window.innerWidth) + 1
+    }), await link.innerText())
+  }
+}
+
+// One menu link covers Activity and Memories, and a switch under the title moves between them.
+const checkPlaces = async ({ browser, url }) => {
+  // No machine has sent counts, so Memories is the only place.
+  const alone = await open({ browser, url, width: 375 })
+  const link = menu(alone.page).getByRole('link', { name: 'Field Guide', exact: true })
+  assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('aria-current')], ['/memories', 'page'])
+  assert.equal(await places(alone.page).count(), 0)
+  // An old link to Activity still leads on to Memories.
+  await alone.page.goto(`${url}/field-guide`)
+  assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('aria-current')], ['/memories', null])
+  await alone.close()
+
+  await sendCounts(url)
+  const both = [[1200, 'light'], [375, 'dark'], [320, 'light']]
+  await Promise.all(both.map(async ([width, scheme]) => {
+    const { page, errors, close } = await open({ browser, url, width, scheme, path: '/field-guide?days=14' })
+    const checkPlace = async (name, title, path) => {
+      assert.equal(await currentPlace(page).innerText(), name)
+      assert.equal(await page.title(), `${title} · Workflow Analytics`)
+      assert.equal(await page.getByRole('heading', { name: 'Field Guide', level: 1, exact: true }).count(), 1)
+      assert.deepEqual(await menu(page).getByRole('link').allTextContents(), ['Overview', 'Machines', 'Review loops', 'Log', 'Reports', 'Field Guide'])
+      const current = menu(page).locator('[aria-current="page"]')
+      assert.deepEqual([await current.innerText(), await current.getAttribute('href')], ['Field Guide', path])
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${name} at ${width}`)
+      const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).withRules(['landmark-unique']).analyze()
+      assert.deepEqual(violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [], `${name} at ${width} ${scheme}`)
+      if (capture) await page.screenshot({ path: join(capture, `places-${name}-${width}-${scheme}.png`) })
+      return places(page).boundingBox()
     }
-    await menu.getByRole('link', { name: 'Machines', exact: true }).press('Enter')
+    const go = async (name, path) => {
+      const target = places(page).getByRole('link', { name, exact: true })
+      await target.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      assert.ok(await target.evaluate((element) => element === document.activeElement && getComputedStyle(element).outlineStyle !== 'none'), `${name} shows focus`)
+      await Promise.all([page.waitForURL(`${url}${path}`), page.keyboard.press('Enter')])
+      await currentPlace(page).getByText(name).waitFor()
+    }
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const activity = await checkPlace('Activity', 'Field Guide', '/field-guide?days=14')
+    if (width === 320) await checkMenuFocus(page)
+    await go('Memories', '/memories?days=14')
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    // The switch stays put, so a second press goes back.
+    assert.deepEqual(await checkPlace('Memories', 'Field Guide memories', '/memories?days=14'), activity)
+    await go('Activity', '/field-guide?days=14')
+    await menu(page).getByRole('link', { name: 'Machines', exact: true }).click()
     await page.getByRole('heading', { name: 'Machines', level: 1, exact: true }).waitFor()
-    assert.ok(await inView(menu.locator('[aria-current]')), `Machines at ${width}`)
-    // On a phone the edge cuts a name, which shows that there are more.
-    const cut = await menu.evaluate((strip) => [...strip.children].filter((link) => {
-      const [text, edge] = [document.createRange(), strip.getBoundingClientRect().right]
-      text.selectNodeContents(link)
-      const { left, right } = text.getBoundingClientRect()
-      return left < edge - 8 && right > edge
-    }).length)
-    assert.equal(cut, width < 640 ? 1 : 0, `a name is cut at ${width}`)
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
-    if (capture) await page.locator('header').first().screenshot({ path: join(capture, `menu-${width}.png`) })
+    assert.equal(await menu(page).getByRole('link', { name: 'Field Guide', exact: true }).getAttribute('href'), '/field-guide?days=14')
     assert.deepEqual(errors, [])
     await close()
-  }
+  }))
+}
+
+// The dev hub lists its own machine, so this gives the page the data that any other machine gets.
+const checkLimited = async ({ browser, url }) => {
+  await sendCounts(url)
+  const { page, close } = await open({ browser, url, width: 320, path: '/field-guide' })
+  await page.route('**/memories', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/(id="hub-page-data">)(.*?)(?=<\/script>)/su, (_, start, data) => start + JSON.stringify({ ...JSON.parse(data), memories: { state: 'limited' } }))
+    await route.fulfill({ response, body })
+  })
+  await places(page).getByRole('link', { name: 'Memories', exact: true }).click()
+  await page.getByText('Only chosen machines can open memories. To add this one, edit memories.machines in the hub config.').waitFor()
+  assert.equal(await currentPlace(page).innerText(), 'Memories')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)
+  if (capture) await page.screenshot({ path: join(capture, 'places-limited-320-light.png') })
+  await close()
 }
 
 // A guide the hub cannot read.
@@ -459,7 +507,7 @@ const checkRefusals = ({ browser }) => Promise.all(refusalChecks.map((check) => 
 
 export const checkMemories = async ({ browser }) => {
   if (capture) mkdirSync(capture, { recursive: true })
-  await Promise.all([checkRefusals({ browser }), onGuide(({ url }) => checkMenu({ browser, url })), onGuide(async ({ guide, url }) => {
+  await Promise.all([checkRefusals({ browser }), ...[checkPlaces, checkLimited].map((check) => onGuide(({ url }) => check({ browser, url }))), onGuide(async ({ guide, url }) => {
     // The layout passes only read the guide.
     await Promise.all([[1440, 'light'], [1440, 'dark'], [820, 'light'], [375, 'light'], [375, 'dark'], [320, 'light']].map(([width, scheme]) => checkLayout({ browser, url, width, scheme })))
     await checkKeyboard({ browser, url, guide })
@@ -469,5 +517,5 @@ export const checkMemories = async ({ browser }) => {
     await checkRefusedUndo({ browser, url, guide, width: 375, start: 'Lead with the answer' })
     await checkUnavailable({ browser, url, guideRoot: guide.guideRoot })
   })])
-  console.log(JSON.stringify({ page: 'Memory', widths: [1440, 820, 375, 320], wcagViolations: 0, cspViolations: 0 }))
+  console.log(JSON.stringify({ page: 'Memories', widths: [1440, 1200, 820, 390, 375, 320], wcagViolations: 0, cspViolations: 0 }))
 }

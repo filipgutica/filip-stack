@@ -299,7 +299,7 @@ const selectors = { Log: 'Show', Reports: 'Week' }
 const selectPeriod = async (page, days) => {
   const link = page.getByRole('link', { name: days + ' days', exact: true })
   await Promise.all([page.waitForURL((url) => url.search === `?days=${days}`), link.press('Enter')])
-  await page.locator('.analytics-period [aria-current]').waitFor()
+  await page.getByRole('navigation', { name: 'Date range' }).locator('[aria-current]').waitFor()
   assert.equal(await link.getAttribute('aria-current'), 'page')
 }
 
@@ -503,6 +503,9 @@ const pageChecks = {
     assert.match((await download).suggestedFilename(), /^workflow-analytics-\d{4}-W\d{2}\.json$/u)
   },
   'Field Guide': async ({ page }) => {
+    // This hub has no Memories page, so there is nothing to switch to.
+    assert.match(await page.getByRole('link', { name: 'Field Guide', exact: true }).getAttribute('href'), /^\/field-guide/u)
+    assert.equal(await page.getByRole('navigation', { name: 'Field Guide', exact: true }).count(), 0)
     const daily = page.getByRole('region', { name: 'Daily counts', exact: true }).locator('tbody tr')
     const inPanel = () => page.evaluate(() => document.activeElement?.id === 'trend')
     await page.getByText('No complete days to plot in this period.').waitFor()

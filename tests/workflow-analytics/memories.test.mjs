@@ -125,7 +125,10 @@ test('an unlisted machine, an unknown node, and a failed lookup get no memory an
     await unchanged(hub, async () => {
       const page = await hub.get('/memories', { 'x-forwarded-for': address })
       assert.equal(page.status, 403, name)
-      assert.deepEqual(pageData(page).memories, { state: 'limited' }, name)
+      const { memories, nav } = pageData(page)
+      assert.deepEqual(memories, { state: 'limited' }, name)
+      // The page still offers the way there, and says why it is closed.
+      assert.equal(nav.memories, true, name)
       assert.match(page.headers['content-security-policy'], /connect-src 'none'/u, name)
       const write = await hub.post(hub.change(), { headers: { ...writeHeaders, 'x-forwarded-for': address } })
       assert.equal(write.status, 403, name)

@@ -21,9 +21,10 @@ import { FieldGuide } from './field-guide'
 import type { FieldGuideData } from './field-guide'
 import { Memories } from './memories'
 import type { MemoriesData } from './memories'
+import { guidePlaces } from './page-parts'
+import type { Nav } from './page-parts'
 
-type Pages = { Overview: OverviewData; Machines: MachinesData; 'Review loops': ReviewLoopsData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData; Memory: MemoriesData }
-type Nav = { nav?: { fieldGuide?: boolean; memories?: boolean } }
+type Pages = { Overview: OverviewData; Machines: MachinesData; 'Review loops': ReviewLoopsData; Log: LogData; Reports: ReportData; 'Field Guide': FieldGuideData; Memories: MemoriesData }
 
 const readPageData = <Data,>(): Data | null => {
   try {
@@ -36,26 +37,26 @@ const readPageData = <Data,>(): Data | null => {
   }
 }
 
-// The Field Guide link appears only while a machine has sent rows inside the retention window, and
-// the Memory link only when the hub config turns that page on.
-const nav = readPageData<Nav>()?.nav
+const path = window.location.pathname
+const guideTitles: Record<string, string> = { '/field-guide': 'Field Guide', '/memories': 'Field Guide memories' }
+// Field Guide has two pages under one link. It goes to the open one if the hub offers it, otherwise to the first offered.
+const places = guidePlaces(readPageData<{ nav?: Nav }>()?.nav)
+const place = places.find(({ href }) => href === path) ?? places[0]
 const links = [
   { href: '/overview', label: 'Overview' },
   { href: '/machines', label: 'Machines' },
   { href: '/review-loops', label: 'Review loops' },
   { href: '/log', label: 'Log' },
   { href: '/reports', label: 'Reports' },
-  ...(nav?.fieldGuide ? [{ href: '/field-guide', label: 'Field Guide' }] : []),
-  ...(nav?.memories ? [{ href: '/memories', label: 'Memory' }] : []),
-] as const
-const path = window.location.pathname
-const title = path === '/field-guide' ? 'Field Guide' : links.find(({ href }) => href === path)?.label ?? 'Overview'
+  ...(place ? [{ href: place.href, label: 'Field Guide' }] : []),
+]
+const title = guideTitles[path] ?? links.find(({ href }) => href === path)?.label ?? 'Overview'
 document.title = `${title} · Workflow Analytics`
 
-const Page = <Name extends keyof Pages>({ name, View }: { name: Name; View: (props: { data: Pages[Name] }) => ReactNode }) => {
+const Page = <Name extends keyof Pages>({ name, heading = name, View }: { name: Name; heading?: string; View: (props: { data: Pages[Name] }) => ReactNode }) => {
   const data = readPageData<Pages[Name]>()
   return data ? <View data={data} /> : (
-    <SectionHeader level={1} title={name}>
+    <SectionHeader level={1} title={heading}>
       <StatusLine tone="danger">{name} data is unavailable. Reload this page to try again.</StatusLine>
     </SectionHeader>
   )
@@ -73,7 +74,7 @@ if (root) createRoot(root).render(
       {title === 'Log' && <Page name="Log" View={Log} />}
       {title === 'Reports' && <Page name="Reports" View={Reports} />}
       {title === 'Field Guide' && <Page name="Field Guide" View={FieldGuide} />}
-      {title === 'Memory' && <Page name="Memory" View={Memories} />}
+      {title === 'Field Guide memories' && <Page name="Memories" heading="Field Guide" View={Memories} />}
     </main>
   </>,
 )
