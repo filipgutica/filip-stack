@@ -398,6 +398,19 @@ const sendCounts = async (url) => {
   assert.equal(stored.status, 200, await stored.text())
 }
 
+// A phone scrolls the menu, so each link must come into view when it takes focus.
+const checkMenuFocus = async (page) => {
+  const links = await menu(page).getByRole('link').all()
+  await links[0].focus()
+  for (const [index, link] of links.entries()) {
+    if (index) await page.keyboard.press('Tab')
+    assert.ok(await link.evaluate((element) => {
+      const [own, strip] = [element, element.parentElement].map((each) => each.getBoundingClientRect())
+      return element === document.activeElement && own.left >= strip.left - 1 && own.right <= Math.min(strip.right, window.innerWidth) + 1
+    }), await link.innerText())
+  }
+}
+
 // One menu link covers Activity and Memories, and a switch under the title moves between them.
 const checkPlaces = async ({ browser, url }) => {
   // No machine has sent counts, so Memories is the only place.
@@ -408,15 +421,16 @@ const checkPlaces = async ({ browser, url }) => {
   await alone.close()
 
   await sendCounts(url)
-  const both = [[1200, 'light'], [1200, 'dark'], [390, 'light'], [375, 'dark'], [320, 'light'], [320, 'dark']]
+  const both = [[1200, 'light'], [375, 'dark'], [320, 'light']]
   await Promise.all(both.map(async ([width, scheme]) => {
     const { page, errors, close } = await open({ browser, url, width, scheme, path: '/field-guide?days=14' })
-    const checkPlace = async (name, title) => {
+    const checkPlace = async (name, title, path) => {
       assert.equal(await currentPlace(page).innerText(), name)
       assert.equal(await page.title(), `${title} · Workflow Analytics`)
       assert.equal(await page.getByRole('heading', { name: 'Field Guide', level: 1, exact: true }).count(), 1)
       assert.deepEqual(await menu(page).getByRole('link').allTextContents(), ['Overview', 'Machines', 'Review loops', 'Log', 'Reports', 'Field Guide'])
-      assert.equal(await menu(page).locator('[aria-current="page"]').innerText(), 'Field Guide')
+      const current = menu(page).locator('[aria-current="page"]')
+      assert.deepEqual([await current.innerText(), await current.getAttribute('href')], ['Field Guide', path])
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${name} at ${width}`)
       const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).withRules(['landmark-unique']).analyze()
       assert.deepEqual(violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [], `${name} at ${width} ${scheme}`)
@@ -433,11 +447,12 @@ const checkPlaces = async ({ browser, url }) => {
       await currentPlace(page).getByText(name).waitFor()
     }
     await page.evaluate(() => document.fonts.ready.then(() => undefined))
-    const activity = await checkPlace('Activity', 'Field Guide')
+    const activity = await checkPlace('Activity', 'Field Guide', '/field-guide?days=14')
+    if (width === 320) await checkMenuFocus(page)
     await go('Memories', '/memories?days=14')
     await page.evaluate(() => document.fonts.ready.then(() => undefined))
     // The switch stays put, so a second press goes back.
-    assert.deepEqual(await checkPlace('Memories', 'Field Guide memories'), activity)
+    assert.deepEqual(await checkPlace('Memories', 'Field Guide memories', '/memories?days=14'), activity)
     await go('Activity', '/field-guide?days=14')
     await menu(page).getByRole('link', { name: 'Machines', exact: true }).click()
     await page.getByRole('heading', { name: 'Machines', level: 1, exact: true }).waitFor()

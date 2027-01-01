@@ -69,7 +69,7 @@ const WorkflowAnalyticsPage = () => (
       <p>
         The hub stores counts, fixed categories, and keyed identifiers formatted as <code>k:</code> followed
         by 64 hexadecimal characters. The pages omit those identifiers. It never stores memory text: the
-        Memory page reads it from Field Guide each time you open it.
+        Memories page reads it from Field Guide each time you open it.
       </p>
       <p>
         Newer clients also send how many tool calls failed in each session, by kind. No command, path, tool name

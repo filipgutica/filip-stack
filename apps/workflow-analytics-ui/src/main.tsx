@@ -37,7 +37,9 @@ const readPageData = <Data,>(): Data | null => {
   }
 }
 
-// Field Guide has two pages under one link, which goes to the first one the hub offers.
+const path = window.location.pathname
+const guideTitles: Record<string, string> = { '/field-guide': 'Field Guide', '/memories': 'Field Guide memories' }
+// Field Guide has two pages under one link. It goes to the open one, or from elsewhere to the first one the hub offers.
 const places = guidePlaces(readPageData<{ nav?: Nav }>()?.nav)
 const links = [
   { href: '/overview', label: 'Overview' },
@@ -45,10 +47,8 @@ const links = [
   { href: '/review-loops', label: 'Review loops' },
   { href: '/log', label: 'Log' },
   { href: '/reports', label: 'Reports' },
-  ...places.slice(0, 1).map(({ href }) => ({ href, label: 'Field Guide' })),
+  ...places.slice(0, 1).map(({ href }) => ({ href: path in guideTitles ? path : href, label: 'Field Guide' })),
 ]
-const path = window.location.pathname
-const guideTitles: Record<string, string> = { '/field-guide': 'Field Guide', '/memories': 'Field Guide memories' }
 const title = guideTitles[path] ?? links.find(({ href }) => href === path)?.label ?? 'Overview'
 document.title = `${title} · Workflow Analytics`
 
@@ -65,7 +65,7 @@ const root = document.getElementById('root')
 if (root) createRoot(root).render(
   <>
     <AppHeader brand="Workflow Analytics" brandHref={`/overview${window.location.search}`} navLabel="Hub"
-      links={links.map((link) => ({ ...link, href: link.href + window.location.search, current: link.href === path || (link.label === 'Field Guide' && path in guideTitles) }))} />
+      links={links.map((link) => ({ ...link, href: link.href + window.location.search, current: link.href === path }))} />
     <main id="main" tabIndex={-1} className="analytics-main">
       {title === 'Overview' && <Page name="Overview" View={Overview} />}
       {title === 'Machines' && <Page name="Machines" View={Machines} />}

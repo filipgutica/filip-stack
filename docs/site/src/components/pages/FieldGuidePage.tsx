@@ -18,7 +18,7 @@ const management = [
     description: "Reverses the last saved learning.",
   },
   {
-    command: "Open Memory on the Workflow Analytics hub",
+    command: "Open Field Guide, then Memories, on the Workflow Analytics hub",
     description: "Lists every memory, and lets you promote, remove or restore one yourself (off by default).",
   },
   {
