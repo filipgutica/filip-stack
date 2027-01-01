@@ -357,12 +357,17 @@ compared. The choice is in the page address, so you can link to it.
 
 | Figure | How it is counted |
 | --- | --- |
+| Setup errors per 1,000 tool results | Failed commands and file calls whose message names a gap in the machine's setup, divided by the results of sessions that looked for one. They are also in the errors below |
 | Errors per 100 tool results | Command, file, MCP, refused and other errors, divided by `results`. Harmless and unknown results are listed apart and are not errors |
 | New tokens per tool result | Input, output and cache writes, divided by `results`, on days with counts only |
 | New tokens per turn | Input, output and cache writes, divided by turns, on every reported day |
 
+**At a glance** names the machines with the lowest and highest error rates, of
+those with 1,000 results, and only when the gap is more than three standard errors.
+Otherwise it says that there is no clear difference.
+
 The sample size is beside each figure. A machine needs 100 results, or 20 turns,
-for one. Otherwise its row says why, and a dash is never a zero:
+for one, and 1,000 results for setup errors. Otherwise its row says why, and a dash is never a zero:
 
 | Row says | Meaning |
 | --- | --- |
@@ -371,6 +376,7 @@ for one. Otherwise its row says why, and a dash is never a zero:
 | No such sessions | It reported no session of several models, or of an unknown model |
 | No Claude sessions, No Codex sessions | It reported, but ran nothing on this host |
 | No counts yet | No session with counts has arrived. Update its client, or wait for its next report |
+| No causes yet | Its counts come from before setup errors. Update its client, or wait for its next report |
 | Not counted those days | It ran this only on days without counts |
 | No tokens recorded | Its sessions here have no token record, which is not the same as 0 tokens |
 | Only 40 results | Too few to compare |
@@ -400,6 +406,20 @@ prompts, turns, tool calls, wall minutes and new tokens, with these counts under
 | `turnErrors` | An API error message | A turn that completed with an error |
 | `abortedTurns` | An interrupted request | An aborted turn |
 
+`reliability.causes` counts the setup errors, and `setup` holds them again with
+only the results of the sessions that looked for a cause:
+
+| Cause | The failed call said that |
+| --- | --- |
+| `shell` | The shell could not read the command, often because it was written for another shell, or a wildcard matched nothing |
+| `program` | A program or Python module is missing |
+| `permission` | The user may not do this, or `sudo` needs a password |
+| `readonly` | The folder is read-only, which can also be the agent's own sandbox |
+| `access` | A host name did not resolve, the network is unreachable, or Git or GitHub is not signed in |
+| `browser` | A browser, a display or a shared library is missing |
+| `storage` | The disk or a quota is full |
+| `memory` | There is no memory left |
+
 Read these limits before you compare machines:
 
 - Compare rates only within one host. A Claude Bash call is one result however
@@ -408,6 +428,11 @@ Read these limits before you compare machines:
   be a script with several results.
 - A nonzero exit can be harmless, and `harmless` is a minimum. A search inside a
   longer command still counts as a command error when that command fails.
+- Setup errors are a minimum, because they need a known message. MCP, refused and
+  other errors have no cause, and neither does a Codex script that failed by itself,
+  unless a patch in it did not apply.
+- A command that failed for another reason can count as a setup error when it also
+  prints a line that reads exactly like a program's own message.
 - A pipe can hide a failed command. Those that Claude Code does not flag count as
   successes, and its sub-agent transcripts often lack the flag.
 - A missing file or a timeout is not a separate kind, because Codex has no

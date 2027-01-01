@@ -206,6 +206,8 @@
 
 .analytics-breakdowns {
   display: grid;
+  /* A wide table scrolls inside its own box. Without this it widens the column past the card on a phone. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-5);
   min-width: 0;

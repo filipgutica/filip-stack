@@ -1,6 +1,7 @@
 // What each machine's sessions did on a day and how their tool calls ended, by host and model. Claude
 // and Codex record results in different units, so no entry mixes them.
 import { errorKinds } from './dream-tool-outcomes.mjs'
+import { setupCauses } from './setup-errors.mjs'
 
 const sum = (values) => values.reduce((total, value) => total + value, 0)
 const total = (rows, field) => sum(rows.map((row) => row[field]))
@@ -18,6 +19,13 @@ const reliability = (sessions) => {
   } }
 }
 
+// Setup causes came later than the other counts, so they have their own results to divide by.
+const setup = (sessions) => {
+  const measured = sessions.flatMap(({ reliability: own }) => (own?.causes ? [own] : []))
+  if (!measured.length) return {}
+  return { setup: { results: total(measured, 'results'), causes: Object.fromEntries(setupCauses.map((cause) => [cause, total(measured.map(({ causes }) => causes), cause)])) } }
+}
+
 const counts = (sessions) => ({
   sessions: sessions.length,
   typedPrompts: total(sessions, 'typedPrompts'),
@@ -27,6 +35,7 @@ const counts = (sessions) => ({
   // Cache reads re-read context the model already has.
   newTokens: sum(sessions.flatMap(({ models }) => models).map(({ input, output, cacheWrite }) => input + output + cacheWrite)),
   ...reliability(sessions),
+  ...setup(sessions),
 })
 
 /** One entry for each machine, day and host that has sessions, from ledger rows that carry their machine. */

@@ -1,9 +1,14 @@
 // Tool errors and token use by machine, within one host. It imports no code, so Node's tests can load it alone.
 export const errorKinds = ['command', 'file', 'mcp', 'denied', 'other'] as const
 type Errors = Record<typeof errorKinds[number], number>
+/** What a machine's setup lacked when a command or file call failed. */
+export const causeKinds = ['shell', 'program', 'permission', 'readonly', 'access', 'browser', 'storage', 'memory'] as const
+export type SetupCause = typeof causeKinds[number]
+type Causes = Record<SetupCause, number>
 /** Absent on a day from before the machine counted results. That is missing, not zero. */
 type Reliability = { results: number; unknown: number; harmless: number; errors: Errors }
-type Work = { turns: number; newTokens: number; reliability?: Reliability }
+/** `setup` came later than `reliability`, so it has its own results. */
+type Work = { turns: number; newTokens: number; reliability?: Reliability; setup?: { results: number; causes: Causes } }
 export type Host = 'claude' | 'codex'
 /** One machine's sessions on one host and day, in total and by model. */
 export type Efficiency = Work & { machine: string; date: string; host: Host; models: (Work & { model: string })[] }
@@ -11,6 +16,8 @@ export type Efficiency = Work & { machine: string; date: string; host: Host; mod
 /** The fewest results or turns that give a figure. Below 100 results, one error moves the rate by more than a point. */
 export const minResults = 100
 export const minTurns = 20
+/** Setup errors are rare, and a summary names machines, so both need more results than a figure does. */
+export const minSetupResults = 1000
 export const hostNames: Record<Host, string> = { claude: 'Claude', codex: 'Codex' }
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
@@ -84,6 +91,11 @@ export type MachineFigures = {
   label: string
   /** Errors per 100 tool results. */
   errors: Figure
+  /** Setup errors per 1,000 tool results, from the sessions that looked for a cause. */
+  setup: Figure
+  /** Some of the machine's sessions looked for a cause. Without them its causes are unknown, not zero. */
+  searched: boolean
+  causes: Causes
   /** New tokens per tool result, on the days with counts only. Both token figures leave out rows with no token record. */
   perResult: Figure
   /** New tokens per turn, on every day, because turns need no tool results. */
@@ -119,6 +131,8 @@ export const figuresOf = ({ entries, choice, machines, reported }: {
     const kinds = Object.fromEntries(errorKinds.map((kind) => [kind, sum(counts.map(({ errors }) => errors[kind]))])) as Errors
     const [results, failed] = [resultsOf(counted), sum(Object.values(kinds))]
     const [turns, newTokens, countedTokens] = [sum(rows.map((row) => row.turns)), sum(rows.map((row) => row.newTokens)), sum(counted.map((row) => row.newTokens))]
+    const searched = rows.flatMap((row) => row.setup ?? [])
+    const causes = Object.fromEntries(causeKinds.map((cause) => [cause, sum(searched.map((own) => own.causes[cause]))])) as Causes
     const uncounted = countedDays ? 'Not counted those days' : 'No counts yet'
     const absent = rows.length ? null : none(reported.includes(label) ? unused(choice) : 'No reports')
     const missing = absent ?? (counted.length ? null : none(uncounted))
@@ -127,10 +141,28 @@ export const figuresOf = ({ entries, choice, machines, reported }: {
     const tokensPer = (of: number, part: number, min: number, unit: string) => (part ? ratio({ part, of, min, unit }) : none('No tokens recorded'))
     return {
       label, errors: missing ?? ratio({ part: failed, of: results, scale: 100, min: minResults, unit: 'result' }),
+      setup: missing ?? (searched.length ? ratio({ part: sum(Object.values(causes)), of: sum(searched.map((own) => own.results)), scale: 1000, min: minSetupResults, unit: 'result' }) : none('No causes yet')),
+      searched: searched.length > 0, causes,
       perResult: missing ?? tokensPer(resultsOf(withTokens), countedTokens, minResults, 'result'),
       perTurn: absent ?? tokensPer(sum(withTokens.map((row) => row.turns)), newTokens, minTurns, 'turn'),
       ran: rows.length > 0, counted: counted.length > 0, results, failed, kinds, harmless: sum(counts.map(({ harmless }) => harmless)), unknown: sum(counts.map(({ unknown }) => unknown)),
       turns, newTokens, countedTokens, days: daysOf(own), countedDays,
     }
   })
+}
+
+/** The machines with the lowest and highest rate, or null when fewer than two have enough results. */
+export type Spread = { low: MachineFigures; high: MachineFigures; clear: boolean } | null
+/**
+ * `clear` means the gap is more than three standard errors. Two would be too few, because these are the two machines
+ * furthest apart. It does not say why they differ. One is added to each count, because a count of zero would otherwise claim to be exact.
+ */
+export const spreadOf = (figures: MachineFigures[], read: (machine: MachineFigures) => Figure, scale: number): Spread => {
+  const rated = figures.flatMap((machine) => {
+    const { amount, ...rest } = read(machine)
+    return amount === null || !('of' in rest) || rest.of < minSetupResults ? [] : [{ machine, rate: amount / scale, variance: ((amount / scale) * rest.of + 1) / rest.of ** 2 }]
+  }).sort((a, b) => a.rate - b.rate)
+  if (rated.length < 2) return null
+  const [low, high] = [rated[0], rated[rated.length - 1]]
+  return { low: low.machine, high: high.machine, clear: high.rate - low.rate > 3 * Math.sqrt(low.variance + high.variance) }
 }

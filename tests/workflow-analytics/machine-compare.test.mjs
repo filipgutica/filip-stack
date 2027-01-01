@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { choicesOf, defaultChoice, figuresOf, uncountedOf } from '../../apps/workflow-analytics-ui/src/efficiency.ts'
+import { setupCauses } from '../../plugins/workflow-analytics/scripts/setup-errors.mjs'
+import { choicesOf, defaultChoice, figuresOf, causeKinds, spreadOf, uncountedOf } from '../../apps/workflow-analytics-ui/src/efficiency.ts'
 
 const opus = 'claude-opus-5-5'
 const counted = ({ results, unknown = 0, harmless = 0, ...errors }) => ({
   results, unknown, harmless, turnErrors: 7, abortedTurns: 9, errors: { command: 0, file: 0, mcp: 0, denied: 0, other: 0, ...errors },
 })
+const searched = ({ results, ...causes }) => ({ results, causes: { ...Object.fromEntries(causeKinds.map((cause) => [cause, 0])), ...causes } })
 /** A machine's day on one host, from its models. Tool calls differ from results, so a wrong denominator shows. */
 const entry = (machine, date, models, host = 'claude') => {
-  const rows = models.map(({ model = opus, turns = 50, newTokens = 1000, reliability }) => ({
-    host, model, sessions: 1, typedPrompts: 1, turns, tools: 10, wallMinutes: 5, newTokens, ...(reliability && { reliability: counted(reliability) }),
+  const rows = models.map(({ model = opus, turns = 50, newTokens = 1000, reliability, setup }) => ({
+    host, model, sessions: 1, typedPrompts: 1, turns, tools: 10, wallMinutes: 5, newTokens, ...(reliability && { reliability: counted(reliability) }), ...(setup && { setup: searched(setup) }),
   }))
   const measured = rows.flatMap(({ reliability }) => reliability ?? [])
   const sum = (field) => rows.reduce((total, row) => total + row[field], 0)
@@ -149,4 +151,35 @@ test('one reason replaces the result figures only when no machine has counts for
   assert.equal(uncounted([...plain, entry('laptop', '2026-12-02', [{ model: 'gpt-6.2-sol', reliability: { results: 5 } }], 'codex')]), 'choice')
   // One machine with counts, even of no results, keeps every machine's own reason.
   assert.equal(uncounted([...plain, entry('laptop', '2026-12-02', [{ reliability: { results: 0 } }])]), null)
+})
+
+test('the page knows every cause a machine sends', () => assert.deepEqual([...causeKinds], setupCauses))
+
+test('setup errors use their own results, and need 1,000 of them', () => {
+  const on = (setup, results = 5000) => ({ reliability: { results, command: 50 }, ...(setup && { setup }) })
+  const figures = compare({ entries: [
+    entry('laptop', '2026-12-01', [on(null)]), entry('laptop', '2026-12-02', [on({ results: 2000, shell: 8, program: 2 })]),
+    entry('desktop', '2026-12-02', [on({ results: 999, shell: 9 })]),
+  ] })
+  assert.deepEqual([figures.get('laptop').setup, figures.get('laptop').errors], [{ amount: 5, of: 2000 }, { amount: 1, of: 10_000 }])
+  assert.deepEqual(figures.get('desktop').setup, { amount: null, reason: 'Only 999 results' })
+  // Counts from before setup causes are unknown, not zero.
+  const older = compare({ entries: [entry('laptop', '2026-12-01', [on(null)])] }).get('laptop')
+  assert.deepEqual([older.setup, older.searched], [{ amount: null, reason: 'No causes yet' }, false])
+})
+
+test('the summary names two machines only when their gap is wider than chance', () => {
+  const spread = (laptop, desktop) => {
+    const figures = compare({ entries: [['laptop', laptop], ['desktop', desktop]].map(([machine, setup]) => entry(machine, '2026-12-01', [{ reliability: { results: setup.results }, setup }])) })
+    const found = spreadOf([...figures.values()], ({ setup }) => setup, 1000)
+    return found && [found.low.label, found.high.label, found.clear]
+  }
+  assert.deepEqual(spread({ results: 8642, shell: 63 }, { results: 7267, shell: 6 }), ['desktop', 'laptop', true])
+  assert.deepEqual(spread({ results: 3152, program: 9 }, { results: 7267, program: 6 }), ['desktop', 'laptop', false])
+  // No errors in few results is not proof of none.
+  assert.deepEqual(spread({ results: 1000 }, { results: 1000, shell: 3 }), ['laptop', 'desktop', false])
+  assert.equal(spread({ results: 8642, shell: 63 }, { results: 500 }), null)
+  // A rate from few results shows in the lists, but it is not named as the lowest.
+  const all = compare({ entries: [['laptop', 400, 4], ['desktop', 8000, 440]].map(([machine, results, command]) => entry(machine, '2026-12-01', [{ reliability: { results, command } }])) })
+  assert.deepEqual([all.get('laptop').errors.amount, spreadOf([...all.values()], ({ errors }) => errors, 100)], [1, null])
 })
