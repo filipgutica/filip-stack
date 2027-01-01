@@ -39,15 +39,16 @@ const readPageData = <Data,>(): Data | null => {
 
 const path = window.location.pathname
 const guideTitles: Record<string, string> = { '/field-guide': 'Field Guide', '/memories': 'Field Guide memories' }
-// Field Guide has two pages under one link. It goes to the open one, or from elsewhere to the first one the hub offers.
+// Field Guide has two pages under one link. It goes to the open one if the hub offers it, otherwise to the first offered.
 const places = guidePlaces(readPageData<{ nav?: Nav }>()?.nav)
+const place = places.find(({ href }) => href === path) ?? places[0]
 const links = [
   { href: '/overview', label: 'Overview' },
   { href: '/machines', label: 'Machines' },
   { href: '/review-loops', label: 'Review loops' },
   { href: '/log', label: 'Log' },
   { href: '/reports', label: 'Reports' },
-  ...places.slice(0, 1).map(({ href }) => ({ href: path in guideTitles ? path : href, label: 'Field Guide' })),
+  ...(place ? [{ href: place.href, label: 'Field Guide' }] : []),
 ]
 const title = guideTitles[path] ?? links.find(({ href }) => href === path)?.label ?? 'Overview'
 document.title = `${title} · Workflow Analytics`

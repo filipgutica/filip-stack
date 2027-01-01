@@ -418,6 +418,9 @@ const checkPlaces = async ({ browser, url }) => {
   const link = menu(alone.page).getByRole('link', { name: 'Field Guide', exact: true })
   assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('aria-current')], ['/memories', 'page'])
   assert.equal(await places(alone.page).count(), 0)
+  // An old link to Activity still leads on to Memories.
+  await alone.page.goto(`${url}/field-guide`)
+  assert.deepEqual([await link.getAttribute('href'), await link.getAttribute('aria-current')], ['/memories', null])
   await alone.close()
 
   await sendCounts(url)
