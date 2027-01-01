@@ -1,3 +1,10 @@
+# [6.130.0](https://github.com/filipgutica/filip-stack/compare/v6.129.0...v6.130.0) (2027-01-01)
+
+
+### Features
+
+* **delegate-e2e:** allow handing over a piece of approved work without asking ([#525](https://github.com/filipgutica/filip-stack/issues/525)) ([6763226](https://github.com/filipgutica/filip-stack/commit/676322665e977fa32f9cf62a5eddea237f6c8ec5))
+
 # [6.129.0](https://github.com/filipgutica/filip-stack/compare/v6.128.0...v6.129.0) (2027-01-01)
 
 
