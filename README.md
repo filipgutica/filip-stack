@@ -429,7 +429,8 @@ Read these limits before you compare machines:
 - A nonzero exit can be harmless, and `harmless` is a minimum. A search inside a
   longer command still counts as a command error when that command fails.
 - Setup errors are a minimum, because they need a known message. MCP, refused and
-  other errors have no cause, and neither does a Codex script that failed by itself.
+  other errors have no cause, and neither does a Codex script that failed by itself,
+  unless a patch in it did not apply.
 - A pipe can hide a failed command. Those that Claude Code does not flag count as
   successes, and its sub-agent transcripts often lack the flag.
 - A missing file or a timeout is not a separate kind, because Codex has no

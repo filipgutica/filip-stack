@@ -93,7 +93,7 @@ const Rates = ({ figures, names }: { figures: MachineFigures[]; names: Names }) 
     <AtAGlance {...shared} />
     <div className="analytics-pair">
       <div className="analytics-breakdowns">
-        {figures.some(({ searched }) => searched) && <MeasureList {...shared} title="Setup errors per 1,000 tool results" how="Commands and file calls that failed on the machine’s setup, such as a missing program or a blocked folder." unit="result" read={({ setup }) => setup} format={rate} />}
+        <MeasureList {...shared} title="Setup errors per 1,000 tool results" how="Commands and file calls that failed on the machine’s setup, such as a missing program or a blocked folder." unit="result" read={({ setup }) => setup} format={rate} />
         <MeasureList {...shared} title="Errors per 100 tool results" how="Results that failed or were refused." unit="result" read={({ errors }) => errors} format={rate} />
         {rated.length > 0 && <section className="analytics-machines">
           <h2>By kind, per 100 results</h2>
@@ -151,7 +151,7 @@ const Comparison = ({ data: { names, machines, efficiency }, choices, choice, ch
           <p>Machines do different work, so a gap shows a difference and not its cause.</p>
           <p>Claude and Codex report errors differently, so compare machines within one of them only. A session that used several models is under Several models, not under each one.</p>
           <p>Setup errors are a minimum, because a command can hide its own failure. Shell syntax also counts commands written for another shell.</p>
-          <p>A figure needs {minResults} results or {minTurns} turns, and setup errors and At a glance need {whole.format(minSetupResults)} results. At a glance names two machines only when chance alone rarely makes a gap that wide. A copied transcript can count its tokens twice and its results once, which raises tokens per result.</p>
+          <p>A figure needs {minResults} results or {minTurns} turns, and setup errors and At a glance need {whole.format(minSetupResults)} results. At a glance names two machines only when they are more than three standard errors apart. A copied transcript can count its tokens twice and its results once, which raises tokens per result.</p>
           <p>A turn starts with a message to the agent. Harmless is a search without a match, or a difference. Unknown has no recorded outcome, so it can hide an error.</p>
         </InfoTip>
         <SegmentedControl variant="plain" size="sm" label="Show as" value={asCounts ? 'counts' : 'rates'} onValueChange={(value) => setAsCounts(value === 'counts')}

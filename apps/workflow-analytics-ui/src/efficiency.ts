@@ -154,8 +154,8 @@ export const figuresOf = ({ entries, choice, machines, reported }: {
 /** The machines with the lowest and highest rate, or null when fewer than two have enough results. */
 export type Spread = { low: MachineFigures; high: MachineFigures; clear: boolean } | null
 /**
- * `clear` means the gap is more than three standard errors, so chance alone rarely makes it. Two would be too few,
- * because these are the two machines furthest apart. It does not say why they differ. One is added to each count, because a count of zero would otherwise claim to be exact.
+ * `clear` means the gap is more than three standard errors. Two would be too few, because these are the two machines
+ * furthest apart. It does not say why they differ. One is added to each count, because a count of zero would otherwise claim to be exact.
  */
 export const spreadOf = (figures: MachineFigures[], read: (machine: MachineFigures) => Figure, scale: number): Spread => {
   const rated = figures.flatMap((machine) => {

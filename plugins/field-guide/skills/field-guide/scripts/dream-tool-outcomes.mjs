@@ -166,8 +166,7 @@ export const codexOutcomes = ({ rows, meta }) => {
     if (/_call$/u.test(type) && (name === 'exec' || name === 'wait')) scripts.add(id)
     if (copied || !/_call_output$/u.test(type)) return undefined
     // The reader has already joined the output's text.
-    if (scripts.has(id)) return { outcome: ofScript(output) }
-    const outcome = plainOutcome(output)
+    const outcome = scripts.has(id) ? ofScript(output) : plainOutcome(output)
     return { outcome, cause: causeOf(outcome, output) }
   }
   const ofEvent = ({ type, started_at: started, error }) => {

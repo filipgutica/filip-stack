@@ -1061,7 +1061,9 @@ const checkUncounted = async ({ browser, url, stateDir }) => {
     const lists = await read(page)
     await page.getByText(/^Machines have started to count tool results, but none has counts for this choice in these dates\./u).waitFor()
     await page.getByLabel('Model', { exact: true }).selectOption('codex.codex-auto-review')
-    assert.equal(await lists.count(), 3)
+    assert.equal(await lists.count(), 4)
+    // Counts from before setup causes are unknown, and the page says so.
+    assert.equal((await page.getByRole('list', { name: 'Setup errors per 1,000 tool results' }).getByRole('listitem').allTextContents()).at(-1), 'workshop · No causes yet —')
     assert.deepEqual(await page.getByRole('list', { name: 'Errors per 100 tool results' }).getByRole('listitem').allTextContents(), ['desktop · No counts yet —', 'laptop · No counts yet —', 'tablet · No counts yet —', 'workshop · 400 results 0'])
     await page.close()
   } finally {

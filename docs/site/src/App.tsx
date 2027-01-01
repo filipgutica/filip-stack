@@ -47,7 +47,7 @@ const WorkflowAnalyticsPage = () => (
       </p>
       <p>
         On Machines, pick a model to compare errors caused by each machine’s setup, such as a missing program,
-        with all tool errors and new tokens. At a glance names the machines that differ by more than chance. It opens on the model that machines share and that used the most new tokens. Claude and Codex are compared apart, because they report
+        with all tool errors and new tokens. At a glance names the lowest and highest machine when their gap is clear. It opens on the model that machines share and that used the most new tokens. Claude and Codex are compared apart, because they report
         errors differently. A machine without enough counts says why. Machines do different work, so a gap
         shows a difference and not its cause.{" "}
         <a href={`${repository}#errors-and-efficiency-by-machine`}>See what each count means</a>.
