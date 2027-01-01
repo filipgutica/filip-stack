@@ -131,6 +131,9 @@ const scriptFailure = (text) => {
   return text.includes('apply_patch verification failed') ? 'file' : 'other'
 }
 
+// The lines after the message quote the patch.
+const patchCause = (text) => causeOf('file', /^apply_patch verification failed: .*/mu.exec(text)?.[0] ?? '')
+
 // Rollouts from before completed items give the exit code above the output.
 const plainOutcome = (text) => {
   const exit = /^Process exited with code (\d+)$/mu.exec(text.split('\nOutput:\n', 1)[0])?.[1]
@@ -166,7 +169,8 @@ export const codexOutcomes = ({ rows, meta }) => {
     if (/_call$/u.test(type) && (name === 'exec' || name === 'wait')) scripts.add(id)
     if (copied || !/_call_output$/u.test(type)) return undefined
     // The reader has already joined the output's text.
-    const outcome = scripts.has(id) ? ofScript(output) : plainOutcome(output)
+    if (scripts.has(id)) return { outcome: ofScript(output), cause: patchCause(output) }
+    const outcome = plainOutcome(output)
     return { outcome, cause: causeOf(outcome, output) }
   }
   const ofEvent = ({ type, started_at: started, error }) => {

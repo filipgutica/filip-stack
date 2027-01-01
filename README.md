@@ -431,6 +431,8 @@ Read these limits before you compare machines:
 - Setup errors are a minimum, because they need a known message. MCP, refused and
   other errors have no cause, and neither does a Codex script that failed by itself,
   unless a patch in it did not apply.
+- A command that failed for another reason can count as a setup error when it also
+  prints a line that reads exactly like a program's own message.
 - A pipe can hide a failed command. Those that Claude Code does not flag count as
   successes, and its sub-agent transcripts often lack the flag.
 - A missing file or a timeout is not a separate kind, because Codex has no

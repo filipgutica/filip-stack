@@ -19,7 +19,7 @@ const patterns = [
   // zsh stops at a wildcard without a match. bash passes it on, and the program then fails on the same wildcard.
   ['shell', any(
     String.raw`${shell}.*(?:syntax error|parse error|unexpected EOF|bad substitution|bad pattern|no matches found|unmatched |unrecognized modifier|read-?only variable)`,
-    String.raw`^[\w.-]+: .*\*.*: No such file or directory`,
+    String.raw`^[^\s:]+: .*\*.*: No such file or directory`,
   )],
   ['program', any(
     String.raw`${shell}.*(?:command not found|\d: \S+: not found$)`, String.raw`^\S+\s?: .*is not recognized as (?:an internal|the name)`, `^'.*' is not recognized as an internal`,

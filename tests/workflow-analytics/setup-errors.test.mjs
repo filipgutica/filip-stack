@@ -6,7 +6,7 @@ import { setupCause } from '../../plugins/workflow-analytics/scripts/setup-error
 const messages = {
   shell: [
     'zsh:1: no matches found: --include=*.ts', '(eval):1: no matches found: docs/*.gif', "ls: cannot access '/data/*.gif': No such file or directory",
-    'cat: docs/*.gif: No such file or directory', 'grep: src/*.vue: No such file or directory', 'rg: src/*.vue: No such file or directory (os error 2)',
+    "/bin/ls: cannot access 'docs/*.gif': No such file or directory", 'cat: docs/*.gif: No such file or directory', 'grep: src/*.vue: No such file or directory', 'rg: src/*.vue: No such file or directory (os error 2)',
     'bash: -c: line 1: syntax error near unexpected token `)\'', 'bash: eval: line 1: syntax error near unexpected token `)\'', "(eval):1: parse error near `)'",
     'bash: -c: line 1: unexpected EOF while looking for matching `"\'', '(eval):1: unmatched "',
     'bash: line 1: ${x!}: bad substitution', '(eval):1: bad substitution', 'zsh:1: read-only variable: status', 'bash: line 1: UID: readonly variable',

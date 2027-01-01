@@ -93,6 +93,8 @@ test('a Codex result counts once from its completed item, also inside a script',
     ...script('failed', [command({ status: 'failed', exit_code: 2 })]),
     // These scripts failed on their own.
     ...script('failed', [command()], 'private'), ...script('failed', [], 'apply_patch verification failed: private: Permission denied (os error 13)'),
+    // The lines after a patch error quote the patch, so they name no cause.
+    ...script('failed', [], 'apply_patch verification failed: no such lines in private:\nPermission denied'),
     ...script('failed', [], 'exec_command failed: CreateProcess { message: "Rejected(\\"private\\")" }'),
     ...script('running'), ...script('completed'),
     ...script('completed', [failedSearch('rg private'), failedSearch('find private'), failedSearch('grep private', 2)]),
@@ -111,7 +113,7 @@ test('a Codex result counts once from its completed item, also inside a script',
     event({ type: 'task_complete', turn_id: 'c' }),
   ] })
   assert.deepEqual(await collected(cli), [counts({
-    results: 20, unknown: 2, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 5, file: 2, mcp: 1, denied: 5, other: 1 }, causes: { shell: 1, readonly: 1, program: 1, permission: 1 },
+    results: 21, unknown: 2, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 5, file: 3, mcp: 1, denied: 5, other: 1 }, causes: { shell: 1, readonly: 1, program: 1, permission: 1 },
   })])
 })
 
