@@ -1,14 +1,15 @@
 import { Badge, SearchField, SectionHeader, Sheet, SheetContent, StatusLine, Tabs, TabsContent, TabsList, TabsTrigger, UndoBar } from '@filipgutica/react-ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import './memories.css'
 import { Age, appliesTo, endings, sendChange, viewIds, viewOf, views } from './memories-data'
 import type { Action, List, Memory, View } from './memories-data'
 import { MemoryPanel } from './memories-panel'
-import { quantity, useSelection, whole } from './page-parts'
+import { guideSwitch, quantity, useSelection, whole } from './page-parts'
+import type { Nav } from './page-parts'
 
-export type MemoriesData = { memories: { state: 'limited' } | { state: 'unavailable' } | ({ state: 'ready' } & List) }
+export type MemoriesData = { nav: Nav; memories: { state: 'limited' } | { state: 'unavailable' } | ({ state: 'ready' } & List) }
 
 // The width where the details no longer fit beside the list, as the stylesheet has it.
 const narrowQuery = '(max-width: 800px)'
@@ -81,9 +82,8 @@ const Bar = ({ list, search, onSearch }: { list: List; search: string; onSearch:
   const count = (id: View) => list.memories.filter((memory) => viewOf(memory) === id).length
   const waiting = count('review')
   return <div className="memories-bar">
-    <SectionHeader level={1} title={<>Memory <span className="memories-count">{whole.format(count('saved'))}<span className="fg-sr-only"> saved</span></span></>} />
     <TabsList size="sm" label="Memories">
-      {viewIds.map((id) => <TabsTrigger key={id} value={id}>{views[id]}{id === 'review' && waiting > 0 && <Badge tone="warning">{whole.format(waiting)}</Badge>}</TabsTrigger>)}
+      {viewIds.map((id) => <TabsTrigger key={id} value={id}>{views[id]}{id === 'saved' && <span className="memories-count">{whole.format(count('saved'))}</span>}{id === 'review' && waiting > 0 && <Badge tone="warning">{whole.format(waiting)}</Badge>}</TabsTrigger>)}
     </TabsList>
     <SearchField size="sm" label="Search memories" placeholder="Search" value={search} onValueChange={onSearch} />
   </div>
@@ -280,12 +280,11 @@ const Dashboard = ({ initial }: { initial: List }) => {
   </Tabs>
 }
 
-const Closed = ({ children, tone }: { children: ReactNode; tone: 'warning' | 'danger' }) => (
-  <SectionHeader level={1} title="Memory"><StatusLine tone={tone}>{children}</StatusLine></SectionHeader>
-)
-
-export const Memories = ({ data: { memories } }: { data: MemoriesData }) => {
-  if (memories.state === 'limited') return <Closed tone="warning">This machine may not open memories. The hub config lists the machines that can.</Closed>
-  if (memories.state === 'unavailable') return <Closed tone="danger">The hub cannot read its Field Guide. Update Field Guide on the hub machine, then reload this page.</Closed>
-  return <Dashboard initial={memories} />
-}
+export const Memories = ({ data: { memories, nav } }: { data: MemoriesData }) => <>
+  <SectionHeader level={1} title="Field Guide">
+    {guideSwitch(nav)}
+    {memories.state === 'limited' && <StatusLine tone="warning">Only chosen machines can open memories. To add this one, edit <code>memories.machines</code> in the hub config.</StatusLine>}
+    {memories.state === 'unavailable' && <StatusLine tone="danger">The hub cannot read its Field Guide. Update Field Guide on the hub machine, then reload this page.</StatusLine>}
+  </SectionHeader>
+  {memories.state === 'ready' && <Dashboard initial={memories} />}
+</>

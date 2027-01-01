@@ -40,19 +40,38 @@ export const numeric = (label: string) => ({ label, numeric: true as const })
 
 export type Period = { size: number; start: string; end: string; asOf: string; latest: string | null; zone: string }
 
-/** `hash` is the page's current selection, so a new period opens on the same view. */
-export const PageHeader = ({ title, period, hash = '', children }: { title: string; period: Period; hash?: string; children?: ReactNode }) => {
+type PageLink = { href: string; label: string; current: boolean }
+/** The segmented control's look on links, because each one loads a new page. */
+const LinkSwitch = ({ label, links }: { label: string; links: PageLink[] }) => (
+  <nav className="analytics-switch" aria-label={label}>
+    {links.map((link) => <a key={link.href} href={link.href} aria-current={link.current ? 'page' : undefined}>{link.label}</a>)}
+  </nav>
+)
+
+/** Field Guide's pages that the hub offers: Activity while a machine has sent counts, Memories while the hub config turns it on. */
+export type Nav = { fieldGuide?: boolean; memories?: boolean }
+export const guidePlaces = (nav?: Nav) => [
+  ...(nav?.fieldGuide ? [{ href: '/field-guide', label: 'Activity' }] : []),
+  ...(nav?.memories ? [{ href: '/memories', label: 'Memories' }] : []),
+]
+/** Moves between Field Guide's pages. Null while there is only one. */
+export const guideSwitch = (nav: Nav) => {
+  const places = guidePlaces(nav)
+  const { pathname, search } = window.location
+  return places.length > 1 ? <LinkSwitch label="Field Guide" links={places.map(({ href, label }) => ({ href: href + search, label, current: href === pathname }))} /> : null
+}
+
+/** `places` switches between the pages of one section, so it comes before the range. `hash` is the page's current selection, so a new period opens on the same view. */
+export const PageHeader = ({ title, period, places, hash = '', children }: { title: string; period: Period; places?: ReactNode; hash?: string; children?: ReactNode }) => {
   const { size, start, end, asOf, latest, zone } = period
   const updated = new Intl.DateTimeFormat(undefined, {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: zone,
   }).format(new Date(asOf))
   const coverage = !latest ? 'No reports yet' : latest < end ? `Stale, last activity report ${showDate(latest)}` : `Reports through ${showDate(latest)}`
-  return <SectionHeader level={1} title={title}
-    actions={<nav className="analytics-period" aria-label="Date range">
-      {[7, 14, 28, 90, 180].map((days) => <a key={days}
-        href={`?days=${days}${hash}`} aria-current={days === size ? 'page' : undefined}>{days} days</a>)}
-    </nav>}
+  const range = <LinkSwitch label="Date range" links={[7, 14, 28, 90, 180].map((days) => ({ href: `?days=${days}${hash}`, label: `${days} days`, current: days === size }))} />
+  return <SectionHeader level={1} title={title} actions={places ? undefined : range}
     meta={<>{showDate(start)}–{showDate(end)} · {coverage} · Page updated <time dateTime={asOf}>{updated}</time></>}>
+    {places && <div className="analytics-places">{places}{range}</div>}
     {children}
   </SectionHeader>
 }

@@ -434,18 +434,26 @@
   width: 100%;
 }
 
-/* Period: the segmented control's look on links, because each one loads a new page. */
-/* It wraps only when the reader's text size leaves no room for one row. */
-.analytics-period {
+.analytics-places {
   display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* The segmented control's look on links, because each one loads a new page. */
+/* It wraps only when the reader's text size leaves no room for one row. */
+.analytics-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: start;
   padding: 2px;
   border-radius: var(--radius-control);
   background: var(--color-well);
   box-shadow: var(--shadow-sink);
 }
 
-.analytics-period a {
+.analytics-switch a {
   display: grid;
   place-items: center;
   min-height: calc(var(--control-md) - 4px);
@@ -457,17 +465,17 @@
   white-space: nowrap;
 }
 
-.analytics-period a:hover {
+.analytics-switch a:hover {
   color: var(--color-text);
 }
 
-.analytics-period [aria-current] {
+.analytics-switch [aria-current] {
   background: var(--color-control-thumb);
   color: var(--color-segmented-current-text);
   box-shadow: var(--shadow-raise);
 }
 
-:is(.analytics-period a, .analytics-link, #explorer, #trend):focus-visible {
+:is(.analytics-switch a, .analytics-link, #explorer, #trend):focus-visible {
   outline: var(--focus-width) solid var(--color-focus);
   outline-offset: var(--focus-offset);
 }
@@ -503,8 +511,8 @@
     padding-inline: var(--space-2);
   }
 
-  .fg-section-header__actions:has(.analytics-period),
-  .analytics-period {
+  .fg-section-header__actions:has(.analytics-switch),
+  .analytics-switch {
     width: 100%;
   }
 
@@ -512,7 +520,7 @@
     min-width: 4rem;
   }
 
-  .analytics-period a {
+  .analytics-switch a {
     flex: 1 0 auto;
     padding-inline: var(--space-1);
   }
@@ -526,7 +534,7 @@
 }
 
 @media (forced-colors: active) {
-  .analytics-period [aria-current] {
+  .analytics-switch [aria-current] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

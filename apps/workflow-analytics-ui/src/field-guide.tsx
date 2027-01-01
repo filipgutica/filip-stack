@@ -1,7 +1,7 @@
 import { Card, CardActions, CardBody, CardHeader, CardTitle, Change, InfoTip, SegmentedControl, StatCard, StatCards, StatusLine } from '@filipgutica/react-ui'
 import { LineChart } from '@filipgutica/react-ui/charts'
-import { DataRows, LinkButton, PageHeader, Records, Timestamp, compared, machineName, numeric, quantity, revealPanel, shiftOf, showDate, useSelection, whole } from './page-parts'
-import type { Names, Period } from './page-parts'
+import { DataRows, LinkButton, PageHeader, Records, Timestamp, compared, guideSwitch, machineName, numeric, quantity, revealPanel, shiftOf, showDate, useSelection, whole } from './page-parts'
+import type { Names, Nav, Period } from './page-parts'
 
 type Machine = { label: string; syncAt: string | null; revision: number | null; highest: boolean; lastDay: string | null }
 type Week = { week: string; captures: number; shown: number; notShown: number; unknown: number }
@@ -14,7 +14,7 @@ type Day = {
   captures?: number
   misses?: number
 }
-export type FieldGuideData = { period: Period; names: Names; machines: Machine[]; weeks: Week[]; daily: Day[] }
+export type FieldGuideData = { nav: Nav; period: Period; names: Names; machines: Machine[]; weeks: Week[]; daily: Day[] }
 
 const metrics = {
   scored: { label: 'Checked prompts', chart: 'Prompts checked for corrections', unit: 'Prompts', series: [{ key: 'eligible', label: 'Eligible' }, { key: 'scored', label: 'Checked' }], note: 'The distance between the lines is still unchecked. ' },
@@ -119,7 +119,7 @@ const Reported = ({ size, full, measured, prior, compare }: { size: number; full
 )
 
 // Each total describes only received rows. Compare only like-for-like windows.
-const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) => {
+const Dashboard = ({ daily, machines, names, nav, period, weeks }: FieldGuideData) => {
   const { selection, select, hash } = useSelection()
   const { size } = period
   const days = daily.slice(-size)
@@ -138,7 +138,7 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
     document.getElementById('trend')?.focus()
   }
   return <>
-    <PageHeader title="Field Guide" period={period} hash={hash}>
+    <PageHeader title="Field Guide" period={period} places={guideSwitch(nav)} hash={hash}>
       <Reported {...{ size, full, measured, prior, compare }} />
     </PageHeader>
     {measured.length > 0 && <StatCards className="analytics-tiles" role="group" aria-label="Metrics">
@@ -186,6 +186,6 @@ const Dashboard = ({ daily, machines, names, period, weeks }: FieldGuideData) =>
 }
 
 export const FieldGuide = ({ data }: { data: FieldGuideData }) => data.machines.length ? <Dashboard {...data} />
-  : <PageHeader title="Field Guide" period={data.period}>
+  : <PageHeader title="Field Guide" period={data.period} places={guideSwitch(data.nav)}>
     <StatusLine tone="info">No machine has sent Field Guide counts.</StatusLine>
   </PageHeader>

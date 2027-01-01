@@ -102,9 +102,10 @@ const WorkflowAnalyticsPage = () => (
     <section aria-labelledby="review-memories">
       <h2 id="review-memories">Review what agents remember</h2>
       <p>
-        The Memory page lists the Field Guide memories on the hub machine. Promote a suggestion so agents
-        start using it, or remove a memory and undo that later. It is off by default, and only the machines
-        you list can open it. <a href={`${repository}#review-memories-on-the-hub`}>Turn on the page</a>.
+        Open Field Guide on the hub and choose Memories to see what Field Guide saved on the hub machine.
+        Promote a suggestion so agents start using it, or remove a memory and undo that later. Memories is off
+        by default, and only the machines you list can open it.{" "}
+        <a href={`${repository}#review-memories-on-the-hub`}>Turn on Memories</a>.
       </p>
     </section>
     <section aria-labelledby="collect-counts">
@@ -125,7 +126,7 @@ const WorkflowAnalyticsPage = () => (
       <h2 id="field-guide-section">Show Field Guide counts</h2>
       <p>
         A client set up from a Field Guide root that writes <code>analytics-export.json</code> also sends its
-        captures, misses, and last sync on a separate route. On Field Guide, open a tile to check daily
+        captures, misses, and last sync on a separate route. On Field Guide’s Activity page, open a tile to check daily
         counts. Scoring shows how many eligible prompts the nightly run checked for corrections. Missing or
         partial days in either period hide the comparison.{" "}
         <a href={`${repository}#show-field-guide-counts`}>Read how the section works</a>.
