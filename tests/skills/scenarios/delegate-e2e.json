@@ -11,6 +11,11 @@
       "expectedSkill": "delegate-e2e"
     },
     {
+      "id": "delegate-e2e-approved-piece-routing",
+      "prompt": "Build the importer and its separate CSV export. Both are approved through merged PRs. They share no files and each has its own acceptance check.",
+      "expectedSkill": "delegate-e2e"
+    },
+    {
       "id": "delegate-e2e-advice",
       "prompt": "Ask Opus for a second opinion on the CSV delimiter. Keep the implementation here.",
       "expectedSkill": null

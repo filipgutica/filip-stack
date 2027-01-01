@@ -21,7 +21,7 @@ You can also let the lead choose a piece that can ship independently.
 
 Inside work you already approved, the lead may also hand over a separate piece
 without asking, and tells you who owns it. It asks before handing over the
-whole task.
+whole task, unless you already asked for that.
 
 Your host's routing rules pick the owner unless you name one. Ask for a
 separate thread if you want one. Otherwise the work runs in the background.
