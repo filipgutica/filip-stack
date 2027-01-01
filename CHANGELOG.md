@@ -1,3 +1,10 @@
+# [6.129.0](https://github.com/filipgutica/filip-stack/compare/v6.128.0...v6.129.0) (2027-01-01)
+
+
+### Features
+
+* **workflow-analytics:** open memories from Field Guide ([#524](https://github.com/filipgutica/filip-stack/issues/524)) ([16dcdef](https://github.com/filipgutica/filip-stack/commit/16dcdef9eb07c123313768e7fa90c8c4e375a768))
+
 # [6.128.0](https://github.com/filipgutica/filip-stack/compare/v6.127.0...v6.128.0) (2026-12-31)
 
 
