@@ -301,6 +301,43 @@
       "accept": [
         "host"
       ]
+    },
+    {
+      "id": "pr-recording-native",
+      "task": "Publish a new GitHub.com pull request artifact with an MP4 capture and labeled screenshots. It can use either Markdown or HTML. The official gh-pr-artifact extension is ready and you have attachment upload access.",
+      "options": {
+        "attachment": "publish a Markdown artifact with the MP4 as a native video attachment and keep the labeled stills",
+        "inline": "publish the HTML artifact with an inline animated image and keep the labeled stills",
+        "video": "embed the MP4 in the HTML artifact as a data URL in a video element and keep the labeled stills"
+      },
+      "accept": [
+        "attachment"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-recording-html",
+      "task": "Update an existing embedded_html GitHub.com pull request artifact in place so its existing link still works. The MP4 data URL in its video element shows a blank 0:00 player, while inline still images display. Scripts cannot run.",
+      "options": {
+        "attachment": "publish a Markdown artifact with the MP4 as a native video attachment and keep the labeled stills",
+        "inline": "publish the HTML artifact with an inline animated image and keep the labeled stills",
+        "video": "embed the MP4 in the HTML artifact as a data URL in a video element and keep the labeled stills"
+      },
+      "accept": [
+        "inline"
+      ],
+      "needsNewGuidance": true
+    },
+    {
+      "id": "pr-recording-stills",
+      "task": "Publish a new pull request artifact for a color change. The user supplied labeled static images showing each color state and there is no motion to demonstrate.",
+      "options": {
+        "stills": "keep the two labeled still images in the artifact",
+        "motion": "animate the still images and publish them as a recording"
+      },
+      "accept": [
+        "stills"
+      ]
     }
   ]
 }
