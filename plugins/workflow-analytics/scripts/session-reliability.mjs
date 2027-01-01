@@ -1,16 +1,19 @@
 // Counts of how a session's tool calls and turns ended, for its ledger row.
 import { errorKinds } from './dream-tool-outcomes.mjs'
+import { setupCauses } from './setup-errors.mjs'
 
 const tally = (outcomes) => {
   const errors = Object.fromEntries(errorKinds.map((kind) => [kind, 0]))
+  const causes = Object.fromEntries(setupCauses.map((cause) => [cause, 0]))
   const counts = { results: 0, ok: 0, unknown: 0, harmless: 0, turnError: 0, aborted: 0 }
-  for (const { outcome } of outcomes) {
+  for (const { outcome, cause } of outcomes) {
+    if (cause) causes[cause] += 1
     if (outcome !== 'turnError' && outcome !== 'aborted') counts.results += 1
     if (Object.hasOwn(errors, outcome)) errors[outcome] += 1
     else counts[outcome] += 1
   }
   const { results, unknown, harmless, turnError, aborted } = counts
-  return { results, unknown, harmless, errors, turnErrors: turnError, abortedTurns: aborted }
+  return { results, unknown, harmless, errors, causes, turnErrors: turnError, abortedTurns: aborted }
 }
 
 /**

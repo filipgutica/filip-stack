@@ -1,5 +1,7 @@
 // How each tool call and turn in a transcript ended. A host's own flags decide it. Text is read only
-// against the fixed messages a host writes, and only an outcome's name leaves this file.
+// against fixed messages, and only the names of an outcome and its setup cause leave this file.
+import { setupCause } from './setup-errors.mjs'
+
 export const errorKinds = ['command', 'file', 'mcp', 'denied', 'other']
 
 const commandTools = new Set(['Bash', 'PowerShell'])
@@ -10,6 +12,9 @@ const claudeErrorKind = (name) => {
   if (fileTools.has(name)) return 'file'
   return String(name).startsWith('mcp__') ? 'mcp' : 'other'
 }
+
+// Other failures quote pages and other programs, whose text says nothing about this machine.
+const causeOf = (outcome, text) => (outcome === 'command' || outcome === 'file' ? setupCause(text) : undefined)
 
 const textOf = (content) => {
   if (typeof content === 'string') return content
@@ -50,12 +55,12 @@ const claudeInterrupt = /^\[Request interrupted by user(?: for tool use)?\]$/u
 const outcomeList = () => {
   const seen = new Set()
   const list = []
-  const add = ({ row, id, outcome }) => {
+  const add = ({ row, id, outcome, cause }) => {
     if (typeof id === 'string') {
       if (seen.has(id)) return
       seen.add(id)
     }
-    list.push({ id, outcome, at: row.timestamp })
+    list.push({ id, outcome, cause, at: row.timestamp })
   }
   return { list, add }
 }
@@ -74,8 +79,10 @@ export const claudeOutcomes = ({ rows, owned }) => {
   const names = claudeToolNames(rows)
   const { list, add } = outcomeList()
   const addBlock = (row, block) => {
-    if (/tool_result$/u.test(block?.type)) add({ row, id: block.tool_use_id, outcome: claudeOutcome({ row, block, name: names.get(block.tool_use_id) }) })
-    else if (row.type === 'user' && claudeInterrupt.test(block?.text)) add({ row, id: row.uuid, outcome: 'aborted' })
+    if (/tool_result$/u.test(block?.type)) {
+      const outcome = claudeOutcome({ row, block, name: names.get(block.tool_use_id) })
+      add({ row, id: block.tool_use_id, outcome, cause: causeOf(outcome, textOf(block.content)) })
+    } else if (row.type === 'user' && claudeInterrupt.test(block?.text)) add({ row, id: row.uuid, outcome: 'aborted' })
   }
   // Other rows, such as a saved API request, repeat earlier results without a fork mark.
   for (const row of owned.filter(({ type }) => type === 'user' || type === 'assistant')) {
@@ -112,7 +119,9 @@ const codexItemOutcome = (item) => {
  */
 export const codexItem = ({ thread_id: thread, item }) => {
   const tool = typeof item?.status === 'string' || item?.type === 'ImageView' || item?.type === 'Extension'
-  return tool ? { id: item.id, thread, outcome: codexItemOutcome(item) } : undefined
+  if (!tool) return undefined
+  const outcome = codexItemOutcome(item)
+  return { id: item.id, thread, outcome, cause: causeOf(outcome, item.aggregated_output ?? item.stderr ?? '') }
 }
 
 // The refusal is quoted inside another message, so its own quote can be escaped.
@@ -141,11 +150,11 @@ export const codexOutcomes = ({ rows, meta }) => {
   let copied = forkedAt !== null
   let itemFailed = false
 
-  // Each reads one kind of row and returns its outcome, or undefined for a row that holds none.
-  const ofItem = ({ thread, outcome }) => {
+  // Each reads one kind of row and returns its outcome, with a cause where one is known. A row without an outcome is none.
+  const ofItem = ({ thread, outcome, cause }) => {
     if (typeof thread === 'string' && thread !== meta.id) return undefined
     itemFailed ||= errorKinds.includes(outcome)
-    return outcome
+    return { outcome, cause }
   }
   const ofScript = (text) => {
     const state = /^Script (completed|failed|running)\b/u.exec(text)?.[1]
@@ -157,20 +166,22 @@ export const codexOutcomes = ({ rows, meta }) => {
     if (/_call$/u.test(type) && (name === 'exec' || name === 'wait')) scripts.add(id)
     if (copied || !/_call_output$/u.test(type)) return undefined
     // The reader has already joined the output's text.
-    return scripts.has(id) ? ofScript(output) : plainOutcome(output)
+    if (scripts.has(id)) return { outcome: ofScript(output) }
+    const outcome = plainOutcome(output)
+    return { outcome, cause: causeOf(outcome, output) }
   }
   const ofEvent = ({ type, started_at: started, error }) => {
     if (type === 'task_started' && forkedAt !== null) copied = !(started >= forkedAt)
     if (copied) return undefined
-    if (type === 'turn_aborted') return 'aborted'
-    return type === 'task_complete' && error ? 'turnError' : undefined
+    if (type === 'turn_aborted') return { outcome: 'aborted' }
+    return type === 'task_complete' && error ? { outcome: 'turnError' } : undefined
   }
   const { list, add } = outcomeList()
   // A direct call's output repeats its item, which comes first.
   for (const row of rows) {
     const payload = row.payload ?? {}
-    const outcome = row.item ? ofItem(row.item) : row.type === 'response_item' ? ofResponse(payload) : row.type === 'event_msg' ? ofEvent(payload) : undefined
-    if (outcome) add({ row, id: row.item?.id ?? payload.call_id ?? payload.turn_id, outcome })
+    const end = row.item ? ofItem(row.item) : row.type === 'response_item' ? ofResponse(payload) : row.type === 'event_msg' ? ofEvent(payload) : undefined
+    if (end?.outcome) add({ row, id: row.item?.id ?? payload.call_id ?? payload.turn_id, ...end })
   }
   return list
 }

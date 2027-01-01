@@ -1,6 +1,7 @@
 // The closed analytics wire schema shared by the machine serializer and the hub.
 import { exact, modelName, sessionRowFields } from './dream-sessions.mjs'
 import { errorKinds } from './dream-tool-outcomes.mjs'
+import { setupCauses } from './setup-errors.mjs'
 
 const count = (value) => Number.isSafeInteger(value) && value >= 0
 const bool = (value) => typeof value === 'boolean'
@@ -27,8 +28,15 @@ const handoffs = (value) => {
 
 // Every result has one outcome, so those named here cannot exceed the results.
 const reliabilityFields = { results: count, unknown: count, harmless: count, errors: countsOf(...errorKinds), turnErrors: count, abortedTurns: count }
-const reliability = (value) => exact(value, reliabilityFields) && value.results <= 2_147_483_647
-  && [value.unknown, value.harmless, ...Object.values(value.errors)].reduce((sum, n) => sum + n, 0) <= value.results
+// Collectors from before setup causes leave them out. Only a failed command or file call can have one.
+const sumOf = (values) => values.reduce((sum, n) => sum + n, 0)
+const reliability = (value) => {
+  const hasCauses = Object.hasOwn(value ?? {}, 'causes')
+  if (!exact(value, hasCauses ? { ...reliabilityFields, causes: countsOf(...setupCauses) } : reliabilityFields)) return false
+  const { results, unknown, harmless, errors, causes } = value
+  return results <= 2_147_483_647 && sumOf([unknown, harmless, ...Object.values(errors)]) <= results
+    && (!hasCauses || sumOf(Object.values(causes)) <= errors.command + errors.file)
+}
 
 export const validT3Counts = countsOf('evals', 'reviews', 'access', 'delivery', 'other', 'accepted', 'declined')
 

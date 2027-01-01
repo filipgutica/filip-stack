@@ -1,17 +1,21 @@
 import { BarList, Card, CardActions, CardBody, CardHeader, Field, InfoTip, SegmentedControl, Select } from '@filipgutica/react-ui'
 import { useState } from 'react'
-import { choicesOf, defaultChoice, errorKinds, figuresOf, hostNames, minResults, minTurns, uncountedOf } from './efficiency'
-import type { Choice, Efficiency, Figure, Host, MachineFigures } from './efficiency'
+import { choicesOf, defaultChoice, errorKinds, figuresOf, hostNames, minResults, minSetupResults, minTurns, causeKinds, spreadOf, uncountedOf } from './efficiency'
+import type { Choice, Efficiency, Figure, Host, MachineFigures, SetupCause } from './efficiency'
 import { DataRows, PageHeader, compact, machineName, numeric, quantity, useSelection, whole } from './page-parts'
 import type { Names, Period } from './page-parts'
 
 const kindNames: Record<typeof errorKinds[number], string> = { command: 'Command', file: 'File', mcp: 'MCP', denied: 'Refused', other: 'Other tool' }
+const causeNames: Record<SetupCause, string> = {
+  shell: 'Shell syntax', program: 'Missing program', permission: 'No permission', readonly: 'Read-only folder',
+  access: 'Network or sign-in', browser: 'Browser or display', storage: 'Disk full', memory: 'Out of memory',
+}
 const unnamed: Record<string, string> = { several: 'Several models', unknown: 'Unknown model' }
 // Both hosts have these rows, so a closed picker names the host too.
 const choiceName = ({ host, model }: Choice) => model === null ? `All ${hostNames[host]} models` : unnamed[model] ? `${unnamed[model]}, ${hostNames[host]}` : model
 
 // A small rate must not read as a measured zero.
-const perHundred = (value: number) => (value === 0 ? '0' : value < 0.05 ? '<0.1' : value.toFixed(1))
+const rate = (value: number) => (value === 0 ? '0' : value < 0.05 ? '<0.1' : value.toFixed(1))
 const tokenCount = (value: number) => compact.format(value)
 
 const MeasureList = ({ title, how, unit, figures, names, read, format }: {
@@ -33,7 +37,7 @@ const outcomeRows = (cell: (machine: MachineFigures, count: number) => string): 
   ['Harmless, not an error', (machine) => cell(machine, machine.harmless)],
   ['Unknown, not an error', (machine) => cell(machine, machine.unknown)],
 ]
-const rateRows = outcomeRows(({ results }, count) => perHundred((100 * count) / results))
+const rateRows = outcomeRows(({ results }, count) => rate((100 * count) / results))
 const counted = (read: (machine: MachineFigures) => number) => (machine: MachineFigures) => (machine.counted ? whole.format(read(machine)) : '—')
 // No token record is not 0 tokens.
 const tokenTotal = (value: number) => (value ? tokenCount(value) : '—')
@@ -43,6 +47,8 @@ const resultRows: Row[] = [
   ...outcomeRows((machine, count) => counted(() => count)(machine)),
   ['New tokens, counted days', ({ countedTokens }) => tokenTotal(countedTokens)],
 ]
+// A cause that no machine had would only add a row of zeros.
+const causeRows = (figures: MachineFigures[]): Row[] => causeKinds.filter((cause) => figures.some(({ causes }) => causes[cause])).map((cause) => [causeNames[cause], ({ searched, causes }) => (searched ? whole.format(causes[cause]) : '—')])
 const workRows: Row[] = [
   ['New tokens', ({ newTokens }) => tokenTotal(newTokens)],
   ['Turns', ({ ran, turns }) => (ran ? whole.format(turns) : '—')],
@@ -61,14 +67,34 @@ const PerTurn = (shared: { figures: MachineFigures[]; names: Names }) => (
   <MeasureList {...shared} title="New tokens per turn" how="Input, output and cache writes per turn, on every reported day." unit="turn" read={({ perTurn }) => perTurn} format={tokenCount} />
 )
 
+const mainCause = ({ causes }: MachineFigures) => causeKinds.reduce((most, cause) => (causes[cause] > causes[most] ? cause : most))
+/** One sentence for each error rate: which machines are lowest and highest, or that the gap can be chance. */
+const AtAGlance = ({ figures, names }: { figures: MachineFigures[]; names: Names }) => {
+  const sentences = [
+    { title: 'Setup errors per 1,000 results', scale: 1000, read: ({ setup }: MachineFigures) => setup, detail: (machine: MachineFigures) => `, mostly ${causeNames[mainCause(machine)].toLowerCase()}` },
+    { title: 'All errors per 100', scale: 100, read: ({ errors }: MachineFigures) => errors, detail: () => '' },
+  ].flatMap(({ title, scale, read, detail }) => {
+    const spread = spreadOf(figures, read, scale)
+    if (!spread) return []
+    const shown = (machine: MachineFigures) => `${machineName(names, machine.label)} (${rate(read(machine).amount ?? 0)}`
+    return [{ title, text: spread.clear ? `fewest on ${shown(spread.low)}), most on ${shown(spread.high)}${detail(spread.high)}).` : 'no clear difference between machines.' }]
+  })
+  return sentences.length > 0 && <section className="analytics-machines">
+    <h2>At a glance</h2>
+    {sentences.map(({ title, text }) => <p key={title}><strong>{title}:</strong> {text}</p>)}
+  </section>
+}
+
 const Rates = ({ figures, names }: { figures: MachineFigures[]; names: Names }) => {
   const shared = { figures, names }
   const rated = figures.filter(({ errors }) => errors.amount !== null)
   const partial = figures.filter(({ results, days, countedDays }) => results > 0 && countedDays < days)
   return <>
+    <AtAGlance {...shared} />
     <div className="analytics-pair">
       <div className="analytics-breakdowns">
-        <MeasureList {...shared} title="Errors per 100 tool results" how="Results that failed or were refused." unit="result" read={({ errors }) => errors} format={perHundred} />
+        {figures.some(({ searched }) => searched) && <MeasureList {...shared} title="Setup errors per 1,000 tool results" how="Commands and file calls that failed on the machine’s setup, such as a missing program or a blocked folder." unit="result" read={({ setup }) => setup} format={rate} />}
+        <MeasureList {...shared} title="Errors per 100 tool results" how="Results that failed or were refused." unit="result" read={({ errors }) => errors} format={rate} />
         {rated.length > 0 && <section className="analytics-machines">
           <h2>By kind, per 100 results</h2>
           <FigureTable figures={rated} names={names} title="By kind, per 100 results" first="Kind" rows={rateRows} />
@@ -124,7 +150,8 @@ const Comparison = ({ data: { names, machines, efficiency }, choices, choice, ch
         <InfoTip label="About these figures">
           <p>Machines do different work, so a gap shows a difference and not its cause.</p>
           <p>Claude and Codex report errors differently, so compare machines within one of them only. A session that used several models is under Several models, not under each one.</p>
-          <p>A figure needs {minResults} results or {minTurns} turns, and a small gap can still be chance. A copied transcript can count its tokens twice and its results once, which raises tokens per result.</p>
+          <p>Setup errors are a minimum, because a command can hide its own failure. Shell syntax also counts commands written for another shell.</p>
+          <p>A figure needs {minResults} results or {minTurns} turns, and setup errors and At a glance need {whole.format(minSetupResults)} results. At a glance names two machines only when chance alone rarely makes a gap that wide. A copied transcript can count its tokens twice and its results once, which raises tokens per result.</p>
           <p>A turn starts with a message to the agent. Harmless is a search without a match, or a difference. Unknown has no recorded outcome, so it can hide an error.</p>
         </InfoTip>
         <SegmentedControl variant="plain" size="sm" label="Show as" value={asCounts ? 'counts' : 'rates'} onValueChange={(value) => setAsCounts(value === 'counts')}
@@ -132,7 +159,13 @@ const Comparison = ({ data: { names, machines, efficiency }, choices, choice, ch
       </CardActions>
     </CardHeader>
     <CardBody className="analytics-explorer">
-      {asCounts ? <FigureTable title="Counts by machine" first="Count" rows={uncounted ? workRows : [...resultRows, ...workRows]} figures={figures} names={names} />
+      {asCounts ? <>
+        <FigureTable title="Counts by machine" first="Count" rows={uncounted ? workRows : [...resultRows, ...workRows]} figures={figures} names={names} />
+        {causeRows(figures).length > 0 && <section className="analytics-machines">
+          <h2>Setup errors by cause</h2>
+          <FigureTable title="Setup errors by cause" first="Cause" rows={causeRows(figures)} figures={figures} names={names} />
+        </section>}
+      </>
         : uncounted ? <PerTurn figures={figures} names={names} /> : <Rates figures={figures} names={names} />}
       {uncounted && <p className="analytics-meta">{uncountedText[uncounted]} A machine’s errors and tokens per result appear after {minResults} counted results.</p>}
     </CardBody>

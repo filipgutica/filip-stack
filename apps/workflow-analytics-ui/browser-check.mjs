@@ -11,6 +11,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { chromium } from 'playwright'
 import { dateBefore, localDate } from '../../plugins/workflow-analytics/scripts/dream-calendar.mjs'
 import { serializeEnvelope } from '../../plugins/workflow-analytics/scripts/dream-wire-schema.mjs'
+import { setupCauses } from '../../plugins/workflow-analytics/scripts/setup-errors.mjs'
 import { serializeFieldGuideDay } from '../../plugins/workflow-analytics/scripts/field-guide-wire.mjs'
 import { storeFieldGuide, storeIngest } from '../../plugins/workflow-analytics/scripts/hub-analytics.mjs'
 import { DatabaseSync } from 'node:sqlite'
@@ -903,6 +904,7 @@ const checkComparisonGaps = async ({ browser, url, stateDir }) => {
 
 const outcomes = ({ results, ...counts }) => ({
   results, unknown: 0, harmless: 0, turnErrors: 0, abortedTurns: 0, ...counts, errors: { command: 0, file: 0, mcp: 0, denied: 0, other: 0, ...counts.errors },
+  ...(counts.causes && { causes: { ...Object.fromEntries(setupCauses.map((cause) => [cause, 0])), ...counts.causes } }),
 })
 /** One session: 60 turns and 120K new tokens. Its 7 tool calls are never the denominator. */
 const comparedSession = ({ date, id, host = 'claude', model = 'claude-opus-5-5', reliability }) => ({
@@ -1067,6 +1069,48 @@ const checkUncounted = async ({ browser, url, stateDir }) => {
   }
 }
 
+/** One machine fails far more on its setup, two are close, one has too few results, and one has not sent causes yet. */
+const seedSetupErrors = (db) => {
+  for (const table of ['ingest_ledger', 'ingest_metrics', 'ingest_machines', 'integration_field_guide']) db.exec(`DELETE FROM ${table}`)
+  const date = dateBefore({ date: localDate(Date.now()), days: 1 })
+  for (const [machine, reliability] of Object.entries({
+    desktop: { results: 8600, errors: { command: 430, file: 40 }, causes: { shell: 44, program: 12, readonly: 4, permission: 3 } },
+    laptop: { results: 7200, errors: { command: 250, file: 38 }, causes: { program: 3, access: 2, shell: 1 } },
+    workshop: { results: 3100, errors: { command: 110, file: 18 }, causes: { program: 6, storage: 2, browser: 1 } },
+    tablet: { results: 400, errors: { command: 12 }, causes: { program: 1 } },
+    attic: { results: 5000, errors: { command: 210 } },
+  })) storeIngest({ db, machine, now: Date.now(), text: serializeEnvelope({ date, rows: [comparisonDay(date), comparedSession({ date, id: '1', reliability })] }) })
+}
+
+const checkSetupErrors = async ({ browser, url, stateDir }) => {
+  const db = new DatabaseSync(join(stateDir, 'hub.db'))
+  seedSetupErrors(db)
+  db.close()
+  const check = async ({ width, colorScheme }) => {
+    const context = await browser.newContext({ colorScheme, viewport: { width, height: 850 } })
+    const page = await context.newPage()
+    page.setDefaultTimeout(5000)
+    await page.goto(`${url}/machines?days=7`)
+    await page.getByText('Setup errors per 1,000 results: fewest on laptop (0.8), most on desktop (7.3, mostly shell syntax).', { exact: true }).waitFor()
+    await page.getByText('All errors per 100: fewest on laptop (4.0), most on desktop (5.5).', { exact: true }).waitFor()
+    assert.deepEqual(await page.getByRole('list', { name: 'Setup errors per 1,000 tool results' }).getByRole('listitem').allTextContents(),
+      ['attic · No causes yet —', 'desktop · 8,600 results 7.3', 'laptop · 7,200 results 0.8', 'tablet · Only 400 results —', 'workshop · 3,100 results 2.9'])
+    // A table with many machines scrolls in its own box. It must not push the lists beside it out of the card.
+    assert.deepEqual(await page.locator('.fg-card').evaluate((card) => [...card.querySelectorAll('li')].filter((row) => row.getBoundingClientRect().right > card.getBoundingClientRect().right).map(({ textContent }) => textContent)), [])
+    if (capture) await page.screenshot({ path: join(capture, `setup-${width}-${colorScheme}.png`), fullPage: true })
+    await page.getByRole('button', { name: 'Counts', exact: true }).press('Enter')
+    const causes = await page.getByRole('region', { name: 'Setup errors by cause' }).locator('tbody tr').evaluateAll((rows) => rows.map((row) => [...row.children].map(({ textContent }) => textContent)))
+    assert.deepEqual([causes.length, causes[0]], [7, ['Shell syntax', '—', '44', '1', '0', '0']])
+    if (capture) await page.screenshot({ path: join(capture, `setup-counts-${width}-${colorScheme}.png`), fullPage: true })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+    assert.deepEqual(violations.map(({ id, nodes }) => [id, nodes.map(({ target }) => target)]), [])
+    assert.deepEqual(await repeatedLandmarks(page), [])
+    await context.close()
+  }
+  for (const [width, colorScheme] of [[1200, 'light'], [1200, 'dark'], [375, 'light'], [375, 'dark'], [320, 'light']]) await check({ width, colorScheme })
+}
+
 /** Seven models, a delegate session of three, a machine that ran nothing, and one that last reported before this week. */
 const seedTokenFlow = (db) => {
   for (const table of ['ingest_ledger', 'ingest_metrics', 'ingest_machines', 'integration_field_guide']) db.exec(`DELETE FROM ${table}`)
@@ -1179,6 +1223,7 @@ try {
   await checkComparisonGaps({ browser, url, stateDir })
   await checkMachineCompare({ browser, url, stateDir })
   await checkUncounted({ browser, url, stateDir })
+  await checkSetupErrors({ browser, url, stateDir })
   await checkTokenFlow({ browser, url, stateDir })
 } finally {
   await browser?.close()

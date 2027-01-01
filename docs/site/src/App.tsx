@@ -46,8 +46,8 @@ const WorkflowAnalyticsPage = () => (
         <a href={`${repository}#where-new-tokens-went`}>See how they are counted</a>.
       </p>
       <p>
-        On Machines, pick a model to compare tool errors per 100 results and new tokens per result and per turn
-        on each machine. It opens on the model that machines share and that used the most new tokens. Claude and Codex are compared apart, because they report
+        On Machines, pick a model to compare errors caused by each machine’s setup, such as a missing program,
+        with all tool errors and new tokens. At a glance names the machines that differ by more than chance. It opens on the model that machines share and that used the most new tokens. Claude and Codex are compared apart, because they report
         errors differently. A machine without enough counts says why. Machines do different work, so a gap
         shows a difference and not its cause.{" "}
         <a href={`${repository}#errors-and-efficiency-by-machine`}>See what each count means</a>.

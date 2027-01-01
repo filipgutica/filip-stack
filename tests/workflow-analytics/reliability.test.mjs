@@ -11,7 +11,8 @@ import { date, night, scratch } from './client-fixture.mjs'
 
 const { at } = nightDates()
 const noErrors = { command: 0, file: 0, mcp: 0, denied: 0, other: 0 }
-const counts = ({ errors, ...fields } = {}) => ({ results: 0, unknown: 0, harmless: 0, turnErrors: 0, abortedTurns: 0, ...fields, errors: { ...noErrors, ...errors } })
+const noCauses = { shell: 0, program: 0, permission: 0, readonly: 0, access: 0, browser: 0, storage: 0, memory: 0 }
+const counts = ({ errors, causes, ...fields } = {}) => ({ results: 0, unknown: 0, harmless: 0, turnErrors: 0, abortedTurns: 0, ...fields, errors: { ...noErrors, ...errors }, causes: { ...noCauses, ...causes } })
 
 /** A Claude call and its result, with fields for the result block and for its row. */
 const call = ({ name, text = 'private output', block = {}, row = {}, time = at(), id }) => {
@@ -39,9 +40,10 @@ test('a Claude result counts under how the host says it ended', async (t) => {
     ...call({ name: 'Bash', block: { is_error: false } }), ...call({ name: 'Read' }),
     // A command whose own output reads like a refusal still failed as a command.
     ...failed({ name: 'Bash', text: 'Exit code 1\nPermission to use the port was denied' }),
-    ...failed({ name: 'PowerShell', text: 'Exit code 1' }),
-    ...failed({ name: 'Edit', text: '<tool_use_error>private' }),
-    ...failed({ name: 'mcp__private-server__private_tool' }), ...failed({ name: 'PrivateTool' }),
+    ...failed({ name: 'PowerShell', text: 'Exit code 1\nconvert: The term is not recognized as the name of a private cmdlet' }),
+    ...failed({ name: 'Edit', text: '<tool_use_error>EACCES: permission denied, private' }),
+    // A page or another program can quote such a message, so only commands and file calls have a cause.
+    ...failed({ name: 'mcp__private-server__private_tool', text: 'bash: line 1: private: command not found' }), ...failed({ name: 'PrivateTool' }),
     ...call({ name: 'Bash', block: { is_error: true }, row: { toolDenialKind: 'permission-rule' } }),
     ...failed({ name: 'Read', text: 'PreToolUse:Read hook error: private' }),
     ...call({ name: 'Bash', block: { is_error: true }, row: { toolDenialKind: 'interrupted' } }),
@@ -55,7 +57,7 @@ test('a Claude result counts under how the host says it ended', async (t) => {
     claude.user({ text: '[Request interrupted by user]', at: at() }),
   ] })
   assert.deepEqual(await collected(cli), [counts({
-    results: 16, unknown: 4, harmless: 2, turnErrors: 1, abortedTurns: 1, errors: { command: 3, file: 1, mcp: 1, denied: 2, other: 1 },
+    results: 16, unknown: 4, harmless: 2, turnErrors: 1, abortedTurns: 1, errors: { command: 3, file: 1, mcp: 1, denied: 2, other: 1 }, causes: { program: 1, permission: 1 },
   })])
 })
 
@@ -87,14 +89,14 @@ test('a Codex result counts once from its completed item, also inside a script',
   const direct = { id: 'direct', type: 'McpToolCall', status: 'failed', server: 'private', tool: 'private', result: { isError: true } }
   writeRollout({ machine, rows: [
     // The failed command inside a completed script counts, and it explains the failed script.
-    ...script('completed', [command(), command({ status: 'failed', exit_code: 1 })]),
+    ...script('completed', [command(), command({ status: 'failed', exit_code: 1, aggregated_output: '(eval):1: no matches found: private*' })]),
     ...script('failed', [command({ status: 'failed', exit_code: 2 })]),
     // These scripts failed on their own.
     ...script('failed', [command()], 'private'), ...script('failed', [], 'apply_patch verification failed: private'),
     ...script('failed', [], 'exec_command failed: CreateProcess { message: "Rejected(\\"private\\")" }'),
     ...script('running'), ...script('completed'),
     ...script('completed', [failedSearch('rg private'), failedSearch('find private'), failedSearch('grep private', 2)]),
-    item({ type: 'FileChange', status: 'failed', stderr: 'private' }), item({ type: 'FileChange', status: 'declined' }),
+    item({ type: 'FileChange', status: 'failed', stderr: 'private: Read-only file system' }), item({ type: 'FileChange', status: 'declined' }),
     item({ type: 'McpToolCall', status: 'failed', error: { message: 'user rejected MCP tool call' } }),
     item({ type: 'McpToolCall', status: 'failed', error: { message: 'This action was rejected due to unacceptable risk.\nReason: private' } }),
     item({ type: 'McpToolCall', status: 'failed', error: { message: 'The automatic permission approval review did not finish before its deadline. private' } }),
@@ -102,14 +104,14 @@ test('a Codex result counts once from its completed item, also inside a script',
     item({ type: 'Extension', kind: 'private' }), item({ type: 'AgentMessage', content: 'private' }),
     // Outputs with no item: an older command with its exit code, and one that says nothing.
     response({ type: 'function_call_output', call_id: 'old-ok', output: 'Chunk ID: 1\nProcess exited with code 0\nOutput:\nprivate' }),
-    response({ type: 'function_call_output', call_id: 'old-failed', output: 'Process exited with code 2\nOutput:\n' }),
+    response({ type: 'function_call_output', call_id: 'old-failed', output: 'Process exited with code 2\nOutput:\nbash: line 1: private: command not found' }),
     response({ type: 'function_call_output', call_id: 'silent', output: 'private\nOutput:\nProcess exited with code 1' }),
     event({ type: 'turn_aborted', turn_id: 'a', reason: 'interrupted' }),
     event({ type: 'task_complete', turn_id: 'b', error: { message: 'private', codex_error_info: 'other' } }),
     event({ type: 'task_complete', turn_id: 'c' }),
   ] })
   assert.deepEqual(await collected(cli), [counts({
-    results: 20, unknown: 2, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 5, file: 2, mcp: 1, denied: 5, other: 1 },
+    results: 20, unknown: 2, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 5, file: 2, mcp: 1, denied: 5, other: 1 }, causes: { shell: 1, readonly: 1, program: 1 },
   })])
 })
 
@@ -187,12 +189,16 @@ test('the wire accepts days without the counts and rejects any text, key or impo
   const session = sessionOn(date, { models: [] })
   const envelope = (row) => ({ date, rows: [dayRow(date), row] })
   assert.equal(serializeEnvelope(envelope(session)), JSON.stringify(envelope(session)))
-  const valid = counts({ results: 3, unknown: 1, harmless: 1, errors: { denied: 1 } })
-  assert.deepEqual(JSON.parse(serializeEnvelope(envelope({ ...session, reliability: valid }))).rows[1].reliability, valid)
+  const valid = counts({ results: 3, unknown: 1, errors: { command: 1, denied: 1 }, causes: { shell: 1 } })
+  // A machine from before setup causes still sends its counts without them.
+  const { causes, ...older } = valid
+  for (const kept of [valid, older]) assert.deepEqual(JSON.parse(serializeEnvelope(envelope({ ...session, reliability: kept }))).rows[1].reliability, kept)
   for (const value of [
     null, 'private', {}, { ...valid, tool: 'private' }, { ...valid, results: 'private' }, { ...valid, unknown: -1 },
     { ...valid, errors: { ...valid.errors, private: 1 } }, { ...valid, errors: { ...valid.errors, command: 'private' } },
-    { ...valid, errors: { command: 1 } }, { ...valid, results: 2 }, { ...valid, results: 2 ** 31 },
+    { ...valid, causes: null }, { ...valid, causes: { shell: 1 } }, { ...valid, causes: { ...causes, private: 1 } }, { ...valid, causes: { ...causes, shell: 'private' } },
+    // A refused call has no setup cause, so there cannot be more causes than failed commands and file calls.
+    { ...valid, causes: { ...causes, program: 1 } }, { ...valid, errors: { command: 1 } }, { ...valid, results: 2 }, { ...valid, results: 2 ** 31 },
   ]) {
     assert.throws(() => serializeEnvelope(envelope({ ...session, reliability: value })), (error) => {
       assert.equal(error.message, 'wire row session fails at reliability')
@@ -200,6 +206,12 @@ test('the wire accepts days without the counts and rejects any text, key or impo
     })
   }
 })
+
+/** The counts of a machine from before setup causes. */
+const earlier = (fields) => {
+  const { causes, ...rest } = counts(fields)
+  return rest
+}
 
 test('Machines compares machines by day and model, and leaves a day without counts unmeasured', (t) => {
   const db = new DatabaseSync(':memory:')
@@ -211,13 +223,13 @@ test('Machines compares machines by day and model, and leaves a day without coun
   const opus = usage('claude-opus-5-5', 100)
   store('machine-a', older, [{ models: [opus] }])
   store('machine-a', newer, [
-    { models: [opus], reliability: counts({ results: 4, unknown: 1, harmless: 1, errors: { command: 1 } }) },
-    { models: [opus], reliability: counts({ results: 2, turnErrors: 1, abortedTurns: 1, errors: { denied: 1 } }) },
-    { models: [opus, usage('claude-sonnet-5-5', 20)], reliability: counts({ results: 5, errors: { mcp: 2 } }) },
-    { models: [], reliability: counts() },
-    { host: 'codex', models: [usage('gpt-5.5', 30)], reliability: counts({ results: 9, errors: { command: 3 } }) },
+    { models: [opus], reliability: earlier({ results: 4, unknown: 1, harmless: 1, errors: { command: 1 } }) },
+    { models: [opus], reliability: earlier({ results: 2, turnErrors: 1, abortedTurns: 1, errors: { denied: 1 } }) },
+    { models: [opus, usage('claude-sonnet-5-5', 20)], reliability: earlier({ results: 5, errors: { mcp: 2 } }) },
+    { models: [], reliability: earlier() },
+    { host: 'codex', models: [usage('gpt-5.5', 30)], reliability: earlier({ results: 9, errors: { command: 3 } }) },
   ])
-  store('machine-b', newer, [{ models: [opus], reliability: counts() }])
+  store('machine-b', newer, [{ models: [opus], reliability: earlier() }])
   const each = { typedPrompts: 1, turns: 2, tools: 3, wallMinutes: 5 }
   const work = (sessions, newTokens) => ({ sessions, ...Object.fromEntries(Object.entries(each).map(([field, n]) => [field, n * sessions])), newTokens })
   store('machine-c', newer, [])
@@ -225,17 +237,34 @@ test('Machines compares machines by day and model, and leaves a day without coun
   assert.deepEqual(efficiency, [
     { machine: 'machine-a', date: older, host: 'claude', ...work(1, 115), models: [{ host: 'claude', model: 'claude-opus-5-5', ...work(1, 115) }] },
     { machine: 'machine-a', date: newer, host: 'claude', ...work(4, 380),
-      reliability: counts({ results: 11, unknown: 1, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 1, denied: 1, mcp: 2 } }),
+      reliability: earlier({ results: 11, unknown: 1, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 1, denied: 1, mcp: 2 } }),
       models: [
-        { host: 'claude', model: 'claude-opus-5-5', ...work(2, 230), reliability: counts({ results: 6, unknown: 1, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 1, denied: 1 } }) },
-        { host: 'claude', model: 'several', ...work(1, 150), reliability: counts({ results: 5, errors: { mcp: 2 } }) },
-        { host: 'claude', model: 'unknown', ...work(1, 0), reliability: counts() },
+        { host: 'claude', model: 'claude-opus-5-5', ...work(2, 230), reliability: earlier({ results: 6, unknown: 1, harmless: 1, turnErrors: 1, abortedTurns: 1, errors: { command: 1, denied: 1 } }) },
+        { host: 'claude', model: 'several', ...work(1, 150), reliability: earlier({ results: 5, errors: { mcp: 2 } }) },
+        { host: 'claude', model: 'unknown', ...work(1, 0), reliability: earlier() },
       ] },
-    { machine: 'machine-a', date: newer, host: 'codex', ...work(1, 45), reliability: counts({ results: 9, errors: { command: 3 } }),
-      models: [{ host: 'codex', model: 'gpt-5.5', ...work(1, 45), reliability: counts({ results: 9, errors: { command: 3 } }) }] },
-    { machine: 'machine-b', date: newer, host: 'claude', ...work(1, 115), reliability: counts(), models: [{ host: 'claude', model: 'claude-opus-5-5', ...work(1, 115), reliability: counts() }] },
+    { machine: 'machine-a', date: newer, host: 'codex', ...work(1, 45), reliability: earlier({ results: 9, errors: { command: 3 } }),
+      models: [{ host: 'codex', model: 'gpt-5.5', ...work(1, 45), reliability: earlier({ results: 9, errors: { command: 3 } }) }] },
+    { machine: 'machine-b', date: newer, host: 'claude', ...work(1, 115), reliability: earlier(), models: [{ host: 'claude', model: 'claude-opus-5-5', ...work(1, 115), reliability: earlier() }] },
   ])
   // A machine whose last report is before the period is listed as one that did not report.
   store('machine-d', dateBefore({ date: newer, days: 20 }), [])
   assert.deepEqual([machines, hubPages['/machines'](db, 7).machines.at(-1)], [['machine-a', 'machine-b', 'machine-c'].map((label) => ({ label, reported: true })), { label: 'machine-d', reported: false }])
+})
+
+test('setup errors divide only by the results of sessions that looked for a cause', (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  db.exec(analyticsSchema)
+  const on = dateBefore({ date: localDate(Date.now()), days: 2 })
+  const sessions = [
+    { reliability: counts({ results: 40, errors: { command: 3 }, causes: { shell: 2 } }) },
+    { reliability: counts({ results: 10, errors: { file: 1 }, causes: { permission: 1 } }) },
+    { reliability: earlier({ results: 500, errors: { command: 9 } }) }, {},
+  ]
+  storeIngest({ db, machine: 'machine-a', now: Date.now(), text: serializeEnvelope({ date: on, rows: [dayRow(on), ...sessions.map((fields) => sessionOn(on, { models: [usage('claude-opus-5-5', 100)], ...fields }))] }) })
+  const [{ reliability, setup, models: [model] }] = hubPages['/machines'](db, 7).efficiency
+  assert.equal(reliability.results, 550)
+  assert.deepEqual(setup, { results: 50, causes: { ...noCauses, shell: 2, permission: 1 } })
+  assert.deepEqual(model.setup, setup)
 })
