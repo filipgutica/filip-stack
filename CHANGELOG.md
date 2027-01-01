@@ -1,3 +1,10 @@
+# [6.131.0](https://github.com/filipgutica/filip-stack/compare/v6.130.0...v6.131.0) (2027-01-01)
+
+
+### Features
+
+* **workflow-analytics:** show which machines fail on their own setup ([#528](https://github.com/filipgutica/filip-stack/issues/528)) ([2be217b](https://github.com/filipgutica/filip-stack/commit/2be217b3309d9132f83746a2ef71b57502a941df))
+
 # [6.130.0](https://github.com/filipgutica/filip-stack/compare/v6.129.0...v6.130.0) (2027-01-01)
 
 
