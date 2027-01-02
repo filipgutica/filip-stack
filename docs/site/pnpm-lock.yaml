@@ -12,11 +12,11 @@ importers:
         specifier: 7.0.1
         version: 7.0.1(@types/node@22.20.5)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(esbuild@0.28.2)(jiti@2.7.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(yaml@2.9.1)
       '@filipgutica/design-system':
-        specifier: 1.0.78
-        version: 1.0.78
+        specifier: 1.0.83
+        version: 1.0.83
       '@filipgutica/react-ui':
         specifier: 2.2.0
-        version: 2.2.0(@filipgutica/design-system@1.0.78)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 2.2.0(@filipgutica/design-system@1.0.83)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       astro:
         specifier: 7.3.6
         version: 7.3.6(@types/node@22.20.5)(jiti@2.7.0)(yaml@2.9.1)
@@ -476,8 +476,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@filipgutica/design-system@1.0.78':
-    resolution: {integrity: sha512-TeGgFPq8CZ9IyL5lGezKE2yx10OoeVIMvGq3dzbOGIVZAFrf6199zf99QDBeZ276OO+m6JBdnUy1jApuBRupKQ==}
+  '@filipgutica/design-system@1.0.83':
+    resolution: {integrity: sha512-NGn9kAkmLgnyy/lkR+eOwEcEDeb3iqIzbsZZpAQpEfT7JPJvKmY4MOapG1xUaLtb57T1tz8/vFy77iNYnuXi1A==}
     engines: {node: '>=22.12'}
 
   '@filipgutica/react-ui@2.2.0':
@@ -2386,11 +2386,11 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@filipgutica/design-system@1.0.78':
+  '@filipgutica/design-system@1.0.83':
     dependencies:
       jsonc-parser: 3.3.1
 
-  '@filipgutica/react-ui@2.2.0(@filipgutica/design-system@1.0.78)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@filipgutica/react-ui@2.2.0(@filipgutica/design-system@1.0.83)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 9.3.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2400,7 +2400,7 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       shiki: 4.8.2
     optionalDependencies:
-      '@filipgutica/design-system': 1.0.78
+      '@filipgutica/design-system': 1.0.83
       '@types/react': 19.3.4
       '@types/react-dom': 19.3.0(@types/react@19.3.4)
     transitivePeerDependencies:
