@@ -15,16 +15,16 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@astrojs/react": "7.0.1",
+    "@astrojs/react": "7.1.11",
     "@filipgutica/design-system": "1.0.78",
     "@filipgutica/react-ui": "2.2.0",
-    "astro": "7.3.6",
+    "astro": "7.5.5",
     "marked": "18.1.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.10",
+    "@astrojs/check": "0.9.12",
     "@playwright/test": "1.63.0",
     "@types/node": "22.20.5",
     "@types/react": "19.3.4",
